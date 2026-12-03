@@ -16,4 +16,12 @@
 - Karar: D-010 (serde+toml), D-011 (konu başına tek yayıncı), D-012 (manifest yeri ve exec çözümü).
 - Açık/sorun: Eksik `exec` yalnızca uyarı (örnek eklentiler 03/04'te yazılacak).
 
+### faz-0/03-surec-yoneticisi — tamam (04e7971)
+- Ne var: edgeslotd/src/supervisor.rs (`Supervisor::{new,start_all,tick,status,shutdown}`, `ChildSetup` pre_exec), limits.rs (cgroup v2 / RLIMIT_DATA), logfile.rs (`RotatingLog`), `edgeslotd run <klasör> [--state-dir]`, src/bin/edgeslot-testee.rs (test eklentisi), tests/supervisor.rs.
+- Sonraki adımın kullanacağı: `spawn_plugin`/`ChildSetup` — 04/05 burada eklentiye soket ve fd geçirecek (pre_exec'te dup2); `Supervisor::tick` ana döngü (50 ms).
+- Çalıştır: `cargo test -p edgeslotd --test supervisor`
+- Ölçüm: aarch64 edgeslotd 665 400 bayt (x86'da çapraz derleme).
+- Karar: D-013…D-016.
+- Açık/sorun: cgroup v2 yolu bu bulutta (v1 hibrit) test edilemedi; testler RLIMIT_DATA yolunu sınar → Faz 1'de kartta doğrulanacak (Pi OS'ta bellek denetleyicisi varsayılan kapalı olabilir). Daemon SIGKILL ile ölürse eklentinin alt süreçleri (torunlar) kalabilir; yalnız cgroup.kill ile çözülür.
+
 
