@@ -250,6 +250,11 @@ impl Supervisor {
         &self.mode
     }
 
+    /// The topic registry (e.g. to watch a topic from the runtime side).
+    pub fn bus(&self) -> &Bus {
+        &self.bus
+    }
+
     pub fn isolation(&self) -> Isolation {
         self.isolation
     }

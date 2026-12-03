@@ -9,6 +9,7 @@ members = [
     "examples/chain/sensor",
     "examples/chain/filter",
     "examples/chain/logger",
+    "plugins/modbus-reader",
 ]
 
 [workspace.package]

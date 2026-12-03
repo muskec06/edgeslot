@@ -84,6 +84,20 @@ impl Topic {
     pub fn signal_fd(&self) -> BorrowedFd<'_> {
         self.signal.as_fd()
     }
+
+    /// A read-only subscriber inside the runtime (diagnostics, tests).
+    pub fn subscriber(&self) -> io::Result<edgeslot_sdk::Subscriber> {
+        edgeslot_sdk::Subscriber::from_fds(
+            self.ring_ro.try_clone()?,
+            self.signal.try_clone()?,
+            edgeslot_sdk::TopicInfo {
+                record_size: self.record_size,
+                capacity: self.capacity,
+                ring_len: self.ring_len,
+                signal_len: self.signal_len,
+            },
+        )
+    }
 }
 
 /// All topics of a plugin set.

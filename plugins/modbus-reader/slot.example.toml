@@ -1,0 +1,22 @@
+# Example manifest: an energy meter on RS-485 (Modbus RTU, unit 1).
+name = "meter"
+version = "0.1.0"
+exec = "modbus-reader"
+args = [
+  "--rtu", "/dev/ttyS1", "--unit", "1", "--poll-ms", "1000",
+  "--topic", "meter/values",
+  "--point", "voltage:input:0:u16:0.1",
+  "--point", "power:input:12:i32",
+  "--point", "energy:holding:256:f32",
+]
+
+[needs]
+serial = [{ path = "/dev/ttyS1", baud = 9600 }]
+
+[[publish]]
+topic = "meter/values"
+record_size = 24
+
+[[publish]]
+topic = "meter/values/stats"
+record_size = 32
