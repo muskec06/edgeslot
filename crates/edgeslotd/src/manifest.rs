@@ -1,0 +1,680 @@
+//! `slot.toml` manifests: what a plugin declares before it is ever started.
+//!
+//! Parsing rejects unknown fields; [`validate_set`] checks a whole set of
+//! manifests for conflicts (two plugins claiming the same device, two
+//! publishers of one topic) and reports subscribers without a publisher.
+
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+/// File name of a plugin manifest.
+pub const MANIFEST_FILE: &str = "slot.toml";
+/// Largest record a topic may carry (bytes).
+pub const MAX_RECORD_SIZE: u32 = 64 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub name: String,
+    pub version: String,
+    /// Executable; a relative path is resolved against the manifest's folder.
+    pub exec: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub limits: Limits,
+    #[serde(default)]
+    pub needs: Needs,
+    #[serde(default)]
+    pub publish: Vec<Topic>,
+    #[serde(default)]
+    pub subscribe: Vec<Topic>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    pub memory_mb: Option<u32>,
+    /// Share of one CPU core, 1..=100.
+    pub cpu_percent: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Needs {
+    #[serde(default)]
+    pub serial: Vec<Serial>,
+    #[serde(default)]
+    pub i2c: Vec<I2c>,
+    #[serde(default)]
+    pub gpio: Vec<Gpio>,
+    #[serde(default)]
+    pub net: Net,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Serial {
+    pub path: String,
+    pub baud: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct I2c {
+    pub bus: u32,
+    pub addresses: Vec<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gpio {
+    pub chip: String,
+    pub lines: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Net {
+    #[default]
+    None,
+    Local,
+    Open,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Topic {
+    pub topic: String,
+    pub record_size: u32,
+}
+
+/// A manifest together with the file it came from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Loaded {
+    pub file: PathBuf,
+    pub manifest: Manifest,
+}
+
+impl Loaded {
+    /// Folder holding the manifest.
+    pub fn dir(&self) -> &Path {
+        self.file.parent().unwrap_or(Path::new("."))
+    }
+
+    /// Absolute or manifest-relative executable path.
+    pub fn exec_path(&self) -> PathBuf {
+        self.dir().join(&self.manifest.exec)
+    }
+}
+
+/// An error or warning tied to a file and (when known) a field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diag {
+    pub file: PathBuf,
+    pub field: String,
+    pub message: String,
+}
+
+impl fmt::Display for Diag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.field.is_empty() {
+            write!(f, "{}: {}", self.file.display(), self.message)
+        } else {
+            write!(
+                f,
+                "{}: {}: {}",
+                self.file.display(),
+                self.field,
+                self.message
+            )
+        }
+    }
+}
+
+fn diag(file: &Path, field: impl Into<String>, message: impl Into<String>) -> Diag {
+    Diag {
+        file: file.to_path_buf(),
+        field: field.into(),
+        message: message.into(),
+    }
+}
+
+/// Result of checking a set of manifests.
+#[derive(Debug, Default)]
+pub struct Report {
+    pub loaded: Vec<Loaded>,
+    pub errors: Vec<Diag>,
+    pub warnings: Vec<Diag>,
+}
+
+impl Report {
+    pub fn is_ok(&self) -> bool {
+        self.errors.is_empty()
+    }
+}
+
+/// Parses manifest text; `file` is used only for messages.
+pub fn parse(file: &Path, text: &str) -> Result<Manifest, Diag> {
+    toml::from_str::<Manifest>(text).map_err(|e| {
+        let line = e
+            .span()
+            .map(|s| {
+                let before = &text.as_bytes()[..s.start.min(text.len())];
+                format!(
+                    "line {}",
+                    before.iter().filter(|&&b| b == b'\n').count() + 1
+                )
+            })
+            .unwrap_or_default();
+        diag(file, line, e.message().trim().to_string())
+    })
+}
+
+/// Field-level checks inside one manifest.
+pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
+    let mut out = Vec::new();
+    if !valid_ident(&m.name) {
+        out.push(diag(
+            file,
+            "name",
+            "must be 1-64 chars of a-z, 0-9, '-', starting with a letter",
+        ));
+    }
+    if m.version.trim().is_empty() {
+        out.push(diag(file, "version", "must not be empty"));
+    }
+    if m.exec.trim().is_empty() {
+        out.push(diag(file, "exec", "must not be empty"));
+    }
+    if m.limits.memory_mb == Some(0) {
+        out.push(diag(file, "limits.memory_mb", "must be > 0"));
+    }
+    if let Some(c) = m.limits.cpu_percent {
+        if !(1..=100).contains(&c) {
+            out.push(diag(file, "limits.cpu_percent", "must be 1..=100"));
+        }
+    }
+    let mut seen = Vec::new();
+    for (i, s) in m.needs.serial.iter().enumerate() {
+        let f = format!("needs.serial[{i}]");
+        if !s.path.starts_with("/dev/") {
+            out.push(diag(file, format!("{f}.path"), "must be under /dev/"));
+        }
+        if s.baud == 0 {
+            out.push(diag(file, format!("{f}.baud"), "must be > 0"));
+        }
+        if seen.contains(&&s.path) {
+            out.push(diag(
+                file,
+                format!("{f}.path"),
+                format!("{} listed twice", s.path),
+            ));
+        }
+        seen.push(&s.path);
+    }
+    for (i, b) in m.needs.i2c.iter().enumerate() {
+        let f = format!("needs.i2c[{i}]");
+        if b.addresses.is_empty() {
+            out.push(diag(file, format!("{f}.addresses"), "must not be empty"));
+        }
+        for a in &b.addresses {
+            if *a > 0x7f {
+                out.push(diag(
+                    file,
+                    format!("{f}.addresses"),
+                    format!("0x{a:x} is not a 7-bit address"),
+                ));
+            }
+        }
+    }
+    for (i, g) in m.needs.gpio.iter().enumerate() {
+        let f = format!("needs.gpio[{i}]");
+        if g.chip.is_empty() || g.chip.contains('/') {
+            out.push(diag(
+                file,
+                format!("{f}.chip"),
+                "must be a chip name like gpiochip0",
+            ));
+        }
+        if g.lines.is_empty() {
+            out.push(diag(file, format!("{f}.lines"), "must not be empty"));
+        }
+    }
+    for (kind, topics) in [("publish", &m.publish), ("subscribe", &m.subscribe)] {
+        let mut names = Vec::new();
+        for (i, t) in topics.iter().enumerate() {
+            let f = format!("{kind}[{i}]");
+            if !valid_topic(&t.topic) {
+                out.push(diag(
+                    file,
+                    format!("{f}.topic"),
+                    "must be 1-128 chars of a-z, 0-9, '-', '_', '/'",
+                ));
+            }
+            if t.record_size == 0 || t.record_size > MAX_RECORD_SIZE {
+                out.push(diag(
+                    file,
+                    format!("{f}.record_size"),
+                    format!("must be 1..={MAX_RECORD_SIZE}"),
+                ));
+            }
+            if names.contains(&&t.topic) {
+                out.push(diag(
+                    file,
+                    format!("{f}.topic"),
+                    format!("{} listed twice", t.topic),
+                ));
+            }
+            names.push(&t.topic);
+        }
+    }
+    out
+}
+
+fn valid_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.starts_with(|c: char| c.is_ascii_lowercase())
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn valid_topic(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '/'))
+}
+
+/// Cross-manifest checks: names, device claims and topics.
+pub fn validate_set(set: &[Loaded]) -> (Vec<Diag>, Vec<Diag>) {
+    let mut errors = Vec::new();
+    let mut warnings = Vec::new();
+    // Claimed resource -> (file, field) of the first claimant.
+    let mut claims: BTreeMap<String, (PathBuf, String)> = BTreeMap::new();
+    let mut claim = |key: String, file: &Path, field: String, errors: &mut Vec<Diag>| {
+        if let Some((first, _)) = claims.get(&key) {
+            errors.push(diag(
+                file,
+                field,
+                format!("{key} already claimed by {}", first.display()),
+            ));
+        } else {
+            claims.insert(key, (file.to_path_buf(), field));
+        }
+    };
+    for l in set {
+        let (f, m) = (l.file.as_path(), &l.manifest);
+        claim(
+            format!("plugin name '{}'", m.name),
+            f,
+            "name".into(),
+            &mut errors,
+        );
+        for (i, s) in m.needs.serial.iter().enumerate() {
+            claim(
+                format!("serial port {}", s.path),
+                f,
+                format!("needs.serial[{i}].path"),
+                &mut errors,
+            );
+        }
+        for (i, b) in m.needs.i2c.iter().enumerate() {
+            for a in &b.addresses {
+                claim(
+                    format!("i2c bus {} address 0x{a:02x}", b.bus),
+                    f,
+                    format!("needs.i2c[{i}].addresses"),
+                    &mut errors,
+                );
+            }
+        }
+        for (i, g) in m.needs.gpio.iter().enumerate() {
+            for line in &g.lines {
+                claim(
+                    format!("gpio {} line {line}", g.chip),
+                    f,
+                    format!("needs.gpio[{i}].lines"),
+                    &mut errors,
+                );
+            }
+        }
+        for (i, t) in m.publish.iter().enumerate() {
+            claim(
+                format!("publisher of topic {}", t.topic),
+                f,
+                format!("publish[{i}].topic"),
+                &mut errors,
+            );
+        }
+    }
+    for l in set {
+        for (i, s) in l.manifest.subscribe.iter().enumerate() {
+            let field = format!("subscribe[{i}]");
+            match publisher(set, &s.topic) {
+                None => warnings.push(diag(
+                    &l.file,
+                    format!("{field}.topic"),
+                    format!("no plugin publishes {}", s.topic),
+                )),
+                Some((p, size)) if size != s.record_size => errors.push(diag(
+                    &l.file,
+                    format!("{field}.record_size"),
+                    format!(
+                        "{} but publisher {} uses {size}",
+                        s.record_size,
+                        p.file.display()
+                    ),
+                )),
+                Some(_) => {}
+            }
+        }
+    }
+    (errors, warnings)
+}
+
+fn publisher<'a>(set: &'a [Loaded], topic: &str) -> Option<(&'a Loaded, u32)> {
+    set.iter().find_map(|l| {
+        l.manifest
+            .publish
+            .iter()
+            .find(|t| t.topic == topic)
+            .map(|t| (l, t.record_size))
+    })
+}
+
+/// Manifest files in `dir`: `dir/slot.toml` and `dir/*/slot.toml`, sorted.
+pub fn discover(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let top = dir.join(MANIFEST_FILE);
+    if top.is_file() {
+        files.push(top);
+    }
+    for entry in std::fs::read_dir(dir)? {
+        let p = entry?.path().join(MANIFEST_FILE);
+        if p.is_file() {
+            files.push(p);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// Loads and checks every manifest in `dir`.
+pub fn check_dir(dir: &Path) -> Report {
+    let mut report = Report::default();
+    let files = match discover(dir) {
+        Ok(f) => f,
+        Err(e) => {
+            report
+                .errors
+                .push(diag(dir, "", format!("cannot read folder: {e}")));
+            return report;
+        }
+    };
+    if files.is_empty() {
+        report
+            .errors
+            .push(diag(dir, "", format!("no {MANIFEST_FILE} found")));
+    }
+    for file in files {
+        let text = match std::fs::read_to_string(&file) {
+            Ok(t) => t,
+            Err(e) => {
+                report
+                    .errors
+                    .push(diag(&file, "", format!("cannot read: {e}")));
+                continue;
+            }
+        };
+        match parse(&file, &text) {
+            Ok(manifest) => {
+                let errs = validate(&file, &manifest);
+                if errs.is_empty() {
+                    report.loaded.push(Loaded { file, manifest });
+                } else {
+                    report.errors.extend(errs);
+                }
+            }
+            Err(d) => report.errors.push(d),
+        }
+    }
+    let (errors, warnings) = validate_set(&report.loaded);
+    report.errors.extend(errors);
+    report.warnings.extend(warnings);
+    for l in &report.loaded {
+        if !l.exec_path().is_file() {
+            report.warnings.push(diag(
+                &l.file,
+                "exec",
+                format!("{} does not exist yet", l.exec_path().display()),
+            ));
+        }
+    }
+    report
+}
+
+/// Human-readable one-block summary of a manifest.
+pub fn summary(l: &Loaded) -> String {
+    let m = &l.manifest;
+    let mut s = format!("{} {}  ({})\n", m.name, m.version, l.file.display());
+    s += &format!("  exec     {}", m.exec);
+    for a in &m.args {
+        s += &format!(" {a}");
+    }
+    s += "\n";
+    let mem = m.limits.memory_mb.map_or("-".into(), |v| format!("{v} MB"));
+    let cpu = m.limits.cpu_percent.map_or("-".into(), |v| format!("{v}%"));
+    s += &format!("  limits   memory {mem}, cpu {cpu}\n");
+    let mut needs = Vec::new();
+    for x in &m.needs.serial {
+        needs.push(format!("serial {}@{}", x.path, x.baud));
+    }
+    for x in &m.needs.i2c {
+        let addrs: Vec<String> = x.addresses.iter().map(|a| format!("0x{a:02x}")).collect();
+        needs.push(format!("i2c-{} [{}]", x.bus, addrs.join(",")));
+    }
+    for x in &m.needs.gpio {
+        let lines: Vec<String> = x.lines.iter().map(u32::to_string).collect();
+        needs.push(format!("gpio {} [{}]", x.chip, lines.join(",")));
+    }
+    needs.push(format!("net {:?}", m.needs.net).to_lowercase());
+    s += &format!("  needs    {}\n", needs.join("; "));
+    let topics = |v: &[Topic]| {
+        if v.is_empty() {
+            "-".to_string()
+        } else {
+            v.iter()
+                .map(|t| format!("{} ({} B)", t.topic, t.record_size))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    };
+    s += &format!("  publish  {}\n", topics(&m.publish));
+    s += &format!("  subscribe {}\n", topics(&m.subscribe));
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GOOD: &str = r#"
+name = "meter"
+version = "0.1.0"
+exec = "bin/meter"
+args = ["--fast"]
+
+[limits]
+memory_mb = 16
+cpu_percent = 20
+
+[needs]
+net = "local"
+serial = [{ path = "/dev/ttyUSB0", baud = 9600 }]
+i2c = [{ bus = 1, addresses = [0x48, 0x49] }]
+gpio = [{ chip = "gpiochip0", lines = [17] }]
+
+[[publish]]
+topic = "meter/raw"
+record_size = 64
+"#;
+
+    fn p() -> &'static Path {
+        Path::new("a/slot.toml")
+    }
+
+    fn loaded(file: &str, text: &str) -> Loaded {
+        Loaded {
+            file: file.into(),
+            manifest: parse(Path::new(file), text).unwrap(),
+        }
+    }
+
+    #[test]
+    fn parses_full_manifest() {
+        let m = parse(p(), GOOD).unwrap();
+        assert_eq!(m.name, "meter");
+        assert_eq!(m.needs.net, Net::Local);
+        assert_eq!(m.needs.i2c[0].addresses, vec![0x48, 0x49]);
+        assert_eq!(m.publish[0].record_size, 64);
+        assert!(validate(p(), &m).is_empty());
+    }
+
+    #[test]
+    fn minimal_manifest_defaults() {
+        let m = parse(p(), "name='x'\nversion='1'\nexec='x'\n").unwrap();
+        assert_eq!(m.needs.net, Net::None);
+        assert!(m.needs.serial.is_empty() && m.publish.is_empty());
+    }
+
+    #[test]
+    fn unknown_field_names_file_and_field() {
+        let e = parse(p(), "name='x'\nversion='1'\nexec='x'\ncolour='red'\n").unwrap_err();
+        let s = e.to_string();
+        assert!(s.contains("a/slot.toml"), "{s}");
+        assert!(s.contains("colour"), "{s}");
+        assert!(s.contains("line 4"), "{s}");
+    }
+
+    #[test]
+    fn unknown_nested_field_is_error() {
+        let t = "name='x'\nversion='1'\nexec='x'\n[needs]\nusb = true\n";
+        assert!(parse(p(), t).unwrap_err().to_string().contains("usb"));
+    }
+
+    #[test]
+    fn bad_net_value_is_error() {
+        let t = "name='x'\nversion='1'\nexec='x'\n[needs]\nnet='wifi'\n";
+        assert!(parse(p(), t).unwrap_err().to_string().contains("wifi"));
+    }
+
+    #[test]
+    fn field_errors_name_the_field() {
+        let t = r#"
+name = "Bad Name"
+version = ""
+exec = "x"
+[limits]
+cpu_percent = 150
+[needs]
+serial = [{ path = "ttyS0", baud = 0 }]
+i2c = [{ bus = 1, addresses = [0x80] }]
+[[publish]]
+topic = "A B"
+record_size = 0
+"#;
+        let fields: Vec<String> = validate(p(), &parse(p(), t).unwrap())
+            .into_iter()
+            .map(|d| d.field)
+            .collect();
+        for f in [
+            "name",
+            "version",
+            "limits.cpu_percent",
+            "needs.serial[0].path",
+            "needs.serial[0].baud",
+            "needs.i2c[0].addresses",
+            "publish[0].topic",
+            "publish[0].record_size",
+        ] {
+            assert!(fields.iter().any(|x| x == f), "missing {f} in {fields:?}");
+        }
+    }
+
+    #[test]
+    fn same_serial_port_twice_is_error() {
+        let a = loaded("a/slot.toml", GOOD);
+        let b = loaded(
+            "b/slot.toml",
+            "name='other'\nversion='1'\nexec='x'\n[needs]\nserial=[{path='/dev/ttyUSB0',baud=115200}]\n",
+        );
+        let (errors, _) = validate_set(&[a, b]);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let s = errors[0].to_string();
+        assert!(s.starts_with("b/slot.toml: needs.serial[0].path"), "{s}");
+        assert!(s.contains("a/slot.toml"), "{s}");
+    }
+
+    #[test]
+    fn i2c_gpio_and_name_conflicts() {
+        let a = loaded("a/slot.toml", GOOD);
+        let b = loaded(
+            "b/slot.toml",
+            "name='meter'\nversion='1'\nexec='x'\n[needs]\ni2c=[{bus=1,addresses=[0x49]}]\ngpio=[{chip='gpiochip0',lines=[17]}]\n",
+        );
+        let (errors, _) = validate_set(&[a, b]);
+        let fields: Vec<&str> = errors.iter().map(|d| d.field.as_str()).collect();
+        assert_eq!(
+            fields,
+            ["name", "needs.i2c[0].addresses", "needs.gpio[0].lines"]
+        );
+    }
+
+    #[test]
+    fn different_i2c_bus_is_fine() {
+        let a = loaded("a/slot.toml", GOOD);
+        let b = loaded(
+            "b/slot.toml",
+            "name='b'\nversion='1'\nexec='x'\n[needs]\ni2c=[{bus=2,addresses=[0x48]}]\n",
+        );
+        assert!(validate_set(&[a, b]).0.is_empty());
+    }
+
+    #[test]
+    fn two_publishers_is_error_subscriber_without_publisher_warns() {
+        let a = loaded("a/slot.toml", GOOD);
+        let b = loaded(
+            "b/slot.toml",
+            "name='b'\nversion='1'\nexec='x'\npublish=[{topic='meter/raw',record_size=64}]\nsubscribe=[{topic='nobody',record_size=8}]\n",
+        );
+        let (errors, warnings) = validate_set(&[a, b]);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].field, "publish[0].topic");
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].field, "subscribe[0].topic");
+    }
+
+    #[test]
+    fn record_size_mismatch_is_error() {
+        let a = loaded("a/slot.toml", GOOD);
+        let b = loaded(
+            "b/slot.toml",
+            "name='b'\nversion='1'\nexec='x'\nsubscribe=[{topic='meter/raw',record_size=32}]\n",
+        );
+        let (errors, warnings) = validate_set(&[a, b]);
+        assert!(warnings.is_empty());
+        assert_eq!(errors[0].field, "subscribe[0].record_size");
+    }
+
+    #[test]
+    fn summary_mentions_devices() {
+        let s = summary(&loaded("a/slot.toml", GOOD));
+        assert!(s.contains("serial /dev/ttyUSB0@9600"), "{s}");
+        assert!(s.contains("i2c-1 [0x48,0x49]"), "{s}");
+        assert!(s.contains("net local"), "{s}");
+    }
+}

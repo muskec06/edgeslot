@@ -1,0 +1,15 @@
+# Reads the counter and publishes twice its value.
+name = "doubler"
+version = "0.1.0"
+exec = "doubler"
+
+[limits]
+memory_mb = 8
+
+[[subscribe]]
+topic = "counter/value"
+record_size = 8
+
+[[publish]]
+topic = "doubler/value"
+record_size = 8

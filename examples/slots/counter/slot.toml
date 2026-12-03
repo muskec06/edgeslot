@@ -1,0 +1,12 @@
+# Publishes an increasing counter.
+name = "counter"
+version = "0.1.0"
+exec = "counter"
+
+[limits]
+memory_mb = 8
+cpu_percent = 10
+
+[[publish]]
+topic = "counter/value"
+record_size = 8

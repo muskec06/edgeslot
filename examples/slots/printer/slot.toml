@@ -1,0 +1,11 @@
+# Prints doubled values; the only plugin allowed to read a serial port.
+name = "printer"
+version = "0.1.0"
+exec = "printer"
+
+[needs]
+serial = [{ path = "/dev/ttyUSB0", baud = 115200 }]
+
+[[subscribe]]
+topic = "doubler/value"
+record_size = 8
