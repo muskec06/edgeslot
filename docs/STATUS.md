@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-0/02-manifest
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-0/03-surec-yoneticisi
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** yok
 **Tamamlanan fazlar:** yok
 
@@ -26,7 +26,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-iskelet](steps/faz-0/01-iskelet.md) | tamam | 9018444 |
-| [02-manifest](steps/faz-0/02-manifest.md) | bekliyor | |
+| [02-manifest](steps/faz-0/02-manifest.md) | tamam | 5155c5c |
 | [03-surec-yoneticisi](steps/faz-0/03-surec-yoneticisi.md) | bekliyor | |
 | [04-veri-yolu](steps/faz-0/04-veri-yolu.md) | bekliyor | |
 | [05-yetki-fd](steps/faz-0/05-yetki-fd.md) | bekliyor | |
@@ -49,3 +49,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: aarch64 edgeslotd statik ikili 338 888 bayt (bulut x86 üzerinde derlenmiş; kartta çalışma ölçülmedi). qemu-aarch64/qemu-arm `--version` duman testi geçti.
 - Karar: D-008 (rust-lld ile çapraz bağlama), D-009 (qemu duman testi check'te).
 - Açık/sorun: yok (GitHub Actions check yeşil).
+
+### faz-0/02-manifest — tamam (5155c5c)
+- Ne var: crates/edgeslotd/src/manifest.rs (`Manifest`, `parse`, `validate`, `validate_set`, `check_dir`, `summary`), src/lib.rs, `edgeslotd check <klasör>`; examples/slots/{counter,doubler,printer}; tests/check_cli.rs + fixtures.
+- Sonraki adımın kullanacağı: `manifest::check_dir(&Path) -> Report { loaded: Vec<Loaded>, errors, warnings }`, `Loaded::exec_path()`, `Manifest.args`, `Manifest.limits`.
+- Çalıştır: `cargo run -p edgeslotd -- check examples/slots`
+- Ölçüm: aarch64 edgeslotd 570 760 bayt (serde+toml ile; x86'da çapraz derleme).
+- Karar: D-010 (serde+toml), D-011 (konu başına tek yayıncı), D-012 (manifest yeri ve exec çözümü).
+- Açık/sorun: Eksik `exec` yalnızca uyarı (örnek eklentiler 03/04'te yazılacak).
