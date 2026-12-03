@@ -5,6 +5,7 @@
 //! chain-stage src <interval-us>     emit 16-byte records: u64 seq, u64 t (monotonic ns)
 //! chain-stage filter                forward records whose seq is not a multiple of 10
 //! chain-stage sink <n> <out.json>   measure end-to-end latency of n records
+//! chain-stage tally <out.json>      count records forever, rewrite the file each second
 //! ```
 //!
 //! Under Edgeslot (EDGESLOT_CONTROL_FD set) stages talk over the topics
@@ -166,8 +167,28 @@ fn main() -> io::Result<()> {
                 std::thread::sleep(Duration::from_secs(3600));
             }
         }
+        "tally" => {
+            // Long runs (scripts/soak.py): received count and newest seq.
+            let out_file = io.dir.join(arg(1));
+            let mut inp = io.input("cmp/clean", "sink.sock")?;
+            println!("ready tally");
+            let (mut n, mut last) = (0u64, std::time::Instant::now());
+            loop {
+                inp.recv(&mut buf)?;
+                n += 1;
+                if last.elapsed() >= Duration::from_secs(1) {
+                    last = std::time::Instant::now();
+                    let seq = u64::from_le_bytes(buf[..8].try_into().unwrap());
+                    let tmp = out_file.with_extension("tmp");
+                    std::fs::write(&tmp, format!("{{\"received\": {n}, \"seq\": {seq}}}\n"))?;
+                    std::fs::rename(&tmp, &out_file)?;
+                }
+            }
+        }
         _ => {
-            eprintln!("usage: chain-stage src <interval-us> | filter | sink <n> <out.json>");
+            eprintln!(
+                "usage: chain-stage src <interval-us> | filter | sink <n> <out.json> | tally <out.json>"
+            );
             std::process::exit(2);
         }
     }

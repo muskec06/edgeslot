@@ -4,6 +4,7 @@
 #   <name> = faz0     footprint/latency bench + phase 0 gate on the board
 #            sandbox  kernel isolation features (Landlock, seccomp, namespaces)
 #            docker-karsilastirma  Edgeslot vs Docker on the same workload
+#            soak     30 min with random plugin kills: leaks, zombies, data flow
 # EDGESLOT_BIN=<dir> uses prebuilt binaries instead of building.
 # Needs: Rust toolchain on the board (rustup), python3, sudo.
 set -euo pipefail
@@ -34,6 +35,13 @@ case "$name" in
         bin="${EDGESLOT_BIN:?set EDGESLOT_BIN to the folder with static edgeslotd and chain-stage}"
         sudo python3 scripts/docker_compare.py --bin-dir "$bin" --out "results/$day-$name.json"
         sudo chown "$(id -u):$(id -g)" "results/$day-$name.json"
+        ;;
+    soak)
+        # Leak/restart check (faz-1/06d): EDGESLOT_BIN=<dir with edgeslotd and
+        # chain-stage> or a cargo build on the board. SOAK_SECONDS overrides 1800.
+        bin="${EDGESLOT_BIN:-}"
+        python3 scripts/soak.py --seconds "${SOAK_SECONDS:-1800}" ${bin:+--bin-dir "$bin"} \
+            --out "results/$day-$name.json"
         ;;
     *)
         echo "board_run: unknown measurement '$name'" >&2

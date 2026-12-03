@@ -410,4 +410,74 @@ mod tests {
         assert!(Msg::decode(&[1, 0, 0, 0, 99]).is_err());
         assert!(Msg::decode(&[]).is_err());
     }
+    /// Small deterministic PRNG (xorshift64*), so a failure reproduces.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n.max(1) as u64) as usize
+        }
+
+        fn bytes(&mut self, max: usize) -> Vec<u8> {
+            let n = self.below(max + 1);
+            (0..n).map(|_| self.next() as u8).collect()
+        }
+
+        /// Flips, replaces, inserts, removes or truncates a few bytes.
+        fn mutate(&mut self, mut v: Vec<u8>) -> Vec<u8> {
+            for _ in 0..1 + self.below(4) {
+                let i = self.below(v.len());
+                match self.below(6) {
+                    0 if !v.is_empty() => v[i] ^= 1 << self.below(8),
+                    1 if !v.is_empty() => v[i] = self.next() as u8,
+                    2 if !v.is_empty() => v[i] = [0, 0x7f, 0x80, 0xff][self.below(4)],
+                    3 => v.insert(i, self.next() as u8),
+                    4 if !v.is_empty() => {
+                        v.remove(i);
+                    }
+                    _ => v.truncate(i),
+                }
+            }
+            v
+        }
+    }
+
+    /// Iterations per fuzz test; `EDGESLOT_FUZZ_ITERS` raises it for long runs.
+    fn iters(default: usize) -> usize {
+        std::env::var("EDGESLOT_FUZZ_ITERS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(default)
+    }
+
+    #[test]
+    fn fuzz_decode_never_panics_and_roundtrips() {
+        let mut r = Rng(0x5eed_0001);
+        let samples: Vec<Vec<u8>> = all().iter().map(Msg::encode).collect();
+        for _ in 0..iters(50_000) {
+            let mut b = if r.below(4) == 0 {
+                r.bytes(64)
+            } else {
+                {
+                    let i = r.below(samples.len());
+                    r.mutate(samples[i].clone())
+                }
+            };
+            // Keep the length prefix right half the time, to get past it.
+            if b.len() >= 4 && r.below(2) == 0 {
+                let n = (b.len() - 4) as u32;
+                b[..4].copy_from_slice(&n.to_le_bytes());
+            }
+            if let Ok(m) = Msg::decode(&b) {
+                assert_eq!(Msg::decode(&m.encode()), Ok(m), "{b:?}");
+            }
+        }
+    }
 }

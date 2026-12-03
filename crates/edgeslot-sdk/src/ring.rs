@@ -108,13 +108,15 @@ impl Publisher {
         let seq = s.write_seq().load(Ordering::Relaxed);
         let off = s.slot(seq);
         let stamp = s.ring.u64_at(off + SLOT_OFF_STAMP);
-        stamp.store(2 * seq + 1, Ordering::Relaxed);
+        // Sequence numbers live in shared memory another plugin may corrupt:
+        // wrapping arithmetic, never an overflow panic.
+        stamp.store(seq.wrapping_mul(2).wrapping_add(1), Ordering::Relaxed);
         fence(Ordering::Release);
         s.ring
             .write(off + SLOT_OFF_LEN, &(len as u32).to_le_bytes());
         s.ring.write_with(off + SLOT_HEADER, len, fill);
-        stamp.store(2 * seq + 2, Ordering::Release);
-        s.write_seq().store(seq + 1, Ordering::SeqCst);
+        stamp.store(seq.wrapping_mul(2).wrapping_add(2), Ordering::Release);
+        s.write_seq().store(seq.wrapping_add(1), Ordering::SeqCst);
         s.notify().fetch_add(1, Ordering::SeqCst);
         if s.waiters().load(Ordering::SeqCst) > 0 {
             let _ = futex::wake(s.notify(), futex::Flags::empty(), i32::MAX as u32);
@@ -172,7 +174,7 @@ impl Subscriber {
             }
             let off = s.slot(self.next);
             let stamp = s.ring.u64_at(off + SLOT_OFF_STAMP);
-            let expect = 2 * self.next + 2;
+            let expect = self.next.wrapping_mul(2).wrapping_add(2);
             if stamp.load(Ordering::Acquire) != expect {
                 // Already overwritten (or being overwritten) by a newer record.
                 self.lost += 1;
@@ -354,5 +356,33 @@ pub(crate) mod tests {
             None
         );
         assert!(t.elapsed() >= Duration::from_millis(30));
+    }
+
+    /// A hostile publisher may write anything into the ring: subscribers
+    /// must neither panic nor return more than a record.
+    #[test]
+    fn garbage_ring_never_panics_a_subscriber() {
+        let (p, mut subs) = pair(8, 1);
+        let mut x: u64 = 0x5eed_0007;
+        let mut buf = [0u8; 64];
+        for round in 0..20_000 {
+            for _ in 0..4 {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                let off = ((x as usize >> 8) % (p.s.ring.len() - 8)) & !7;
+                let v = match round % 4 {
+                    0 => u64::MAX - (x & 0xff),
+                    _ => x,
+                };
+                p.s.ring.u64_at(off).store(v, Ordering::Relaxed);
+            }
+            for _ in 0..16 {
+                match subs[0].try_recv(&mut buf) {
+                    Some(n) => assert!(n <= 16),
+                    None => break,
+                }
+            }
+        }
     }
 }

@@ -76,8 +76,12 @@ fn parse(data: &[u8], seg: u64) -> Vec<Entry> {
             break;
         };
         let pl = u32::from_be_bytes(len_at.try_into().unwrap()) as usize;
-        // A torn last entry (crash mid-write) is ignored.
-        let (Some(topic), Some(payload)) = (d.get(2..2 + tl), d.get(6 + tl..6 + tl + pl)) else {
+        // A torn last entry (crash mid-write) is ignored; a corrupted length
+        // may overflow usize on 32-bit targets.
+        let Some(end) = (6 + tl).checked_add(pl) else {
+            break;
+        };
+        let (Some(topic), Some(payload)) = (d.get(2..2 + tl), d.get(6 + tl..end)) else {
             break;
         };
         let Ok(topic) = std::str::from_utf8(topic) else {
@@ -88,7 +92,7 @@ fn parse(data: &[u8], seg: u64) -> Vec<Entry> {
             payload: payload.to_vec(),
             seg: Some(seg),
         });
-        d = &d[6 + tl + pl..];
+        d = &d[end..];
     }
     out
 }
@@ -376,5 +380,13 @@ mod tests {
         let mut s = Spool::open(&d, 1 << 20).unwrap();
         assert_eq!(s.len(), 1);
         assert_eq!(val(&s.pop().unwrap().unwrap()), 1);
+    }
+
+    #[test]
+    fn corrupted_length_ends_the_segment() {
+        // Topic length 0, payload length u32::MAX: overflowed usize on 32-bit.
+        let mut data = vec![0, 0, 0xff, 0xff, 0xff, 0xff];
+        data.extend([0; 16]);
+        assert!(parse(&data, 0).is_empty());
     }
 }
