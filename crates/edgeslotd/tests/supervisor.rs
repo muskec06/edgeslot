@@ -1,0 +1,281 @@
+//! Supervisor behaviour with real processes (the `edgeslot-testee` plugin).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use edgeslotd::manifest::{self, Loaded};
+use edgeslotd::supervisor::{Config, Exit, State, Status, Supervisor};
+
+const TESTEE: &str = env!("CARGO_BIN_EXE_edgeslot-testee");
+
+fn tmp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("edgeslot-sup-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// Writes `<dir>/plugins/<name>/slot.toml` running the testee with `args`.
+fn plugin(dir: &Path, name: &str, args: &[&str], extra: &str) -> Loaded {
+    let pdir = dir.join("plugins").join(name);
+    fs::create_dir_all(&pdir).unwrap();
+    let args: Vec<String> = args.iter().map(|a| format!("{a:?}")).collect();
+    let text = format!(
+        "name = {name:?}\nversion = \"1\"\nexec = {TESTEE:?}\nargs = [{}]\n{extra}",
+        args.join(", ")
+    );
+    let file = pdir.join("slot.toml");
+    fs::write(&file, &text).unwrap();
+    Loaded {
+        manifest: manifest::parse(&file, &text).unwrap(),
+        file,
+    }
+}
+
+fn cfg(dir: &Path) -> Config {
+    Config {
+        state_dir: dir.join("state"),
+        backoff_initial: Duration::from_millis(20),
+        backoff_max: Duration::from_millis(100),
+        max_failures: 100,
+        stop_grace: Duration::from_millis(300),
+        cgroup: false,
+        ..Config::default()
+    }
+}
+
+fn run_for(sup: &mut Supervisor, d: Duration) {
+    let end = Instant::now() + d;
+    while Instant::now() < end {
+        sup.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn wait_until(sup: &mut Supervisor, mut f: impl FnMut(&[Status]) -> bool) -> Vec<Status> {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        sup.tick();
+        let st = sup.status();
+        if f(&st) {
+            return st;
+        }
+        assert!(Instant::now() < end, "timed out; status: {st:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn get<'a>(st: &'a [Status], name: &str) -> &'a Status {
+    st.iter().find(|s| s.name == name).unwrap()
+}
+
+/// True if `pid` exists and is not a zombie.
+fn alive(pid: u32) -> bool {
+    match fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(s) => s.rsplit(')').next().unwrap().split_whitespace().next() != Some("Z"),
+        Err(_) => false,
+    }
+}
+
+fn read_pid(file: &Path) -> u32 {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Ok(s) = fs::read_to_string(file) {
+            if let Ok(p) = s.trim().parse() {
+                return p;
+            }
+        }
+        assert!(Instant::now() < end, "no pid in {}", file.display());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn wait_dead(pid: u32) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while alive(pid) {
+        assert!(Instant::now() < end, "pid {pid} still alive");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn crash_restarts_only_that_plugin() {
+    let d = tmp("crash");
+    let a = plugin(&d, "steady", &["sleep"], "");
+    let b = plugin(&d, "flaky", &["crash", "30"], "");
+    let (mut sup, _) = Supervisor::new(cfg(&d), vec![a, b]).unwrap();
+    sup.start_all();
+    let State::Running { pid: steady_pid } = get(&sup.status(), "steady").state else {
+        panic!("steady not running");
+    };
+    let st = wait_until(&mut sup, |st| get(st, "flaky").restarts >= 3);
+    let steady = get(&st, "steady");
+    assert_eq!(steady.state, State::Running { pid: steady_pid });
+    assert_eq!(steady.restarts, 0);
+    assert_eq!(get(&st, "flaky").last_exit, Some(Exit::Code(3)));
+    assert!(alive(steady_pid));
+    sup.shutdown();
+    assert!(!alive(steady_pid));
+}
+
+#[test]
+fn consecutive_failures_stop_restarting() {
+    let d = tmp("maxfail");
+    let p = plugin(&d, "bad", &["crash", "0"], "");
+    let mut c = cfg(&d);
+    c.max_failures = 3;
+    let (mut sup, _) = Supervisor::new(c, vec![p]).unwrap();
+    sup.start_all();
+    let st = wait_until(&mut sup, |st| matches!(st[0].state, State::Failed(_)));
+    assert_eq!(st[0].restarts, 2);
+    run_for(&mut sup, Duration::from_millis(200));
+    assert_eq!(sup.status()[0].restarts, 2);
+}
+
+#[test]
+fn clean_exit_is_not_restarted() {
+    let d = tmp("exit0");
+    let p = plugin(&d, "once", &["exit0"], "");
+    let (mut sup, _) = Supervisor::new(cfg(&d), vec![p]).unwrap();
+    sup.start_all();
+    let st = wait_until(&mut sup, |st| st[0].state == State::Done);
+    assert_eq!(st[0].restarts, 0);
+    assert_eq!(st[0].last_exit, Some(Exit::Code(0)));
+}
+
+#[test]
+fn memory_limit_stops_plugin_and_spares_others() {
+    let d = tmp("mem");
+    let hog = plugin(&d, "hog", &["alloc", "64"], "[limits]\nmemory_mb = 16\n");
+    let small = plugin(&d, "small", &["alloc", "4"], "[limits]\nmemory_mb = 16\n");
+    let mut c = cfg(&d);
+    c.max_failures = 1;
+    let (mut sup, warnings) = Supervisor::new(c, vec![hog, small]).unwrap();
+    assert!(
+        warnings.iter().any(|w| w.contains("RLIMIT_DATA")),
+        "{warnings:?}"
+    );
+    sup.start_all();
+    let st = wait_until(&mut sup, |st| {
+        matches!(get(st, "hog").state, State::Failed(_))
+    });
+    assert!(get(&st, "hog").last_exit.unwrap().is_failure());
+    let log = fs::read_to_string(sup.log_path("hog")).unwrap();
+    assert!(!log.contains("allocated 64 MB"), "{log}");
+    run_for(&mut sup, Duration::from_millis(200));
+    assert!(matches!(
+        get(&sup.status(), "small").state,
+        State::Running { .. }
+    ));
+    let small_log = fs::read_to_string(sup.log_path("small")).unwrap();
+    assert!(small_log.contains("allocated 4 MB"), "{small_log}");
+    sup.shutdown();
+}
+
+#[test]
+fn clean_environment_own_workdir_and_log() {
+    let d = tmp("env");
+    let p = plugin(&d, "envy", &["env"], "");
+    let (mut sup, _) = Supervisor::new(cfg(&d), vec![p]).unwrap();
+    sup.start_all();
+    let log_path = sup.log_path("envy");
+    let end = Instant::now() + Duration::from_secs(5);
+    let log = loop {
+        let s = fs::read_to_string(&log_path).unwrap_or_default();
+        if s.contains("cwd ") || Instant::now() > end {
+            break s;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    sup.shutdown();
+    let vars: Vec<&str> = log
+        .lines()
+        .filter_map(|l| l.strip_prefix("env "))
+        .map(|l| l.split('=').next().unwrap())
+        .collect();
+    let mut sorted = vars.clone();
+    sorted.sort();
+    assert_eq!(sorted, ["EDGESLOT_PLUGIN", "HOME", "PATH"], "{log}");
+    assert!(log.contains("env EDGESLOT_PLUGIN=envy"), "{log}");
+    let work = d.join("state/envy/work");
+    assert!(log.contains(&format!("cwd {}", work.display())), "{log}");
+}
+
+#[test]
+fn shutdown_leaves_no_processes() {
+    let d = tmp("shutdown");
+    let pidfile = d.join("orphan.pid");
+    let a = plugin(&d, "parent", &["orphan", pidfile.to_str().unwrap()], "");
+    let b = plugin(&d, "stubborn", &["ignore-term"], "");
+    let (mut sup, _) = Supervisor::new(cfg(&d), vec![a, b]).unwrap();
+    sup.start_all();
+    let grandchild = read_pid(&pidfile);
+    let State::Running { pid: stubborn } = get(&sup.status(), "stubborn").state else {
+        panic!()
+    };
+    // Give the stubborn plugin time to install its SIGTERM handler.
+    let log = sup.log_path("stubborn");
+    let end = Instant::now() + Duration::from_secs(5);
+    while !fs::read_to_string(&log)
+        .unwrap_or_default()
+        .contains("ignoring")
+    {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(alive(grandchild) && alive(stubborn));
+    let t = Instant::now();
+    sup.shutdown();
+    assert!(
+        t.elapsed() >= Duration::from_millis(250),
+        "SIGKILL came before grace"
+    );
+    assert!(!alive(grandchild));
+    assert!(!alive(stubborn));
+    assert!(sup.status().iter().all(|s| s.state == State::Stopped));
+}
+
+#[test]
+fn crashed_plugin_leftovers_are_killed() {
+    let d = tmp("leftover");
+    let pidfile = d.join("orphan.pid");
+    let p = plugin(
+        &d,
+        "leaky",
+        &["orphan-crash", pidfile.to_str().unwrap()],
+        "",
+    );
+    let mut c = cfg(&d);
+    c.max_failures = 1;
+    let (mut sup, _) = Supervisor::new(c, vec![p]).unwrap();
+    sup.start_all();
+    let grandchild = read_pid(&pidfile);
+    wait_until(&mut sup, |st| matches!(st[0].state, State::Failed(_)));
+    run_for(&mut sup, Duration::from_millis(50));
+    wait_dead(grandchild);
+}
+
+#[test]
+fn daemon_stops_plugins_on_sigterm() {
+    let d = tmp("daemon");
+    let pidfile = d.join("orphan.pid");
+    plugin(&d, "parent", &["orphan", pidfile.to_str().unwrap()], "");
+    let mut daemon = Command::new(env!("CARGO_BIN_EXE_edgeslotd"))
+        .arg("run")
+        .arg(d.join("plugins"))
+        .arg("--state-dir")
+        .arg(d.join("state"))
+        .spawn()
+        .unwrap();
+    let grandchild = read_pid(&pidfile);
+    assert!(alive(grandchild));
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(daemon.id() as i32).unwrap(),
+        rustix::process::Signal::TERM,
+    )
+    .unwrap();
+    assert!(daemon.wait().unwrap().success());
+    wait_dead(grandchild);
+}

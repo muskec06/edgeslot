@@ -17,3 +17,7 @@ Değişen karar silinmez, sonuna "→ D-MMM ile değişti" eklenir.
 | D-010 | 2026-12-03 | faz-0/02 | Manifest ayrıştırma: serde + toml (varsayılan özellikler kapalı) | std'de TOML yok; aarch64 ikili 339→571 KB, kabul edilebilir |
 | D-011 | 2026-12-03 | faz-0/02 | Her konunun tek yayıncısı olur; ikinci yayıncı manifest hatası | Halka tampon tek yazarlı kalır, kilitsiz ve basit |
 | D-012 | 2026-12-03 | faz-0/02 | Manifest yeri `<klasör>/*/slot.toml`; göreli `exec` manifest klasörüne göre çözülür | Eklenti = kendi klasörü; Faz 2 `.slot` paketiyle uyumlu |
+| D-013 | 2026-12-03 | faz-0/03 | Sistem çağrıları rustix ile (güvenli sarmalayıcı); daemon sinyalleri signal-hook; `unsafe` ayrıca fork–exec arası `pre_exec`'te | libc+unsafe yerine güvenli API; pre_exec fd geçirme sınırının parçası |
+| D-014 | 2026-12-03 | faz-0/03 | Eklenti = kendi süreç grubu (setsid); ana süreç çıkınca grup SIGKILL; çalışma zamanı subreaper + PDEATHSIG | Yetim süreç kalmaz; çöken eklentinin artığı temizlenir |
+| D-015 | 2026-12-03 | faz-0/03 | Sınırlar: cgroup v2 (devredilmiş alt ağaç) yoksa RLIMIT_DATA (yalnız bellek, CPU sınırsız + uyarı); cgroup v1 desteklenmez | DATA paylaşımlı memfd eşlemelerini saymaz; v1 eski |
+| D-016 | 2026-12-03 | faz-0/03 | Yeniden başlatma: yalnız hata çıkışında; üstel bekleme 100 ms→30 s; art arda 5 çöküşte dur; 10 s kararlı koşu sayacı sıfırlar | Basit ve öngörülebilir; manifestte ayarı sonra eklenebilir |

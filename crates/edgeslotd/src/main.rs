@@ -1,10 +1,77 @@
 //! Edgeslot runtime daemon.
 
 use edgeslotd::manifest;
-use std::path::Path;
+use edgeslotd::supervisor::{Config, Supervisor};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
-const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>";
+const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>\n       edgeslotd run <folder> [--state-dir <dir>]";
+
+fn parse_run(args: &[String]) -> Option<(PathBuf, Option<PathBuf>)> {
+    match args {
+        [dir] => Some((dir.into(), None)),
+        [dir, flag, state] if flag == "--state-dir" => Some((dir.into(), Some(state.into()))),
+        _ => None,
+    }
+}
+
+/// Runs all plugins in `dir` until SIGTERM/SIGINT.
+fn run(dir: &Path, state_dir: Option<PathBuf>) -> ExitCode {
+    let report = manifest::check_dir(dir);
+    for e in &report.errors {
+        eprintln!("error: {e}");
+    }
+    if !report.is_ok() {
+        return ExitCode::FAILURE;
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    for sig in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
+        if let Err(e) = signal_hook::flag::register(sig, Arc::clone(&stop)) {
+            eprintln!("edgeslotd: cannot handle signal {sig}: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
+    let mut cfg = Config::default();
+    if let Some(s) = state_dir.or_else(|| std::env::var_os("EDGESLOT_STATE_DIR").map(PathBuf::from))
+    {
+        cfg.state_dir = s;
+    }
+    let (mut sup, warnings) = match Supervisor::new(cfg, report.loaded) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("edgeslotd: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    for w in warnings {
+        eprintln!("warning: {w}");
+    }
+    sup.start_all();
+    let mut last = Vec::new();
+    while !stop.load(Ordering::Relaxed) {
+        sup.tick();
+        let now = sup.status();
+        if now != last {
+            for s in now.iter().filter(|s| !last.contains(*s)) {
+                eprintln!(
+                    "edgeslotd: {} {:?} (restarts {})",
+                    s.name, s.state, s.restarts
+                );
+            }
+            last = now;
+        }
+        std::thread::sleep(TICK);
+    }
+    eprintln!("edgeslotd: stopping");
+    sup.shutdown();
+    ExitCode::SUCCESS
+}
+
+/// Supervisor poll interval.
+const TICK: Duration = Duration::from_millis(50);
 
 /// Validates every manifest in `dir`; exit 1 on any error.
 fn check(dir: &Path) -> ExitCode {
@@ -50,6 +117,13 @@ fn main() -> ExitCode {
             println!("{}\n{USAGE}", version_line());
             ExitCode::SUCCESS
         }
+        Some("run") => match parse_run(&args[1..]) {
+            Some((dir, state)) => run(&dir, state),
+            None => {
+                eprintln!("{USAGE}");
+                ExitCode::from(2)
+            }
+        },
         Some("check") => match args.get(1) {
             Some(dir) if args.len() == 2 => check(Path::new(dir)),
             _ => {
