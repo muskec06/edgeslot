@@ -48,4 +48,4 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `bash scripts/setup.sh && bash scripts/check.sh`
 - Ölçüm: aarch64 edgeslotd statik ikili 338 888 bayt (bulut x86 üzerinde derlenmiş; kartta çalışma ölçülmedi). qemu-aarch64/qemu-arm `--version` duman testi geçti.
 - Karar: D-008 (rust-lld ile çapraz bağlama), D-009 (qemu duman testi check'te).
-- Açık/sorun: CI sonucu push sonrası kontrol edilecek.
+- Açık/sorun: yok (GitHub Actions check yeşil).
