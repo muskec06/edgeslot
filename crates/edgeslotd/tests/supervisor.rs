@@ -205,7 +205,7 @@ fn clean_environment_own_workdir_and_log() {
     let end = Instant::now() + Duration::from_secs(5);
     let log = loop {
         let s = fs::read_to_string(&log_path).unwrap_or_default();
-        if s.contains("cwd ") || Instant::now() > end {
+        if s.contains("\nfds ") || Instant::now() > end {
             break s;
         }
         std::thread::sleep(Duration::from_millis(10));

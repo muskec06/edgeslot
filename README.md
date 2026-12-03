@@ -11,14 +11,18 @@ Status: early proof of concept, nothing usable yet. See `docs/PROJECT.md`
 
 ```sh
 bash scripts/setup.sh   # Rust targets for ARM, qemu-user if possible
-bash scripts/check.sh   # fmt, clippy, tests, aarch64/armv7 builds, qemu smoke test
+bash scripts/check.sh   # fmt, clippy, tests, 4-arch builds, qemu and i686 test runs
 ```
 
-ARM binaries are static (musl) and linked with `rust-lld`, so no C cross
-toolchain is required:
+Edgeslot is not tied to small boards: the runtime is one static (musl)
+binary for aarch64, armv7, x86_64 and i686, linked with `rust-lld`, so no C
+cross toolchain is required. A plugin may use another ABI than the runtime
+(an i386 plugin under an x86_64 runtime, arm under aarch64); the seccomp
+filter has a section per ABI.
 
 ```sh
 cargo build --release -p edgeslotd --target aarch64-unknown-linux-musl
+bash scripts/vm_run.sh armv7   # tests + bench in a qemu-system VM (5.10 kernel, 512 MB)
 ```
 
 ## Layout

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Full check: fmt, clippy, tests, ARM cross builds, qemu smoke test.
+# Full check: fmt, clippy, tests, ARM and x86 static builds, qemu smoke test,
+# 32-bit x86 test run.
 # Full log goes to /tmp; the screen shows one line per stage plus errors.
 # Last line is always "check: OK" or "check: FAIL".
 set -uo pipefail
@@ -34,7 +35,8 @@ smoke() { # qemu, binary
 stage fmt    cargo fmt --all -- --check
 stage clippy cargo clippy --workspace --all-targets -- -D warnings
 stage test   cargo test --workspace -q
-for t in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf; do
+stage seccomp-tables bash -c 'python3 scripts/gen_seccomp_tables.py >/dev/null && git diff --exit-code crates/edgeslotd/src/sandbox_tables.rs'
+for t in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-unknown-linux-musl i686-unknown-linux-musl; do
     stage "build-$t" cargo build -q --release -p edgeslotd --target "$t"
 done
 
@@ -56,6 +58,11 @@ if [ -e /proc/sys/fs/binfmt_misc/qemu-arm ]; then
 else
     echo "  skip  test-armv7-qemu (no qemu-arm binfmt; sudo bash scripts/emu_gate.sh registers it)"
 fi
+
+# Whole test suite as i686 binaries, natively on the x86_64 kernel: 32-bit
+# x86 code paths, and x86_64 plugins (C/Python SDK tests) under an i386
+# runtime, i.e. the seccomp filter's cross-ABI sections.
+stage test-i686 cargo test -q --workspace --target i686-unknown-linux-musl
 
 # Footprint/latency regression thresholds (x86; see edgeslot-bench).
 stage bench-build cargo build -q --release -p edgeslotd -p hello-plugin -p edgeslot-bench

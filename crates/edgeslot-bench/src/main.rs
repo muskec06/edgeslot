@@ -183,9 +183,13 @@ fn run_pair(root: &Path, mode: &str, n: u64, interval_us: u64) -> String {
 }
 
 /// "board: <model>" from the device tree, else a development-machine note.
+/// qemu's virt machine also has a device tree; it is never a board.
 fn machine() -> String {
     match fs::read_to_string("/proc/device-tree/model") {
-        Ok(m) => format!("board: {}", m.trim_end_matches('\0').trim()),
+        Ok(m) if !m.contains("dummy-virt") => {
+            format!("board: {}", m.trim_end_matches('\0').trim())
+        }
+        Ok(_) => "qemu virt machine (emulated), not a board".into(),
         Err(_) => "development machine, not a board".into(),
     }
 }

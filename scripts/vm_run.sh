@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Runs the cross-built test suite, `edgeslotd features` and the quick bench
+# inside a full-system qemu VM with a real Debian ARM kernel and little RAM:
+# the closest thing to a board without one. Timings are emulated (not
+# board numbers); memory use and kernel behaviour are those of that kernel.
+#
+# Usage: bash scripts/vm_run.sh <armv7|aarch64> [--mem 512] [--out file.json]
+#   armv7:   Debian 11 armmp kernel 5.10 (what BeagleBone images ship), cortex-a15
+#   aarch64: Debian 11 arm64 kernel 5.10, cortex-a53
+# Needs: qemu-system-arm / qemu-system-aarch64, cpio, curl, python3.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+arch="${1:?usage: vm_run.sh <armv7|aarch64> [--mem MB] [--out file]}"; shift
+mem=512; out=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --mem) mem="$2"; shift 2 ;;
+        --out) out="$2"; shift 2 ;;
+        *) echo "vm_run: unknown option $1" >&2; exit 2 ;;
+    esac
+done
+mirror=https://deb.debian.org/debian/dists/bullseye/main
+case "$arch" in
+    armv7)
+        target=armv7-unknown-linux-musleabihf
+        kurl=$mirror/installer-armhf/current/images/netboot/vmlinuz
+        iurl=$mirror/installer-armhf/current/images/netboot/initrd.gz
+        qemu=(qemu-system-arm -M virt,highmem=off -cpu cortex-a15) ;;
+    aarch64)
+        target=aarch64-unknown-linux-musl
+        kurl=$mirror/installer-arm64/current/images/netboot/debian-installer/arm64/linux
+        iurl=$mirror/installer-arm64/current/images/netboot/debian-installer/arm64/initrd.gz
+        qemu=(qemu-system-aarch64 -M virt -cpu cortex-a53) ;;
+    *) echo "vm_run: unknown arch $arch" >&2; exit 2 ;;
+esac
+
+work="${TMPDIR:-/tmp}/edgeslot-vm-$arch"
+mkdir -p "$work"
+[ -s "$work/kernel" ] || curl -sSfL -o "$work/kernel" "$kurl"
+[ -s "$work/initrd.gz" ] || curl -sSfL -o "$work/initrd.gz" "$iurl"
+
+echo "vm_run: building $target (release, tests)" >&2
+cargo build -q --release --target "$target" --workspace --bins
+tests=$(cargo test -q --release --no-run --workspace --target "$target" --message-format json 2>/dev/null \
+    | python3 -c 'import sys, json
+for l in sys.stdin:
+    m = json.loads(l)
+    if m.get("reason") == "compiler-artifact" and m.get("executable") and m["profile"]["test"]:
+        print(m["executable"])')
+
+root="$work/root"
+rm -rf "$root"; mkdir -p "$root"
+(cd "$root" && zcat "$work/initrd.gz" | cpio -id --quiet)
+bins="$PWD/target/$target/release"
+# Tests find helper binaries by their absolute build path.
+mkdir -p "$root$bins" "$root/tests"
+# ... and fixtures by their source path.
+for d in crates/edgeslotd/tests/fixtures examples/slots; do
+    mkdir -p "$root$PWD/$d"; cp -r "$d/." "$root$PWD/$d/"
+done
+find "$bins" -maxdepth 1 -type f -perm -u+x -exec cp {} "$root$bins/" \;
+for t in $tests; do cp "$t" "$root/tests/"; done
+cat > "$root/edgeslot-init" <<INIT
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc; mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null; mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts; mount -t tmpfs shm /dev/shm; mount -t tmpfs tmp /tmp
+ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up
+mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null && echo "+memory +cpu" > /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null
+echo "@@ kernel \$(uname -r) \$(uname -m)"
+echo "@@ features \$($bins/edgeslotd features)"
+grep -E "MemTotal|MemAvailable" /proc/meminfo | sed 's/^/@@ /'
+for t in /tests/*; do
+    \$t -q --test-threads=1 > /tmp/out 2>&1; rc=\$?
+    echo "@@ test \$(basename \$t) exit=\$rc \$(grep -E '^test result' /tmp/out | tail -n 1)"
+    [ \$rc = 0 ] || sed -n '/panicked/,+8p' /tmp/out | head -n 24 | sed 's/^/@@   /'
+    grep -h SKIP /tmp/out | sort -u | sed 's/^/@@   /'
+done
+cd /tmp && $bins/edgeslot-bench --quick > /tmp/bench 2>&1; echo "@@ bench exit=\$?"
+grep '^{' /tmp/bench | sed 's/^/@@ benchjson /'
+echo "@@ done"
+poweroff -f
+INIT
+chmod +x "$root/edgeslot-init"
+(cd "$root" && find . | cpio -o -H newc --quiet | gzip -1 > "$work/edgeslot.cpio.gz")
+
+echo "vm_run: booting $arch VM with $mem MB (emulated, slow)" >&2
+log="$work/console.log"
+timeout 3600 "${qemu[@]}" -smp 1 -m "$mem" -nographic -no-reboot \
+    -kernel "$work/kernel" -initrd "$work/edgeslot.cpio.gz" \
+    -append "console=ttyAMA0 rdinit=/edgeslot-init panic=-1 quiet" > "$log" 2>&1 || true
+grep -a '^@@' "$log" | sed 's/^@@ //' | tr -d '\r' > "$work/summary.txt"
+cat "$work/summary.txt"
+grep -q '^done' "$work/summary.txt" || { echo "vm_run: VM did not finish (see $log)" >&2; exit 1; }
+if [ -n "$out" ]; then
+    python3 - "$work/summary.txt" "$out" "$arch" "$mem" <<'PY'
+import json, sys
+lines = open(sys.argv[1]).read().splitlines()
+res = {"bench": "vm", "machine": f"qemu-system ({sys.argv[3]}, {sys.argv[4]} MB, emulated, not a board)",
+       "tests": [], "notes": []}
+for l in lines:
+    if l.startswith("kernel "): res["kernel"] = l.split(" ", 1)[1]
+    elif l.startswith("features "): res["features"] = json.loads(l.split(" ", 1)[1])
+    elif l.startswith("benchjson "): res["quick_bench"] = json.loads(l.split(" ", 1)[1])
+    elif l.startswith("test "): res["tests"].append(l[5:])
+    elif l.startswith("bench exit="): res["bench_exit"] = int(l.split("=")[1])
+    elif l.startswith("  "): res["notes"].append(l.strip())
+open(sys.argv[2], "w").write(json.dumps(res) + "\n")
+PY
+fi
