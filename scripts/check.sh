@@ -48,6 +48,13 @@ for pair in aarch64-unknown-linux-musl:qemu-aarch64 armv7-unknown-linux-musleabi
     fi
 done
 
+# Footprint/latency regression thresholds (x86; see edgeslot-bench).
+stage bench-build cargo build -q --release -p edgeslotd -p hello-plugin -p edgeslot-bench
+if [ "$FAILED" = 0 ]; then
+    stage bench-quick target/release/edgeslot-bench --quick
+    grep -E '^ +[0-9]+ \|' "$LOG" | tail -n 2 | sed 's/^/  bench /'
+fi
+
 if [ -x target/aarch64-unknown-linux-musl/release/edgeslotd ]; then
     echo "  info  aarch64 edgeslotd size: $(stat -c %s target/aarch64-unknown-linux-musl/release/edgeslotd) bytes"
 fi

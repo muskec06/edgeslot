@@ -105,10 +105,11 @@ fn undeclared_device_is_unreachable() {
         "",
     );
     let (mut sup, _) = Supervisor::with_devices(cfg(&d), vec![p], Arc::new(fake)).unwrap();
-    assert!(
-        sup.isolation().dev_hidden,
-        "this test needs mount namespaces (root)"
-    );
+    if !sup.isolation().dev_hidden {
+        // CI runs this file again as root (see .github/workflows/check.yml).
+        eprintln!("SKIP: no mount namespaces without root");
+        return;
+    }
     sup.start_all();
     let log = wait_log(&mut sup, "nosy", "done");
     assert!(

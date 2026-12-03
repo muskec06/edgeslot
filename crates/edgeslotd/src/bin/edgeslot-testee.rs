@@ -98,8 +98,10 @@ fn main() {
             let c = edgeslot_sdk::Client::from_env().unwrap();
             let mut p = c.publisher(&arg(1)).unwrap();
             let interval = Duration::from_micros(arg(2).parse().unwrap());
-            for i in 0u64.. {
+            let mut i = 0u64;
+            loop {
                 p.send(&i.to_le_bytes()).unwrap();
+                i += 1;
                 std::thread::sleep(interval);
             }
         }

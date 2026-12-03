@@ -2,7 +2,11 @@
 //! starts a supervisor whose plugins are this same binary in publisher and
 //! subscriber modes.
 //!
-//! `edgeslot-bench [--quick]` prints one JSON object.
+//! `edgeslot-bench [--quick] [--out <file.json>]` prints a table and one
+//! JSON object; `--out` also writes the JSON. With `--quick` it checks
+//! regression thresholds and exits non-zero when one is exceeded.
+
+mod footprint;
 
 use std::fs;
 use std::path::Path;
@@ -188,6 +192,22 @@ fn cpu_model() -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
+/// Thresholds for `--quick` (x86 CI machines; generous to absorb noise).
+const MAX_IDLE_RSS_KB: u64 = 5 * 1024;
+const MAX_P99_US: f64 = 20_000.0;
+const MAX_BOOT_MS_10: f64 = 2_000.0;
+
+fn json_f64(json: &str, key: &str) -> f64 {
+    let pat = format!("\"{key}\":");
+    json.find(&pat)
+        .map(|i| &json[i + pat.len()..])
+        .and_then(|rest| {
+            let end = rest.find([',', '}']).unwrap_or(rest.len());
+            rest[..end].trim().parse().ok()
+        })
+        .unwrap_or(f64::NAN)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
@@ -204,20 +224,68 @@ fn main() {
         _ => {}
     }
     let quick = args.iter().any(|a| a == "--quick");
+    let out = args
+        .iter()
+        .position(|a| a == "--out")
+        .and_then(|i| args.get(i + 1));
     let (lat_n, tput_n) = if quick {
         (2_000, 200_000)
     } else {
         (20_000, 2_000_000)
     };
+    let counts: &[usize] = if quick { &[1, 10] } else { &[1, 10, 50] };
     let root = std::env::temp_dir().join(format!("edgeslot-bench-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
+    let fp = footprint::run(&root.join("footprint"), counts).unwrap_or_else(|e| {
+        eprintln!("edgeslot-bench: footprint: {e}");
+        std::process::exit(1);
+    });
     let lat = run_pair(&root, "lat", lat_n, 200);
     let tput = run_pair(&root, "tput", tput_n, 0);
     let _ = fs::remove_dir_all(&root);
+
+    println!("{}", fp.table());
     println!(
-        "{{\"bench\":\"bus\",\"arch\":\"{}\",\"cpu\":{:?},\"cpus\":{},\"record_bytes\":{RECORD},\"quick\":{quick},\"latency\":{lat},\"throughput\":{tput}}}",
+        "bus 1 KB: p50 {} us, p99 {} us, max {} us; throughput {} MB/s (lost {})",
+        json_f64(&lat, "p50_us"),
+        json_f64(&lat, "p99_us"),
+        json_f64(&lat, "max_us"),
+        json_f64(&tput, "mb_per_s"),
+        json_f64(&tput, "lost"),
+    );
+    let json = format!(
+        "{{\"bench\":\"edgeslot\",\"note\":\"x86 development machine, not a board\",\"arch\":\"{}\",\"cpu\":{:?},\"cpus\":{},\"kernel\":{:?},\"quick\":{quick},\"footprint\":{},\"bus\":{{\"record_bytes\":{RECORD},\"latency\":{lat},\"throughput\":{tput}}}}}",
         std::env::consts::ARCH,
         cpu_model(),
         std::thread::available_parallelism().map_or(0, |n| n.get()),
+        fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().trim(),
+        fp.json(),
     );
+    println!("{json}");
+    if let Some(out) = out {
+        fs::write(out, format!("{json}\n")).unwrap();
+    }
+    if quick {
+        let mut failed = Vec::new();
+        let idle = fp.rows[0].daemon_rss_kb;
+        if idle > MAX_IDLE_RSS_KB {
+            failed.push(format!("idle daemon RSS {idle} KB > {MAX_IDLE_RSS_KB} KB"));
+        }
+        let p99 = json_f64(&lat, "p99_us");
+        if p99.is_nan() || p99 > MAX_P99_US {
+            failed.push(format!("p99 {p99} us > {MAX_P99_US} us"));
+        }
+        if let Some(r) = fp.rows.iter().find(|r| r.plugins == 10) {
+            if r.boot_ms > MAX_BOOT_MS_10 {
+                failed.push(format!(
+                    "boot with 10 plugins {} ms > {MAX_BOOT_MS_10} ms",
+                    r.boot_ms
+                ));
+            }
+        }
+        if !failed.is_empty() {
+            eprintln!("edgeslot-bench: regression: {}", failed.join("; "));
+            std::process::exit(1);
+        }
+    }
 }

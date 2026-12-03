@@ -29,6 +29,34 @@ cargo build --release -p edgeslotd --target aarch64-unknown-linux-musl
 - `crates/edgeslot-bench` – footprint and latency benchmarks
 - `examples/` – example plugins
 
+## Measurements (x86 development machine, not a board)
+
+`cargo run -p edgeslot-bench --release` on a 4 vCPU cloud VM (Xeon 2.1 GHz, Linux 6.18),
+2026-12-03. Raw data: `results/2026-12-03-x86-faz0.json`; method: `docs/OLCUM.md`.
+Board numbers are not measured yet; these must not be read as board numbers.
+
+| Idle plugins | Daemon RSS | Daemon PSS | Plugin RSS (avg) | Boot until all connected |
+| --- | --- | --- | --- | --- |
+| 1 | 2.6 MB | 1.1 MB | 1.9 MB | 5 ms |
+| 10 | 3.0 MB | 1.3 MB | 2.0 MB | 12 ms |
+| 50 | 4.1 MB | 2.4 MB | 2.0 MB | 116 ms |
+
+- The daemon grows by about 32 KB RSS per plugin; idle CPU stays below 1 %.
+- Bus, 1 KB records between processes: p50 38 µs, p99 143 µs; about 1.7 GB/s when the
+  publisher runs flat out (a slow subscriber skips records and counts them).
+- The x86 binary is dynamically linked against glibc; the ARM binaries are static (musl).
+
+Binary size of `edgeslotd` for aarch64 under different release settings:
+
+| Release settings (aarch64, musl) | Bytes |
+| --- | --- |
+| workspace profile (opt-level=s, lto, codegen-units=1, panic=abort, strip) | 699600 |
+| without strip | 3484208 |
+| without LTO | 826272 |
+| panic=unwind | 751848 |
+| opt-level=3 | 777360 |
+| cargo defaults (opt 3, no lto, 16 cgu, unwind, no strip) | 5656616 |
+
 ## License
 
 Apache-2.0

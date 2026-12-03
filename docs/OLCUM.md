@@ -1,0 +1,39 @@
+# Ölçüm yöntemi
+
+Araç: `edgeslot-bench` (crates/edgeslot-bench). Gerçek `edgeslotd run` ikilisini ve gerçek
+eklenti süreçlerini ölçer; süreç içi taklit yoktur.
+
+## Ne ölçülür
+| Metrik | Nasıl |
+| --- | --- |
+| Çalışma zamanı boşta bellek | `edgeslotd run` + N boşta eklenti (`hello-plugin --idle`); hepsi el sıkıştıktan 300 ms sonra `/proc/<pid>/smaps_rollup` Rss/Pss |
+| Eklenti başına ek bellek | Daemon RSS'inin N=1 ile N=son arasındaki eğimi (KB/eklenti) + eklenti sürecinin kendi ortalama RSS/PSS'i |
+| Açılış süresi | Daemon'un başlatılmasından her eklentinin günlüğünde `ready` (el sıkışma tamam) görülene kadar |
+| Boşta CPU | Daemon utime+stime, 2 sn pencere |
+| İkili boyutu | `target/release/edgeslotd` (x86_64, glibc) ve `target/aarch64-unknown-linux-musl/release/edgeslotd`; ayar etkisi `scripts/size_matrix.sh` |
+| Mesaj gecikmesi | 1 KB kayıt, ayrı süreçlerde yayıncı/abone, 200 µs aralık; gönderim anı kayda yazılır (CLOCK_MONOTONIC), abone fark alır; p50/p99/max |
+| Akış hızı | Aynı çift, aralıksız gönderim; abonenin aldığı MB/sn ve kayıp sayısı |
+
+Kipler: `--quick` (N=1,10; 2 000 / 200 000 mesaj; eşik denetimi, check.sh'te) ve tam (N=1,10,50;
+20 000 / 2 000 000 mesaj). `--out results/<tarih>-<ad>.json` JSON yazar.
+
+Eşikler (`--quick`, x86): boşta daemon RSS ≤ 5 MB, p99 ≤ 20 ms (bulut gürültüsü), 10 eklentiyle
+açılış ≤ 2 sn.
+
+## Uyarılar
+- x86 sayıları geliştirme makinesine aittir; kart sayısı yerine yazılmaz (CLAUDE.md).
+- x86 ikilisi glibc'ye dinamik bağlı, kart ikilisi musl statik: RSS doğrudan karşılaştırılmaz.
+- Bulut VM'inde gecikmenin kuyruğu (max) gürültülüdür; p99 bile tekrarda ±%30 oynar.
+
+## Docker karşılaştırması (Faz 1/06'da kartta uygulanacak)
+Amaç: aynı işi yapan "Docker tabanı" ile Edgeslot'u aynı kartta, aynı yükte kıyaslamak.
+1. Aynı üç eklenti (sayaç → çarpan → yazıcı) iki biçimde: Edgeslot eklentisi ve her biri ayrı
+   konteyner (alpine/musl statik ikili, `--network none`, veri yolu yerine Unix soketi veya
+   MQTT — hangisi kullanılırsa açıkça yazılır).
+2. Ölçümler kart başlangıcından temiz durumda, her biri 5 tekrar, medyan + min/max:
+   - Sistem bellek artışı: `free -k` "used" farkı (servis kapalı → zincir çalışıyor, 30 sn sonra);
+     ayrıca dockerd + containerd + shim süreçlerinin PSS toplamı ↔ edgeslotd + eklenti PSS toplamı.
+   - Soğuk açılış: servis başlatma → üç eklentinin ilk mesajı.
+   - Uçtan uca gecikme p50/p99 (aynı 1 KB kayıt, aynı aralık).
+   - Disk: imaj/ikili boyutu (`docker image ls` ↔ ikili + manifest).
+3. Sonuç `results/<tarih>-docker-karsilastirma.json`; kart modeli, çekirdek, Docker sürümü kayda girer.
