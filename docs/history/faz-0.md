@@ -47,3 +47,13 @@
 | [07-faz0-kapisi](steps/faz-0/07-faz0-kapisi.md) | tamam | a87c120 |
 
 Kapı: geçti (D-028). Faz raporu: docs/reports/2026-12-03-faz-0-faz-sonu.md
+
+### faz-0/05-yetki-fd — tamam (df4c239)
+- Ne var: edgeslotd/src/devices.rs (`DeviceProvider`, `KernelDevices`, `FakeDevices`, `open_all`, gpio_cdev), supervisor.rs (`private_dev`, `probe_mount_namespace`, `RunAs`, `Isolation`, `Supervisor::with_devices`), proto `Msg::Device` + fake.rs; SDK devices.rs (`Serial`, `I2c`, `Gpio`, `Client::{serial,i2c,gpio}`), sys.rs (ioctl'ler); tests/devices.rs.
+- Sonraki adımın kullanacağı: `Supervisor::isolation()`, `Config { hide_dev, run_as }`; 06 bellek ölçümünde eklenti başına ek maliyet (ctl + log iş parçacığı, 64 KB yığın).
+- Çalıştır: `cargo test -p edgeslotd --test devices` (root ile tam; root değilse ret testi SKIP)
+- Ölçüm: aarch64 edgeslotd 699 600 bayt.
+- Karar: D-021…D-025 (fd ile aygıt, I2C veri yolu düzeyi, mount ad alanı, nobody, gpio-cdev v2).
+- Açık/sorun: Gerçek I2C/GPIO arka ucu bulutta denenemedi (aygıt yok) → Faz 1 kartta. CI'da ret testi `sudo` adımıyla koşar; ilk CI sonucunda doğrulanacak.
+
+
