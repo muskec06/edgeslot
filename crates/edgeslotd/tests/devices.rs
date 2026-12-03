@@ -207,7 +207,13 @@ fn fake_gpio_lines() {
 #[test]
 fn plugins_run_as_nobody_with_private_dev() {
     let d = tmp("nobody");
-    let p = plugin(&d, "envy", &["env"], "");
+    // nobody must be able to reach the executable (CI homes are 0750).
+    use std::os::unix::fs::PermissionsExt;
+    let exe = d.join("testee");
+    fs::copy(TESTEE, &exe).unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut p = plugin(&d, "envy", &["env"], "");
+    p.manifest.exec = exe.to_str().unwrap().into();
     let mut c = cfg(&d);
     c.run_as = RunAs::Auto;
     let (mut sup, _) = Supervisor::with_devices(c, vec![p], Arc::new(FakeDevices::new())).unwrap();
