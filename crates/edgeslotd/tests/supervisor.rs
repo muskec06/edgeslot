@@ -197,7 +197,17 @@ fn clean_environment_own_workdir_and_log() {
         .collect();
     let mut sorted = vars.clone();
     sorted.sort();
-    assert_eq!(sorted, ["EDGESLOT_PLUGIN", "HOME", "PATH"], "{log}");
+    assert_eq!(
+        sorted,
+        ["EDGESLOT_CONTROL_FD", "EDGESLOT_PLUGIN", "HOME", "PATH"],
+        "{log}"
+    );
+    // Only stdio and the control socket are inherited.
+    let ctl = log
+        .lines()
+        .find_map(|l| l.strip_prefix("env EDGESLOT_CONTROL_FD="))
+        .unwrap();
+    assert!(log.contains(&format!("fds 0 1 2 {ctl}\n")), "{log}");
     assert!(log.contains("env EDGESLOT_PLUGIN=envy"), "{log}");
     let work = d.join("state/envy/work");
     assert!(log.contains(&format!("cwd {}", work.display())), "{log}");

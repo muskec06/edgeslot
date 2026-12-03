@@ -1,17 +1,19 @@
-//! Wire protocol types shared by the runtime and plugins.
+//! Wire protocol shared by the runtime and plugins.
 //!
-//! Message definitions arrive in later steps; for now this crate only fixes
-//! the protocol version both sides must agree on.
+//! - [`msg`]: control messages and their length-prefixed binary encoding.
+//! - [`wire`]: sending/receiving messages (and file descriptors) over the
+//!   plugin's `SOCK_SEQPACKET` control socket.
+//! - [`layout`]: byte layout of the shared-memory topic rings.
 
-/// Protocol version spoken over the plugin Unix socket.
-pub const PROTOCOL_VERSION: u32 = 0;
+pub mod layout;
+pub mod msg;
+pub mod wire;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Protocol version spoken over the plugin control socket.
+pub const PROTOCOL_VERSION: u32 = 1;
 
-    #[test]
-    fn protocol_version_is_pre_release() {
-        assert_eq!(PROTOCOL_VERSION, 0);
-    }
-}
+/// Environment variable holding the control socket's fd number.
+pub const CONTROL_FD_ENV: &str = "EDGESLOT_CONTROL_FD";
+
+/// Environment variable holding the plugin's name.
+pub const PLUGIN_NAME_ENV: &str = "EDGESLOT_PLUGIN";

@@ -1,7 +1,222 @@
-//! Benchmarks for Edgeslot. Real measurements arrive in step 06; until then
-//! this binary only accepts the flags scripts will call it with.
+//! Benchmarks for Edgeslot, run through the real runtime: the bench binary
+//! starts a supervisor whose plugins are this same binary in publisher and
+//! subscriber modes.
+//!
+//! `edgeslot-bench [--quick]` prints one JSON object.
+
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use edgeslot_sdk::Client;
+use edgeslotd::manifest::{self, Loaded};
+use edgeslotd::supervisor::{Config, Supervisor};
+
+const RECORD: usize = 1024;
+const TOPIC: &str = "bench";
+
+fn now_ns() -> u64 {
+    let t = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64
+}
+
+fn wait_for(path: &Path, timeout: Duration) -> Option<String> {
+    let end = Instant::now() + timeout;
+    while Instant::now() < end {
+        if let Ok(s) = fs::read_to_string(path) {
+            if s.ends_with('\n') {
+                return Some(s);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    None
+}
+
+fn percentile(sorted: &[u64], p: f64) -> u64 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    let i = ((sorted.len() - 1) as f64 * p).round() as usize;
+    sorted[i]
+}
+
+/// Publisher: `pub <mode> <n> <interval_us> <ready-file>`.
+fn publisher(mode: &str, n: u64, interval_us: u64, ready: &Path) {
+    let c = Client::from_env().expect("control socket");
+    let mut p = c.publisher(TOPIC).expect("publisher");
+    wait_for(ready, Duration::from_secs(10)).expect("subscriber not ready");
+    let mut buf = vec![0xa5u8; RECORD];
+    let interval = Duration::from_micros(interval_us);
+    let start = Instant::now();
+    for seq in 0..n {
+        buf[..8].copy_from_slice(&seq.to_le_bytes());
+        buf[8..16].copy_from_slice(&now_ns().to_le_bytes());
+        p.send(&buf).unwrap();
+        if mode == "lat" {
+            std::thread::sleep(interval);
+        }
+    }
+    let secs = start.elapsed().as_secs_f64();
+    println!("published {n} in {secs:.3}s");
+    loop {
+        std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
+/// Subscriber: `sub <mode> <n> <out-file>`; writes a JSON object.
+fn subscriber(mode: &str, n: u64, out: &Path) {
+    let c = Client::from_env().expect("control socket");
+    let mut s = c.subscriber(TOPIC).expect("subscriber");
+    let mut ready = out.as_os_str().to_owned();
+    ready.push(".ready");
+    fs::write(&ready, "ready\n").unwrap();
+    let mut buf = vec![0u8; RECORD];
+    let mut lat = Vec::with_capacity(n as usize);
+    let mut received = 0u64;
+    let mut first = None;
+    loop {
+        s.recv(&mut buf);
+        let t = now_ns();
+        first.get_or_insert_with(Instant::now);
+        received += 1;
+        let seq = u64::from_le_bytes(buf[..8].try_into().unwrap());
+        let sent = u64::from_le_bytes(buf[8..16].try_into().unwrap());
+        if mode == "lat" {
+            lat.push(t.saturating_sub(sent));
+        }
+        if seq == n - 1 {
+            break;
+        }
+    }
+    let secs = first.unwrap().elapsed().as_secs_f64().max(1e-9);
+    lat.sort_unstable();
+    let json = if mode == "lat" {
+        format!(
+            "{{\"received\":{received},\"lost\":{},\"p50_us\":{:.1},\"p99_us\":{:.1},\"max_us\":{:.1}}}\n",
+            s.lost(),
+            percentile(&lat, 0.50) as f64 / 1e3,
+            percentile(&lat, 0.99) as f64 / 1e3,
+            percentile(&lat, 1.0) as f64 / 1e3,
+        )
+    } else {
+        format!(
+            "{{\"received\":{received},\"lost\":{},\"mb_per_s\":{:.1},\"msgs_per_s\":{:.0}}}\n",
+            s.lost(),
+            (received as f64 * RECORD as f64) / secs / 1e6,
+            received as f64 / secs,
+        )
+    };
+    fs::write(out, json).unwrap();
+    loop {
+        std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
+fn plugin(dir: &Path, name: &str, args: &[String], section: &str) -> Loaded {
+    let exe = std::env::current_exe().unwrap();
+    let pdir = dir.join("plugins").join(name);
+    fs::create_dir_all(&pdir).unwrap();
+    let args: Vec<String> = args.iter().map(|a| format!("{a:?}")).collect();
+    let text = format!(
+        "name = {name:?}\nversion = \"1\"\nexec = {:?}\nargs = [{}]\n[[{section}]]\ntopic = \"{TOPIC}\"\nrecord_size = {RECORD}\n",
+        exe.display().to_string(),
+        args.join(", ")
+    );
+    let file = pdir.join("slot.toml");
+    fs::write(&file, &text).unwrap();
+    Loaded {
+        manifest: manifest::parse(&file, &text).unwrap(),
+        file,
+    }
+}
+
+/// Runs one publisher/subscriber pair through the supervisor.
+fn run_pair(root: &Path, mode: &str, n: u64, interval_us: u64) -> String {
+    let dir = root.join(mode);
+    let out = dir.join("result.json");
+    let ready = dir.join("result.json.ready");
+    let s = |v: &str| v.to_string();
+    let sub = plugin(
+        &dir,
+        "sub",
+        &[s("sub"), s(mode), n.to_string(), out.display().to_string()],
+        "subscribe",
+    );
+    let publ = plugin(
+        &dir,
+        "pub",
+        &[
+            s("pub"),
+            s(mode),
+            n.to_string(),
+            interval_us.to_string(),
+            ready.display().to_string(),
+        ],
+        "publish",
+    );
+    let cfg = Config {
+        state_dir: dir.join("state"),
+        cgroup: false,
+        stop_grace: Duration::from_millis(200),
+        ..Config::default()
+    };
+    let (mut sup, _) = Supervisor::new(cfg, vec![sub, publ]).expect("supervisor");
+    sup.start_all();
+    let end = Instant::now() + Duration::from_secs(120);
+    let result = loop {
+        sup.tick();
+        if let Some(r) = wait_for(&out, Duration::from_millis(20)) {
+            break r;
+        }
+        assert!(Instant::now() < end, "bench timed out: {:?}", sup.status());
+    };
+    sup.shutdown();
+    result.trim().to_string()
+}
+
+fn cpu_model() -> String {
+    fs::read_to_string("/proc/cpuinfo")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("model name") || l.starts_with("Model"))
+                .and_then(|l| l.split(':').nth(1))
+                .map(|v| v.trim().to_string())
+        })
+        .unwrap_or_else(|| "unknown".into())
+}
 
 fn main() {
-    let quick = std::env::args().any(|a| a == "--quick");
-    println!("edgeslot-bench: no benchmarks yet (quick={quick}); results: not measured");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
+    match arg(0).as_str() {
+        "pub" => {
+            return publisher(
+                &arg(1),
+                arg(2).parse().unwrap(),
+                arg(3).parse().unwrap(),
+                Path::new(&arg(4)),
+            )
+        }
+        "sub" => return subscriber(&arg(1), arg(2).parse().unwrap(), Path::new(&arg(3))),
+        _ => {}
+    }
+    let quick = args.iter().any(|a| a == "--quick");
+    let (lat_n, tput_n) = if quick {
+        (2_000, 200_000)
+    } else {
+        (20_000, 2_000_000)
+    };
+    let root = std::env::temp_dir().join(format!("edgeslot-bench-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let lat = run_pair(&root, "lat", lat_n, 200);
+    let tput = run_pair(&root, "tput", tput_n, 0);
+    let _ = fs::remove_dir_all(&root);
+    println!(
+        "{{\"bench\":\"bus\",\"arch\":\"{}\",\"cpu\":{:?},\"cpus\":{},\"record_bytes\":{RECORD},\"quick\":{quick},\"latency\":{lat},\"throughput\":{tput}}}",
+        std::env::consts::ARCH,
+        cpu_model(),
+        std::thread::available_parallelism().map_or(0, |n| n.get()),
+    );
 }

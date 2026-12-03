@@ -1,5 +1,7 @@
 //! Edgeslot runtime library: everything `edgeslotd` does, testable in-process.
 
+pub mod bus;
+pub mod control;
 pub mod limits;
 pub mod logfile;
 pub mod manifest;

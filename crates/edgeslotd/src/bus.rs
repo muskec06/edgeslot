@@ -1,0 +1,141 @@
+//! Topic registry: one shared-memory ring per topic, created by the runtime
+//! at startup and kept for its lifetime (a restarted publisher continues the
+//! same ring, sequence numbers included).
+
+use std::collections::BTreeMap;
+use std::io;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+
+use edgeslot_proto::layout::{self, *};
+use rustix::fs::{MemfdFlags, OFlags, SealFlags};
+
+use crate::manifest::Loaded;
+
+/// One topic's shared memory.
+pub struct Topic {
+    pub name: String,
+    pub record_size: u32,
+    pub capacity: u32,
+    pub ring_len: u64,
+    pub signal_len: u64,
+    ring: OwnedFd,
+    ring_ro: OwnedFd,
+    signal: OwnedFd,
+}
+
+fn round_to_page(v: usize) -> u64 {
+    let p = rustix::param::page_size();
+    (v.div_ceil(p) * p) as u64
+}
+
+fn sealed_memfd(name: &str, len: u64) -> io::Result<OwnedFd> {
+    let fd = rustix::fs::memfd_create(
+        format!("edgeslot:{name}"),
+        MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+    )?;
+    rustix::fs::ftruncate(&fd, len)?;
+    // Fixed size: nobody can shrink it under a mapping (SIGBUS) or grow it.
+    rustix::fs::fcntl_add_seals(&fd, SealFlags::SHRINK | SealFlags::GROW | SealFlags::SEAL)?;
+    Ok(fd)
+}
+
+impl Topic {
+    pub fn create(name: &str, record_size: u32) -> io::Result<Self> {
+        let capacity = layout::default_capacity(record_size);
+        let ring_len = round_to_page(layout::ring_len(record_size, capacity));
+        let signal_len = round_to_page(SIGNAL_LEN);
+        let ring = sealed_memfd(name, ring_len)?;
+        let mut header = [0u8; 16];
+        header[OFF_MAGIC..OFF_MAGIC + 4].copy_from_slice(&RING_MAGIC.to_le_bytes());
+        header[OFF_LAYOUT..OFF_LAYOUT + 4].copy_from_slice(&LAYOUT_VERSION.to_le_bytes());
+        header[OFF_RECORD_SIZE..OFF_RECORD_SIZE + 4].copy_from_slice(&record_size.to_le_bytes());
+        header[OFF_CAPACITY..OFF_CAPACITY + 4].copy_from_slice(&capacity.to_le_bytes());
+        rustix::io::pwrite(&ring, &header, 0)?;
+        // Subscribers get a read-only descriptor: they cannot map the ring
+        // writable, so they cannot corrupt what other subscribers read.
+        let ring_ro = rustix::fs::open(
+            format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&ring)),
+            OFlags::RDONLY | OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )?;
+        let signal = sealed_memfd(&format!("{name}.signal"), signal_len)?;
+        Ok(Self {
+            name: name.into(),
+            record_size,
+            capacity,
+            ring_len,
+            signal_len,
+            ring,
+            ring_ro,
+            signal,
+        })
+    }
+
+    /// Writable ring fd (publisher).
+    pub fn ring_fd(&self) -> BorrowedFd<'_> {
+        self.ring.as_fd()
+    }
+
+    /// Read-only ring fd (subscribers).
+    pub fn ring_ro_fd(&self) -> BorrowedFd<'_> {
+        self.ring_ro.as_fd()
+    }
+
+    pub fn signal_fd(&self) -> BorrowedFd<'_> {
+        self.signal.as_fd()
+    }
+}
+
+/// All topics of a plugin set.
+#[derive(Default)]
+pub struct Bus {
+    topics: BTreeMap<String, Topic>,
+}
+
+impl Bus {
+    /// Creates a ring for every topic any manifest publishes or subscribes.
+    pub fn from_manifests(plugins: &[Loaded]) -> io::Result<Self> {
+        let mut bus = Self::default();
+        for l in plugins {
+            for t in l.manifest.publish.iter().chain(&l.manifest.subscribe) {
+                if !bus.topics.contains_key(&t.topic) {
+                    let topic = Topic::create(&t.topic, t.record_size)?;
+                    bus.topics.insert(t.topic.clone(), topic);
+                }
+            }
+        }
+        Ok(bus)
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Topic> {
+        self.topics.get(name)
+    }
+
+    pub fn len(&self) -> usize {
+        self.topics.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.topics.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn readonly_fd_cannot_be_mapped_writable() {
+        let t = Topic::create("x", 64).unwrap();
+        assert!(
+            edgeslot_sdk::map::Mapping::new(t.ring_ro_fd(), t.ring_len as usize, true).is_err()
+        );
+        assert!(
+            edgeslot_sdk::map::Mapping::new(t.ring_ro_fd(), t.ring_len as usize, false).is_ok()
+        );
+        assert!(
+            rustix::fs::ftruncate(t.ring_fd(), 1).is_err(),
+            "ring must be sealed"
+        );
+    }
+}

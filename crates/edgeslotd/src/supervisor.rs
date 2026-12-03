@@ -12,11 +12,14 @@ use std::io;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustix::process::Signal;
 use rustix::process::{Pid, WaitOptions};
 
+use crate::bus::Bus;
+use crate::control::{self, Grants};
 use crate::limits::{self, Mode, Prepared};
 use crate::logfile::RotatingLog;
 use crate::manifest::Loaded;
@@ -112,6 +115,7 @@ struct Slot {
 pub struct Supervisor {
     cfg: Config,
     mode: Mode,
+    bus: Arc<Bus>,
     slots: Vec<Slot>,
 }
 
@@ -137,6 +141,7 @@ impl Supervisor {
                 "cgroup v2 unavailable ({why}); memory limited with RLIMIT_DATA, cpu limits not enforced"
             ));
         }
+        let bus = Arc::new(Bus::from_manifests(&plugins)?);
         let mut slots = Vec::new();
         for loaded in plugins {
             let name = loaded.manifest.name.clone();
@@ -157,7 +162,15 @@ impl Supervisor {
                 dead_groups: Vec::new(),
             });
         }
-        Ok((Self { cfg, mode, slots }, warnings))
+        Ok((
+            Self {
+                cfg,
+                mode,
+                bus,
+                slots,
+            },
+            warnings,
+        ))
     }
 
     pub fn limit_mode(&self) -> &Mode {
@@ -178,7 +191,7 @@ impl Supervisor {
 
     fn spawn(&mut self, i: usize) {
         let slot = &mut self.slots[i];
-        match spawn_plugin(&self.cfg, slot) {
+        match spawn_plugin(&self.cfg, slot, &self.bus) {
             Ok(pid) => {
                 slot.pid = Some(pid);
                 slot.started = Instant::now();
@@ -347,20 +360,26 @@ fn reap_group_blocking(pgid: Pid) -> bool {
 
 const PLUGIN_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 
-fn spawn_plugin(cfg: &Config, slot: &Slot) -> io::Result<Pid> {
+fn spawn_plugin(cfg: &Config, slot: &Slot, bus: &Arc<Bus>) -> io::Result<Pid> {
     let m = &slot.loaded.manifest;
     let dir = cfg.state_dir.join(&m.name);
     let work = dir.join("work");
     let log = RotatingLog::open(&dir.join("plugin.log"), cfg.log_max_bytes)?;
     let (rd, wr) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?;
     let wr2 = wr.try_clone()?;
+    // Control socket. Both ends stay close-on-exec in the runtime; only the
+    // forked child clears the flag on its end (see `ChildSetup::run`), so a
+    // concurrent spawn elsewhere can never inherit it.
+    let (rt_end, plugin_end) = edgeslot_proto::wire::pair()?;
+    let control_fd = std::os::fd::AsRawFd::as_raw_fd(&plugin_end).to_string();
 
     let mut cmd = Command::new(slot.loaded.exec_path());
     cmd.args(&m.args)
         .env_clear()
         .env("PATH", PLUGIN_PATH)
         .env("HOME", &work)
-        .env("EDGESLOT_PLUGIN", &m.name)
+        .env(edgeslot_proto::PLUGIN_NAME_ENV, &m.name)
+        .env(edgeslot_proto::CONTROL_FD_ENV, control_fd)
         .current_dir(&work)
         .stdin(Stdio::null())
         .stdout(Stdio::from(wr))
@@ -369,13 +388,26 @@ fn spawn_plugin(cfg: &Config, slot: &Slot) -> io::Result<Pid> {
         parent: rustix::process::getpid(),
         cgroup_procs: slot.prepared.cgroup_procs.clone(),
         data_limit: slot.prepared.data_limit,
+        control: plugin_end,
     };
     child_setup.install(&mut cmd);
     let child = cmd.spawn()?;
-    // `cmd` holds the pipe's write ends; drop it so the logger sees EOF.
+    // `cmd` holds the pipe's write ends and the plugin's control end; drop
+    // it so the logger sees EOF and the socket closes when the plugin dies.
     drop(cmd);
     let pid = Pid::from_child(&child);
     drop(child); // We reap by pid ourselves.
+    let grants = Grants::from_manifest(m);
+    let bus = Arc::clone(bus);
+    std::thread::Builder::new()
+        .name(format!("ctl-{}", m.name))
+        .stack_size(64 * 1024)
+        .spawn(move || {
+            let name = grants.name.clone();
+            if let Err(e) = control::serve(rt_end, grants, bus) {
+                eprintln!("edgeslotd: {name}: control channel: {e}");
+            }
+        })?;
     std::thread::Builder::new()
         .name(format!("log-{}", m.name))
         .stack_size(64 * 1024)
@@ -388,6 +420,8 @@ struct ChildSetup {
     parent: Pid,
     cgroup_procs: Option<CString>,
     data_limit: Option<u64>,
+    /// Plugin end of the control socket, kept open across exec.
+    control: std::os::fd::OwnedFd,
 }
 
 impl ChildSetup {
@@ -395,7 +429,7 @@ impl ChildSetup {
     fn install(self, cmd: &mut Command) {
         // SAFETY: the closure runs between fork and exec, where only
         // async-signal-safe operations are allowed. It performs raw syscalls
-        // only (setsid, prctl, getppid, open, write, close, setrlimit) on data
+        // only (setsid, prctl, getppid, fcntl, open, write, close, setrlimit) on data
         // prepared before the fork; it does not allocate or take locks.
         unsafe {
             cmd.pre_exec(move || self.run());
@@ -410,6 +444,7 @@ impl ChildSetup {
         if rustix::process::getppid() != Some(self.parent) {
             return Err(io::Error::other("runtime exited"));
         }
+        rustix::io::fcntl_setfd(&self.control, rustix::io::FdFlags::empty())?;
         if let Some(procs) = &self.cgroup_procs {
             let fd = rustix::fs::open(
                 procs.as_c_str(),
