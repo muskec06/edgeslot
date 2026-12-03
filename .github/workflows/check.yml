@@ -1,0 +1,25 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: aarch64-unknown-linux-musl, armv7-unknown-linux-musleabihf
+      - uses: Swatinem/rust-cache@v2
+      - name: Install qemu-user
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user
+      - name: Setup
+        run: bash scripts/setup.sh
+      - name: Check
+        run: bash scripts/check.sh
+      - name: Show full log on failure
+        if: failure()
+        run: tail -n 200 /tmp/edgeslot-check.log

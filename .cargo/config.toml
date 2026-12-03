@@ -1,0 +1,7 @@
+# Cross-compilation without external toolchains: musl targets ship their own
+# CRT objects, so the LLVM linker bundled with rustup is enough (see D-008).
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+
+[target.armv7-unknown-linux-musleabihf]
+linker = "rust-lld"
