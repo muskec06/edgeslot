@@ -20,6 +20,8 @@ jobs:
         run: bash scripts/setup.sh
       - name: Check
         run: bash scripts/check.sh
+      - name: Isolation tests as root (mount namespace, uid switch)
+        run: sudo -E env "PATH=$PATH" cargo test -p edgeslotd --test devices
       - name: Show full log on failure
         if: failure()
         run: tail -n 200 /tmp/edgeslot-check.log

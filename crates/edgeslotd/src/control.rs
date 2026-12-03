@@ -9,6 +9,7 @@ use edgeslot_proto::msg::{ErrorCode, Kind, Msg};
 use edgeslot_proto::{wire, PROTOCOL_VERSION};
 
 use crate::bus::Bus;
+use crate::devices::Opened;
 use crate::manifest::Manifest;
 
 /// What one plugin may open.
@@ -33,8 +34,9 @@ fn error(sock: &OwnedFd, code: ErrorCode, message: String) -> io::Result<()> {
     wire::send(sock, &Msg::Error { code, message }, &[])
 }
 
-/// Serves one plugin until it closes the socket or misbehaves.
-pub fn serve(sock: OwnedFd, grants: Grants, bus: Arc<Bus>) -> io::Result<()> {
+/// Serves one plugin until it closes the socket or misbehaves. `devices`
+/// are handed over right after the handshake and closed on our side.
+pub fn serve(sock: OwnedFd, grants: Grants, bus: Arc<Bus>, devices: Vec<Opened>) -> io::Result<()> {
     match wire::recv(&sock)? {
         None => return Ok(()),
         Some((Msg::Hello { version }, _)) if version == PROTOCOL_VERSION => {
@@ -43,9 +45,22 @@ pub fn serve(sock: OwnedFd, grants: Grants, bus: Arc<Bus>) -> io::Result<()> {
                 &Msg::Welcome {
                     version: PROTOCOL_VERSION,
                     name: grants.name.clone(),
+                    devices: devices.len() as u16,
                 },
                 &[],
             )?;
+            for d in devices {
+                wire::send(
+                    &sock,
+                    &Msg::Device {
+                        kind: d.kind,
+                        backend: d.backend,
+                        name: d.name,
+                        items: d.items,
+                    },
+                    &[std::os::fd::AsFd::as_fd(&d.fd)],
+                )?;
+            }
         }
         Some((Msg::Hello { version }, _)) => {
             return error(
@@ -118,7 +133,7 @@ mod tests {
         };
         let bus = Arc::new(Bus::from_manifests(&[loaded]).unwrap());
         let (rt, plugin) = wire::pair().unwrap();
-        let h = std::thread::spawn(move || serve(rt, Grants::from_manifest(&m), bus));
+        let h = std::thread::spawn(move || serve(rt, Grants::from_manifest(&m), bus, vec![]));
         (edgeslot_sdk::Client::from_fd(plugin).unwrap(), h)
     }
 
@@ -144,7 +159,7 @@ mod tests {
     fn version_mismatch_is_refused() {
         let bus = Arc::new(Bus::default());
         let (rt, plugin) = wire::pair().unwrap();
-        let h = std::thread::spawn(move || serve(rt, Grants::default(), bus));
+        let h = std::thread::spawn(move || serve(rt, Grants::default(), bus, vec![]));
         wire::send(&plugin, &Msg::Hello { version: 999 }, &[]).unwrap();
         let (m, _) = wire::recv(&plugin).unwrap().unwrap();
         assert!(matches!(

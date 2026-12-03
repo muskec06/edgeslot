@@ -3,9 +3,10 @@
 use std::io;
 use std::os::fd::OwnedFd;
 
-use edgeslot_proto::msg::{Kind, Msg};
+use edgeslot_proto::msg::{DeviceKind, Kind, Msg};
 use edgeslot_proto::{wire, CONTROL_FD_ENV, PROTOCOL_VERSION};
 
+use crate::devices::{DeviceInfo, Gpio, I2c, Serial};
 use crate::map::inherited_fd;
 use crate::ring::{Publisher, Subscriber, TopicInfo};
 
@@ -13,6 +14,7 @@ use crate::ring::{Publisher, Subscriber, TopicInfo};
 pub struct Client {
     sock: OwnedFd,
     name: String,
+    devices: Vec<(DeviceInfo, Option<OwnedFd>)>,
 }
 
 impl Client {
@@ -35,8 +37,42 @@ impl Client {
             &[],
         )?;
         match request_reply(&sock)? {
-            (Msg::Welcome { version, name }, _) if version == PROTOCOL_VERSION => {
-                Ok(Self { sock, name })
+            (
+                Msg::Welcome {
+                    version,
+                    name,
+                    devices: count,
+                },
+                _,
+            ) if version == PROTOCOL_VERSION => {
+                let mut devices = Vec::new();
+                for _ in 0..count {
+                    match request_reply(&sock)? {
+                        (
+                            Msg::Device {
+                                kind,
+                                backend,
+                                name,
+                                items,
+                            },
+                            fds,
+                        ) if fds.len() == 1 => {
+                            let info = DeviceInfo {
+                                kind,
+                                backend,
+                                name,
+                                items,
+                            };
+                            devices.push((info, fds.into_iter().next()));
+                        }
+                        (other, _) => return Err(unexpected(other)),
+                    }
+                }
+                Ok(Self {
+                    sock,
+                    name,
+                    devices,
+                })
             }
             (other, _) => Err(unexpected(other)),
         }
@@ -45,6 +81,42 @@ impl Client {
     /// Plugin name as known to the runtime.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Devices granted by the runtime (from the manifest's `needs`).
+    pub fn devices(&self) -> impl Iterator<Item = &DeviceInfo> {
+        self.devices.iter().map(|(d, _)| d)
+    }
+
+    fn take(&mut self, kind: DeviceKind, name: &str) -> io::Result<(DeviceInfo, OwnedFd)> {
+        for (info, fd) in &mut self.devices {
+            if info.kind == kind && info.name == name {
+                return fd.take().map(|fd| (info.clone(), fd)).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::AlreadyExists, "device already taken")
+                });
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{kind:?} {name} is not declared in the manifest"),
+        ))
+    }
+
+    /// The serial port declared as `path` (once).
+    pub fn serial(&mut self, path: &str) -> io::Result<Serial> {
+        Ok(Serial::new(self.take(DeviceKind::Serial, path)?.1))
+    }
+
+    /// The I2C bus `bus` (once).
+    pub fn i2c(&mut self, bus: u32) -> io::Result<I2c> {
+        let (info, fd) = self.take(DeviceKind::I2c, &format!("i2c-{bus}"))?;
+        Ok(I2c::new(fd, &info))
+    }
+
+    /// The declared lines of GPIO chip `chip` (once).
+    pub fn gpio(&mut self, chip: &str) -> io::Result<Gpio> {
+        let (info, fd) = self.take(DeviceKind::Gpio, chip)?;
+        Ok(Gpio::new(fd, &info))
     }
 
     pub fn publisher(&self, topic: &str) -> io::Result<Publisher> {

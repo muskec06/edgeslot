@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use edgeslotd::manifest::{self, Loaded};
-use edgeslotd::supervisor::{Config, State, Supervisor};
+use edgeslotd::supervisor::{Config, RunAs, State, Supervisor};
 
 const TESTEE: &str = env!("CARGO_BIN_EXE_edgeslot-testee");
 
@@ -38,6 +38,7 @@ fn cfg(dir: &Path) -> Config {
         backoff_initial: Duration::from_millis(20),
         stop_grace: Duration::from_millis(200),
         cgroup: false,
+        run_as: RunAs::Same,
         ..Config::default()
     }
 }

@@ -6,7 +6,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use edgeslotd::manifest::{self, Loaded};
-use edgeslotd::supervisor::{Config, Exit, State, Status, Supervisor};
+use edgeslotd::supervisor::{Config, Exit, RunAs, State, Status, Supervisor};
 
 const TESTEE: &str = env!("CARGO_BIN_EXE_edgeslot-testee");
 
@@ -42,6 +42,7 @@ fn cfg(dir: &Path) -> Config {
         max_failures: 100,
         stop_grace: Duration::from_millis(300),
         cgroup: false,
+        run_as: RunAs::Same,
         ..Config::default()
     }
 }
@@ -270,6 +271,9 @@ fn crashed_plugin_leftovers_are_killed() {
 #[test]
 fn daemon_stops_plugins_on_sigterm() {
     let d = tmp("daemon");
+    // The daemon runs plugins as nobody when root: let them write the pid.
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&d, fs::Permissions::from_mode(0o777)).unwrap();
     let pidfile = d.join("orphan.pid");
     plugin(&d, "parent", &["orphan", pidfile.to_str().unwrap()], "");
     let mut daemon = Command::new(env!("CARGO_BIN_EXE_edgeslotd"))

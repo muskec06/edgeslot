@@ -5,7 +5,9 @@
 //! `pub <topic> <interval_us>` (publishes a counter forever),
 //! `sub <topic> <count> <outfile>` (checks `count` consecutive records),
 //! `sub-crash <topic> <count>` (exits with 5 after `count` records),
-//! `open <pub|sub> <topic>` (prints whether the runtime allowed it).
+//! `open <pub|sub> <topic>` (prints whether the runtime allowed it),
+//! `serial-echo <path> <other-path>`, `try-open <path>...`,
+//! `i2c <bus> <addr>`, `gpio <chip> <out-line> <in-line>`.
 
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -51,6 +53,15 @@ fn main() {
                 println!("env {k}={v}");
             }
             println!("cwd {}", std::env::current_dir().unwrap().display());
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            let uid = status.lines().find(|l| l.starts_with("Uid:")).unwrap();
+            println!("uid {}", uid.split_whitespace().nth(1).unwrap());
+            let mut devs: Vec<String> = std::fs::read_dir("/dev")
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            devs.sort();
+            println!("devs {}", devs.join(" "));
             // Open fds, minus the one read_dir itself uses.
             let mut fds: Vec<i32> = std::fs::read_dir("/proc/self/fd")
                 .unwrap()
@@ -128,6 +139,66 @@ fn main() {
                 _ => c.subscriber(&arg(2)).map(|_| ()),
             };
             println!("open {} {}: {:?}", arg(1), arg(2), r.map_err(|e| e.kind()));
+            forever();
+        }
+        "serial-echo" => {
+            let mut c = edgeslot_sdk::Client::from_env().unwrap();
+            let mut port = c.serial(&arg(1)).unwrap();
+            println!(
+                "direct open: {:?}",
+                std::fs::File::open(arg(2))
+                    .map(|_| ())
+                    .map_err(|e| e.kind())
+            );
+            use std::io::{Read, Write};
+            let mut line = Vec::new();
+            let mut b = [0u8; 1];
+            while port.read(&mut b).unwrap() == 1 && b[0] != b'\n' {
+                line.push(b[0]);
+            }
+            line.make_ascii_uppercase();
+            line.push(b'\n');
+            port.write_all(&line).unwrap();
+            println!("echoed");
+            forever();
+        }
+        "try-open" => {
+            let mut c = edgeslot_sdk::Client::from_env().unwrap();
+            for p in &args[1..] {
+                let r = std::fs::OpenOptions::new().read(true).write(true).open(p);
+                println!("open {p}: {:?}", r.map(|_| ()).map_err(|e| e.kind()));
+            }
+            println!(
+                "take serial: {:?}",
+                c.serial("/dev/ttyFAKE0").map(|_| ()).map_err(|e| e.kind())
+            );
+            println!("done");
+            forever();
+        }
+        "i2c" => {
+            let mut c = edgeslot_sdk::Client::from_env().unwrap();
+            let mut bus = c.i2c(arg(1).parse().unwrap()).unwrap();
+            let addr: u16 = arg(2).parse().unwrap();
+            bus.write(addr, &[0x10, 0xab]).unwrap();
+            let mut v = [0u8; 1];
+            bus.write_read(addr, &[0x10], &mut v).unwrap();
+            println!("i2c read 0x{:02x}", v[0]);
+            println!(
+                "i2c other: {:?}",
+                bus.write(addr + 1, &[0]).map_err(|e| e.kind())
+            );
+            forever();
+        }
+        "gpio" => {
+            let mut c = edgeslot_sdk::Client::from_env().unwrap();
+            let chip = c.gpio(&arg(1)).unwrap();
+            let (out, inp): (u32, u32) = (arg(2).parse().unwrap(), arg(3).parse().unwrap());
+            chip.set(out, true).unwrap();
+            println!("gpio in={}", chip.get(inp).unwrap());
+            println!(
+                "gpio set undeclared: {:?}",
+                chip.set(99, true).map_err(|e| e.kind())
+            );
             forever();
         }
         other => {

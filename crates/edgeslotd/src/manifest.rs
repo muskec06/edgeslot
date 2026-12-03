@@ -73,6 +73,16 @@ pub struct I2c {
 pub struct Gpio {
     pub chip: String,
     pub lines: Vec<u32>,
+    #[serde(default)]
+    pub direction: Direction,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    #[default]
+    Input,
+    Output,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -516,7 +526,7 @@ cpu_percent = 20
 net = "local"
 serial = [{ path = "/dev/ttyUSB0", baud = 9600 }]
 i2c = [{ bus = 1, addresses = [0x48, 0x49] }]
-gpio = [{ chip = "gpiochip0", lines = [17] }]
+gpio = [{ chip = "gpiochip0", lines = [17], direction = "output" }]
 
 [[publish]]
 topic = "meter/raw"
@@ -541,6 +551,7 @@ record_size = 64
         assert_eq!(m.needs.net, Net::Local);
         assert_eq!(m.needs.i2c[0].addresses, vec![0x48, 0x49]);
         assert_eq!(m.publish[0].record_size, 64);
+        assert_eq!(m.needs.gpio[0].direction, Direction::Output);
         assert!(validate(p(), &m).is_empty());
     }
 

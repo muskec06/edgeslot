@@ -9,10 +9,14 @@
 //! ```
 
 mod client;
+mod devices;
 pub mod map;
 mod ring;
+mod sys;
 
 pub use client::Client;
+pub use devices::{DeviceInfo, Gpio, I2c, Serial};
+pub use edgeslot_proto::msg::{Backend, DeviceKind};
 pub use edgeslot_proto::PROTOCOL_VERSION;
 pub use ring::{Publisher, Subscriber, TopicInfo};
 

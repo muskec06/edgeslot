@@ -20,6 +20,7 @@ use rustix::process::{Pid, WaitOptions};
 
 use crate::bus::Bus;
 use crate::control::{self, Grants};
+use crate::devices::{self, DeviceProvider, KernelDevices};
 use crate::limits::{self, Mode, Prepared};
 use crate::logfile::RotatingLog;
 use crate::manifest::Loaded;
@@ -40,6 +41,31 @@ pub struct Config {
     pub stop_grace: Duration,
     /// Try cgroup v2 before falling back to rlimits.
     pub cgroup: bool,
+    /// Give each plugin a private, nearly empty `/dev` (mount namespace).
+    pub hide_dev: bool,
+    /// User the plugins run as.
+    pub run_as: RunAs,
+}
+
+/// User plugins run as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunAs {
+    /// `nobody` (65534) when the runtime is root, else the runtime's user.
+    Auto,
+    /// The runtime's own user.
+    Same,
+    User {
+        uid: u32,
+        gid: u32,
+    },
+}
+
+/// Sandboxing actually in effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Isolation {
+    pub dev_hidden: bool,
+    /// `Some(uid)` when plugins run as another user.
+    pub uid: Option<u32>,
 }
 
 impl Default for Config {
@@ -53,6 +79,8 @@ impl Default for Config {
             stable_after: Duration::from_secs(10),
             stop_grace: Duration::from_secs(5),
             cgroup: true,
+            hide_dev: true,
+            run_as: RunAs::Auto,
         }
     }
 }
@@ -116,6 +144,8 @@ pub struct Supervisor {
     cfg: Config,
     mode: Mode,
     bus: Arc<Bus>,
+    devices: Arc<dyn DeviceProvider>,
+    isolation: Isolation,
     slots: Vec<Slot>,
 }
 
@@ -123,7 +153,39 @@ impl Supervisor {
     /// Prepares state folders and limits; does not start anything yet.
     /// Returns the supervisor and any warnings (e.g. the limit fallback).
     pub fn new(cfg: Config, plugins: Vec<Loaded>) -> io::Result<(Self, Vec<String>)> {
+        Self::with_devices(cfg, plugins, Arc::new(KernelDevices))
+    }
+
+    /// Like [`new`](Self::new) with a custom device provider (e.g. fakes).
+    pub fn with_devices(
+        cfg: Config,
+        plugins: Vec<Loaded>,
+        devices: Arc<dyn DeviceProvider>,
+    ) -> io::Result<(Self, Vec<String>)> {
+        let (errors, _) = crate::manifest::validate_set(&plugins);
+        if !errors.is_empty() {
+            let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, list.join("; ")));
+        }
         let mut warnings = Vec::new();
+        let isolation = Isolation {
+            dev_hidden: cfg.hide_dev
+                && {
+                    let ok = probe_mount_namespace();
+                    if !ok {
+                        warnings.push(
+                        "cannot create mount namespaces (needs root/CAP_SYS_ADMIN); plugins can see /dev"
+                            .to_string(),
+                    );
+                    }
+                    ok
+                },
+            uid: match cfg.run_as {
+                RunAs::Same => None,
+                RunAs::User { uid, .. } => Some(uid),
+                RunAs::Auto => rustix::process::getuid().is_root().then_some(NOBODY),
+            },
+        };
         // Orphans of plugins are re-parented to us, so we can reap them.
         if let Err(e) = rustix::process::set_child_subreaper(Some(rustix::process::getpid())) {
             warnings.push(format!("cannot become child subreaper: {e}"));
@@ -145,7 +207,16 @@ impl Supervisor {
         let mut slots = Vec::new();
         for loaded in plugins {
             let name = loaded.manifest.name.clone();
-            fs::create_dir_all(cfg.state_dir.join(&name).join("work"))?;
+            let work = cfg.state_dir.join(&name).join("work");
+            fs::create_dir_all(&work)?;
+            if let Some(uid) = isolation.uid {
+                let gid = run_as_gid(cfg.run_as);
+                rustix::fs::chown(
+                    &work,
+                    Some(rustix::process::Uid::from_raw(uid)),
+                    Some(rustix::process::Gid::from_raw(gid)),
+                )?;
+            }
             let prepared = limits::prepare(&mode, &name, &loaded.manifest.limits)
                 .map_err(|e| io::Error::other(format!("{name}: limits: {e}")))?;
             slots.push(Slot {
@@ -167,6 +238,8 @@ impl Supervisor {
                 cfg,
                 mode,
                 bus,
+                devices,
+                isolation,
                 slots,
             },
             warnings,
@@ -175,6 +248,10 @@ impl Supervisor {
 
     pub fn limit_mode(&self) -> &Mode {
         &self.mode
+    }
+
+    pub fn isolation(&self) -> Isolation {
+        self.isolation
     }
 
     /// Starts every plugin.
@@ -191,7 +268,13 @@ impl Supervisor {
 
     fn spawn(&mut self, i: usize) {
         let slot = &mut self.slots[i];
-        match spawn_plugin(&self.cfg, slot, &self.bus) {
+        let env = SpawnEnv {
+            cfg: &self.cfg,
+            bus: &self.bus,
+            devices: self.devices.as_ref(),
+            isolation: self.isolation,
+        };
+        match spawn_plugin(&env, slot) {
             Ok(pid) => {
                 slot.pid = Some(pid);
                 slot.started = Instant::now();
@@ -360,8 +443,27 @@ fn reap_group_blocking(pgid: Pid) -> bool {
 
 const PLUGIN_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 
-fn spawn_plugin(cfg: &Config, slot: &Slot, bus: &Arc<Bus>) -> io::Result<Pid> {
+const NOBODY: u32 = 65534;
+
+fn run_as_gid(r: RunAs) -> u32 {
+    match r {
+        RunAs::User { gid, .. } => gid,
+        _ => NOBODY,
+    }
+}
+
+struct SpawnEnv<'a> {
+    cfg: &'a Config,
+    bus: &'a Arc<Bus>,
+    devices: &'a dyn DeviceProvider,
+    isolation: Isolation,
+}
+
+fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
+    let (cfg, bus) = (env.cfg, env.bus);
     let m = &slot.loaded.manifest;
+    // Devices first: if one is missing the plugin does not start.
+    let opened = devices::open_all(env.devices, &m.needs)?;
     let dir = cfg.state_dir.join(&m.name);
     let work = dir.join("work");
     let log = RotatingLog::open(&dir.join("plugin.log"), cfg.log_max_bytes)?;
@@ -389,6 +491,8 @@ fn spawn_plugin(cfg: &Config, slot: &Slot, bus: &Arc<Bus>) -> io::Result<Pid> {
         cgroup_procs: slot.prepared.cgroup_procs.clone(),
         data_limit: slot.prepared.data_limit,
         control: plugin_end,
+        hide_dev: env.isolation.dev_hidden,
+        ids: env.isolation.uid.map(|uid| (uid, run_as_gid(cfg.run_as))),
     };
     child_setup.install(&mut cmd);
     let child = cmd.spawn()?;
@@ -404,7 +508,7 @@ fn spawn_plugin(cfg: &Config, slot: &Slot, bus: &Arc<Bus>) -> io::Result<Pid> {
         .stack_size(64 * 1024)
         .spawn(move || {
             let name = grants.name.clone();
-            if let Err(e) = control::serve(rt_end, grants, bus) {
+            if let Err(e) = control::serve(rt_end, grants, bus, opened) {
                 eprintln!("edgeslotd: {name}: control channel: {e}");
             }
         })?;
@@ -422,6 +526,9 @@ struct ChildSetup {
     data_limit: Option<u64>,
     /// Plugin end of the control socket, kept open across exec.
     control: std::os::fd::OwnedFd,
+    hide_dev: bool,
+    /// (uid, gid) to switch to.
+    ids: Option<(u32, u32)>,
 }
 
 impl ChildSetup {
@@ -429,8 +536,10 @@ impl ChildSetup {
     fn install(self, cmd: &mut Command) {
         // SAFETY: the closure runs between fork and exec, where only
         // async-signal-safe operations are allowed. It performs raw syscalls
-        // only (setsid, prctl, getppid, fcntl, open, write, close, setrlimit) on data
-        // prepared before the fork; it does not allocate or take locks.
+        // only (setsid, unshare, mount, open_tree, move_mount, mkdir, symlink,
+        // prctl, getppid, fcntl, open, write, close, setrlimit, set*id) on
+        // data prepared before the fork (C string literals, integers); it
+        // does not allocate or take locks.
         unsafe {
             cmd.pre_exec(move || self.run());
         }
@@ -439,12 +548,6 @@ impl ChildSetup {
     fn run(&self) -> io::Result<()> {
         use rustix::process::{Resource, Rlimit};
         rustix::process::setsid()?;
-        rustix::process::set_parent_process_death_signal(Some(Signal::KILL))?;
-        // The runtime may have died before PDEATHSIG was armed.
-        if rustix::process::getppid() != Some(self.parent) {
-            return Err(io::Error::other("runtime exited"));
-        }
-        rustix::io::fcntl_setfd(&self.control, rustix::io::FdFlags::empty())?;
         if let Some(procs) = &self.cgroup_procs {
             let fd = rustix::fs::open(
                 procs.as_c_str(),
@@ -462,6 +565,112 @@ impl ChildSetup {
                 },
             )?;
         }
+        if self.hide_dev {
+            private_dev()?;
+        }
+        rustix::io::fcntl_setfd(&self.control, rustix::io::FdFlags::empty())?;
+        if let Some((uid, gid)) = self.ids {
+            // In the forked child there is a single thread, so the
+            // thread-level calls change the whole process.
+            rustix::thread::set_thread_groups(&[])?;
+            rustix::thread::set_thread_gid(rustix::process::Gid::from_raw(gid))?;
+            rustix::thread::set_thread_uid(rustix::process::Uid::from_raw(uid))?;
+        }
+        // After the uid change: changing credentials clears PDEATHSIG.
+        rustix::process::set_parent_process_death_signal(Some(Signal::KILL))?;
+        // The runtime may have died before PDEATHSIG was armed.
+        if rustix::process::getppid() != Some(self.parent) {
+            return Err(io::Error::other("runtime exited"));
+        }
         Ok(())
     }
+}
+
+/// Device nodes every program may expect; everything else in /dev is gone.
+const KEEP_DEV: [&std::ffi::CStr; 5] = [
+    c"/dev/null",
+    c"/dev/zero",
+    c"/dev/full",
+    c"/dev/random",
+    c"/dev/urandom",
+];
+
+/// Runs in the forked child: new mount namespace with a tmpfs over /dev
+/// holding only [`KEEP_DEV`], /dev/shm and the /dev/fd links.
+#[allow(unsafe_code)]
+fn private_dev() -> io::Result<()> {
+    use rustix::fs::{Mode, OFlags, CWD};
+    use rustix::mount::*;
+    // SAFETY: the child is single-threaded, so unsharing the mount namespace
+    // cannot surprise another thread.
+    unsafe { rustix::thread::unshare_unsafe(rustix::thread::UnshareFlags::NEWNS)? };
+    mount_change(
+        c"/",
+        MountPropagationFlags::REC | MountPropagationFlags::PRIVATE,
+    )?;
+    let mut keep: [Option<std::os::fd::OwnedFd>; 5] = [None, None, None, None, None];
+    for (slot, path) in keep.iter_mut().zip(KEEP_DEV) {
+        *slot = open_tree(
+            CWD,
+            path,
+            OpenTreeFlags::OPEN_TREE_CLONE | OpenTreeFlags::OPEN_TREE_CLOEXEC,
+        )
+        .ok();
+    }
+    mount(
+        c"tmpfs",
+        c"/dev",
+        c"tmpfs",
+        MountFlags::NOSUID | MountFlags::NOEXEC,
+        c"mode=755,size=64k",
+    )?;
+    for (tree, path) in keep.iter().zip(KEEP_DEV) {
+        if let Some(tree) = tree {
+            drop(rustix::fs::open(
+                path,
+                OFlags::CREATE | OFlags::WRONLY | OFlags::CLOEXEC,
+                Mode::from_raw_mode(0o666),
+            )?);
+            move_mount(
+                tree,
+                c"",
+                CWD,
+                path,
+                MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH,
+            )?;
+        }
+    }
+    rustix::fs::mkdir(c"/dev/shm", Mode::from_raw_mode(0o1777))?;
+    mount(
+        c"tmpfs",
+        c"/dev/shm",
+        c"tmpfs",
+        MountFlags::NOSUID | MountFlags::NODEV,
+        c"mode=1777,size=16m",
+    )?;
+    for (target, link) in [
+        (c"/proc/self/fd", c"/dev/fd"),
+        (c"/proc/self/fd/0", c"/dev/stdin"),
+        (c"/proc/self/fd/1", c"/dev/stdout"),
+        (c"/proc/self/fd/2", c"/dev/stderr"),
+    ] {
+        rustix::fs::symlink(target, link)?;
+    }
+    Ok(())
+}
+
+/// Can this process give children a private /dev? Forks a child that tries
+/// and reports back without exec'ing anything.
+#[allow(unsafe_code)]
+fn probe_mount_namespace() -> bool {
+    const SUPPORTED: i32 = 125; // ECANCELED: "worked, stop before exec"
+    let mut cmd = Command::new("/");
+    // SAFETY: same constraints as `ChildSetup::install`; only raw syscalls.
+    unsafe {
+        cmd.pre_exec(|| {
+            private_dev()?;
+            Err(io::Error::from_raw_os_error(SUPPORTED))
+        });
+    }
+    matches!(cmd.spawn(), Err(e) if e.raw_os_error() == Some(SUPPORTED))
 }

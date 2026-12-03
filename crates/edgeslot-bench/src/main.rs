@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use edgeslot_sdk::Client;
 use edgeslotd::manifest::{self, Loaded};
-use edgeslotd::supervisor::{Config, Supervisor};
+use edgeslotd::supervisor::{Config, RunAs, Supervisor};
 
 const RECORD: usize = 1024;
 const TOPIC: &str = "bench";
@@ -158,6 +158,7 @@ fn run_pair(root: &Path, mode: &str, n: u64, interval_us: u64) -> String {
     let cfg = Config {
         state_dir: dir.join("state"),
         cgroup: false,
+        run_as: RunAs::Same,
         stop_grace: Duration::from_millis(200),
         ..Config::default()
     };

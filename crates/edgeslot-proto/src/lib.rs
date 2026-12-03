@@ -5,12 +5,13 @@
 //!   plugin's `SOCK_SEQPACKET` control socket.
 //! - [`layout`]: byte layout of the shared-memory topic rings.
 
+pub mod fake;
 pub mod layout;
 pub mod msg;
 pub mod wire;
 
 /// Protocol version spoken over the plugin control socket.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Environment variable holding the control socket's fd number.
 pub const CONTROL_FD_ENV: &str = "EDGESLOT_CONTROL_FD";

@@ -2,6 +2,7 @@
 
 pub mod bus;
 pub mod control;
+pub mod devices;
 pub mod limits;
 pub mod logfile;
 pub mod manifest;

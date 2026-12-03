@@ -12,6 +12,24 @@ pub enum Kind {
     Subscribe,
 }
 
+/// Kind of device handed to a plugin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceKind {
+    Serial,
+    I2c,
+    Gpio,
+}
+
+/// How the device fd must be driven.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backend {
+    /// The real kernel interface (tty, i2c-dev, gpio-cdev line request).
+    Kernel,
+    /// The runtime's in-memory test double, spoken over a seqpacket socket
+    /// (see [`crate::fake`]). Serial fakes are ptys and use `Kernel`.
+    Fake,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
     BadMessage,
@@ -52,10 +70,21 @@ pub enum Msg {
     Hello {
         version: u32,
     },
-    /// Runtime → plugin, answer to `Hello`.
+    /// Runtime → plugin, answer to `Hello`; `devices` [`Msg::Device`]
+    /// messages follow.
     Welcome {
         version: u32,
         name: String,
+        devices: u16,
+    },
+    /// Runtime → plugin, carries one fd: an opened device from the manifest.
+    /// `name` is the serial path, `i2c-<bus>` or the gpio chip; `items` are
+    /// the I2C addresses or GPIO line offsets (in order).
+    Device {
+        kind: DeviceKind,
+        backend: Backend,
+        name: String,
+        items: Vec<u32>,
     },
     /// Plugin → runtime: open a topic for publishing or subscribing.
     Open {
@@ -93,6 +122,7 @@ const T_WELCOME: u8 = 2;
 const T_OPEN: u8 = 3;
 const T_GRANTED: u8 = 4;
 const T_ERROR: u8 = 5;
+const T_DEVICE: u8 = 6;
 
 struct Enc(Vec<u8>);
 
@@ -113,6 +143,13 @@ impl Enc {
         let b = &s.as_bytes()[..s.len().min(u16::MAX as usize)];
         self.u16(b.len() as u16);
         self.0.extend_from_slice(b);
+    }
+    fn u32s(&mut self, v: &[u32]) {
+        let n = v.len().min(u16::MAX as usize);
+        self.u16(n as u16);
+        for x in &v[..n] {
+            self.u32(*x);
+        }
     }
     fn kind(&mut self, k: Kind) {
         self.u8(match k {
@@ -149,6 +186,10 @@ impl<'a> Dec<'a> {
         let n = self.u16()? as usize;
         String::from_utf8(self.take(n)?.to_vec()).map_err(|_| DecodeError("invalid UTF-8"))
     }
+    fn u32s(&mut self) -> Result<Vec<u32>, DecodeError> {
+        let n = self.u16()? as usize;
+        (0..n).map(|_| self.u32()).collect()
+    }
     fn kind(&mut self) -> Result<Kind, DecodeError> {
         match self.u8()? {
             0 => Ok(Kind::Publish),
@@ -167,10 +208,34 @@ impl Msg {
                 e.u8(T_HELLO);
                 e.u32(*version);
             }
-            Msg::Welcome { version, name } => {
+            Msg::Welcome {
+                version,
+                name,
+                devices,
+            } => {
                 e.u8(T_WELCOME);
                 e.u32(*version);
                 e.str(name);
+                e.u16(*devices);
+            }
+            Msg::Device {
+                kind,
+                backend,
+                name,
+                items,
+            } => {
+                e.u8(T_DEVICE);
+                e.u8(match kind {
+                    DeviceKind::Serial => 0,
+                    DeviceKind::I2c => 1,
+                    DeviceKind::Gpio => 2,
+                });
+                e.u8(match backend {
+                    Backend::Kernel => 0,
+                    Backend::Fake => 1,
+                });
+                e.str(name);
+                e.u32s(items);
             }
             Msg::Open { kind, topic } => {
                 e.u8(T_OPEN);
@@ -216,6 +281,22 @@ impl Msg {
             T_WELCOME => Msg::Welcome {
                 version: d.u32()?,
                 name: d.str()?,
+                devices: d.u16()?,
+            },
+            T_DEVICE => Msg::Device {
+                kind: match d.u8()? {
+                    0 => DeviceKind::Serial,
+                    1 => DeviceKind::I2c,
+                    2 => DeviceKind::Gpio,
+                    _ => return Err(DecodeError("unknown device kind")),
+                },
+                backend: match d.u8()? {
+                    0 => Backend::Kernel,
+                    1 => Backend::Fake,
+                    _ => return Err(DecodeError("unknown backend")),
+                },
+                name: d.str()?,
+                items: d.u32s()?,
             },
             T_OPEN => Msg::Open {
                 kind: d.kind()?,
@@ -252,6 +333,13 @@ mod tests {
             Msg::Welcome {
                 version: 1,
                 name: "meter".into(),
+                devices: 2,
+            },
+            Msg::Device {
+                kind: DeviceKind::Gpio,
+                backend: Backend::Fake,
+                name: "gpiochip0".into(),
+                items: vec![17, 27],
             },
             Msg::Open {
                 kind: Kind::Subscribe,
