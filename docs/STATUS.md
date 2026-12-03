@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-1/06c-kisitli-kaynak
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-1/06d-dayaniklilik
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-03-faz-1-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86)
 
@@ -33,7 +33,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [05-c-ve-python-sdk](steps/faz-1/05-c-ve-python-sdk.md) | tamam | 8ba947b |
 | [06-docker-karsilastirma](steps/faz-1/06-docker-karsilastirma.md) | ertelendi (x86 tamam, kart yok) | 0106bff |
 | [06b-cok-mimari-ve-vm](steps/faz-1/06b-cok-mimari-ve-vm.md) | tamam | d86fc14 |
-| [06c-kisitli-kaynak](steps/faz-1/06c-kisitli-kaynak.md) | bekliyor | |
+| [06c-kisitli-kaynak](steps/faz-1/06c-kisitli-kaynak.md) | tamam | 89d6042 |
 | [06d-dayaniklilik](steps/faz-1/06d-dayaniklilik.md) | bekliyor | |
 | [07-faz1-kapisi](steps/faz-1/07-faz1-kapisi.md) | bekliyor | |
 
@@ -46,14 +46,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-1/05-c-ve-python-sdk — tamam (8ba947b)
-- Ne var: sdk/c/edgeslot.h (`es_init`, `es_publish/subscribe`, `es_send/recv`, `es_device_fd`, `es_connect`), sdk/python/edgeslot.py (`Client`, `Topic.send/recv`), examples/c/counter.c, examples/python/counter.py, docs/PROTOCOL.md (64 satır); tests/sdks.rs
-- Sonraki adımın kullanacağı: C eklentisi `cc -I sdk/c`; Python dosyaları eklenti klasöründe olmalı (Landlock)
-- Çalıştır: `cargo test -p edgeslotd --test sdks` (cc/python3 yoksa SKIP)
-- Ölçüm: 1500 kayıt @2 kHz, üç yönde boşluk 0, kayıp 0 (x86)
-- Karar: D-042, D-043
-- Açık/sorun: Python bekleyen sayacı atomik değil (en çok 50 ms gecikme); C SDK armv7'de derlenmedi (kartta/çapraz C derleyicisi yok)
 
 ### faz-1/06-docker-karsilastirma — yarım (0106bff)
 - Ne var: crates/edgeslot-bench/src/bin/chain-stage.rs (src/filter/sink; veri yolu ya da Unix soketi), scripts/docker_compare.py, board_run.sh `docker-karsilastirma`, README tablosu
@@ -69,3 +61,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: qemu-system VM (kart değil), 5.10 çekirdek: tüm testler yeşil; daemon RSS armv7 732/892 KB, aarch64 808/972 KB (1/10 eklenti); Landlock yok, seccomp/ns/cgroup v2 var. Kart: ölçülmedi
 - Karar: D-045, D-046, D-047
 - Açık/sorun: VM'de loopback init'te açılmalı (yapıldı); i686 çalışma zamanı x86_64 eklentileri artık çalıştırıyor
+
+### faz-1/06c-kisitli-kaynak — tamam (89d6042)
+- Ne var: supervisor.rs (`PLUGIN_OOM_SCORE_ADJ`, `protect_from_oom_killer`), tests/supervisor.rs `system_oom_kills_plugin_not_runtime` (yalnız `EDGESLOT_OOM_TEST`), vm_run.sh (busybox'lı küçük kök, xz)
+- Sonraki adımın kullanacağı: `Supervisor::status()` (restarts, last_exit); VM'de tek komut `bash scripts/vm_run.sh armv7 --mem 128`
+- Çalıştır: `bash scripts/vm_run.sh armv7 --mem 128 --out <json>`
+- Ölçüm: qemu-system VM (kart değil), 1 CPU: armv7 512 MB ve 128 MB, aarch64 512 MB — tüm testler yeşil; sistem OOM'da çekirdek yalnız hog eklentisini öldürdü; daemon RSS 732 KB (armv7). Kart: ölçülmedi
+- Karar: D-048
+- Açık/sorun: köprünün broker kopukluğu/disk kuyruğu testi VM'de de geçti; ayrı bir uzun kopukluk koşusu 06d'de
