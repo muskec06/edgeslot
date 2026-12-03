@@ -32,4 +32,18 @@
 - Karar: D-017…D-020 (futex, salt-okunur halka, SEQPACKET + fd env, kopya modeli).
 - Açık/sorun: Rapor: docs/reports/2026-12-03-faz-0-ara.md.
 
+## Faz 0
 
+**Faz 0 tümüyle x86 Linux'ta ve sahte aygıtlarla yürür; gerçek kart Faz 1'de gerekir (CLAUDE.md "Donanım kuralı").**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-iskelet](steps/faz-0/01-iskelet.md) | tamam | 9018444 |
+| [02-manifest](steps/faz-0/02-manifest.md) | tamam | 5155c5c |
+| [03-surec-yoneticisi](steps/faz-0/03-surec-yoneticisi.md) | tamam | 04e7971 |
+| [04-veri-yolu](steps/faz-0/04-veri-yolu.md) | tamam | 734ac14 |
+| [05-yetki-fd](steps/faz-0/05-yetki-fd.md) | tamam | df4c239 |
+| [06-ayak-izi](steps/faz-0/06-ayak-izi.md) | tamam | d3c4393 |
+| [07-faz0-kapisi](steps/faz-0/07-faz0-kapisi.md) | tamam | a87c120 |
+
+Kapı: geçti (D-028). Faz raporu: docs/reports/2026-12-03-faz-0-faz-sonu.md

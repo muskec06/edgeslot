@@ -4,39 +4,39 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-0/07-faz0-kapisi
+**Sıradaki adım:** faz-1/01-kart-kurulumu
 **Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-03-faz-0-faz-sonu.md
-**Tamamlanan fazlar:** yok
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86)
 
 ## Fazlar
 
 | Faz | Ad | Adım | Durum |
 | --- | --- | --- | --- |
-| 0 | Çekirdek kanıtı | 7 | aktif |
-| 1 | Gerçek kart, gerçek protokol | 7 | bekliyor |
+| 0 | Çekirdek kanıtı | 7 | tamam |
+| 1 | Gerçek kart, gerçek protokol | 7 | aktif |
 | 2 | Paket ve güncelleme | — | adımlar Faz 1 kapısında yazılır |
 | 3 | Yayın | — | bekliyor |
 | 4 | Filo yönetimi | — | bekliyor |
 
-## Faz 0
+## Faz 1
 
-**Faz 0 tümüyle x86 Linux'ta ve sahte aygıtlarla yürür; gerçek kart Faz 1'de gerekir (CLAUDE.md "Donanım kuralı").**
+**Kart: BeagleBone (armv7, D-029). [KART] adımlarında oturum kurulumu hazırlar, push eder ve durur; koşuyu kullanıcı yapar.**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-iskelet](steps/faz-0/01-iskelet.md) | tamam | 9018444 |
-| [02-manifest](steps/faz-0/02-manifest.md) | tamam | 5155c5c |
-| [03-surec-yoneticisi](steps/faz-0/03-surec-yoneticisi.md) | tamam | 04e7971 |
-| [04-veri-yolu](steps/faz-0/04-veri-yolu.md) | tamam | 734ac14 |
-| [05-yetki-fd](steps/faz-0/05-yetki-fd.md) | tamam | df4c239 |
-| [06-ayak-izi](steps/faz-0/06-ayak-izi.md) | tamam | d3c4393 |
-| [07-faz0-kapisi](steps/faz-0/07-faz0-kapisi.md) | yarım (kullanıcı kararı) | a87c120 |
+| [01-kart-kurulumu](steps/faz-1/01-kart-kurulumu.md) | bekliyor | |
+| [02-modbus-eklentisi](steps/faz-1/02-modbus-eklentisi.md) | bekliyor | |
+| [03-mqtt-koprusu](steps/faz-1/03-mqtt-koprusu.md) | bekliyor | |
+| [04-kisit-katmani](steps/faz-1/04-kisit-katmani.md) | bekliyor | |
+| [05-c-ve-python-sdk](steps/faz-1/05-c-ve-python-sdk.md) | bekliyor | |
+| [06-docker-karsilastirma](steps/faz-1/06-docker-karsilastirma.md) | bekliyor | |
+| [07-faz1-kapisi](steps/faz-1/07-faz1-kapisi.md) | bekliyor | |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Kullanıcıdan beklenen
-- Faz 1 başlamadan: hangi kart(lar) elde var (Raspberry Pi modeli / BeagleBone)?
+- faz-1/01: BeagleBone'da tek komutluk koşu (oturum komutu hazırlayınca). Kart modeli (Black/Green/AI…) ve işletim sistemi sürümü bilinirse STATUS'a yazılsın.
 
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
@@ -59,10 +59,9 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-026, D-027.
 - Açık/sorun: CI'da iki gerçek hata yakalandı ve düzeltildi: miras CLOEXEC'siz fd'lerin eklentiye sızması; nobody'nin ikiliye erişememesi (yol izinleri — kurulumda dikkat). Kartta ölçüm Faz 1.
 
-### faz-0/07-faz0-kapisi — yarım (a87c120)
+### faz-0/07-faz0-kapisi — tamam (a87c120)
 - Ne var: examples/chain/{sensor,filter,logger} + slots/; scripts/gate_faz0.py (6 denetim, root gerekir); scripts/board_run.sh (`faz0`); faz raporu docs/reports/2026-12-03-faz-0-faz-sonu.md; results/2026-12-03-x86-gate-faz0.json.
 - Sonraki adımın kullanacağı: `bash scripts/board_run.sh faz0` (kartta bench + kapı).
 - Çalıştır: `sudo python3 scripts/gate_faz0.py`
 - Ölçüm: kapı x86 bulutta 5/5 koşu yeşil; zincirle boşta daemon RSS 2 960 KB (x86, kart değil).
-- Açık/sorun: Kullanıcı kararı bekleniyor (devam/yön/dur, kart, ilk protokol).
-- Kalan: kararı DECISIONS'a yaz; Faz 1 adım dosyalarını yanıta göre güncelle; Faz 1 tablosunu STATUS'a kur; Faz 0 tablosunu docs/history/faz-0.md'ye taşı.
+- Karar: D-028 devam, D-029 BeagleBone (armv7), D-030 Modbus; Faz 1 adım dosyaları BeagleBone'a göre güncellendi (kartta derleme yok, Landlock eksik olabilir, Docker bellek baskısı).

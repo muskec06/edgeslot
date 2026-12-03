@@ -32,3 +32,6 @@ Değişen karar silinmez, sonuna "→ D-MMM ile değişti" eklenir.
 | D-025 | 2026-12-03 | faz-0/05 | GPIO: gpio-cdev v2 satır isteği fd'si (yalnız bildirilen hatlar); manifestte `direction = input|output`; sahte arka uç I2C/GPIO için SEQPACKET bellek içi | Satır fd'si çekirdek düzeyinde dar yetki; gerçek GPIO/I2C kartta (Faz 1) doğrulanacak |
 | D-026 | 2026-12-03 | faz-0/06 | check.sh `edgeslot-bench --quick` eşikleri: boşta daemon RSS ≤5 MB, p99 ≤20 ms, 10 eklentiyle açılış ≤2 sn (x86) | Regresyonu yakalamak; bulut gürültüsüne karşı geniş |
 | D-027 | 2026-12-03 | faz-0/06 | Sürüm profili: opt-level=s, LTO, codegen-units=1, panic=abort, strip (aarch64 700 KB; cargo varsayılanı 5.7 MB) | Ölçüldü (README tablosu); strip ve LTO en büyük etki |
+| D-028 | 2026-12-03 | faz-0/07 | Faz 0 kapısı geçti (x86); kullanıcı kararı: devam, Faz 1 başlar | gate_faz0 6/6; rapor 2026-12-03-faz-0-faz-sonu |
+| D-029 | 2026-12-03 | faz-0/07 | Faz 1 hedef kartı: BeagleBone (armv7, kullanıcıda olan tek kart); armv7 musl birincil ARM hedefi | Kullanıcı kararı; Pi ölçümü yok |
+| D-030 | 2026-12-03 | faz-0/07 | İlk gerçek protokol: Modbus RTU/TCP (yalnız okuma) | Kullanıcı kararı; kendi saha toplayıcımız ilk kullanıcı |

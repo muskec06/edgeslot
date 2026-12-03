@@ -123,5 +123,5 @@ Bağlam dolmak üzereyse veya çözülemeyen bir sorun varsa durmadan önce:
   adım dosyaları ve raporlar Türkçe.
 
 ## Mevcut faz
-Faz 0 — Çekirdek kanıtı. Amaç: süreç yöneticisi + paylaşımlı bellek veri yolu +
-dosya tanımlayıcısıyla yetki modelini x86 Linux'ta çalıştırmak ve ayak izini ölçmek.
+Faz 1 — Gerçek kart, gerçek protokol. Kart: BeagleBone (armv7). Amaç: Faz 0 zincirini kartta
+koşturmak, Modbus okuyucu + MQTT köprüsü, kısıt katmanı, C/Python SDK, Docker karşılaştırması.
