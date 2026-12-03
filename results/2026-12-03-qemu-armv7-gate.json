@@ -1,0 +1,37 @@
+{
+ "gate": "faz0",
+ "machine": "qemu-user armv7 on x86_64 6.18.44-fc-v1157 (emulator, not a board)",
+ "date": "2026-12-03",
+ "results": [
+  {
+   "check": "data through chain",
+   "ok": true,
+   "detail": "90 readings, 10 outliers dropped"
+  },
+  {
+   "check": "killed plugin restarts alone",
+   "ok": true,
+   "detail": "filter pid 3420 -> 3440"
+  },
+  {
+   "check": "data flows after restart",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "undeclared device refused",
+   "ok": true,
+   "detail": "pty slave invisible, /dev/null available"
+  },
+  {
+   "check": "idle daemon RSS <= 5 MB",
+   "ok": null,
+   "detail": "not measured (emulator)"
+  },
+  {
+   "check": "no processes after shutdown",
+   "ok": true,
+   "detail": "exit 0"
+  }
+ ]
+}

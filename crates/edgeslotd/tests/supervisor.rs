@@ -101,6 +101,16 @@ fn wait_dead(pid: u32) {
     }
 }
 
+/// Set by check.sh when the armv7 tests run under qemu-user, which ignores
+/// RLIMIT_DATA/AS and hides its own fds from /proc/self/fd.
+fn under_qemu(test: &str) -> bool {
+    let q = std::env::var_os("EDGESLOT_UNDER_QEMU").is_some();
+    if q {
+        eprintln!("SKIP {test}: not meaningful under qemu-user");
+    }
+    q
+}
+
 #[test]
 fn crash_restarts_only_that_plugin() {
     let d = tmp("crash");
@@ -148,6 +158,9 @@ fn clean_exit_is_not_restarted() {
 
 #[test]
 fn memory_limit_stops_plugin_and_spares_others() {
+    if under_qemu("memory_limit_stops_plugin_and_spares_others") {
+        return;
+    }
     let d = tmp("mem");
     let hog = plugin(&d, "hog", &["alloc", "64"], "[limits]\nmemory_mb = 16\n");
     let small = plugin(&d, "small", &["alloc", "4"], "[limits]\nmemory_mb = 16\n");
@@ -177,6 +190,9 @@ fn memory_limit_stops_plugin_and_spares_others() {
 
 #[test]
 fn clean_environment_own_workdir_and_log() {
+    if under_qemu("clean_environment_own_workdir_and_log") {
+        return;
+    }
     let d = tmp("env");
     // An fd the runtime inherited without close-on-exec must not reach plugins.
     let (leak_r, _leak_w) = rustix::pipe::pipe().unwrap();

@@ -4,7 +4,7 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-1/01-kart-kurulumu
+**Sıradaki adım:** faz-1/01a-emulator-kosusu
 **Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-03-faz-0-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86)
@@ -25,7 +25,8 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kart-kurulumu](steps/faz-1/01-kart-kurulumu.md) | bekliyor | |
+| [01a-emulator-kosusu](steps/faz-1/01a-emulator-kosusu.md) | bekliyor | |
+| [01b-kart-kurulumu](steps/faz-1/01b-kart-kurulumu.md) | ertelendi (kart yok) | |
 | [02-modbus-eklentisi](steps/faz-1/02-modbus-eklentisi.md) | bekliyor | |
 | [03-mqtt-koprusu](steps/faz-1/03-mqtt-koprusu.md) | bekliyor | |
 | [04-kisit-katmani](steps/faz-1/04-kisit-katmani.md) | bekliyor | |
@@ -36,7 +37,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Kullanıcıdan beklenen
-- faz-1/01: BeagleBone'da tek komutluk koşu (oturum komutu hazırlayınca). Kart modeli (Black/Green/AI…) ve işletim sistemi sürümü bilinirse STATUS'a yazılsın.
+- faz-1/01b: BeagleBone elde olunca tek komutluk koşu (D-031: şimdilik ertelendi). Kart modeli (Black/Green/AI…) ve işletim sistemi sürümü bilinirse STATUS'a yazılsın.
 
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 

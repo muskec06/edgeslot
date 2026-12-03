@@ -35,3 +35,4 @@ Değişen karar silinmez, sonuna "→ D-MMM ile değişti" eklenir.
 | D-028 | 2026-12-03 | faz-0/07 | Faz 0 kapısı geçti (x86); kullanıcı kararı: devam, Faz 1 başlar | gate_faz0 6/6; rapor 2026-12-03-faz-0-faz-sonu |
 | D-029 | 2026-12-03 | faz-0/07 | Faz 1 hedef kartı: BeagleBone (armv7, kullanıcıda olan tek kart); armv7 musl birincil ARM hedefi | Kullanıcı kararı; Pi ölçümü yok |
 | D-030 | 2026-12-03 | faz-0/07 | İlk gerçek protokol: Modbus RTU/TCP (yalnız okuma) | Kullanıcı kararı; kendi saha toplayıcımız ilk kullanıcı |
+| D-031 | 2026-12-03 | faz-1/01 | Faz 1/01 bölündü: 01a armv7 qemu-user emülatör koşusu (şimdi), 01b [KART] BeagleBone (kart gelene dek ertelendi); 02–05 kartsız ilerler | Kullanıcıda kart şu an yok; emülatör işlev doğrular, ölçüm vermez |

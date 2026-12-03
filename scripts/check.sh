@@ -48,6 +48,15 @@ for pair in aarch64-unknown-linux-musl:qemu-aarch64 armv7-unknown-linux-musleabi
     fi
 done
 
+# Whole test suite as armv7 binaries under qemu-user (catches 32-bit/ARM
+# bugs; timings and limits are not meaningful there).
+if [ -e /proc/sys/fs/binfmt_misc/qemu-arm ]; then
+    stage test-armv7-qemu env EDGESLOT_UNDER_QEMU=1 \
+        cargo test -q --workspace --target armv7-unknown-linux-musleabihf
+else
+    echo "  skip  test-armv7-qemu (no qemu-arm binfmt; sudo bash scripts/emu_gate.sh registers it)"
+fi
+
 # Footprint/latency regression thresholds (x86; see edgeslot-bench).
 stage bench-build cargo build -q --release -p edgeslotd -p hello-plugin -p edgeslot-bench
 if [ "$FAILED" = 0 ]; then

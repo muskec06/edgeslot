@@ -1,4 +1,4 @@
-# 01 — Kart kurulumu ve ilk koşu [KART]
+# 01b — Kart kurulumu ve ilk koşu [KART]
 
 **Amaç:** Aynı zinciri gerçek kartta çalıştırmak.
 

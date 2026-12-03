@@ -10,6 +10,10 @@ real edgeslotd daemon on x86 and checks the phase goal end to end:
 
 Needs root (private /dev per plugin, plugins run as nobody).
 Usage: python3 scripts/gate_faz0.py [--out results/<date>-<name>.json]
+         [--prebuilt <dir>] [--machine <label>] [--no-memory]
+--prebuilt uses binaries from <dir> instead of building (e.g. armv7 binaries
+run through qemu-user binfmt); --no-memory records the memory check as not
+measured (under emulation RSS is qemu's own).
 """
 import json
 import os
@@ -22,6 +26,10 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REL = os.path.join(ROOT, "target", "release")
+
+
+def opt(name):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
 MAX_IDLE_RSS_KB = 5 * 1024
 results = []
 
@@ -59,7 +67,11 @@ def children(pid):
             continue
         ppid = int(stat.rsplit(")", 1)[1].split()[1])
         if ppid == pid:
-            out[int(d)] = os.path.basename(read(f"/proc/{d}/cmdline").split("\0")[0])
+            # Under qemu binfmt argv starts with the interpreter: take the
+            # first element that names one of our binaries.
+            names = [os.path.basename(a) for a in read(f"/proc/{d}/cmdline").split("\0") if a]
+            ours = [n for n in names if n.startswith(("chain-", "edgeslot"))]
+            out[int(d)] = (ours or names or ["?"])[0]
     return out
 
 
@@ -71,6 +83,8 @@ def rss_kb(pid):
 
 
 def machine():
+    if opt("--machine"):
+        return opt("--machine")
     model = read("/proc/device-tree/model").strip("\0").strip()
     return f"board: {model}" if model else f"{os.uname().machine} development machine, not a board"
 
@@ -93,15 +107,19 @@ def manifest(src, dst, exec_path, serial=None, args=None):
 
 
 def main():
-    out = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else None
+    global REL
+    out = opt("--out")
+    if opt("--prebuilt"):
+        REL = os.path.abspath(opt("--prebuilt"))
     if os.geteuid() != 0:
         print("gate_faz0: needs root (private /dev and run-as-nobody are part of the gate)")
         return 2
-    print("gate_faz0: building release binaries")
-    subprocess.run(
+    if not opt("--prebuilt"):
+        print("gate_faz0: building release binaries")
+        subprocess.run(
         ["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "chain-sensor",
          "-p", "chain-filter", "-p", "chain-logger"],
-        cwd=ROOT, check=True)
+            cwd=ROOT, check=True)
 
     work = tempfile.mkdtemp(prefix="edgeslot-gate-")
     os.chmod(work, 0o755)
@@ -172,7 +190,13 @@ def main():
         # 4. Idle memory.
         time.sleep(1)
         rss = rss_kb(daemon.pid)
-        check("idle daemon RSS <= 5 MB", 0 < rss <= MAX_IDLE_RSS_KB, f"{rss} KB, 4 plugins, {os.uname().machine}")
+        if "--no-memory" in sys.argv:
+            results.append({"check": "idle daemon RSS <= 5 MB", "ok": None,
+                            "detail": "not measured (emulator)"})
+            print("  SKIP  idle daemon RSS: not measured (emulator)")
+        else:
+            check("idle daemon RSS <= 5 MB", 0 < rss <= MAX_IDLE_RSS_KB,
+                  f"{rss} KB, 4 plugins, {os.uname().machine}")
 
         # 5. Clean shutdown.
         kids = list(children(daemon.pid))
@@ -181,7 +205,7 @@ def main():
         left = [k for k in kids if os.path.exists(f"/proc/{k}")]
         check("no processes after shutdown", not left and daemon.returncode == 0,
               f"exit {daemon.returncode}")
-        status = 0 if all(r["ok"] for r in results) else 1
+        status = 0 if all(r["ok"] is not False for r in results) else 1
     except Exception as e:  # noqa: BLE001 - report and fail the gate
         check("gate ran to completion", False, str(e))
         print(read(os.path.join(work, "daemon.log"))[-2000:])
