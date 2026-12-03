@@ -178,6 +178,8 @@ fn memory_limit_stops_plugin_and_spares_others() {
 #[test]
 fn clean_environment_own_workdir_and_log() {
     let d = tmp("env");
+    // An fd the runtime inherited without close-on-exec must not reach plugins.
+    let (leak_r, _leak_w) = rustix::pipe::pipe().unwrap();
     let p = plugin(&d, "envy", &["env"], "");
     let (mut sup, _) = Supervisor::new(cfg(&d), vec![p]).unwrap();
     sup.start_all();
@@ -209,6 +211,7 @@ fn clean_environment_own_workdir_and_log() {
         .find_map(|l| l.strip_prefix("env EDGESLOT_CONTROL_FD="))
         .unwrap();
     assert!(log.contains(&format!("fds 0 1 2 {ctl}\n")), "{log}");
+    drop(leak_r);
     assert!(log.contains("env EDGESLOT_PLUGIN=envy"), "{log}");
     let work = d.join("state/envy/work");
     assert!(log.contains(&format!("cwd {}", work.display())), "{log}");

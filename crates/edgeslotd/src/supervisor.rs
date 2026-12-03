@@ -443,6 +443,32 @@ fn reap_group_blocking(pgid: Pid) -> bool {
 
 const PLUGIN_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 
+/// Sets close-on-exec on every fd of this process above stderr. Fds the
+/// runtime itself inherited without the flag (e.g. a parent's jobserver
+/// pipe) would otherwise leak into every plugin. Our own fds already have it.
+fn mark_inherited_cloexec() {
+    let Ok(dir) = fs::read_dir("/proc/self/fd") else {
+        return;
+    };
+    let fds: Vec<i32> = dir
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
+        .filter(|fd| *fd > 2)
+        .collect();
+    for fd in fds {
+        set_cloexec(fd);
+    }
+}
+
+#[allow(unsafe_code)]
+fn set_cloexec(fd: i32) {
+    // SAFETY: only borrowed for one fcntl; if the fd was closed in the
+    // meantime the call fails with EBADF and nothing happens.
+    let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+    if let Ok(flags) = rustix::io::fcntl_getfd(fd) {
+        let _ = rustix::io::fcntl_setfd(fd, flags | rustix::io::FdFlags::CLOEXEC);
+    }
+}
+
 const NOBODY: u32 = 65534;
 
 fn run_as_gid(r: RunAs) -> u32 {
@@ -464,6 +490,7 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
     let m = &slot.loaded.manifest;
     // Devices first: if one is missing the plugin does not start.
     let opened = devices::open_all(env.devices, &m.needs)?;
+    mark_inherited_cloexec();
     let dir = cfg.state_dir.join(&m.name);
     let work = dir.join("work");
     let log = RotatingLog::open(&dir.join("plugin.log"), cfg.log_max_bytes)?;
