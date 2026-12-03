@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-0/01-iskelet
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-0/02-manifest
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** yok
 **Tamamlanan fazlar:** yok
 
@@ -25,7 +25,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-iskelet](steps/faz-0/01-iskelet.md) | bekliyor | |
+| [01-iskelet](steps/faz-0/01-iskelet.md) | tamam | 9018444 |
 | [02-manifest](steps/faz-0/02-manifest.md) | bekliyor | |
 | [03-surec-yoneticisi](steps/faz-0/03-surec-yoneticisi.md) | bekliyor | |
 | [04-veri-yolu](steps/faz-0/04-veri-yolu.md) | bekliyor | |
@@ -41,3 +41,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
+
+### faz-0/01-iskelet — tamam (9018444)
+- Ne var: Cargo workspace (crates/edgeslotd, edgeslot-proto `PROTOCOL_VERSION`, edgeslot-sdk, edgeslot-bench, examples/hello-plugin); scripts/setup.sh, scripts/check.sh; .github/workflows/check.yml; .cargo/config.toml (rust-lld); LICENSE.
+- Sonraki adımın kullanacağı: `edgeslot-proto` (manifest tipleri buraya ya da edgeslotd'ye), workspace lint `unsafe_code = "deny"` (fd/mmap sınırında modül bazında `allow` + gerekçe).
+- Çalıştır: `bash scripts/setup.sh && bash scripts/check.sh`
+- Ölçüm: aarch64 edgeslotd statik ikili 338 888 bayt (bulut x86 üzerinde derlenmiş; kartta çalışma ölçülmedi). qemu-aarch64/qemu-arm `--version` duman testi geçti.
+- Karar: D-008 (rust-lld ile çapraz bağlama), D-009 (qemu duman testi check'te).
+- Açık/sorun: CI sonucu push sonrası kontrol edilecek.
