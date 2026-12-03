@@ -1,0 +1,15 @@
+# Reads the (fake) sensor on a serial port. Paths are rewritten by
+# scripts/gate_faz0.py; on a board, set exec and the port.
+name = "sensor"
+version = "0.1.0"
+exec = "../../../../target/release/chain-sensor"
+
+[limits]
+memory_mb = 16
+
+[needs]
+serial = [{ path = "/dev/ttyUSB0", baud = 9600 }]
+
+[[publish]]
+topic = "sensor/raw"
+record_size = 16

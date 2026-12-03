@@ -6,6 +6,9 @@ members = [
     "crates/edgeslot-sdk",
     "crates/edgeslot-bench",
     "examples/hello-plugin",
+    "examples/chain/sensor",
+    "examples/chain/filter",
+    "examples/chain/logger",
 ]
 
 [workspace.package]

@@ -1,0 +1,14 @@
+name = "filter"
+version = "0.1.0"
+exec = "../../../../target/release/chain-filter"
+
+[limits]
+memory_mb = 16
+
+[[subscribe]]
+topic = "sensor/raw"
+record_size = 16
+
+[[publish]]
+topic = "filter/clean"
+record_size = 16

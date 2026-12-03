@@ -180,6 +180,14 @@ fn run_pair(root: &Path, mode: &str, n: u64, interval_us: u64) -> String {
     result.trim().to_string()
 }
 
+/// "board: <model>" from the device tree, else a development-machine note.
+fn machine() -> String {
+    match fs::read_to_string("/proc/device-tree/model") {
+        Ok(m) => format!("board: {}", m.trim_end_matches('\0').trim()),
+        Err(_) => "development machine, not a board".into(),
+    }
+}
+
 fn cpu_model() -> String {
     fs::read_to_string("/proc/cpuinfo")
         .ok()
@@ -254,7 +262,8 @@ fn main() {
         json_f64(&tput, "lost"),
     );
     let json = format!(
-        "{{\"bench\":\"edgeslot\",\"note\":\"x86 development machine, not a board\",\"arch\":\"{}\",\"cpu\":{:?},\"cpus\":{},\"kernel\":{:?},\"quick\":{quick},\"footprint\":{},\"bus\":{{\"record_bytes\":{RECORD},\"latency\":{lat},\"throughput\":{tput}}}}}",
+        "{{\"bench\":\"edgeslot\",\"machine\":{:?},\"arch\":\"{}\",\"cpu\":{:?},\"cpus\":{},\"kernel\":{:?},\"quick\":{quick},\"footprint\":{},\"bus\":{{\"record_bytes\":{RECORD},\"latency\":{lat},\"throughput\":{tput}}}}}",
+        machine(),
         std::env::consts::ARCH,
         cpu_model(),
         std::thread::available_parallelism().map_or(0, |n| n.get()),

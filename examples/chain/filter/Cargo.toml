@@ -1,0 +1,13 @@
+[package]
+name = "chain-filter"
+description = "Example chain plugin: filter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+edgeslot-sdk = { path = "../../../crates/edgeslot-sdk" }

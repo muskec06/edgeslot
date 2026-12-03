@@ -1,0 +1,37 @@
+{
+ "gate": "faz0",
+ "machine": "x86_64 development machine, not a board",
+ "date": "2026-12-03",
+ "results": [
+  {
+   "check": "data through chain",
+   "ok": true,
+   "detail": "90 readings, 10 outliers dropped"
+  },
+  {
+   "check": "killed plugin restarts alone",
+   "ok": true,
+   "detail": "filter pid 27901 -> 27913"
+  },
+  {
+   "check": "data flows after restart",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "undeclared device refused",
+   "ok": true,
+   "detail": "pty slave invisible, /dev/null available"
+  },
+  {
+   "check": "idle daemon RSS <= 5 MB",
+   "ok": true,
+   "detail": "2936 KB, 4 plugins, x86_64"
+  },
+  {
+   "check": "no processes after shutdown",
+   "ok": true,
+   "detail": "exit 0"
+  }
+ ]
+}

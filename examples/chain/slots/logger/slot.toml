@@ -1,0 +1,10 @@
+name = "logger"
+version = "0.1.0"
+exec = "../../../../target/release/chain-logger"
+
+[limits]
+memory_mb = 16
+
+[[subscribe]]
+topic = "filter/clean"
+record_size = 16
