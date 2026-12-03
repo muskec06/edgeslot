@@ -169,6 +169,7 @@ impl Supervisor {
         plugins: Vec<Loaded>,
         devices: Arc<dyn DeviceProvider>,
     ) -> io::Result<(Self, Vec<String>)> {
+        protect_from_oom_killer();
         let (errors, _) = crate::manifest::validate_set(&plugins);
         if !errors.is_empty() {
             let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
@@ -471,6 +472,17 @@ fn reap_group_blocking(pgid: Pid) -> bool {
     }
 }
 
+/// oom_score_adj of plugins: under system-wide memory pressure the kernel
+/// kills a plugin (which is restarted) before the runtime or other programs.
+pub const PLUGIN_OOM_SCORE_ADJ: &[u8] = b"500";
+/// oom_score_adj the runtime asks for itself; lowering needs
+/// CAP_SYS_RESOURCE, so without it the runtime keeps its inherited value.
+const RUNTIME_OOM_SCORE_ADJ: &str = "-500";
+
+fn protect_from_oom_killer() {
+    let _ = fs::write("/proc/self/oom_score_adj", RUNTIME_OOM_SCORE_ADJ);
+}
+
 const PLUGIN_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 
 /// Sets close-on-exec on every fd of this process above stderr. Fds the
@@ -614,6 +626,14 @@ impl ChildSetup {
     fn run(&self) -> io::Result<()> {
         use rustix::process::{Resource, Rlimit};
         rustix::process::setsid()?;
+        // Raising the score needs no privilege; ignore a missing /proc.
+        if let Ok(fd) = rustix::fs::open(
+            c"/proc/self/oom_score_adj",
+            rustix::fs::OFlags::WRONLY | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        ) {
+            let _ = rustix::io::write(&fd, PLUGIN_OOM_SCORE_ADJ);
+        }
         if let Some(procs) = &self.cgroup_procs {
             let fd = rustix::fs::open(
                 procs.as_c_str(),

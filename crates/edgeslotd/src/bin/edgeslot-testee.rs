@@ -56,6 +56,8 @@ fn main() {
             let status = std::fs::read_to_string("/proc/self/status").unwrap();
             let uid = status.lines().find(|l| l.starts_with("Uid:")).unwrap();
             println!("uid {}", uid.split_whitespace().nth(1).unwrap());
+            let oom = std::fs::read_to_string("/proc/self/oom_score_adj").unwrap();
+            println!("oom {}", oom.trim());
             let mut devs: Vec<String> = std::fs::read_dir("/dev")
                 .unwrap()
                 .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())

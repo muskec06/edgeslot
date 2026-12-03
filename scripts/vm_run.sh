@@ -48,9 +48,17 @@ for l in sys.stdin:
     if m.get("reason") == "compiler-artifact" and m.get("executable") and m["profile"]["test"]:
         print(m["executable"])')
 
+# Root file system: busybox and its libc from the installer initrd, nothing
+# else (the initramfs lives in RAM; low-memory VMs must be able to hold it).
+src="$work/initrd-root"
+[ -x "$src/bin/busybox" ] || { mkdir -p "$src"; (cd "$src" && zcat "$work/initrd.gz" | cpio -id --quiet); }
 root="$work/root"
-rm -rf "$root"; mkdir -p "$root"
-(cd "$root" && zcat "$work/initrd.gz" | cpio -id --quiet)
+rm -rf "$root"; mkdir -p "$root"/{proc,sys,dev,tmp,lib}
+(cd "$src" && { echo bin/busybox; find bin sbin usr/bin usr/sbin -type l -lname '*busybox'; } \
+    | cpio -pdm --quiet "$root")
+cp -L "$src"/lib/ld-linux* "$root/lib/"
+libc=$(cd "$src" && find lib -name libc.so.6 | head -n 1)
+mkdir -p "$root/$(dirname "$libc")"; cp -L "$src/$libc" "$root/$libc"
 bins="$PWD/target/$target/release"
 # Tests find helper binaries by their absolute build path.
 mkdir -p "$root$bins" "$root/tests"
@@ -63,6 +71,8 @@ for t in $tests; do cp "$t" "$root/tests/"; done
 cat > "$root/edgeslot-init" <<INIT
 #!/bin/sh
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+# Tests that exhaust the machine's memory run only here.
+export EDGESLOT_OOM_TEST=1
 mount -t proc proc /proc; mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev 2>/dev/null; mkdir -p /dev/pts /dev/shm
 mount -t devpts devpts /dev/pts; mount -t tmpfs shm /dev/shm; mount -t tmpfs tmp /tmp
@@ -76,14 +86,16 @@ for t in /tests/*; do
     echo "@@ test \$(basename \$t) exit=\$rc \$(grep -E '^test result' /tmp/out | tail -n 1)"
     [ \$rc = 0 ] || sed -n '/panicked/,+8p' /tmp/out | head -n 24 | sed 's/^/@@   /'
     grep -h SKIP /tmp/out | sort -u | sed 's/^/@@   /'
+    rm -f \$t  # the initramfs lives in RAM
 done
+dmesg | grep -E 'Killed process' | sed 's/.*Killed process/@@ oomkill/' | cut -c1-80
 cd /tmp && $bins/edgeslot-bench --quick > /tmp/bench 2>&1; echo "@@ bench exit=\$?"
 grep '^{' /tmp/bench | sed 's/^/@@ benchjson /'
 echo "@@ done"
 poweroff -f
 INIT
 chmod +x "$root/edgeslot-init"
-(cd "$root" && find . | cpio -o -H newc --quiet | gzip -1 > "$work/edgeslot.cpio.gz")
+(cd "$root" && find . | cpio -o -H newc --quiet | xz -T0 --check=crc32 > "$work/edgeslot.cpio.gz")  # xz: smaller, so low-RAM VMs can unpack it
 
 echo "vm_run: booting $arch VM with $mem MB (emulated, slow)" >&2
 log="$work/console.log"
@@ -106,6 +118,8 @@ for l in lines:
     elif l.startswith("test "): res["tests"].append(l[5:])
     elif l.startswith("bench exit="): res["bench_exit"] = int(l.split("=")[1])
     elif l.startswith("  "): res["notes"].append(l.strip())
+    elif l.startswith("oomkill"): res.setdefault("oom_kills", []).append(l[8:])
+    elif l.startswith("MemTotal"): res["mem_total_kb"] = int(l.split()[1])
 open(sys.argv[2], "w").write(json.dumps(res) + "\n")
 PY
 fi

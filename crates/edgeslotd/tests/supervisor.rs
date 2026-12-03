@@ -158,6 +158,45 @@ fn clean_exit_is_not_restarted() {
     assert_eq!(st[0].last_exit, Some(Exit::Code(0)));
 }
 
+/// System-wide memory exhaustion (no cgroup limit): the kernel must kill the
+/// hog plugin, not the runtime (this test process) or a small plugin; the
+/// hog is restarted. Exhausts the machine's memory, so it runs only where
+/// asked to (scripts/vm_run.sh sets EDGESLOT_OOM_TEST).
+#[test]
+fn system_oom_kills_plugin_not_runtime() {
+    if std::env::var_os("EDGESLOT_OOM_TEST").is_none() {
+        eprintln!("SKIP system_oom_kills_plugin_not_runtime: set EDGESLOT_OOM_TEST=1 (VM only)");
+        return;
+    }
+    let d = tmp("sysoom");
+    let hog = plugin(&d, "hog", &["alloc", "1000000"], "");
+    let small = plugin(&d, "small", &["alloc", "4"], "");
+    let (mut sup, _) = Supervisor::new(cfg(&d), vec![hog, small]).unwrap();
+    sup.start_all();
+    // Filling RAM takes a while in an emulated VM.
+    let end = Instant::now() + Duration::from_secs(120);
+    let st = loop {
+        sup.tick();
+        let st = sup.status();
+        if get(&st, "hog").restarts >= 1 {
+            break st;
+        }
+        assert!(Instant::now() < end, "hog never killed: {st:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let hog = get(&st, "hog");
+    assert_eq!(hog.last_exit, Some(Exit::Signal(9)), "{hog:?}");
+    let State::Running { pid } = get(&st, "small").state else {
+        unreachable!()
+    };
+    run_for(&mut sup, Duration::from_millis(500));
+    // The small plugin was never killed.
+    let small = get(&sup.status(), "small").clone();
+    assert_eq!(small.restarts, 0, "{small:?}");
+    assert!(alive(pid));
+    sup.shutdown();
+}
+
 #[test]
 fn memory_limit_stops_plugin_and_spares_others() {
     if under_qemu("memory_limit_stops_plugin_and_spares_others") {
@@ -237,6 +276,8 @@ fn clean_environment_own_workdir_and_log() {
     assert!(log.contains(&format!("fds 0 1 2 {ctl}\n")), "{log}");
     drop(leak_r);
     assert!(log.contains("env EDGESLOT_PLUGIN=envy"), "{log}");
+    // The kernel's OOM killer picks plugins before the runtime.
+    assert!(log.contains("\noom 500\n"), "{log}");
     let work = d.join("state/envy/work");
     assert!(log.contains(&format!("cwd {}", work.display())), "{log}");
 }
