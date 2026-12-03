@@ -44,15 +44,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-1/03-mqtt-koprusu — tamam (0c4f160)
-- Ne var: plugins/mqtt-bridge (mqtt: asgari 3.1.1 QoS1; outbox: `Outbox`, `Spool`; format: `--json` alanları; broker: test aracı); `needs.connect` + `Client::connect` (protokol v3, control.rs `connect`); `Topic::publisher()`; exec yolu mutlak (göreli klasör hatası düzeltildi)
-- Sonraki adımın kullanacağı: ağ = `needs.connect` üzerinden fd (D-034); 04'te eklenti ağ ad alanı kapalı olabilir
-- Çalıştır: `cargo test -p mqtt-bridge`; örnek: examples/modbus-mqtt (modbus-sim + mosquitto)
-- Ölçüm: kesinti testi 1200 kayıt, kayıp 0, sıra korunur (x86); aarch64 edgeslotd 701→737 KB (connect/çözümleyici)
-- Karar: D-034, D-035 (TLS yok), D-036 (bellek→disk tampon)
-- Açık/sorun: TLS yok; köprü çökerse bellek kuyruğu kaybolur (disk kısmı kalır); mosquitto testi yalnız kuruluysa koşar (CI kurar)
-
-
 ### faz-1/04-kisit-katmani — tamam (059ad5e)
 - Ne var: edgeslotd/src/sandbox.rs (`probe`, `landlock_ruleset`, `seccomp_filter`, `Prepared::apply`), supervisor.rs (`sandbox_for`, `probe_net_namespace`, `features_json`), manifest `strict`, `needs.read/write`; tests/sandbox.rs; `edgeslotd features`
 - Sonraki adımın kullanacağı: eklenti varsayılanı ağsız + yalnız iş dizini (TMPDIR); C/Python SDK örnekleri buna uymalı (yorumlayıcı /usr altında, okunur)
@@ -61,6 +52,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-038…D-041
 - Açık/sorun: `net="local"` = open; kart çekirdeği (5.10?) Landlock'suz olabilir → zayıf kip; aarch64 ikili 737→759 KB
 
+
 ### faz-1/05-c-ve-python-sdk — tamam (8ba947b)
 - Ne var: sdk/c/edgeslot.h (`es_init`, `es_publish/subscribe`, `es_send/recv`, `es_device_fd`, `es_connect`), sdk/python/edgeslot.py (`Client`, `Topic.send/recv`), examples/c/counter.c, examples/python/counter.py, docs/PROTOCOL.md (64 satır); tests/sdks.rs
 - Sonraki adımın kullanacağı: C eklentisi `cc -I sdk/c`; Python dosyaları eklenti klasöründe olmalı (Landlock)
@@ -68,3 +60,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: 1500 kayıt @2 kHz, üç yönde boşluk 0, kayıp 0 (x86)
 - Karar: D-042, D-043
 - Açık/sorun: Python bekleyen sayacı atomik değil (en çok 50 ms gecikme); C SDK armv7'de derlenmedi (kartta/çapraz C derleyicisi yok)
+
+### faz-1/06-docker-karsilastirma — yarım (0106bff)
+- Ne var: crates/edgeslot-bench/src/bin/chain-stage.rs (src/filter/sink; veri yolu ya da Unix soketi), scripts/docker_compare.py, board_run.sh `docker-karsilastirma`, README tablosu
+- Çalıştır: `sudo python3 scripts/docker_compare.py` (docker gerekli)
+- Ölçüm: x86 bulut (kart değil): bellek 2.3 vs 200 MB RSS (dockerd+containerd tek başına 168 MB), ilk kayda 8 vs 473 ms, p99 357 vs 430 µs, disk 1.3 vs 235 MB
+- Karar: D-044
+- Kalan: BeagleBone'da koşu (armv7 statik ikililer + docker.io) ve README'ye kart sütunu

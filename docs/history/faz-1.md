@@ -16,4 +16,12 @@
 - Karar: D-032 (args ile yapılandırma, kayıt biçimi), D-033 (yalnız FC3/4, yeniden deneme kuralı)
 - Açık/sorun: nokta başına ayrı istek (toplu okuma yok); `net = "local"` henüz uygulanmıyor (04'te)
 
+### faz-1/03-mqtt-koprusu — tamam (0c4f160)
+- Ne var: plugins/mqtt-bridge (mqtt: asgari 3.1.1 QoS1; outbox: `Outbox`, `Spool`; format: `--json` alanları; broker: test aracı); `needs.connect` + `Client::connect` (protokol v3, control.rs `connect`); `Topic::publisher()`; exec yolu mutlak (göreli klasör hatası düzeltildi)
+- Sonraki adımın kullanacağı: ağ = `needs.connect` üzerinden fd (D-034); 04'te eklenti ağ ad alanı kapalı olabilir
+- Çalıştır: `cargo test -p mqtt-bridge`; örnek: examples/modbus-mqtt (modbus-sim + mosquitto)
+- Ölçüm: kesinti testi 1200 kayıt, kayıp 0, sıra korunur (x86); aarch64 edgeslotd 701→737 KB (connect/çözümleyici)
+- Karar: D-034, D-035 (TLS yok), D-036 (bellek→disk tampon)
+- Açık/sorun: TLS yok; köprü çökerse bellek kuyruğu kaybolur (disk kısmı kalır); mosquitto testi yalnız kuruluysa koşar (CI kurar)
+
 
