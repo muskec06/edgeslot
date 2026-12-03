@@ -31,12 +31,13 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-mqtt-koprusu](steps/faz-1/03-mqtt-koprusu.md) | tamam | 0c4f160 |
 | [04-kisit-katmani](steps/faz-1/04-kisit-katmani.md) | tamam | 059ad5e |
 | [05-c-ve-python-sdk](steps/faz-1/05-c-ve-python-sdk.md) | tamam | 8ba947b |
-| [06-docker-karsilastirma](steps/faz-1/06-docker-karsilastirma.md) | bekliyor | |
+| [06-docker-karsilastirma](steps/faz-1/06-docker-karsilastirma.md) | yarım (x86 tamam, kart koşusu bekliyor) | |
 | [07-faz1-kapisi](steps/faz-1/07-faz1-kapisi.md) | bekliyor | |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Kullanıcıdan beklenen
+- faz-1/06: kartta `EDGESLOT_BIN=<armv7 statik ikililer> bash scripts/board_run.sh docker-karsilastirma` (docker.io kurulu); x86 sonucu: results/2026-12-03-x86-docker-compare.json.
 - faz-1/01b: BeagleBone elde olunca tek komutluk koşu (D-031: şimdilik ertelendi). Kart modeli (Black/Green/AI…) ve işletim sistemi sürümü bilinirse STATUS'a yazılsın.
 
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)

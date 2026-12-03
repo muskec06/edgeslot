@@ -76,6 +76,23 @@ Binary size of `edgeslotd` for aarch64 under different release settings:
 | opt-level=3 | 777360 |
 | cargo defaults (opt 3, no lto, 16 cgu, unwind, no strip) | 5656616 |
 
+## Edgeslot vs Docker (x86 development machine, not a board)
+
+Same three-stage workload (source → filter → sink, 16-byte records at
+1 kHz), same static binary; Docker 29 with three alpine containers on Unix
+sockets. `sudo python3 scripts/docker_compare.py`; board: not measured yet.
+
+| | Edgeslot | Docker |
+| --- | ---: | ---: |
+| Memory, everything running (RSS) | 2.3 MB | 200 MB (daemons alone 168 MB) |
+| Start to first record | 8 ms | 473 ms |
+| Latency p50 / p99 | 110 / 357 µs | 129 / 430 µs |
+| Disk (runtime + workload) | 1.3 MB | 235 MB (engine 222 MB + image 13 MB) |
+| Update of one stage | 0.45 MB | 0.45 MB layer (base cached) |
+
+Latency is close: both paths are a few context switches. The gap is in
+memory, start-up and disk, which is what matters on a 512 MB board.
+
 ## License
 
 Apache-2.0

@@ -3,6 +3,7 @@
 # Usage (on the board, in the repo): bash scripts/board_run.sh <name>
 #   <name> = faz0     footprint/latency bench + phase 0 gate on the board
 #            sandbox  kernel isolation features (Landlock, seccomp, namespaces)
+#            docker-karsilastirma  Edgeslot vs Docker on the same workload
 # EDGESLOT_BIN=<dir> uses prebuilt binaries instead of building.
 # Needs: Rust toolchain on the board (rustup), python3, sudo.
 set -euo pipefail
@@ -23,6 +24,15 @@ case "$name" in
         bin="${EDGESLOT_BIN:-target/release}"
         [ -x "$bin/edgeslotd" ] || cargo build -q --release -p edgeslotd
         sudo "$bin/edgeslotd" features | tee "results/$day-$name.json"
+        sudo chown "$(id -u):$(id -g)" "results/$day-$name.json"
+        ;;
+    docker-karsilastirma)
+        # Edgeslot vs Docker, same workload (faz-1/06). Needs docker.io and
+        # static binaries: EDGESLOT_BIN=<dir with edgeslotd and chain-stage>
+        # (armv7: cargo build --release --target armv7-unknown-linux-musleabihf
+        #  -p edgeslotd -p edgeslot-bench --bin edgeslotd --bin chain-stage).
+        bin="${EDGESLOT_BIN:?set EDGESLOT_BIN to the folder with static edgeslotd and chain-stage}"
+        sudo python3 scripts/docker_compare.py --bin-dir "$bin" --out "results/$day-$name.json"
         sudo chown "$(id -u):$(id -g)" "results/$day-$name.json"
         ;;
     *)
