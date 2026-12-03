@@ -56,4 +56,12 @@ Kapı: geçti (D-028). Faz raporu: docs/reports/2026-12-03-faz-0-faz-sonu.md
 - Karar: D-021…D-025 (fd ile aygıt, I2C veri yolu düzeyi, mount ad alanı, nobody, gpio-cdev v2).
 - Açık/sorun: Gerçek I2C/GPIO arka ucu bulutta denenemedi (aygıt yok) → Faz 1 kartta. CI'da ret testi `sudo` adımıyla koşar; ilk CI sonucunda doğrulanacak.
 
+### faz-0/06-ayak-izi — tamam (d3c4393, CI düzeltmeleri 8261244, 87dc744)
+- Ne var: edgeslot-bench footprint.rs (gerçek daemon + N boşta `hello-plugin --idle`: RSS/PSS, açılış, boşta CPU), `--quick` eşikleri check.sh'te (D-026), `--out`; scripts/size_matrix.sh; docs/OLCUM.md (yöntem + Docker karşılaştırma yöntemi); README ölçüm tablosu; results/2026-12-03-x86-faz0.json.
+- Sonraki adımın kullanacağı: `target/release/edgeslot-bench [--quick] --out <json>`; kapı betiği bu JSON'u okuyabilir.
+- Çalıştır: `cargo run -p edgeslot-bench --release -- --out results/<tarih>-<ad>.json`
+- Ölçüm (x86 bulut VM, kart DEĞİL): boşta daemon RSS 2.6 MB (1 eklenti) / 3.0 MB (10) / 4.1 MB (50), eklenti başına +32 KB; açılış 5/12/116 ms; gecikme p50 38 µs, p99 143 µs; aarch64 ikili 700 KB (cargo varsayılanı 5.7 MB).
+- Karar: D-026, D-027.
+- Açık/sorun: CI'da iki gerçek hata yakalandı ve düzeltildi: miras CLOEXEC'siz fd'lerin eklentiye sızması; nobody'nin ikiliye erişememesi (yol izinleri — kurulumda dikkat). Kartta ölçüm Faz 1.
+
 
