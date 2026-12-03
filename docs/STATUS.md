@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-1/06-docker-karsilastirma
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-1/06c-kisitli-kaynak
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-03-faz-1-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86)
 
@@ -21,7 +21,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 ## Faz 1
 
-**Kart: BeagleBone (armv7, D-029). [KART] adımlarında oturum kurulumu hazırlar, push eder ve durur; koşuyu kullanıcı yapar.**
+**Kart: BeagleBone (armv7, D-029) — şimdilik yok, kanıt kartsız toplanıyor (D-045). [KART] adımlarında oturum kurulumu hazırlar, push eder ve durur; koşuyu kullanıcı yapar.**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
@@ -31,7 +31,10 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-mqtt-koprusu](steps/faz-1/03-mqtt-koprusu.md) | tamam | 0c4f160 |
 | [04-kisit-katmani](steps/faz-1/04-kisit-katmani.md) | tamam | 059ad5e |
 | [05-c-ve-python-sdk](steps/faz-1/05-c-ve-python-sdk.md) | tamam | 8ba947b |
-| [06-docker-karsilastirma](steps/faz-1/06-docker-karsilastirma.md) | yarım (x86 tamam, kart koşusu bekliyor) | |
+| [06-docker-karsilastirma](steps/faz-1/06-docker-karsilastirma.md) | ertelendi (x86 tamam, kart yok) | 0106bff |
+| [06b-cok-mimari-ve-vm](steps/faz-1/06b-cok-mimari-ve-vm.md) | tamam | d86fc14 |
+| [06c-kisitli-kaynak](steps/faz-1/06c-kisitli-kaynak.md) | bekliyor | |
+| [06d-dayaniklilik](steps/faz-1/06d-dayaniklilik.md) | bekliyor | |
 | [07-faz1-kapisi](steps/faz-1/07-faz1-kapisi.md) | bekliyor | |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -43,15 +46,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-1/04-kisit-katmani — tamam (059ad5e)
-- Ne var: edgeslotd/src/sandbox.rs (`probe`, `landlock_ruleset`, `seccomp_filter`, `Prepared::apply`), supervisor.rs (`sandbox_for`, `probe_net_namespace`, `features_json`), manifest `strict`, `needs.read/write`; tests/sandbox.rs; `edgeslotd features`
-- Sonraki adımın kullanacağı: eklenti varsayılanı ağsız + yalnız iş dizini (TMPDIR); C/Python SDK örnekleri buna uymalı (yorumlayıcı /usr altında, okunur)
-- Çalıştır: `cargo test -p edgeslotd --test sandbox`; kart: `bash scripts/board_run.sh sandbox`
-- Ölçüm: x86 bulut: Landlock ABI 7, seccomp var; qemu-user'da ikisi de yok (testler SKIP). Kart: ölçülmedi
-- Karar: D-038…D-041
-- Açık/sorun: `net="local"` = open; kart çekirdeği (5.10?) Landlock'suz olabilir → zayıf kip; aarch64 ikili 737→759 KB
-
 
 ### faz-1/05-c-ve-python-sdk — tamam (8ba947b)
 - Ne var: sdk/c/edgeslot.h (`es_init`, `es_publish/subscribe`, `es_send/recv`, `es_device_fd`, `es_connect`), sdk/python/edgeslot.py (`Client`, `Topic.send/recv`), examples/c/counter.c, examples/python/counter.py, docs/PROTOCOL.md (64 satır); tests/sdks.rs
@@ -67,3 +61,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: x86 bulut (kart değil): bellek 2.3 vs 200 MB RSS (dockerd+containerd tek başına 168 MB), ilk kayda 8 vs 473 ms, p99 357 vs 430 µs, disk 1.3 vs 235 MB
 - Karar: D-044
 - Kalan: BeagleBone'da koşu (armv7 statik ikililer + docker.io) ve README'ye kart sütunu
+
+### faz-1/06b-cok-mimari-ve-vm — tamam (d86fc14)
+- Ne var: sandbox.rs (`seccomp_filter` → ABI başına `section`), sandbox_tables.rs (üretilmiş; scripts/gen_seccomp_tables.py), scripts/vm_run.sh, check.sh'ta x86_64/i686 derleme + i686 testleri
+- Sonraki adımın kullanacağı: `bash scripts/vm_run.sh armv7 --mem 128 --out <json>`
+- Çalıştır: `bash scripts/vm_run.sh <armv7|aarch64>` (~10 dk, emülasyon)
+- Ölçüm: qemu-system VM (kart değil), 5.10 çekirdek: tüm testler yeşil; daemon RSS armv7 732/892 KB, aarch64 808/972 KB (1/10 eklenti); Landlock yok, seccomp/ns/cgroup v2 var. Kart: ölçülmedi
+- Karar: D-045, D-046, D-047
+- Açık/sorun: VM'de loopback init'te açılmalı (yapıldı); i686 çalışma zamanı x86_64 eklentileri artık çalıştırıyor
