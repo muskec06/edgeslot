@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-1/03-mqtt-koprusu
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-1/04-kisit-katmani
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-03-faz-0-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86)
 
@@ -28,7 +28,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01a-emulator-kosusu](steps/faz-1/01a-emulator-kosusu.md) | tamam | 313967d |
 | [01b-kart-kurulumu](steps/faz-1/01b-kart-kurulumu.md) | ertelendi (kart yok) | |
 | [02-modbus-eklentisi](steps/faz-1/02-modbus-eklentisi.md) | tamam | 1ac2174 |
-| [03-mqtt-koprusu](steps/faz-1/03-mqtt-koprusu.md) | bekliyor | |
+| [03-mqtt-koprusu](steps/faz-1/03-mqtt-koprusu.md) | tamam | 0c4f160 |
 | [04-kisit-katmani](steps/faz-1/04-kisit-katmani.md) | bekliyor | |
 | [05-c-ve-python-sdk](steps/faz-1/05-c-ve-python-sdk.md) | bekliyor | |
 | [06-docker-karsilastirma](steps/faz-1/06-docker-karsilastirma.md) | bekliyor | |
@@ -43,14 +43,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-0/07-faz0-kapisi — tamam (a87c120)
-- Ne var: examples/chain/{sensor,filter,logger} + slots/; scripts/gate_faz0.py (6 denetim, root gerekir); scripts/board_run.sh (`faz0`); faz raporu docs/reports/2026-12-03-faz-0-faz-sonu.md; results/2026-12-03-x86-gate-faz0.json.
-- Sonraki adımın kullanacağı: `bash scripts/board_run.sh faz0` (kartta bench + kapı).
-- Çalıştır: `sudo python3 scripts/gate_faz0.py`
-- Ölçüm: kapı x86 bulutta 5/5 koşu yeşil; zincirle boşta daemon RSS 2 960 KB (x86, kart değil).
-- Karar: D-028 devam, D-029 BeagleBone (armv7), D-030 Modbus; Faz 1 adım dosyaları BeagleBone'a göre güncellendi (kartta derleme yok, Landlock eksik olabilir, Docker bellek baskısı).
-
-
 ### faz-1/01a-emulator-kosusu — tamam (313967d)
 - Ne var: scripts/emu_gate.sh (binfmt kaydı + armv7 derleme + kapı), gate_faz0.py `--prebuilt/--machine/--no-memory`, check.sh `test-armv7-qemu` aşaması (tüm testler armv7 olarak; CI'da da), results/2026-12-03-qemu-armv7-gate.json.
 - Sonraki adımın kullanacağı: `sudo bash scripts/emu_gate.sh`; 01b'de karta aynı armv7 ikilileri (`target/armv7-unknown-linux-musleabihf/release`) + `gate_faz0.py --prebuilt`.
@@ -59,6 +51,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-031 (01 bölündü; 01b kart gelene dek ertelendi).
 - Açık/sorun: qemu-user RLIMIT_DATA'yı uygulamıyor ve /proc/self/fd'yi farklı gösteriyor → iki test emülatörde SKIP. Çekirdek özellikleri (mount ad alanı, open_tree) ana makine çekirdeğinden geldi; BeagleBone çekirdeğinde 01b doğrulayacak.
 
+
 ### faz-1/02-modbus-eklentisi — tamam (1ac2174)
 - Ne var: plugins/modbus-reader (frame: CRC/RTU/MBAP, transport: `Rtu`, `Tcp`, `Transport::read`; sim: `Sim::serve_rtu/serve_tcp`; bin modbus-sim); bus.rs `Topic::subscriber()`, `Supervisor::bus()`
 - Sonraki adımın kullanacağı: `meter/values` 24 B `record::Value::decode`, `<konu>/stats` 32 B `record::Stats` (D-032)
@@ -66,3 +59,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (işlevsel adım)
 - Karar: D-032 (args ile yapılandırma, kayıt biçimi), D-033 (yalnız FC3/4, yeniden deneme kuralı)
 - Açık/sorun: nokta başına ayrı istek (toplu okuma yok); `net = "local"` henüz uygulanmıyor (04'te)
+
+### faz-1/03-mqtt-koprusu — tamam (0c4f160)
+- Ne var: plugins/mqtt-bridge (mqtt: asgari 3.1.1 QoS1; outbox: `Outbox`, `Spool`; format: `--json` alanları; broker: test aracı); `needs.connect` + `Client::connect` (protokol v3, control.rs `connect`); `Topic::publisher()`; exec yolu mutlak (göreli klasör hatası düzeltildi)
+- Sonraki adımın kullanacağı: ağ = `needs.connect` üzerinden fd (D-034); 04'te eklenti ağ ad alanı kapalı olabilir
+- Çalıştır: `cargo test -p mqtt-bridge`; örnek: examples/modbus-mqtt (modbus-sim + mosquitto)
+- Ölçüm: kesinti testi 1200 kayıt, kayıp 0, sıra korunur (x86); aarch64 edgeslotd 701→737 KB (connect/çözümleyici)
+- Karar: D-034, D-035 (TLS yok), D-036 (bellek→disk tampon)
+- Açık/sorun: TLS yok; köprü çökerse bellek kuyruğu kaybolur (disk kısmı kalır); mosquitto testi yalnız kuruluysa koşar (CI kurar)

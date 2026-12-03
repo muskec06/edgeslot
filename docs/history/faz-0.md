@@ -64,4 +64,11 @@ Kapı: geçti (D-028). Faz raporu: docs/reports/2026-12-03-faz-0-faz-sonu.md
 - Karar: D-026, D-027.
 - Açık/sorun: CI'da iki gerçek hata yakalandı ve düzeltildi: miras CLOEXEC'siz fd'lerin eklentiye sızması; nobody'nin ikiliye erişememesi (yol izinleri — kurulumda dikkat). Kartta ölçüm Faz 1.
 
+### faz-0/07-faz0-kapisi — tamam (a87c120)
+- Ne var: examples/chain/{sensor,filter,logger} + slots/; scripts/gate_faz0.py (6 denetim, root gerekir); scripts/board_run.sh (`faz0`); faz raporu docs/reports/2026-12-03-faz-0-faz-sonu.md; results/2026-12-03-x86-gate-faz0.json.
+- Sonraki adımın kullanacağı: `bash scripts/board_run.sh faz0` (kartta bench + kapı).
+- Çalıştır: `sudo python3 scripts/gate_faz0.py`
+- Ölçüm: kapı x86 bulutta 5/5 koşu yeşil; zincirle boşta daemon RSS 2 960 KB (x86, kart değil).
+- Karar: D-028 devam, D-029 BeagleBone (armv7), D-030 Modbus; Faz 1 adım dosyaları BeagleBone'a göre güncellendi (kartta derleme yok, Landlock eksik olabilir, Docker bellek baskısı).
+
 
