@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>\n       edgeslotd run <folder> [--state-dir <dir>]";
+const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>\n       edgeslotd run <folder> [--state-dir <dir>]\n       edgeslotd features   (what this kernel can enforce, JSON)";
 
 fn parse_run(args: &[String]) -> Option<(PathBuf, Option<PathBuf>)> {
     match args {
@@ -115,6 +115,10 @@ fn main() -> ExitCode {
         }
         Some("--help") | Some("-h") | None => {
             println!("{}\n{USAGE}", version_line());
+            ExitCode::SUCCESS
+        }
+        Some("features") => {
+            println!("{}", edgeslotd::supervisor::features_json());
             ExitCode::SUCCESS
         }
         Some("run") => match parse_run(&args[1..]) {

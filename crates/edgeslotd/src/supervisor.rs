@@ -10,7 +10,7 @@ use std::ffi::CString;
 use std::fs;
 use std::io;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -23,7 +23,7 @@ use crate::control::{self, Grants};
 use crate::devices::{self, DeviceProvider, KernelDevices};
 use crate::limits::{self, Mode, Prepared};
 use crate::logfile::RotatingLog;
-use crate::manifest::Loaded;
+use crate::manifest::{Loaded, Net};
 
 /// Supervisor settings.
 #[derive(Debug, Clone)]
@@ -45,6 +45,8 @@ pub struct Config {
     pub hide_dev: bool,
     /// User the plugins run as.
     pub run_as: RunAs,
+    /// Landlock + seccomp + network namespace (see [`crate::sandbox`]).
+    pub sandbox: bool,
 }
 
 /// User plugins run as.
@@ -66,6 +68,10 @@ pub struct Isolation {
     pub dev_hidden: bool,
     /// `Some(uid)` when plugins run as another user.
     pub uid: Option<u32>,
+    /// Sandbox features in effect (all off when `Config::sandbox` is false).
+    pub sandbox: crate::sandbox::Support,
+    /// `net = "none"` plugins get an empty network namespace.
+    pub netns: bool,
 }
 
 impl Default for Config {
@@ -81,6 +87,7 @@ impl Default for Config {
             cgroup: true,
             hide_dev: true,
             run_as: RunAs::Auto,
+            sandbox: true,
         }
     }
 }
@@ -185,7 +192,25 @@ impl Supervisor {
                 RunAs::User { uid, .. } => Some(uid),
                 RunAs::Auto => rustix::process::getuid().is_root().then_some(NOBODY),
             },
+            sandbox: if cfg.sandbox {
+                crate::sandbox::probe()
+            } else {
+                crate::sandbox::Support::default()
+            },
+            netns: cfg.sandbox && probe_net_namespace(),
         };
+        if cfg.sandbox {
+            let s = isolation.sandbox;
+            if s.landlock_abi == 0 {
+                warnings.push("Landlock unavailable: plugins can read and write any file their user can (strict plugins will not start)".into());
+            }
+            if !s.seccomp {
+                warnings.push(
+                    "seccomp unavailable: no system call filter (strict plugins will not start)"
+                        .into(),
+                );
+            }
+        }
         // Orphans of plugins are re-parented to us, so we can reap them.
         if let Err(e) = rustix::process::set_child_subreaper(Some(rustix::process::getpid())) {
             warnings.push(format!("cannot become child subreaper: {e}"));
@@ -504,6 +529,7 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
     // Control socket. Both ends stay close-on-exec in the runtime; only the
     // forked child clears the flag on its end (see `ChildSetup::run`), so a
     // concurrent spawn elsewhere can never inherit it.
+    let sandbox = sandbox_for(env, slot, &work)?;
     let (rt_end, plugin_end) = edgeslot_proto::wire::pair()?;
     let control_fd = std::os::fd::AsRawFd::as_raw_fd(&plugin_end).to_string();
 
@@ -515,6 +541,7 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
         .env_clear()
         .env("PATH", PLUGIN_PATH)
         .env("HOME", &work)
+        .env("TMPDIR", &work)
         .env(edgeslot_proto::PLUGIN_NAME_ENV, &m.name)
         .env(edgeslot_proto::CONTROL_FD_ENV, control_fd)
         .current_dir(&work)
@@ -528,6 +555,8 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
         control: plugin_end,
         hide_dev: env.isolation.dev_hidden,
         ids: env.isolation.uid.map(|uid| (uid, run_as_gid(cfg.run_as))),
+        new_netns: env.isolation.netns && m.needs.net == Net::None,
+        sandbox,
     };
     child_setup.install(&mut cmd);
     let child = cmd.spawn()?;
@@ -564,6 +593,8 @@ struct ChildSetup {
     hide_dev: bool,
     /// (uid, gid) to switch to.
     ids: Option<(u32, u32)>,
+    new_netns: bool,
+    sandbox: crate::sandbox::Prepared,
 }
 
 impl ChildSetup {
@@ -603,6 +634,13 @@ impl ChildSetup {
         if self.hide_dev {
             private_dev()?;
         }
+        if self.new_netns {
+            // SAFETY: single-threaded child, as for the mount namespace.
+            #[allow(unsafe_code)]
+            unsafe {
+                rustix::thread::unshare_unsafe(rustix::thread::UnshareFlags::NEWNET)?
+            };
+        }
         rustix::io::fcntl_setfd(&self.control, rustix::io::FdFlags::empty())?;
         if let Some((uid, gid)) = self.ids {
             // In the forked child there is a single thread, so the
@@ -617,7 +655,8 @@ impl ChildSetup {
         if rustix::process::getppid() != Some(self.parent) {
             return Err(io::Error::other("runtime exited"));
         }
-        Ok(())
+        // Last: the seccomp filter forbids several of the calls above.
+        self.sandbox.apply()
     }
 }
 
@@ -692,6 +731,75 @@ fn private_dev() -> io::Result<()> {
         rustix::fs::symlink(target, link)?;
     }
     Ok(())
+}
+
+/// Landlock rules and seccomp program for one plugin; refuses a `strict`
+/// plugin when the kernel cannot enforce them.
+fn sandbox_for(
+    env: &SpawnEnv<'_>,
+    slot: &Slot,
+    work: &Path,
+) -> io::Result<crate::sandbox::Prepared> {
+    use crate::sandbox::{Prepared, Rules, DEV_RW, SYSTEM_READ};
+    if !env.cfg.sandbox {
+        return Ok(Prepared::default());
+    }
+    let m = &slot.loaded.manifest;
+    let support = env.isolation.sandbox;
+    if let Some(missing) = support.missing().filter(|_| m.strict) {
+        return Err(io::Error::other(format!("strict: kernel lacks {missing}")));
+    }
+    let exec = std::path::absolute(slot.loaded.exec_path())?;
+    let mut read: Vec<PathBuf> = SYSTEM_READ.iter().map(PathBuf::from).collect();
+    read.push(std::path::absolute(slot.loaded.dir())?);
+    read.push(exec);
+    read.extend(m.needs.read.iter().map(PathBuf::from));
+    let mut write: Vec<PathBuf> = DEV_RW.iter().map(PathBuf::from).collect();
+    write.push(work.to_path_buf());
+    write.extend(m.needs.write.iter().map(PathBuf::from));
+    let rules = Rules {
+        list: vec!["/dev".into()],
+        read,
+        write,
+        net: m.needs.net != Net::None,
+    };
+    Prepared::build(support, &rules)
+}
+
+/// What this kernel and process can enforce, as JSON (`edgeslotd features`).
+pub fn features_json() -> String {
+    let s = crate::sandbox::probe();
+    let (mode, why) = limits::detect(true);
+    let cgroup = matches!(mode, Mode::Cgroup { .. });
+    let release = rustix::system::uname()
+        .release()
+        .to_string_lossy()
+        .into_owned();
+    format!(
+        "{{\"kernel\": {release:?}, \"arch\": {:?}, \"root\": {}, \"landlock_abi\": {}, \"seccomp\": {}, \"mount_namespace\": {}, \"net_namespace\": {}, \"cgroup_v2_memory\": {cgroup}, \"cgroup_note\": {:?}}}",
+        std::env::consts::ARCH,
+        rustix::process::getuid().is_root(),
+        s.landlock_abi,
+        s.seccomp,
+        probe_mount_namespace(),
+        probe_net_namespace(),
+        why.unwrap_or_default(),
+    )
+}
+
+/// Can this process give children an empty network namespace?
+#[allow(unsafe_code)]
+fn probe_net_namespace() -> bool {
+    const SUPPORTED: i32 = 125;
+    let mut cmd = Command::new("/");
+    // SAFETY: same constraints as `ChildSetup::install`; one raw syscall.
+    unsafe {
+        cmd.pre_exec(|| {
+            rustix::thread::unshare_unsafe(rustix::thread::UnshareFlags::NEWNET)?;
+            Err(io::Error::from_raw_os_error(SUPPORTED))
+        });
+    }
+    matches!(cmd.spawn(), Err(e) if e.raw_os_error() == Some(SUPPORTED))
 }
 
 /// Can this process give children a private /dev? Forks a child that tries

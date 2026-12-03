@@ -26,6 +26,8 @@ fn plugin(dir: &Path, name: &str, args: &[&str], extra: &str) -> Loaded {
         "name = {name:?}\nversion = \"1\"\nexec = {TESTEE:?}\nargs = [{}]\n{extra}",
         args.join(", ")
     );
+    // Test plugins write their reports into the test folder.
+    let text = with_write(text, dir);
     let file = pdir.join("slot.toml");
     fs::write(&file, &text).unwrap();
     Loaded {
@@ -218,7 +220,13 @@ fn clean_environment_own_workdir_and_log() {
     sorted.sort();
     assert_eq!(
         sorted,
-        ["EDGESLOT_CONTROL_FD", "EDGESLOT_PLUGIN", "HOME", "PATH"],
+        [
+            "EDGESLOT_CONTROL_FD",
+            "EDGESLOT_PLUGIN",
+            "HOME",
+            "PATH",
+            "TMPDIR"
+        ],
         "{log}"
     );
     // Only stdio and the control socket are inherited.
@@ -344,4 +352,15 @@ fn relative_exec_from_relative_manifest_dir() {
     );
     sup.shutdown();
     let _ = fs::remove_dir_all(&rel);
+}
+
+/// Adds `dir` to the manifest's `needs.write` (the sandbox allows only the
+/// work dir otherwise).
+fn with_write(text: String, dir: &Path) -> String {
+    let line = format!("write = [{:?}]\n", dir.display().to_string());
+    if text.contains("[needs]\n") {
+        text.replacen("[needs]\n", &format!("[needs]\n{line}"), 1)
+    } else {
+        format!("{text}\n[needs]\n{line}")
+    }
 }

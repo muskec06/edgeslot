@@ -123,9 +123,11 @@ fn plugin(dir: &Path, name: &str, args: &[String], section: &str) -> Loaded {
     fs::create_dir_all(&pdir).unwrap();
     let args: Vec<String> = args.iter().map(|a| format!("{a:?}")).collect();
     let text = format!(
-        "name = {name:?}\nversion = \"1\"\nexec = {:?}\nargs = [{}]\n[[{section}]]\ntopic = \"{TOPIC}\"\nrecord_size = {RECORD}\n",
+        "name = {name:?}\nversion = \"1\"\nexec = {:?}\nargs = [{}]\n[needs]\nwrite = [{:?}]\n[[{section}]]\ntopic = \"{TOPIC}\"\nrecord_size = {RECORD}\n",
         exe.display().to_string(),
-        args.join(", ")
+        args.join(", "),
+        // The subscriber writes its result next to the plugin folders.
+        dir.display().to_string()
     );
     let file = pdir.join("slot.toml");
     fs::write(&file, &text).unwrap();

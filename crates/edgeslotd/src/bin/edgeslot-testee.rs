@@ -164,6 +164,61 @@ fn main() {
             println!("echoed");
             forever();
         }
+        "fs-probe" => {
+            // fs-probe <file-to-read> <dir-to-write>
+            let show = |r: std::io::Result<()>| match r {
+                Ok(()) => "ok".to_string(),
+                Err(e) => format!("err{}", e.raw_os_error().unwrap_or(0)),
+            };
+            let read = std::fs::read(arg(1)).map(|_| ());
+            let write = std::fs::write(format!("{}/probe.txt", arg(2)), b"x");
+            let work = std::fs::write("probe.txt", b"x");
+            let tmp = std::fs::write(std::env::temp_dir().join("probe2.txt"), b"x");
+            println!(
+                "probe read={} write={} work={} tmpdir={}",
+                show(read),
+                show(write),
+                show(work),
+                show(tmp)
+            );
+            forever();
+        }
+        "net-probe" => {
+            let show = |r: std::io::Result<()>| match r {
+                Ok(()) => "ok".to_string(),
+                Err(e) => format!("err{}", e.raw_os_error().unwrap_or(0)),
+            };
+            let tcp = std::net::TcpListener::bind("127.0.0.1:0").map(|_| ());
+            let udp = std::net::UdpSocket::bind("127.0.0.1:0").map(|_| ());
+            let unix = std::os::unix::net::UnixDatagram::unbound().map(|_| ());
+            println!(
+                "probe tcp={} udp={} unix={}",
+                show(tcp),
+                show(udp),
+                show(unix)
+            );
+            forever();
+        }
+        "sys-probe" => {
+            let show = |r: std::io::Result<()>| match r {
+                Ok(()) => "ok".to_string(),
+                Err(e) => format!("err{}", e.raw_os_error().unwrap_or(0)),
+            };
+            let chroot = std::os::unix::fs::chroot("/");
+            // A thread still works (clone without namespace flags).
+            let thread = std::thread::spawn(|| 7)
+                .join()
+                .map(|_| ())
+                .map_err(|_| std::io::Error::other("thread failed"));
+            let child = std::process::Command::new("/bin/true").status().map(|_| ());
+            println!(
+                "probe chroot={} thread={} spawn={}",
+                show(chroot),
+                show(thread),
+                show(child)
+            );
+            forever();
+        }
         "try-open" => {
             let mut c = edgeslot_sdk::Client::from_env().unwrap();
             for p in &args[1..] {

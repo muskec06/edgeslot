@@ -6,4 +6,5 @@ pub mod devices;
 pub mod limits;
 pub mod logfile;
 pub mod manifest;
+pub mod sandbox;
 pub mod supervisor;

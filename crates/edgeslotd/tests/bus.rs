@@ -24,6 +24,8 @@ fn plugin(dir: &Path, name: &str, args: &[&str], extra: &str) -> Loaded {
         "name = {name:?}\nversion = \"1\"\nexec = {TESTEE:?}\nargs = [{}]\n{extra}",
         args.join(", ")
     );
+    // Test plugins write their reports into the test folder.
+    let text = with_write(text, dir);
     let file = pdir.join("slot.toml");
     fs::write(&file, &text).unwrap();
     Loaded {
@@ -120,4 +122,15 @@ fn undeclared_topic_is_refused() {
         "{text}"
     );
     sup.shutdown();
+}
+
+/// Adds `dir` to the manifest's `needs.write` (the sandbox allows only the
+/// work dir otherwise).
+fn with_write(text: String, dir: &Path) -> String {
+    let line = format!("write = [{:?}]\n", dir.display().to_string());
+    if text.contains("[needs]\n") {
+        text.replacen("[needs]\n", &format!("[needs]\n{line}"), 1)
+    } else {
+        format!("{text}\n[needs]\n{line}")
+    }
 }

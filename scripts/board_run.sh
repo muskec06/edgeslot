@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Runs a measurement on a real board and writes results/<date>-<name>*.json.
 # Usage (on the board, in the repo): bash scripts/board_run.sh <name>
-#   <name> = faz0   footprint/latency bench + phase 0 gate on the board
+#   <name> = faz0     footprint/latency bench + phase 0 gate on the board
+#            sandbox  kernel isolation features (Landlock, seccomp, namespaces)
+# EDGESLOT_BIN=<dir> uses prebuilt binaries instead of building.
 # Needs: Rust toolchain on the board (rustup), python3, sudo.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,6 +17,13 @@ case "$name" in
         sudo target/release/edgeslot-bench --out "results/$day-$name-bench.json" | tail -n 6
         sudo python3 scripts/gate_faz0.py --out "results/$day-$name-gate.json"
         sudo chown "$(id -u):$(id -g)" results/"$day-$name"-*.json
+        ;;
+    sandbox)
+        # Which isolation features this board's kernel offers (faz-1/04).
+        bin="${EDGESLOT_BIN:-target/release}"
+        [ -x "$bin/edgeslotd" ] || cargo build -q --release -p edgeslotd
+        sudo "$bin/edgeslotd" features | tee "results/$day-$name.json"
+        sudo chown "$(id -u):$(id -g)" "results/$day-$name.json"
         ;;
     *)
         echo "board_run: unknown measurement '$name'" >&2

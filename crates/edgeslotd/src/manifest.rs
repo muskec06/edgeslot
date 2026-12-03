@@ -23,6 +23,10 @@ pub struct Manifest {
     pub exec: String,
     #[serde(default)]
     pub args: Vec<String>,
+    /// Refuse to start when the kernel cannot enforce the sandbox
+    /// (Landlock, seccomp) instead of running with a warning.
+    #[serde(default)]
+    pub strict: bool,
     #[serde(default)]
     pub limits: Limits,
     #[serde(default)]
@@ -56,6 +60,12 @@ pub struct Needs {
     /// behalf; the socket is handed over as an fd.
     #[serde(default)]
     pub connect: Vec<String>,
+    /// Extra paths the plugin may read (absolute).
+    #[serde(default)]
+    pub read: Vec<String>,
+    /// Extra paths the plugin may write (absolute).
+    #[serde(default)]
+    pub write: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -89,6 +99,10 @@ pub enum Direction {
     Output,
 }
 
+/// Network access of the plugin's own sockets. `None` (default): no IPv4/
+/// IPv6 sockets (seccomp), TCP bind/connect denied (Landlock ABI 4+), empty
+/// network namespace when root. `Local` is currently the same as `Open`:
+/// loopback-only cannot be enforced yet; prefer `needs.connect`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Net {
@@ -209,6 +223,17 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
     if let Some(c) = m.limits.cpu_percent {
         if !(1..=100).contains(&c) {
             out.push(diag(file, "limits.cpu_percent", "must be 1..=100"));
+        }
+    }
+    for (key, list) in [("read", &m.needs.read), ("write", &m.needs.write)] {
+        for (i, p) in list.iter().enumerate() {
+            if !p.starts_with('/') || p.split('/').any(|c| c == "..") {
+                out.push(diag(
+                    file,
+                    format!("needs.{key}[{i}]"),
+                    format!("{p:?} must be an absolute path without '..'"),
+                ));
+            }
         }
     }
     for (i, a) in m.needs.connect.iter().enumerate() {
@@ -509,6 +534,12 @@ pub fn summary(l: &Loaded) -> String {
     }
     for a in &m.needs.connect {
         needs.push(format!("connect {a}"));
+    }
+    for p in &m.needs.read {
+        needs.push(format!("read {p}"));
+    }
+    for p in &m.needs.write {
+        needs.push(format!("write {p}"));
     }
     needs.push(format!("net {:?}", m.needs.net).to_lowercase());
     s += &format!("  needs    {}\n", needs.join("; "));

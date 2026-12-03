@@ -27,7 +27,26 @@ cargo build --release -p edgeslotd --target aarch64-unknown-linux-musl
 - `crates/edgeslot-proto` – wire protocol types
 - `crates/edgeslot-sdk` – optional Rust SDK for plugins
 - `crates/edgeslot-bench` – footprint and latency benchmarks
-- `examples/` – example plugins
+- `plugins/modbus-reader` – read-only Modbus RTU/TCP poller
+- `plugins/mqtt-bridge` – forwards topics to MQTT, spools to disk while offline
+- `examples/` – example plugins (`examples/modbus-mqtt`: meter → MQTT)
+
+## Isolation
+
+Every plugin gets, where the kernel allows it (`edgeslotd features` shows
+what yours does):
+
+- only the devices, topics and TCP peers its `slot.toml` declares, handed
+  over as file descriptors;
+- Landlock: system directories read-only, its work dir writable, extra
+  paths only via `needs.read` / `needs.write`;
+- seccomp: mounts, namespaces, module loading, ptrace, bpf, io_uring and
+  clock changes refused; no IPv4/IPv6 sockets unless `net = "open"`;
+- as root: its own user (`nobody`), a private `/dev` and an empty network
+  namespace.
+
+Missing kernel features are reported as warnings; `strict = true` in a
+manifest refuses to start the plugin instead.
 
 ## Measurements (x86 development machine, not a board)
 
