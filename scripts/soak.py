@@ -144,6 +144,13 @@ def main():
             time.sleep(0.2)
     finally:
         alive = daemon.poll() is None
+        # Data must still flow after the last kill: let tally rewrite its
+        # file (once a second) before reading the final count.
+        time.sleep(2.5)
+        try:
+            final_received = json.loads(tally.read_text())["received"]
+        except (OSError, ValueError):
+            final_received = None
         daemon.send_signal(signal.SIGTERM)
         try:
             daemon.wait(10)
@@ -166,7 +173,7 @@ def main():
         "max_zombies": max((s["zombies"] for s in samples), default=None),
         "final_plugins": final.get("plugins"),
         "state_bytes_max": max((s["state_bytes"] for s in samples), default=None),
-        "received": final.get("received"),
+        "received": final_received,
         "received_at_last_kill": received_at_last_kill,
         "samples": len(samples),
     }
@@ -180,7 +187,7 @@ def main():
             problems.append("RSS grew by more than 512 KB")
         if final.get("plugins") != 3:
             problems.append(f"{final.get('plugins')} plugins running at the end")
-        if received_at_last_kill is not None and (final.get("received") or 0) <= received_at_last_kill:
+        if received_at_last_kill is not None and (final_received or 0) <= received_at_last_kill:
             problems.append("no data after the last kill")
     res["problems"] = problems
     line = json.dumps(res)

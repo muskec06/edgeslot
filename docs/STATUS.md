@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-1/06d-dayaniklilik
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-03-faz-1-ara.md
+**Sıradaki adım:** faz-1/07-faz1-kapisi
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-03-faz-1-ara-2.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86)
 
 ## Fazlar
@@ -34,7 +34,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [06-docker-karsilastirma](steps/faz-1/06-docker-karsilastirma.md) | ertelendi (x86 tamam, kart yok) | 0106bff |
 | [06b-cok-mimari-ve-vm](steps/faz-1/06b-cok-mimari-ve-vm.md) | tamam | d86fc14 |
 | [06c-kisitli-kaynak](steps/faz-1/06c-kisitli-kaynak.md) | tamam | 89d6042 |
-| [06d-dayaniklilik](steps/faz-1/06d-dayaniklilik.md) | bekliyor | |
+| [06d-dayaniklilik](steps/faz-1/06d-dayaniklilik.md) | tamam | 4078450 |
 | [07-faz1-kapisi](steps/faz-1/07-faz1-kapisi.md) | bekliyor | |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -46,13 +46,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-1/06-docker-karsilastirma — yarım (0106bff)
-- Ne var: crates/edgeslot-bench/src/bin/chain-stage.rs (src/filter/sink; veri yolu ya da Unix soketi), scripts/docker_compare.py, board_run.sh `docker-karsilastirma`, README tablosu
-- Çalıştır: `sudo python3 scripts/docker_compare.py` (docker gerekli)
-- Ölçüm: x86 bulut (kart değil): bellek 2.3 vs 200 MB RSS (dockerd+containerd tek başına 168 MB), ilk kayda 8 vs 473 ms, p99 357 vs 430 µs, disk 1.3 vs 235 MB
-- Karar: D-044
-- Kalan: BeagleBone'da koşu (armv7 statik ikililer + docker.io) ve README'ye kart sütunu
 
 ### faz-1/06b-cok-mimari-ve-vm — tamam (d86fc14)
 - Ne var: sandbox.rs (`seccomp_filter` → ABI başına `section`), sandbox_tables.rs (üretilmiş; scripts/gen_seccomp_tables.py), scripts/vm_run.sh, check.sh'ta x86_64/i686 derleme + i686 testleri
@@ -69,3 +62,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: qemu-system VM (kart değil), 1 CPU: armv7 512 MB ve 128 MB, aarch64 512 MB — tüm testler yeşil; sistem OOM'da çekirdek yalnız hog eklentisini öldürdü; daemon RSS 732 KB (armv7). Kart: ölçülmedi
 - Karar: D-048
 - Açık/sorun: köprünün broker kopukluğu/disk kuyruğu testi VM'de de geçti; ayrı bir uzun kopukluk koşusu 06d'de
+
+### faz-1/06d-dayaniklilik — tamam (4078450)
+- Ne var: bulandırma testleri (proto msg.rs, edgeslotd tests/fuzz.rs, modbus-reader tests/fuzz.rs, mqtt-bridge tests/fuzz.rs, sdk ring `garbage_ring_never_panics_a_subscriber`); scripts/soak.py; chain-stage `tally`; board_run.sh `soak`
+- Sonraki adımın kullanacağı: `python3 scripts/soak.py --seconds N --out <json>`; `EDGESLOT_FUZZ_ITERS` uzun bulandırma
+- Çalıştır: `python3 scripts/soak.py --seconds 300`
+- Ölçüm: x86 bulut (kart değil) 1500 sn, 203 öldürme: daemon RSS 3040→3084 KB, fd 18 sabit, zombi 0, 3 eklenti ayakta. Kart: ölçülmedi
+- Bulunan hatalar: kuyruk uzunluğu 32-bit taşması; halka sıra no taşması (kötü niyetli yayıncı) — ikisi de düzeltildi, testli
+- Açık/sorun: sdks testi check'in armv7 qemu-user aşamasında bir kez takıldı (C abone veri almadı), 23 tekrarda yeniden üretilemedi
