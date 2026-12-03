@@ -1,0 +1,24 @@
+# Polls a Modbus TCP meter (here: `modbus-sim tcp 127.0.0.1:1502`).
+name = "meter"
+version = "0.1.0"
+exec = "../../../target/release/modbus-reader"
+args = [
+  "--tcp", "127.0.0.1:1502", "--unit", "1", "--poll-ms", "1000",
+  "--topic", "meter/values",
+  "--point", "voltage:input:4:u16:0.1",
+  "--point", "power:holding:7:i16",
+]
+
+[limits]
+memory_mb = 16
+
+[needs]
+connect = ["127.0.0.1:1502"]
+
+[[publish]]
+topic = "meter/values"
+record_size = 24
+
+[[publish]]
+topic = "meter/values/stats"
+record_size = 32

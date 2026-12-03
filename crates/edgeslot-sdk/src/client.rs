@@ -129,6 +129,19 @@ impl Client {
         Subscriber::from_fds(ring, signal, info)
     }
 
+    /// A TCP connection to `addr`, which must appear verbatim under
+    /// `needs.connect` in the manifest. The runtime connects and hands
+    /// over the socket; the plugin itself needs no network access.
+    pub fn connect(&self, addr: &str) -> io::Result<std::net::TcpStream> {
+        wire::send(&self.sock, &Msg::Connect { addr: addr.into() }, &[])?;
+        match request_reply(&self.sock)? {
+            (Msg::Connected { .. }, fds) if fds.len() == 1 => {
+                Ok(std::net::TcpStream::from(fds.into_iter().next().unwrap()))
+            }
+            (other, _) => Err(unexpected(other)),
+        }
+    }
+
     fn open(&self, kind: Kind, topic: &str) -> io::Result<(OwnedFd, OwnedFd, TopicInfo)> {
         wire::send(
             &self.sock,
@@ -176,6 +189,9 @@ fn unexpected(m: Msg) -> io::Error {
             }
             edgeslot_proto::msg::ErrorCode::UnknownTopic => {
                 io::Error::new(io::ErrorKind::NotFound, message)
+            }
+            edgeslot_proto::msg::ErrorCode::ConnectFailed => {
+                io::Error::new(io::ErrorKind::ConnectionRefused, message)
             }
             _ => io::Error::other(format!("{code:?}: {message}")),
         },

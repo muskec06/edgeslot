@@ -93,18 +93,37 @@ impl<T: Read + Write + AsFd> Transport for Rtu<T> {
     }
 }
 
+/// Opens a new TCP connection to the device.
+pub type Connector = Box<dyn FnMut() -> std::io::Result<TcpStream>>;
+
 /// Modbus TCP; reconnects lazily after a failure.
 pub struct Tcp {
-    addr: String,
+    connect: Connector,
     timeout: Duration,
     stream: Option<TcpStream>,
     transaction: u16,
 }
 
 impl Tcp {
+    /// Connects directly (tests, tools outside the runtime).
     pub fn new(addr: &str, timeout: Duration) -> Self {
+        let addr = addr.to_string();
+        Self::with_connector(
+            Box::new(move || {
+                let sa = std::net::ToSocketAddrs::to_socket_addrs(addr.as_str())?
+                    .next()
+                    .ok_or(std::io::ErrorKind::NotFound)?;
+                TcpStream::connect_timeout(&sa, timeout)
+            }),
+            timeout,
+        )
+    }
+
+    /// Uses `connect` for every (re)connection, e.g. the runtime's
+    /// `Client::connect`, so the plugin needs no network access itself.
+    pub fn with_connector(connect: Connector, timeout: Duration) -> Self {
         Self {
-            addr: addr.to_string(),
+            connect,
             timeout,
             stream: None,
             transaction: 0,
@@ -113,11 +132,7 @@ impl Tcp {
 
     fn exchange(&mut self, unit: u8, function: u8, a: u16, count: u16) -> Result<Vec<u16>, Error> {
         if self.stream.is_none() {
-            let sa = std::net::ToSocketAddrs::to_socket_addrs(self.addr.as_str())
-                .map_err(Error::from)?
-                .next()
-                .ok_or(Error::Io("address did not resolve".into()))?;
-            let s = TcpStream::connect_timeout(&sa, self.timeout)?;
+            let s = (self.connect)().map_err(|e| Error::Io(format!("connect: {e}")))?;
             s.set_nodelay(true)?;
             self.stream = Some(s);
         }

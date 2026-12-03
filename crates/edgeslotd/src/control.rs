@@ -18,6 +18,7 @@ pub struct Grants {
     pub name: String,
     pub publish: Vec<String>,
     pub subscribe: Vec<String>,
+    pub connect: Vec<String>,
 }
 
 impl Grants {
@@ -26,12 +27,48 @@ impl Grants {
             name: m.name.clone(),
             publish: m.publish.iter().map(|t| t.topic.clone()).collect(),
             subscribe: m.subscribe.iter().map(|t| t.topic.clone()).collect(),
+            connect: m.needs.connect.clone(),
         }
     }
 }
 
 fn error(sock: &OwnedFd, code: ErrorCode, message: String) -> io::Result<()> {
     wire::send(sock, &Msg::Error { code, message }, &[])
+}
+
+/// How long the runtime waits for a TCP peer on a plugin's behalf.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Connects to a peer declared under `needs.connect` and hands the socket over.
+fn connect(sock: &OwnedFd, grants: &Grants, addr: String) -> io::Result<()> {
+    if !grants.connect.contains(&addr) {
+        let msg = format!(
+            "connect {addr} is not declared in the manifest of {}",
+            grants.name
+        );
+        return error(sock, ErrorCode::NotPermitted, msg);
+    }
+    let attempt = || -> io::Result<std::net::TcpStream> {
+        let mut last = io::Error::new(io::ErrorKind::NotFound, "address did not resolve");
+        for sa in std::net::ToSocketAddrs::to_socket_addrs(addr.as_str())? {
+            match std::net::TcpStream::connect_timeout(&sa, CONNECT_TIMEOUT) {
+                Ok(s) => return Ok(s),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    };
+    match attempt() {
+        Ok(stream) => {
+            let fd = OwnedFd::from(stream);
+            wire::send(
+                sock,
+                &Msg::Connected { addr },
+                &[std::os::fd::AsFd::as_fd(&fd)],
+            )
+        }
+        Err(e) => error(sock, ErrorCode::ConnectFailed, format!("{addr}: {e}")),
+    }
 }
 
 /// Serves one plugin until it closes the socket or misbehaves. `devices`
@@ -72,9 +109,16 @@ pub fn serve(sock: OwnedFd, grants: Grants, bus: Arc<Bus>, devices: Vec<Opened>)
         Some(_) => return error(&sock, ErrorCode::BadMessage, "expected Hello".into()),
     }
     while let Some((msg, _fds)) = wire::recv(&sock)? {
-        let Msg::Open { kind, topic } = msg else {
-            error(&sock, ErrorCode::BadMessage, "expected Open".into())?;
-            continue;
+        let (kind, topic) = match msg {
+            Msg::Open { kind, topic } => (kind, topic),
+            Msg::Connect { addr } => {
+                connect(&sock, &grants, addr)?;
+                continue;
+            }
+            _ => {
+                error(&sock, ErrorCode::BadMessage, "expected Open".into())?;
+                continue;
+            }
         };
         let allowed = match kind {
             Kind::Publish => &grants.publish,
@@ -125,7 +169,7 @@ mod tests {
         edgeslot_sdk::Client,
         std::thread::JoinHandle<io::Result<()>>,
     ) {
-        let text = "name='p'\nversion='1'\nexec='x'\npublish=[{topic='a',record_size=16}]\nsubscribe=[{topic='b',record_size=8}]\n";
+        let text = "name='p'\nversion='1'\nexec='x'\npublish=[{topic='a',record_size=16}]\nsubscribe=[{topic='b',record_size=8}]\n[needs]\nconnect=['127.0.0.1:1']\n";
         let m = parse(Path::new("p/slot.toml"), text).unwrap();
         let loaded = crate::manifest::Loaded {
             file: "p/slot.toml".into(),
@@ -151,6 +195,38 @@ mod tests {
             c.publisher("zzz").err().unwrap().kind(),
             io::ErrorKind::PermissionDenied
         );
+        drop(c);
+        h.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn connects_only_to_declared_peers() {
+        let (c, h) = setup();
+        // Declared, nothing listening: the error says so.
+        let e = c.connect("127.0.0.1:1").err().unwrap();
+        assert_eq!(e.kind(), io::ErrorKind::ConnectionRefused, "{e}");
+        let e = c.connect("127.0.0.1:2").err().unwrap();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
+        drop(c);
+        h.join().unwrap().unwrap();
+
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let grants = Grants {
+            name: "p".into(),
+            connect: vec![addr.clone()],
+            ..Grants::default()
+        };
+        let (rt, plugin) = wire::pair().unwrap();
+        let bus = Arc::new(Bus::default());
+        let h = std::thread::spawn(move || serve(rt, grants, bus, vec![]));
+        let c = edgeslot_sdk::Client::from_fd(plugin).unwrap();
+        let mut s = c.connect(&addr).unwrap();
+        let (mut peer, _) = l.accept().unwrap();
+        std::io::Write::write_all(&mut s, b"ping").unwrap();
+        let mut b = [0u8; 4];
+        std::io::Read::read_exact(&mut peer, &mut b).unwrap();
+        assert_eq!(&b, b"ping");
         drop(c);
         h.join().unwrap().unwrap();
     }

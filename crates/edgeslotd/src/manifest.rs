@@ -52,6 +52,10 @@ pub struct Needs {
     pub gpio: Vec<Gpio>,
     #[serde(default)]
     pub net: Net,
+    /// TCP peers (`host:port`) the runtime connects to on the plugin's
+    /// behalf; the socket is handed over as an fd.
+    #[serde(default)]
+    pub connect: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -205,6 +209,18 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
     if let Some(c) = m.limits.cpu_percent {
         if !(1..=100).contains(&c) {
             out.push(diag(file, "limits.cpu_percent", "must be 1..=100"));
+        }
+    }
+    for (i, a) in m.needs.connect.iter().enumerate() {
+        let ok = a
+            .rsplit_once(':')
+            .is_some_and(|(h, p)| !h.is_empty() && p.parse::<u16>().is_ok_and(|p| p > 0));
+        if !ok {
+            out.push(diag(
+                file,
+                format!("needs.connect[{i}]"),
+                format!("{a:?} must be host:port"),
+            ));
         }
     }
     let mut seen = Vec::new();
@@ -491,6 +507,9 @@ pub fn summary(l: &Loaded) -> String {
         let lines: Vec<String> = x.lines.iter().map(u32::to_string).collect();
         needs.push(format!("gpio {} [{}]", x.chip, lines.join(",")));
     }
+    for a in &m.needs.connect {
+        needs.push(format!("connect {a}"));
+    }
     needs.push(format!("net {:?}", m.needs.net).to_lowercase());
     s += &format!("  needs    {}\n", needs.join("; "));
     let topics = |v: &[Topic]| {
@@ -575,6 +594,15 @@ record_size = 64
     fn unknown_nested_field_is_error() {
         let t = "name='x'\nversion='1'\nexec='x'\n[needs]\nusb = true\n";
         assert!(parse(p(), t).unwrap_err().to_string().contains("usb"));
+    }
+
+    #[test]
+    fn connect_entries_must_be_host_port() {
+        let t = "name='x'\nversion='1'\nexec='x'\n[needs]\nconnect=['broker:1883','nope','h:0']\n";
+        let d = validate(p(), &parse(p(), t).unwrap());
+        let s: String = d.iter().map(ToString::to_string).collect();
+        assert!(s.contains("connect[1]") && s.contains("connect[2]"), "{s}");
+        assert!(!s.contains("connect[0]"), "{s}");
     }
 
     #[test]

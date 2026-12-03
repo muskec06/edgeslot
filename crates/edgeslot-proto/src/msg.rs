@@ -37,6 +37,8 @@ pub enum ErrorCode {
     NotPermitted,
     UnknownTopic,
     Internal,
+    /// A declared network peer could not be reached.
+    ConnectFailed,
     Other(u16),
 }
 
@@ -48,6 +50,7 @@ impl ErrorCode {
             Self::NotPermitted => 3,
             Self::UnknownTopic => 4,
             Self::Internal => 5,
+            Self::ConnectFailed => 6,
             Self::Other(v) => v,
         }
     }
@@ -59,6 +62,7 @@ impl ErrorCode {
             3 => Self::NotPermitted,
             4 => Self::UnknownTopic,
             5 => Self::Internal,
+            6 => Self::ConnectFailed,
             v => Self::Other(v),
         }
     }
@@ -100,6 +104,15 @@ pub enum Msg {
         ring_len: u64,
         signal_len: u64,
     },
+    /// Plugin → runtime: connect to a TCP peer declared under
+    /// `needs.connect` (`host:port`, exactly as written there).
+    Connect {
+        addr: String,
+    },
+    /// Runtime → plugin, carries one fd: the connected TCP socket.
+    Connected {
+        addr: String,
+    },
     Error {
         code: ErrorCode,
         message: String,
@@ -123,6 +136,8 @@ const T_OPEN: u8 = 3;
 const T_GRANTED: u8 = 4;
 const T_ERROR: u8 = 5;
 const T_DEVICE: u8 = 6;
+const T_CONNECT: u8 = 7;
+const T_CONNECTED: u8 = 8;
 
 struct Enc(Vec<u8>);
 
@@ -258,6 +273,14 @@ impl Msg {
                 e.u64(*ring_len);
                 e.u64(*signal_len);
             }
+            Msg::Connect { addr } => {
+                e.u8(T_CONNECT);
+                e.str(addr);
+            }
+            Msg::Connected { addr } => {
+                e.u8(T_CONNECTED);
+                e.str(addr);
+            }
             Msg::Error { code, message } => {
                 e.u8(T_ERROR);
                 e.u16(code.to_u16());
@@ -310,6 +333,8 @@ impl Msg {
                 ring_len: d.u64()?,
                 signal_len: d.u64()?,
             },
+            T_CONNECT => Msg::Connect { addr: d.str()? },
+            T_CONNECTED => Msg::Connected { addr: d.str()? },
             T_ERROR => Msg::Error {
                 code: ErrorCode::from_u16(d.u16()?),
                 message: d.str()?,
@@ -353,8 +378,14 @@ mod tests {
                 ring_len: 8192,
                 signal_len: 64,
             },
+            Msg::Connect {
+                addr: "broker:1883".into(),
+            },
+            Msg::Connected {
+                addr: "broker:1883".into(),
+            },
             Msg::Error {
-                code: ErrorCode::NotPermitted,
+                code: ErrorCode::ConnectFailed,
                 message: "no".into(),
             },
         ]

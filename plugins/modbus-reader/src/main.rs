@@ -34,12 +34,17 @@ fn main() {
 
 fn run(cfg: Config) -> std::io::Result<()> {
     let mut client = edgeslot_sdk::Client::from_env()?;
-    let mut link: Box<dyn Transport> = match &cfg.link {
-        Link::Rtu(path) => Box::new(Rtu::new(client.serial(path)?, cfg.timeout)),
-        Link::Tcp(addr) => Box::new(Tcp::new(addr, cfg.timeout)),
-    };
     let mut values = client.publisher(&cfg.topic)?;
     let mut stats_out = client.publisher(&format!("{}/stats", cfg.topic))?;
+    let mut link: Box<dyn Transport> = match &cfg.link {
+        Link::Rtu(path) => Box::new(Rtu::new(client.serial(path)?, cfg.timeout)),
+        // The runtime connects (the address must be under needs.connect).
+        Link::Tcp(addr) => {
+            let addr = addr.clone();
+            let connect = Box::new(move || client.connect(&addr));
+            Box::new(Tcp::with_connector(connect, cfg.timeout))
+        }
+    };
     println!(
         "ready modbus-reader {:?} unit {} points {}",
         cfg.link,

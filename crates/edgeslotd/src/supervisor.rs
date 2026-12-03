@@ -507,7 +507,10 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
     let (rt_end, plugin_end) = edgeslot_proto::wire::pair()?;
     let control_fd = std::os::fd::AsRawFd::as_raw_fd(&plugin_end).to_string();
 
-    let mut cmd = Command::new(slot.loaded.exec_path());
+    // Absolute: the child changes into its work dir before exec, where a
+    // manifest-relative path would no longer resolve.
+    let exec = std::path::absolute(slot.loaded.exec_path())?;
+    let mut cmd = Command::new(exec);
     cmd.args(&m.args)
         .env_clear()
         .env("PATH", PLUGIN_PATH)

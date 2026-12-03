@@ -10,6 +10,7 @@ members = [
     "examples/chain/filter",
     "examples/chain/logger",
     "plugins/modbus-reader",
+  "plugins/mqtt-bridge",
 ]
 
 [workspace.package]

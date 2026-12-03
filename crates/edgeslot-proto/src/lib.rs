@@ -11,7 +11,7 @@ pub mod msg;
 pub mod wire;
 
 /// Protocol version spoken over the plugin control socket.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Environment variable holding the control socket's fd number.
 pub const CONTROL_FD_ENV: &str = "EDGESLOT_CONTROL_FD";

@@ -15,7 +15,7 @@ jobs:
           targets: aarch64-unknown-linux-musl, armv7-unknown-linux-musleabihf
       - uses: Swatinem/rust-cache@v2
       - name: Install qemu-user
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user qemu-user-binfmt
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user qemu-user-binfmt mosquitto mosquitto-clients
       - name: Setup
         run: bash scripts/setup.sh
       - name: Check

@@ -85,6 +85,21 @@ impl Topic {
         self.signal.as_fd()
     }
 
+    /// A publisher inside the runtime (tests, injected data). The ring has a
+    /// single writer: only use it on a topic no plugin publishes.
+    pub fn publisher(&self) -> io::Result<edgeslot_sdk::Publisher> {
+        edgeslot_sdk::Publisher::from_fds(
+            self.ring.try_clone()?,
+            self.signal.try_clone()?,
+            edgeslot_sdk::TopicInfo {
+                record_size: self.record_size,
+                capacity: self.capacity,
+                ring_len: self.ring_len,
+                signal_len: self.signal_len,
+            },
+        )
+    }
+
     /// A read-only subscriber inside the runtime (diagnostics, tests).
     pub fn subscriber(&self) -> io::Result<edgeslot_sdk::Subscriber> {
         edgeslot_sdk::Subscriber::from_fds(

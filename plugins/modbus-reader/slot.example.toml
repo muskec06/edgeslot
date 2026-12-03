@@ -1,3 +1,5 @@
+# For Modbus TCP use `--tcp host:502` and declare it:
+#   [needs] connect = ["host:502"]
 # Example manifest: an energy meter on RS-485 (Modbus RTU, unit 1).
 name = "meter"
 version = "0.1.0"

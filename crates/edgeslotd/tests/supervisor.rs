@@ -312,3 +312,36 @@ fn daemon_stops_plugins_on_sigterm() {
     assert!(daemon.wait().unwrap().success());
     wait_dead(grandchild);
 }
+
+#[test]
+fn relative_exec_from_relative_manifest_dir() {
+    // `edgeslotd run examples/x` gives relative manifest paths; the plugin
+    // still starts although it runs in its own work dir.
+    let rel = PathBuf::from(format!("target/edgeslot-rel-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&rel);
+    let pdir = rel.join("plugins/relp");
+    fs::create_dir_all(pdir.join("bin")).unwrap();
+    std::os::unix::fs::symlink(TESTEE, pdir.join("bin/testee")).unwrap();
+    let text = "name = \"relp\"\nversion = \"1\"\nexec = \"bin/testee\"\nargs = [\"sleep\"]\n";
+    let file = pdir.join("slot.toml");
+    fs::write(&file, text).unwrap();
+    let p = Loaded {
+        manifest: manifest::parse(&file, text).unwrap(),
+        file,
+    };
+    let state = std::env::temp_dir().join(format!("edgeslot-rel-{}", std::process::id()));
+    let (mut sup, _) = Supervisor::new(cfg(&state), vec![p]).unwrap();
+    sup.start_all();
+    let st = wait_until(&mut sup, |st| {
+        matches!(get(st, "relp").state, State::Running { .. })
+    });
+    assert!(matches!(get(&st, "relp").state, State::Running { .. }));
+    run_for(&mut sup, Duration::from_millis(200));
+    assert!(
+        matches!(get(&sup.status(), "relp").state, State::Running { .. }),
+        "{:?}",
+        sup.status()
+    );
+    sup.shutdown();
+    let _ = fs::remove_dir_all(&rel);
+}

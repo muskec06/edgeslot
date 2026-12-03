@@ -1,0 +1,25 @@
+# Forwards the meter readings to an MQTT broker as JSON.
+name = "uplink"
+version = "0.1.0"
+exec = "../../../target/release/mqtt-bridge"
+args = [
+  "--broker", "127.0.0.1:1883",
+  "--map", "meter/values=edgeslot/meter",
+  "--json", "meter/values=ts:u64,point:u32,status:u16,code:u16,value:f64",
+  "--map", "meter/values/stats=edgeslot/meter/stats",
+  "--json", "meter/values/stats=ok:u64,timeouts:u64,exceptions:u64,bad_frames:u64",
+]
+
+[limits]
+memory_mb = 16
+
+[needs]
+connect = ["127.0.0.1:1883"]
+
+[[subscribe]]
+topic = "meter/values"
+record_size = 24
+
+[[subscribe]]
+topic = "meter/values/stats"
+record_size = 32

@@ -223,7 +223,7 @@ fn tcp_reads_from_loopback_simulator() {
             "--point",
             "e:holding:10:u32",
         ],
-        "[needs]\nnet = \"local\"\n",
+        &format!("[needs]\nconnect = [{addr:?}]\n"),
     );
     let mut sup = start(&d, p, FakeDevices::new());
     let got = values(&mut sup, 1, 2);

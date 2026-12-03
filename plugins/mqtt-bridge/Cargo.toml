@@ -1,0 +1,17 @@
+[package]
+name = "mqtt-bridge"
+description = "Edgeslot plugin: forwards local topics to an MQTT broker, spooling to disk while offline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+edgeslot-sdk = { path = "../../crates/edgeslot-sdk" }
+
+[dev-dependencies]
+edgeslotd = { path = "../../crates/edgeslotd" }

@@ -1,8 +1,9 @@
 # modbus-reader
 
 Read-only Modbus RTU/TCP poller for Edgeslot. RTU uses the serial port the
-runtime opens for it (declared under `[needs] serial`); TCP connects to the
-given address. Only function codes 3 and 4 are ever sent.
+runtime opens for it (declared under `[needs] serial`); TCP goes through a
+socket the runtime connects for it (the address must be listed under
+`[needs] connect`). Only function codes 3 and 4 are ever sent.
 
 ```
 --rtu <serial-path> | --tcp <host:port>
