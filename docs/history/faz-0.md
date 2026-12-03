@@ -24,4 +24,12 @@
 - Karar: D-013…D-016.
 - Açık/sorun: cgroup v2 yolu bu bulutta (v1 hibrit) test edilemedi; testler RLIMIT_DATA yolunu sınar → Faz 1'de kartta doğrulanacak (Pi OS'ta bellek denetleyicisi varsayılan kapalı olabilir). Daemon SIGKILL ile ölürse eklentinin alt süreçleri (torunlar) kalabilir; yalnız cgroup.kill ile çözülür.
 
+### faz-0/04-veri-yolu — tamam (734ac14)
+- Ne var: edgeslot-proto (msg.rs `Msg` kodlama, wire.rs `send/recv` + SCM_RIGHTS, layout.rs halka düzeni); edgeslot-sdk (`Client::from_env`, `Publisher::send/send_with`, `Subscriber::recv/try_recv/recv_timeout/lost`, map.rs tek unsafe modül); edgeslotd bus.rs (`Bus`, `Topic::create`), control.rs (`serve`, `Grants`); edgeslot-bench.
+- Sonraki adımın kullanacağı: `control::serve` (05'te aygıt isteği mesajı buraya), `wire::send(.., fds)`, `ChildSetup` (pre_exec).
+- Çalıştır: `cargo run -p edgeslot-bench --release -- --quick`
+- Ölçüm: x86 bulut (4 vCPU Xeon 2.1 GHz), 1 KB: p50 41.6 µs, p99 178 µs, max 3.2 ms (20 000 mesaj, 200 µs aralık, kayıp 0); akış 1 528 MB/s, %9.9 kayıp (yazar okurdan hızlı). Kartta ölçülmedi.
+- Karar: D-017…D-020 (futex, salt-okunur halka, SEQPACKET + fd env, kopya modeli).
+- Açık/sorun: Rapor: docs/reports/2026-12-03-faz-0-ara.md.
+
 
