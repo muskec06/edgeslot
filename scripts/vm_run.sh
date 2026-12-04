@@ -6,23 +6,26 @@
 #
 # Also runs the phase 1 and 2 gates (gate-faz1, gate-faz2) inside the VM.
 # With --trial SECONDS it runs only the field trial (faz-3/04, field-trial)
-# for that long, an event every --every seconds (default 240).
+# for that long, an event every --every seconds (default 240). With --gate3
+# it runs only the phase 3 gate (scripts/gate_faz3.sh on this architecture's
+# release files); the full run includes it too.
 #
 # Usage: bash scripts/vm_run.sh <armv7|aarch64> [--mem 512] [--out file.json]
-#                               [--trial SECONDS [--every S]]
+#                               [--trial SECONDS [--every S] | --gate3]
 #   armv7:   Debian 11 armmp kernel 5.10 (what BeagleBone images ship), cortex-a15
 #   aarch64: Debian 11 arm64 kernel 5.10, cortex-a53
 # Needs: qemu-system-arm / qemu-system-aarch64, cpio, curl, python3.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 arch="${1:?usage: vm_run.sh <armv7|aarch64> [--mem MB] [--out file]}"; shift
-mem=512; out=""; trial=""; every=240
+mem=512; out=""; trial=""; every=240; gate3=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --mem) mem="$2"; shift 2 ;;
         --out) out="$2"; shift 2 ;;
         --trial) trial="$2"; shift 2 ;;
         --every) every="$2"; shift 2 ;;
+        --gate3) gate3=1; shift ;;
         *) echo "vm_run: unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -49,7 +52,7 @@ mkdir -p "$work"
 echo "vm_run: building $target (release, tests)" >&2
 cargo build -q --release --target "$target" --workspace --bins
 tests=""
-[ -n "$trial" ] || tests=$(cargo test -q --release --no-run --workspace --target "$target" --message-format json 2>/dev/null \
+[ -n "$trial$gate3" ] || tests=$(cargo test -q --release --no-run --workspace --target "$target" --message-format json 2>/dev/null \
     | python3 -c 'import sys, json
 for l in sys.stdin:
     m = json.loads(l)
@@ -91,9 +94,27 @@ cargo run -q -p edgeslotd --bin edgeslotd -- pack "$work/pkgsrc" -o "$root/pkg/e
 rm -rf "$work/relkey"; mkdir -p "$work/relkey" "$root/scripts"
 cargo run -q -p edgeslotd --bin edgeslotd -- keygen "$work/relkey/vm" >/dev/null
 bash scripts/release.sh --key "$work/relkey/vm.key" --out "$root/dist" --targets "$target" >/dev/null
-cp scripts/install.sh scripts/test_install_sh.sh "$root/scripts/"
+cp scripts/install.sh scripts/test_install_sh.sh scripts/gate_faz3.sh "$root/scripts/"
+mkdir -p "$root/relkey"; cp "$work/relkey/vm.key" "$root/relkey/"
 fi
-if [ -n "$trial" ]; then
+if [ -n "$gate3" ]; then
+cat > "$root/edgeslot-init" <<INIT
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc; mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null; mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts; mount -t tmpfs shm /dev/shm; mount -t tmpfs tmp /tmp
+ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up
+mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null && echo "+memory +cpu" > /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null
+echo "@@ kernel \$(uname -r) \$(uname -m)"
+grep -E "MemTotal|MemAvailable" /proc/meminfo | sed 's/^/@@ /'
+sh /scripts/gate_faz3.sh /dist /relkey/vm.key /scripts/install.sh > /tmp/g3 2>&1; echo "@@ gate3 exit=\$?"
+grep '^gate3 ' /tmp/g3 | sed 's/^/@@ gate3sum /'
+grep -E '^(PASS|FAIL|log: )' /tmp/g3 | sed 's/^/@@   /'
+echo "@@ done"
+poweroff -f
+INIT
+elif [ -n "$trial" ]; then
 cat > "$root/edgeslot-init" <<INIT
 #!/bin/sh
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -127,6 +148,9 @@ grep -E "MemTotal|MemAvailable" /proc/meminfo | sed 's/^/@@ /'
 echo "@@ unpack \$($bins/edgeslotd unpack /pkg/es.slot /tmp/unpacked --allow-unsigned 2>&1)"
 sh /scripts/test_install_sh.sh /dist /scripts/install.sh > /tmp/ish 2>&1; echo "@@ installsh exit=\$?"
 grep -E '^(PASS|FAIL|log: )' /tmp/ish | sed 's/^/@@   /'
+sh /scripts/gate_faz3.sh /dist /relkey/vm.key /scripts/install.sh > /tmp/g3 2>&1; echo "@@ gate3 exit=\$?"
+grep '^gate3 ' /tmp/g3 | sed 's/^/@@ gate3sum /'
+grep -E '^(PASS|FAIL|log: )' /tmp/g3 | sed 's/^/@@   /'
 for t in /tests/*; do
     \$t -q --test-threads=1 > /tmp/out 2>&1; rc=\$?
     echo "@@ test \$(basename \$t) exit=\$rc \$(grep -E '^test result' /tmp/out | tail -n 1)"
@@ -177,6 +201,8 @@ for l in lines:
     elif l.startswith("trial exit="): res["trial_exit"] = int(l.split("=")[1])
     elif l.startswith("ev ") or l.startswith("hour "): res.setdefault("trial_log", []).append(l)
     elif l.startswith("unpack "): res["unpack"] = l[7:]
+    elif l.startswith("gate3 exit="): res["gate3_exit"] = int(l.split("=")[1])
+    elif l.startswith("gate3sum "): res["gate3"] = dict(kv.split("=", 1) for kv in l.split()[1:] if "=" in kv)
     elif l.startswith("installsh exit="): res["installsh_exit"] = int(l.split("=")[1])
     elif l.startswith("test "): res["tests"].append(l[5:])
     elif l.startswith("bench exit="): res["bench_exit"] = int(l.split("=")[1])

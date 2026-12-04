@@ -9,7 +9,9 @@ A block is checked when the line before its ```sh fence is
 Each block runs with `bash -e` in a fresh scratch folder that holds links to
 the repository's sdk/, examples/ and scripts/, with target/release first on
 PATH (edgeslotd is built first). Background jobs a block leaves behind are
-killed. Usage: python3 scripts/doc_check.py [files...]
+killed. Usage: python3 scripts/doc_check.py [--bin-dir DIR] [files...]
+  --bin-dir DIR  use the edgeslotd in DIR (e.g. an installed release) instead
+                 of building target/release
 """
 
 import os
@@ -37,12 +39,12 @@ def blocks(path):
         yield i + 1, m.group(1), "\n".join(lines[i + 2:end]) + "\n"
 
 
-def run(code):
+def run(code, bin_dir):
     work = tempfile.mkdtemp(prefix="doc-check-")
     os.chmod(work, 0o755)  # plugins run as nobody when root runs the daemon
     for name in LINKS:
         os.symlink(os.path.join(ROOT, name), os.path.join(work, name))
-    env = dict(os.environ, PATH=os.path.join(ROOT, "target/release") + ":" + os.environ["PATH"])
+    env = dict(os.environ, PATH=bin_dir + ":" + os.environ["PATH"])
     p = subprocess.Popen(["bash", "-e", "-c", code], cwd=work, env=env, text=True,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     try:
@@ -60,15 +62,20 @@ def run(code):
 
 
 def main():
-    files = sys.argv[1:] or DOCS
-    build = subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd"], cwd=ROOT)
-    if build.returncode != 0:
-        sys.exit("doc_check: build failed")
+    args = sys.argv[1:]
+    bin_dir = os.path.join(ROOT, "target/release")
+    if args[:1] == ["--bin-dir"]:
+        bin_dir, args = os.path.abspath(args[1]), args[2:]
+    else:
+        build = subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd"], cwd=ROOT)
+        if build.returncode != 0:
+            sys.exit("doc_check: build failed")
+    files = args or DOCS
     total = failed = 0
     for f in files:
         for line, expect, code in blocks(os.path.join(ROOT, f)):
             total += 1
-            rc, out = run(code)
+            rc, out = run(code, bin_dir)
             ok = rc == 0 and (expect is None or re.search(expect, out, re.M))
             print(f"{'PASS' if ok else 'FAIL'} {f}:{line}")
             if not ok:
