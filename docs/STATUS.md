@@ -28,7 +28,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-surum-derlemesi](steps/faz-3/01-surum-derlemesi.md) | tamam | b586b3f |
 | [02-kurulum-betigi](steps/faz-3/02-kurulum-betigi.md) | tamam | 17cb409 |
 | [03-belgeler](steps/faz-3/03-belgeler.md) | tamam | ba8fd4c |
-| [04-sanal-saha-denemesi](steps/faz-3/04-sanal-saha-denemesi.md) | bekliyor | |
+| [04-sanal-saha-denemesi](steps/faz-3/04-sanal-saha-denemesi.md) | yarım | 1290a57 |
 | [05-yayin-karari](steps/faz-3/05-yayin-karari.md) | bekliyor | |
 | [06-faz3-kapisi](steps/faz-3/06-faz3-kapisi.md) | bekliyor | |
 
@@ -41,6 +41,13 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
+
+### faz-3/04-sanal-saha-denemesi — yarım (1290a57)
+- Ne var: crates/edgeslot-bench/src/bin/field-trial.rs (10 olay türü, sızıntı/kapsama denetimi, JSON), scripts/vm_run.sh `--trial S --every S`, docs/OLCUM.md bölümü
+- Çalıştır: `bash scripts/vm_run.sh armv7 --mem 128 --trial 22000 --every 240 --out /tmp/vm-trial-6h.json`
+- Ölçüm: armv7 VM 128 MB (emülasyon), 4 saat kısmi: 58/58 olay tamam, edgeslotd RSS 984–988 KB sabit, fd 15 sabit (results/2026-12-04-qemu-system-armv7-128mb-vm-trial-4h-partial.json). x86 8 dk: 20/20. Kart: ölçülmedi
+- Açık/sorun: ilk 6 saatlik koşu 14 504 s'de bulut kapsayıcısı yeniden başladığı için kesildi (deneme hatası değil); misafir MemAvailable saatte ~400 KB düşüyor (edgeslotd değil; 6 saatte izlenecek)
+- Kalan: 6 saatlik koşuyu bitir (13:15 UTC'de yeniden başladı), JSON'ı results/'a koy, adımı kapat + 4/4 ara rapor
 
 ### faz-3/02-kurulum-betigi — tamam (17cb409)
 - Ne var: scripts/install.sh (`--from`, `--key`, `--prefix`, `--no-service`, `--with-examples`, `--uninstall [--purge]`), scripts/test_install_sh.sh (9 denetim), check `release-dry` içinde, vm_run VM içinde (`installsh_exit`)
