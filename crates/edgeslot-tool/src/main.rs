@@ -1,0 +1,176 @@
+//! `edgeslot`: package repositories for Edgeslot devices (D-067).
+use std::path::{Path, PathBuf};
+use std::process::exit;
+
+use edgeslot_tool::fetch::{self, Source};
+use edgeslot_tool::index::DEFAULT_CHANNEL;
+use edgeslot_tool::repo;
+use edgeslotd::sign::{Signer, Trust, DEFAULT_TRUST_DIR};
+use edgeslotd::{install, package};
+
+const USAGE: &str = "usage:
+  edgeslot repo add <repo-folder> <file.slot>... --sign <name.key> [--channel stable]
+  edgeslot repo promote <repo-folder> <name> <version> <channel> --sign <name.key>
+  edgeslot list --repo <url|folder> [--trust <dir>]
+  edgeslot fetch <name>[@version] --repo <url|folder> [--channel C] [--trust <dir>] [--cache <dir>]
+  edgeslot install <name>[@version] --repo <url|folder> [--channel C] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
+
+A repository is a folder (served by any static HTTP server, or read
+directly) holding pkgs/*.slot, an index and its signature. Downloads are
+checked against the signed index and the package's own signature.
+Defaults: --trust /etc/edgeslot/trusted, --cache /var/cache/edgeslot,
+--root /var/lib/edgeslot/slots, --channel stable.";
+
+struct Opts {
+    pos: Vec<String>,
+    repo: Option<String>,
+    sign: Option<PathBuf>,
+    trust: PathBuf,
+    cache: PathBuf,
+    root: PathBuf,
+    channel: String,
+}
+
+fn parse(args: &[String]) -> Result<Opts, String> {
+    let mut o = Opts {
+        pos: Vec::new(),
+        repo: None,
+        sign: None,
+        trust: PathBuf::from(DEFAULT_TRUST_DIR),
+        cache: PathBuf::from(fetch::DEFAULT_CACHE),
+        root: PathBuf::from("/var/lib/edgeslot/slots"),
+        channel: DEFAULT_CHANNEL.to_string(),
+    };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} needs a value"));
+        match a.as_str() {
+            "--repo" => o.repo = Some(val()?),
+            "--sign" => o.sign = Some(val()?.into()),
+            "--trust" => o.trust = val()?.into(),
+            "--cache" => o.cache = val()?.into(),
+            "--root" => o.root = val()?.into(),
+            "--channel" => o.channel = val()?,
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                exit(0)
+            }
+            s if s.starts_with("--") => return Err(format!("unknown option {s}")),
+            s => o.pos.push(s.to_string()),
+        }
+    }
+    Ok(o)
+}
+
+fn signer(o: &Opts) -> Result<Signer, String> {
+    Signer::load(o.sign.as_deref().ok_or("--sign <name.key> is required")?)
+}
+
+fn source(o: &Opts) -> Result<Source, String> {
+    Source::parse(o.repo.as_deref().ok_or("--repo <url|folder> is required")?)
+}
+
+fn name_version(s: &str) -> (&str, Option<&str>) {
+    match s.split_once('@') {
+        Some((n, v)) => (n, Some(v)),
+        None => (s, None),
+    }
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    let cmd: Vec<&str> = args.iter().take(2).map(String::as_str).collect();
+    match cmd[..] {
+        ["repo", "add", ..] => {
+            let o = parse(&args[2..])?;
+            let [dir, pkgs @ ..] = &o.pos[..] else {
+                return Err(USAGE.into());
+            };
+            if pkgs.is_empty() {
+                return Err(USAGE.into());
+            }
+            let paths: Vec<&Path> = pkgs.iter().map(Path::new).collect();
+            for e in repo::add(Path::new(dir), &paths, &o.channel, &signer(&o)?)? {
+                println!(
+                    "{} {} {} ({})",
+                    e.name,
+                    e.version,
+                    e.channel,
+                    e.arches.join(",")
+                );
+            }
+            Ok(())
+        }
+        ["repo", "promote", ..] => {
+            let o = parse(&args[2..])?;
+            let [dir, name, version, channel] = &o.pos[..] else {
+                return Err(USAGE.into());
+            };
+            repo::promote(Path::new(dir), name, version, channel, &signer(&o)?)?;
+            println!("{name} {version} -> {channel}");
+            Ok(())
+        }
+        ["list", ..] => {
+            let o = parse(&args[1..])?;
+            let idx = fetch::read_index(&source(&o)?, &Trust::from_dir(&o.trust)?, None)?;
+            println!("serial {}", idx.serial);
+            for e in &idx.entries {
+                println!(
+                    "{} {} {} {} {} bytes",
+                    e.name,
+                    e.version,
+                    e.channel,
+                    e.arches.join(","),
+                    e.size
+                );
+            }
+            Ok(())
+        }
+        ["fetch", ..] | ["install", ..] => {
+            let o = parse(&args[1..])?;
+            let [spec] = &o.pos[..] else {
+                return Err(USAGE.into());
+            };
+            let (name, version) = name_version(spec);
+            let trust = Trust::from_dir(&o.trust)?;
+            let src = source(&o)?;
+            let idx = fetch::read_index(&src, &trust, Some(&o.cache))?;
+            let e = idx.resolve(name, version, &o.channel, &package::runnable_arches())?;
+            let f = fetch::fetch(&src, e, &o.cache, &trust)?;
+            eprintln!(
+                "{} {}: {}",
+                e.name,
+                e.version,
+                match (f.transferred, f.resumed) {
+                    (0, _) => "in cache".to_string(),
+                    (n, true) => format!("resumed, {n} bytes"),
+                    (n, false) => format!("{n} bytes"),
+                }
+            );
+            if args[0] == "fetch" {
+                println!("{}", f.path.display());
+                return Ok(());
+            }
+            let i = install::install(&f.path, &o.root, &trust)?;
+            println!(
+                "{} {} installed ({}, signed: {}){}",
+                i.name,
+                i.version,
+                i.arch.as_deref().unwrap_or("already unpacked"),
+                i.signer,
+                i.previous
+                    .map(|p| format!("; previous {p}"))
+                    .unwrap_or_default()
+            );
+            Ok(())
+        }
+        _ => Err(USAGE.into()),
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Err(e) = run(&args) {
+        eprintln!("edgeslot: {e}");
+        exit(1);
+    }
+}

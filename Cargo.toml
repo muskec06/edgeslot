@@ -5,6 +5,7 @@ members = [
     "crates/edgeslot-proto",
     "crates/edgeslot-sdk",
     "crates/edgeslot-bench",
+    "crates/edgeslot-tool",
     "examples/hello-plugin",
     "examples/chain/sensor",
     "examples/chain/filter",

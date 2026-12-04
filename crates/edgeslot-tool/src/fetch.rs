@@ -1,0 +1,237 @@
+//! Reading a repository (over HTTP or from a folder) and downloading
+//! packages into a cache, verified before anyone uses them.
+//!
+//! Cache layout (`--cache`, default /var/cache/edgeslot):
+//!
+//! ```text
+//! <sha256>.slot          verified package (the file name is its hash)
+//! <sha256>.part          interrupted download, resumed with a byte range
+//! repos/<id>/serial      highest index serial seen for that repository
+//! ```
+
+use std::fs;
+use std::io::{self, Read, Seek, Write};
+use std::path::{Path, PathBuf};
+
+use edgeslotd::sha256;
+use edgeslotd::sign::{self, Trust};
+
+use crate::http::{self, Url};
+use crate::index::{self, Entry, Index};
+
+pub const DEFAULT_CACHE: &str = "/var/cache/edgeslot";
+
+/// Where a repository lives.
+#[derive(Debug, Clone)]
+pub enum Source {
+    Http(Url),
+    Dir(PathBuf),
+}
+
+impl Source {
+    /// `http://host/path/` or a local folder (`file:///srv/repo` or a path).
+    pub fn parse(s: &str) -> Result<Source, String> {
+        if let Some(p) = s.strip_prefix("file://") {
+            return Ok(Source::Dir(PathBuf::from(p)));
+        }
+        if s.contains("://") {
+            let mut u = Url::parse(s)?;
+            if !u.path.ends_with('/') {
+                u.path.push('/');
+            }
+            return Ok(Source::Http(u));
+        }
+        Ok(Source::Dir(PathBuf::from(s)))
+    }
+
+    /// A stable id for the cache: the hash of the location.
+    pub fn id(&self) -> String {
+        let loc = match self {
+            Source::Http(u) => format!("http://{}:{}{}", u.host, u.port, u.path),
+            Source::Dir(p) => format!("file://{}", p.display()),
+        };
+        sha256::hex(&sha256::digest(loc.as_bytes()))[..16].to_string()
+    }
+
+    fn read_small(&self, rel: &str) -> Result<String, String> {
+        let bytes = match self {
+            Source::Dir(d) => {
+                fs::read(d.join(rel)).map_err(|e| format!("{}: {e}", d.join(rel).display()))?
+            }
+            Source::Http(u) => {
+                let url = u.join(rel)?;
+                let mut out = Vec::new();
+                http::get(&url, None, &mut LimitedWriter(&mut out, 16 << 20))
+                    .map_err(|e| format!("{}{}: {e}", u.host, url.path))?;
+                out
+            }
+        };
+        String::from_utf8(bytes).map_err(|_| format!("{rel}: not text"))
+    }
+}
+
+struct LimitedWriter<'a>(&'a mut Vec<u8>, usize);
+
+impl Write for LimitedWriter<'_> {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        if self.0.len() + b.len() > self.1 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "index too large",
+            ));
+        }
+        self.0.extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Reads the index, checks its signature against `trust` and refuses an
+/// index older than one already seen from this repository (recorded in
+/// the cache when `cache` is given).
+pub fn read_index(src: &Source, trust: &Trust, cache: Option<&Path>) -> Result<Index, String> {
+    let text = src.read_small(index::INDEX)?;
+    let sig = src.read_small(index::SIGNATURE)?;
+    sign::verify_index(&text, &sig, trust)?;
+    let idx = Index::parse(&text)?;
+    if let Some(c) = cache {
+        let dir = c.join("repos").join(src.id());
+        let file = dir.join("serial");
+        let seen: u64 = fs::read_to_string(&file)
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0);
+        if idx.serial < seen {
+            return Err(format!(
+                "repository index serial {} is older than {seen} seen before (replayed or stale mirror)",
+                idx.serial
+            ));
+        }
+        if idx.serial > seen {
+            fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            write_atomic(&file, format!("{}\n", idx.serial).as_bytes())?;
+        }
+    }
+    Ok(idx)
+}
+
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    let r = fs::File::create(&tmp)
+        .and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all()))
+        .and_then(|()| fs::rename(&tmp, path));
+    r.map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn file_sha(path: &Path) -> io::Result<(String, u64)> {
+    let mut f = fs::File::open(path)?;
+    let mut h = sha256::Sha256::default();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut n = 0;
+    loop {
+        let k = f.read(&mut buf)?;
+        if k == 0 {
+            return Ok((sha256::hex(&h.finish()), n));
+        }
+        h.update(&buf[..k]);
+        n += k as u64;
+    }
+}
+
+/// What a download did.
+#[derive(Debug)]
+pub struct Fetched {
+    pub path: PathBuf,
+    /// Bytes transferred by this call (0: it was in the cache).
+    pub transferred: u64,
+    pub resumed: bool,
+}
+
+/// Downloads `e` into `cache` (or reuses it), checks size and hash against
+/// the index entry, then the package's own signature against `trust`.
+pub fn fetch(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fetched, String> {
+    fs::create_dir_all(cache).map_err(|err| format!("{}: {err}", cache.display()))?;
+    let done = cache.join(format!("{}.slot", e.sha256));
+    let mut res = Fetched {
+        path: done.clone(),
+        transferred: 0,
+        resumed: false,
+    };
+    let ok = |p: &Path| file_sha(p).is_ok_and(|(h, n)| h == e.sha256 && n == e.size);
+    let part = cache.join(format!("{}.part", e.sha256));
+    if !ok(&done) && !ok(&part) {
+        match src {
+            Source::Dir(d) => {
+                let from = d.join(&e.path);
+                fs::copy(&from, &part).map_err(|err| format!("{}: {err}", from.display()))?;
+                res.transferred = e.size;
+            }
+            Source::Http(u) => {
+                let url = u.join(&e.path)?;
+                let mut have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+                let mut f = fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&part)
+                    .map_err(|err| format!("{}: {err}", part.display()))?;
+                if have >= e.size {
+                    // Full length but wrong content: start over.
+                    f.set_len(0).map_err(|err| err.to_string())?;
+                    have = 0;
+                }
+                let from = (have > 0).then_some(have);
+                let r = match http::get(&url, from, &mut f) {
+                    Ok(r) => r,
+                    Err(err) => {
+                        return Err(format!(
+                            "{}{}: {err} (the partial download is kept and resumed next time)",
+                            u.host, url.path
+                        ))
+                    }
+                };
+                if from.is_some() && r.status == 200 {
+                    // The server ignored the range: the body is the whole file.
+                    drop(f);
+                    let mut all = fs::File::open(&part).map_err(|err| err.to_string())?;
+                    all.seek(io::SeekFrom::Start(have))
+                        .map_err(|err| err.to_string())?;
+                    let mut rest = Vec::new();
+                    all.read_to_end(&mut rest).map_err(|err| err.to_string())?;
+                    fs::write(&part, rest).map_err(|err| err.to_string())?;
+                } else {
+                    res.resumed = from.is_some() && r.status == 206;
+                }
+                res.transferred = r.written;
+            }
+        }
+    }
+    if !ok(&done) {
+        let (h, n) = file_sha(&part).map_err(|err| err.to_string())?;
+        if n != e.size || h != e.sha256 {
+            let _ = fs::remove_file(&part);
+            return Err(format!(
+                "{} {}: downloaded file does not match the index ({n} bytes, sha256 {h})",
+                e.name, e.version
+            ));
+        }
+        fs::rename(&part, &done).map_err(|err| err.to_string())?;
+    }
+    let p = edgeslotd::package::inspect(&done)?;
+    if (p.manifest.name.as_str(), p.manifest.version.as_str())
+        != (e.name.as_str(), e.version.as_str())
+    {
+        return Err(format!(
+            "{}: the package is {} {}, the index says {} {}",
+            done.display(),
+            p.manifest.name,
+            p.manifest.version,
+            e.name,
+            e.version
+        ));
+    }
+    sign::verify(&p.sums, p.signature.as_deref(), trust)
+        .map_err(|err| format!("{} {}: {err}", e.name, e.version))?;
+    Ok(res)
+}

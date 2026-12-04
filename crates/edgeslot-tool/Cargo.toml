@@ -1,0 +1,19 @@
+[package]
+name = "edgeslot-tool"
+description = "edgeslot: package repositories and downloads for Edgeslot (the runtime itself stays network-free)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "edgeslot"
+path = "src/main.rs"
+
+[dependencies]
+edgeslotd = { version = "0.0.1", path = "../edgeslotd" }

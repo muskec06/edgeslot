@@ -8,6 +8,10 @@
 //! Key files are text: `edgeslot-secret-key-v1 <seed hex>` (mode 600) and
 //! `edgeslot-public-key-v1 <public key hex> [comment]`. Trusted public keys
 //! are the `*.pub` files of a folder (default /etc/edgeslot/trusted).
+//!
+//! The same keys sign package repository indexes (the `edgeslot` tool),
+//! under their own domain string, so an index signature is never a valid
+//! package signature and the other way round.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -18,6 +22,7 @@ use ed25519_compact::{KeyPair, PublicKey, Seed, Signature};
 pub const SIGNATURE: &str = "SIGNATURE";
 pub const DEFAULT_TRUST_DIR: &str = "/etc/edgeslot/trusted";
 const DOMAIN: &[u8] = b"edgeslot .slot v1\n";
+const INDEX_DOMAIN: &[u8] = b"edgeslot index v1\n";
 const SECRET_TAG: &str = "edgeslot-secret-key-v1";
 const PUBLIC_TAG: &str = "edgeslot-public-key-v1";
 
@@ -41,8 +46,12 @@ pub fn key_id(pk: &PublicKey) -> String {
 }
 
 fn message(sums: &str) -> Vec<u8> {
-    let mut m = DOMAIN.to_vec();
-    m.extend_from_slice(sums.as_bytes());
+    message_in(DOMAIN, sums)
+}
+
+fn message_in(domain: &[u8], text: &str) -> Vec<u8> {
+    let mut m = domain.to_vec();
+    m.extend_from_slice(text.as_bytes());
     m
 }
 
@@ -74,6 +83,12 @@ impl Signer {
     /// The SIGNATURE line for a package with this SHA256SUMS text.
     pub fn sign(&self, sums: &str) -> String {
         let sig = self.kp.sk.sign(message(sums), None);
+        format!("ed25519 {} {}\n", hex(&self.kp.pk[..]), hex(&sig[..]))
+    }
+
+    /// The signature line for a repository index with this text.
+    pub fn sign_index(&self, text: &str) -> String {
+        let sig = self.kp.sk.sign(message_in(INDEX_DOMAIN, text), None);
         format!("ed25519 {} {}\n", hex(&self.kp.pk[..]), hex(&sig[..]))
     }
 }
@@ -154,7 +169,10 @@ pub struct Line {
 
 /// Parses SIGNATURE text and checks every line against `sums`.
 pub fn check_lines(sums: &str, text: &str) -> Result<Vec<Line>, String> {
-    let msg = message(sums);
+    check_lines_in(&message(sums), text)
+}
+
+fn check_lines_in(msg: &[u8], text: &str) -> Result<Vec<Line>, String> {
     let mut out = Vec::new();
     for l in text.lines() {
         let f: Vec<&str> = l.split(' ').collect();
@@ -171,7 +189,7 @@ pub fn check_lines(sums: &str, text: &str) -> Result<Vec<Line>, String> {
             .and_then(|b| Signature::from_slice(&b).ok())
             .ok_or(format!("{SIGNATURE}: bad signature encoding"))?;
         out.push(Line {
-            valid: key.verify(&msg, &sig).is_ok(),
+            valid: key.verify(msg, &sig).is_ok(),
             key,
         });
     }
@@ -210,6 +228,21 @@ pub fn verify(sums: &str, signature: Option<&str>, trust: &Trust) -> Result<Stri
                 seen.join(", ")
             )
         })
+}
+
+/// Verifies a repository index signature (`index.sig`) against `trust`;
+/// returns the signer's key id. Unsigned indexes are refused even with
+/// [`Trust::AllowUnsigned`]: the index is what makes plain HTTP safe.
+pub fn verify_index(text: &str, signature: &str, trust: &Trust) -> Result<String, String> {
+    let Trust::Keys(keys) = trust else {
+        return Err("a repository index needs trusted keys".into());
+    };
+    let lines = check_lines_in(&message_in(INDEX_DOMAIN, text), signature)?;
+    lines
+        .iter()
+        .find(|l| l.valid && keys.contains(&l.key))
+        .map(|l| key_id(&l.key))
+        .ok_or_else(|| "index signature is not valid for any trusted key".into())
 }
 
 #[cfg(test)]
@@ -270,5 +303,25 @@ mod tests {
         fs::write(d.join("x.key"), "edgeslot-secret-key-v1 00\n").unwrap();
         assert!(Signer::load(&d.join("x.key")).is_err());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn index_and_package_signatures_are_not_interchangeable() {
+        let dir = std::env::temp_dir().join(format!("es-sign-idx-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let (key, public) = keygen(&dir.join("k"), "t").unwrap();
+        let signer = Signer::load(&key).unwrap();
+        let trust = Trust::Keys(vec![load_public(&public).unwrap()]);
+        let text = "edgeslot-index 1\nserial 1\n";
+        let isig = signer.sign_index(text);
+        assert!(verify_index(text, &isig, &trust).is_ok());
+        assert!(verify_index("edgeslot-index 1\nserial 2\n", &isig, &trust).is_err());
+        // A package signature over the same text is not an index signature,
+        // and an index signature is not a package signature.
+        assert!(verify_index(text, &signer.sign(text), &trust).is_err());
+        assert!(verify(text, Some(&isig), &trust).is_err());
+        assert!(verify_index(text, &isig, &Trust::AllowUnsigned).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

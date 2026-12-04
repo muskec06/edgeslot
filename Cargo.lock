@@ -62,6 +62,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "edgeslot-tool"
+version = "0.0.1"
+dependencies = [
+ "edgeslotd",
+]
+
+[[package]]
 name = "edgeslotd"
 version = "0.0.1"
 dependencies = [

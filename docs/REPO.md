@@ -1,0 +1,94 @@
+# Package repositories
+
+A repository is a folder of signed `.slot` packages with a signed index.
+Serve it with any static HTTP server (nginx, `python3 -m http.server`, a
+file share) or read it as a local folder. Devices install packages by
+name with the `edgeslot` tool; the runtime (`edgeslotd`) itself never
+touches the network.
+
+```text
+repo/
+  index          package list (text, see below)
+  index.sig      signature of index by the repository key
+  pkgs/meter-1.2.0.slot
+```
+
+## Publishing
+
+<!-- doc-check expect=meter 1.0.0 installed -->
+```sh
+edgeslotd keygen release                          # release.key + release.pub
+mkdir -p meter && cat > meter/slot.toml <<'EOF'
+name = "meter"
+version = "1.0.0"
+exec = "run.sh"
+EOF
+printf '#!/bin/sh\nexec sleep 3600\n' > meter/run.sh
+edgeslotd pack meter -o meter-1.0.0.slot --sign release.key
+edgeslot repo add repo meter-1.0.0.slot --sign release.key
+# On the device: trust the key, then install by name from the server.
+mkdir -p trusted && cp release.pub trusted/
+python3 -m http.server -d repo 8931 >/dev/null 2>&1 &
+sleep 1
+edgeslot list --repo http://127.0.0.1:8931/ --trust trusted
+edgeslot install meter --repo http://127.0.0.1:8931/ --trust trusted --cache cache --root slots
+```
+
+`repo add` refuses unsigned packages and a version that is already listed
+with other content: a published version never changes. `repo promote
+<folder> <name> <version> <channel>` moves a version between channels.
+Every change rewrites the index with a higher `serial` and signs it.
+
+## Installing
+
+```sh
+edgeslot install meter --repo http://repo.example/edge/     # newest for this machine
+edgeslot install meter@1.0.0 --repo /mnt/usb/repo            # exact version, local folder
+edgeslot fetch meter --repo http://repo.example/edge/        # download only, prints the path
+```
+
+Defaults: `--trust /etc/edgeslot/trusted`, `--cache /var/cache/edgeslot`,
+`--root /var/lib/edgeslot/slots`, `--channel stable`. A running
+`edgeslotd run /var/lib/edgeslot/slots` picks the new version up and
+rolls it back if it fails its health check ([PACKAGE.md](PACKAGE.md)).
+
+What is checked, in order:
+
+1. `index.sig` is a valid signature of `index` by a trusted key (under its
+   own domain: an index signature is never a package signature).
+2. The index `serial` is not lower than one this device has seen from the
+   same repository (an old index replayed by a mirror or an attacker would
+   hide newer versions).
+3. The downloaded file has the size and SHA-256 the index lists.
+4. The package's own signature is valid for a trusted key, and its name
+   and version are those the index lists.
+
+Nothing reaches the cache under its final name before steps 3 and 4 pass.
+An interrupted download stays as `<sha256>.part` and is resumed with an
+HTTP range request next time.
+
+## Channels
+
+Each version is in one channel. A device on `stable` sees `stable`
+versions; a device on `canary` sees `canary` and `stable` versions and
+takes the newest. Publish to `canary`, watch those devices, then
+`repo promote ... stable`.
+
+## Transport
+
+Plain `http://` only for now (D-069): the index signature, the hashes and
+the package signatures make a download safe without TLS; TLS would add
+privacy, not integrity. Use a local folder or a mirror where HTTP is not
+wanted.
+
+## Index format
+
+```text
+edgeslot-index 1
+serial 7
+meter 1.2.0 stable aarch64,armv7,x86_64 48128 <sha256> pkgs/meter-1.2.0.slot
+```
+
+Fields: name, version, channel, architectures, size, SHA-256, path inside
+the repository (relative, no `..`). Versions compare by their `.`/`-`/`+`
+parts, numbers numerically.

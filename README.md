@@ -136,6 +136,16 @@ edgeslotd unpack meter.slot plugins/meter      # needs release.pub in /etc/edges
 edgeslotd install meter.slot                   # versioned, crash-safe: slots/meter/current -> 1.2.0
 ```
 
+Packages can be published to a repository (a folder with a signed index,
+served by any HTTP server) and installed by name with the separate
+`edgeslot` tool, which does all network work so the runtime stays
+network-free; see [docs/REPO.md](docs/REPO.md):
+
+```sh
+edgeslot repo add repo/ meter.slot --sign release.key
+edgeslot install meter --repo http://repo.example/edge/
+```
+
 ## Install
 
 From a release folder or URL (`scripts/release.sh` output):

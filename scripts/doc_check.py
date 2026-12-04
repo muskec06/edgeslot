@@ -23,7 +23,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DOCS = ["README.md", "docs/MANIFEST.md", "docs/PLUGINS.md", "docs/PACKAGE.md"]
+DOCS = ["README.md", "docs/MANIFEST.md", "docs/PLUGINS.md", "docs/PACKAGE.md", "docs/REPO.md"]
 MARK = re.compile(r"^<!-- doc-check(?: expect=(.*?))? -->$")
 LINKS = ["sdk", "examples", "scripts"]
 TIMEOUT = 120
@@ -67,7 +67,8 @@ def main():
     if args[:1] == ["--bin-dir"]:
         bin_dir, args = os.path.abspath(args[1]), args[2:]
     else:
-        build = subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd"], cwd=ROOT)
+        build = subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"],
+                               cwd=ROOT)
         if build.returncode != 0:
             sys.exit("doc_check: build failed")
     files = args or DOCS

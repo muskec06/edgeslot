@@ -1,0 +1,468 @@
+//! Repository end to end: packages made and signed here, served by a tiny
+//! HTTP server in a thread (byte ranges, a connection cut on purpose,
+//! content swapped behind the index), installed into a scratch root.
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use edgeslot_tool::fetch::{self, Source};
+use edgeslot_tool::repo;
+use edgeslotd::sign::{self, Signer, Trust};
+use edgeslotd::{install, package};
+
+fn scratch(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("es-tool-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+struct Keys {
+    signer: Signer,
+    key: PathBuf,
+    trust_dir: PathBuf,
+}
+
+fn keys(dir: &Path, name: &str) -> Keys {
+    let (key, public) = sign::keygen(&dir.join(name), "test").unwrap();
+    let trust_dir = dir.join(format!("trust-{name}"));
+    fs::create_dir_all(&trust_dir).unwrap();
+    fs::copy(&public, trust_dir.join(format!("{name}.pub"))).unwrap();
+    Keys {
+        signer: Signer::load(&key).unwrap(),
+        key,
+        trust_dir,
+    }
+}
+
+fn trust(k: &Keys) -> Trust {
+    Trust::from_dir(&k.trust_dir).unwrap()
+}
+
+/// A signed package `name version` whose exec is a script (arch "any"),
+/// padded so downloads are big enough to cut in the middle.
+fn pkg(dir: &Path, name: &str, version: &str, signer: &Signer) -> PathBuf {
+    let src = dir.join(format!("src-{name}-{version}"));
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("slot.toml"),
+        format!("name = \"{name}\"\nversion = \"{version}\"\nexec = \"run.sh\"\n"),
+    )
+    .unwrap();
+    fs::write(src.join("run.sh"), "#!/bin/sh\nexec sleep 3600\n").unwrap();
+    fs::write(src.join("blob.bin"), vec![version.len() as u8; 200_000]).unwrap();
+    let out = dir.join(format!("{name}-{version}.slot"));
+    package::pack(&src, &[], &out, Some(signer)).unwrap();
+    out
+}
+
+#[derive(Default)]
+struct Served {
+    /// (path, bytes) to cut once: send the headers and only that many bytes.
+    cut_once: Option<(String, usize)>,
+    ranges: usize,
+    bytes: u64,
+}
+
+/// A static file server for `root` on 127.0.0.1; returns the base URL.
+fn serve(root: PathBuf, state: Arc<Mutex<Served>>) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/repo/", l.local_addr().unwrap());
+    thread::spawn(move || {
+        for s in l.incoming() {
+            let mut s = s.unwrap();
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut first = String::new();
+            r.read_line(&mut first).unwrap();
+            let mut range = None;
+            loop {
+                let mut h = String::new();
+                r.read_line(&mut h).unwrap();
+                if h.trim().is_empty() {
+                    break;
+                }
+                if let Some(v) = h.to_ascii_lowercase().strip_prefix("range: bytes=") {
+                    range = v.trim().trim_end_matches('-').parse::<usize>().ok();
+                }
+            }
+            let path = first.split(' ').nth(1).unwrap_or("/").to_string();
+            let file = root.join(path.trim_start_matches("/repo/"));
+            let Ok(data) = fs::read(&file) else {
+                let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                continue;
+            };
+            let mut st = state.lock().unwrap();
+            let (status, body) = match range {
+                Some(n) if n < data.len() => {
+                    st.ranges += 1;
+                    (
+                        format!(
+                            "206 Partial Content\r\nContent-Range: bytes {n}-{}/{}",
+                            data.len() - 1,
+                            data.len()
+                        ),
+                        &data[n..],
+                    )
+                }
+                _ => ("200 OK".to_string(), &data[..]),
+            };
+            let _ = write!(
+                s,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
+            let send = match st.cut_once.take() {
+                Some((p, n)) if p == path => n.min(body.len()),
+                other => {
+                    st.cut_once = other;
+                    body.len()
+                }
+            };
+            st.bytes += send as u64;
+            drop(st);
+            let _ = s.write_all(&body[..send]);
+        }
+    });
+    url
+}
+
+fn install_from(
+    src: &Source,
+    name: &str,
+    k: &Keys,
+    cache: &Path,
+    root: &Path,
+) -> Result<install::Installed, String> {
+    let t = trust(k);
+    let idx = fetch::read_index(src, &t, Some(cache))?;
+    let e = idx.resolve(name, None, "stable", &package::runnable_arches())?;
+    let f = fetch::fetch(src, e, cache, &t)?;
+    install::install(&f.path, root, &t)
+}
+
+#[test]
+fn add_list_install_over_http_and_upgrade() {
+    let d = scratch("http");
+    let k = keys(&d, "rel");
+    let repo_dir = d.join("repo");
+    repo::add(
+        &repo_dir,
+        &[&pkg(&d, "meter", "1.0.0", &k.signer)],
+        "stable",
+        &k.signer,
+    )
+    .unwrap();
+    let url = serve(repo_dir.clone(), Arc::default());
+    let src = Source::parse(&url).unwrap();
+    let (cache, root) = (d.join("cache"), d.join("slots"));
+    let i = install_from(&src, "meter", &k, &cache, &root).unwrap();
+    assert_eq!((i.name.as_str(), i.version.as_str()), ("meter", "1.0.0"));
+    assert_eq!(
+        fs::read_link(root.join("meter/current")).unwrap(),
+        Path::new("1.0.0")
+    );
+
+    repo::add(
+        &repo_dir,
+        &[&pkg(&d, "meter", "1.1.0", &k.signer)],
+        "stable",
+        &k.signer,
+    )
+    .unwrap();
+    let i = install_from(&src, "meter", &k, &cache, &root).unwrap();
+    assert_eq!(
+        (i.version.as_str(), i.previous.as_deref()),
+        ("1.1.0", Some("1.0.0"))
+    );
+    let idx = fetch::read_index(&src, &trust(&k), None).unwrap();
+    assert_eq!((idx.serial, idx.entries.len()), (2, 2));
+}
+
+#[test]
+fn interrupted_download_resumes_with_a_range() {
+    let d = scratch("resume");
+    let k = keys(&d, "rel");
+    let repo_dir = d.join("repo");
+    let p = pkg(&d, "meter", "1.0.0", &k.signer);
+    let size = fs::metadata(&p).unwrap().len();
+    repo::add(&repo_dir, &[&p], "stable", &k.signer).unwrap();
+    let state = Arc::new(Mutex::new(Served {
+        cut_once: Some(("/repo/pkgs/meter-1.0.0.slot".into(), 100_000)),
+        ..Default::default()
+    }));
+    let src = Source::parse(&serve(repo_dir, state.clone())).unwrap();
+    let cache = d.join("cache");
+    let t = trust(&k);
+    let idx = fetch::read_index(&src, &t, Some(&cache)).unwrap();
+    let e = idx
+        .resolve("meter", None, "stable", &["any"])
+        .unwrap()
+        .clone();
+    let err = fetch::fetch(&src, &e, &cache, &t).unwrap_err();
+    assert!(err.contains("kept and resumed"), "{err}");
+    let f = fetch::fetch(&src, &e, &cache, &t).unwrap();
+    assert!(f.resumed);
+    assert_eq!(f.transferred, size - 100_000);
+    assert_eq!(state.lock().unwrap().ranges, 1);
+    // Third time: from the cache, nothing transferred.
+    assert_eq!(fetch::fetch(&src, &e, &cache, &t).unwrap().transferred, 0);
+}
+
+#[test]
+fn swapped_package_is_refused_and_not_cached() {
+    let d = scratch("swap");
+    let k = keys(&d, "rel");
+    let repo_dir = d.join("repo");
+    repo::add(
+        &repo_dir,
+        &[&pkg(&d, "meter", "1.0.0", &k.signer)],
+        "stable",
+        &k.signer,
+    )
+    .unwrap();
+    // Same name and version, other content, behind the signed index.
+    let other = pkg(&scratch("swap-other"), "meter", "1.0.0", &k.signer);
+    let mut data = fs::read(&other).unwrap();
+    data[600] ^= 1;
+    fs::write(repo_dir.join("pkgs/meter-1.0.0.slot"), data).unwrap();
+    let src = Source::parse(&serve(repo_dir, Arc::default())).unwrap();
+    let cache = d.join("cache");
+    let err = install_from(&src, "meter", &k, &cache, &d.join("slots")).unwrap_err();
+    assert!(err.contains("does not match the index"), "{err}");
+    assert!(fs::read_dir(&cache).unwrap().all(|e| !e
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .ends_with(".slot")));
+}
+
+#[test]
+fn bad_or_replayed_indexes_are_refused() {
+    let d = scratch("index");
+    let k = keys(&d, "rel");
+    let other = keys(&d, "other");
+    let repo_dir = d.join("repo");
+    repo::add(
+        &repo_dir,
+        &[&pkg(&d, "meter", "1.0.0", &k.signer)],
+        "stable",
+        &k.signer,
+    )
+    .unwrap();
+    let old = (
+        fs::read(repo_dir.join("index")).unwrap(),
+        fs::read(repo_dir.join("index.sig")).unwrap(),
+    );
+    let src = Source::Dir(repo_dir.clone());
+    let cache = d.join("cache");
+
+    // Untrusted signer.
+    assert!(fetch::read_index(&src, &trust(&other), None)
+        .unwrap_err()
+        .contains("not valid"));
+    // Edited index.
+    let text = String::from_utf8(old.0.clone()).unwrap();
+    fs::write(repo_dir.join("index"), text.replace("serial 1", "serial 9")).unwrap();
+    assert!(fetch::read_index(&src, &trust(&k), None).is_err());
+    fs::write(repo_dir.join("index"), &old.0).unwrap();
+
+    // Seen serial 2, then the old serial 1 is served again: refused.
+    repo::add(
+        &repo_dir,
+        &[&pkg(&d, "meter", "1.1.0", &k.signer)],
+        "stable",
+        &k.signer,
+    )
+    .unwrap();
+    assert_eq!(
+        fetch::read_index(&src, &trust(&k), Some(&cache))
+            .unwrap()
+            .serial,
+        2
+    );
+    fs::write(repo_dir.join("index"), &old.0).unwrap();
+    fs::write(repo_dir.join("index.sig"), &old.1).unwrap();
+    let err = fetch::read_index(&src, &trust(&k), Some(&cache)).unwrap_err();
+    assert!(err.contains("older than 2"), "{err}");
+
+    // The maintainer refuses to build on an index it did not sign.
+    assert!(repo::add(
+        &repo_dir,
+        &[&pkg(&d, "meter", "1.2.0", &other.signer)],
+        "stable",
+        &other.signer
+    )
+    .is_err());
+}
+
+#[test]
+fn published_versions_never_change_and_unsigned_packages_stay_out() {
+    let d = scratch("immutable");
+    let k = keys(&d, "rel");
+    let repo_dir = d.join("repo");
+    repo::add(
+        &repo_dir,
+        &[&pkg(&d, "meter", "1.0.0", &k.signer)],
+        "stable",
+        &k.signer,
+    )
+    .unwrap();
+    // A valid, signed package with the same name and version but other content.
+    let src2 = d.join("src-meter-1.0.0");
+    fs::write(src2.join("run.sh"), "#!/bin/sh\nexec sleep 1\n").unwrap();
+    let again = d.join("meter-1.0.0-other.slot");
+    package::pack(&src2, &[], &again, Some(&k.signer)).unwrap();
+    let err = repo::add(&repo_dir, &[&again], "stable", &k.signer).unwrap_err();
+    assert!(err.contains("other content"), "{err}");
+    // The same file again only (re)sets the channel.
+    let same = d.join("meter-1.0.0.slot");
+    repo::add(&repo_dir, &[&same], "canary", &k.signer).unwrap();
+
+    let src = d.join("src-unsigned");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("slot.toml"),
+        "name = \"x\"\nversion = \"1\"\nexec = \"run.sh\"\n",
+    )
+    .unwrap();
+    fs::write(src.join("run.sh"), "#!/bin/sh\n").unwrap();
+    let unsigned = d.join("x-1.slot");
+    package::pack(&src, &[], &unsigned, None).unwrap();
+    assert!(repo::add(&repo_dir, &[&unsigned], "stable", &k.signer)
+        .unwrap_err()
+        .contains("not signed"));
+}
+
+#[test]
+fn package_signed_by_an_untrusted_key_is_refused_even_if_listed() {
+    let d = scratch("pkgkey");
+    let k = keys(&d, "rel");
+    let rogue = keys(&d, "rogue");
+    let repo_dir = d.join("repo");
+    // The index is signed by the trusted key, the package by another one.
+    repo::add(
+        &repo_dir,
+        &[&pkg(&d, "meter", "1.0.0", &rogue.signer)],
+        "stable",
+        &k.signer,
+    )
+    .unwrap();
+    let err = install_from(
+        &Source::Dir(repo_dir),
+        "meter",
+        &k,
+        &d.join("cache"),
+        &d.join("slots"),
+    )
+    .unwrap_err();
+    assert!(err.contains("meter 1.0.0"), "{err}");
+}
+
+#[test]
+fn canary_versions_reach_stable_only_when_promoted() {
+    let d = scratch("channel");
+    let k = keys(&d, "rel");
+    let repo_dir = d.join("repo");
+    repo::add(
+        &repo_dir,
+        &[&pkg(&d, "meter", "1.0.0", &k.signer)],
+        "stable",
+        &k.signer,
+    )
+    .unwrap();
+    repo::add(
+        &repo_dir,
+        &[&pkg(&d, "meter", "1.1.0", &k.signer)],
+        "canary",
+        &k.signer,
+    )
+    .unwrap();
+    let src = Source::Dir(repo_dir.clone());
+    let idx = fetch::read_index(&src, &trust(&k), None).unwrap();
+    assert_eq!(
+        idx.resolve("meter", None, "stable", &["any"])
+            .unwrap()
+            .version,
+        "1.0.0"
+    );
+    assert_eq!(
+        idx.resolve("meter", None, "canary", &["any"])
+            .unwrap()
+            .version,
+        "1.1.0"
+    );
+    repo::promote(&repo_dir, "meter", "1.1.0", "stable", &k.signer).unwrap();
+    let idx = fetch::read_index(&src, &trust(&k), None).unwrap();
+    assert_eq!(
+        idx.resolve("meter", None, "stable", &["any"])
+            .unwrap()
+            .version,
+        "1.1.0"
+    );
+}
+
+#[test]
+fn command_line_round_trip() {
+    let d = scratch("cli");
+    let k = keys(&d, "rel");
+    let p = pkg(&d, "meter", "2.0.0", &k.signer);
+    let repo_dir = d.join("repo");
+    let bin = env!("CARGO_BIN_EXE_edgeslot");
+    let run = |args: &[&str]| {
+        let o = Command::new(bin).args(args).output().unwrap();
+        (
+            o.status.success(),
+            String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr),
+        )
+    };
+    let (ok, out) = run(&[
+        "repo",
+        "add",
+        repo_dir.to_str().unwrap(),
+        p.to_str().unwrap(),
+        "--sign",
+        k.key.to_str().unwrap(),
+    ]);
+    assert!(ok, "{out}");
+    let url = serve(repo_dir, Arc::default());
+    let t = k.trust_dir.to_str().unwrap();
+    let (ok, out) = run(&["list", "--repo", &url, "--trust", t]);
+    assert!(ok && out.contains("meter 2.0.0 stable any"), "{out}");
+    let (cache, root) = (d.join("cache"), d.join("slots"));
+    let (ok, out) = run(&[
+        "install",
+        "meter",
+        "--repo",
+        &url,
+        "--trust",
+        t,
+        "--cache",
+        cache.to_str().unwrap(),
+        "--root",
+        root.to_str().unwrap(),
+    ]);
+    assert!(ok && out.contains("meter 2.0.0 installed"), "{out}");
+    let (ok, out) = run(&[
+        "install",
+        "nope",
+        "--repo",
+        &url,
+        "--trust",
+        t,
+        "--cache",
+        cache.to_str().unwrap(),
+    ]);
+    assert!(!ok && out.contains("not in the repository"), "{out}");
+    let (ok, out) = run(&["list", "--repo", "https://example.invalid/", "--trust", t]);
+    assert!(!ok && out.contains("D-069"), "{out}");
+    let mut buf = String::new();
+    fs::File::open(root.join("meter/current/slot.toml"))
+        .unwrap()
+        .read_to_string(&mut buf)
+        .unwrap();
+    assert!(buf.contains("2.0.0"));
+}
