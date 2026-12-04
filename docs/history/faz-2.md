@@ -31,3 +31,25 @@
 - Ölçüm: aarch64 ikilisi 866→874 KB. Test x86 15 sn, armv7 qemu-user 133 sn (emülasyon, debug SHA-256). Kart: ölçülmedi
 - Karar: D-054
 - Açık/sorun: DECISIONS 61 satır, değişmiş karar yok (arşivlenecek satır yok)
+
+## Faz 2
+
+**Kart yok, tüm testler sanal (D-049): x86_64, i686 yerel; armv7/aarch64 qemu-system VM.**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-slot-paketi](steps/faz-2/01-slot-paketi.md) | tamam | 9749df0 |
+| [02-imza](steps/faz-2/02-imza.md) | tamam | 0aa1595 |
+| [03a-atomik-kurulum](steps/faz-2/03a-atomik-kurulum.md) | tamam | d54d44c |
+| [03b-canli-degisim](steps/faz-2/03b-canli-degisim.md) | tamam | 7dec8d5 |
+| [04-geri-alma](steps/faz-2/04-geri-alma.md) | tamam | 785b640 |
+| [05-calisma-zamani-guncelleme](steps/faz-2/05-calisma-zamani-guncelleme.md) | tamam | 188d71e |
+| [06-faz2-kapisi](steps/faz-2/06-faz2-kapisi.md) | tamam | c3f53a0 |
+
+### faz-2/04-geri-alma — tamam (785b640)
+- Ne var: supervisor.rs (`Trial`, `check_trials`, `back_to`), manifest `[health] ready_seconds/stable_seconds`, control `Grants.ready` (Hello), install.rs (`rollback`, `write_status` → `<slot>/update.json`), testee `ready` kipi
+- Sonraki adımın kullanacağı: deneme/geri alma kalıbı (yeni sürüm → sağlık → eskiye dön) çalışma zamanının kendi güncellemesi için
+- Çalıştır: `cargo test -p edgeslotd --test rollback` (açılışta çöken, Hello'suz, geç çöken → geri; iyi → kalır; canlı uygulanamayan → current geri)
+- Ölçüm: armv7 qemu-system VM 512 MB (emülasyon): tüm testler + gate-faz1 geçti, daemon RSS 896 KB (results/2026-12-04-qemu-system-armv7-vm-faz2-04.json). aarch64 ikilisi 885 KB. Kart: ölçülmedi
+- Karar: D-055; 03b'nin açığı (disk/daemon ayrışması) kapandı
+- Açık/sorun: Deneme yalnız bellekte (daemon deneme sırasında yeniden başlarsa yeni sürüm kalır)
