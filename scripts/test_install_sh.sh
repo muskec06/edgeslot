@@ -2,6 +2,7 @@
 # Tests scripts/install.sh against release files (faz-3/02), in a scratch
 # root (--prefix): install with the examples, a tampered release is refused,
 # reinstall keeps plugins, the example chain runs from the installed files,
+# --repo installs packages with the update agent's first round,
 # uninstall keeps plugins and --purge removes everything. POSIX sh, so it
 # also runs inside the busybox VMs (scripts/vm_run.sh).
 #
@@ -18,7 +19,7 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 cleanup() {
     [ -n "${daemon:-}" ] && kill "$daemon" 2>/dev/null
     [ -n "${sim:-}" ] && kill "$sim" 2>/dev/null
-    rm -rf "$t"
+    [ -n "${KEEP:-}" ] || rm -rf "$t"
 }
 trap cleanup EXIT
 
@@ -58,13 +59,26 @@ daemon=""
 kill "$sim"
 sim=""
 
+# The repository tool, and --repo: the agent's first round installs the
+# channel's packages (index signed by its own key, trusted with --repo-key).
+tool="$P/usr/local/bin/edgeslot"
+check tool_installed "[ -x '$tool' ] && '$tool' --help >/dev/null"
+(cd "$t" && "$rt" keygen repokey >/dev/null 2>&1)
+"$tool" repo add "$t/repo" "$dist"/meter-*.slot --sign "$t/repokey.key" >"$t/repo.log" 2>&1
+P3="$t/root3"
+sh "$installer" --from "$dist" --prefix "$P3" --repo "$t/repo" --want meter --repo-key "$t/repokey.pub" >"$t/agent.log" 2>&1
+rc=$?
+check repo_agent_first_round "[ $rc = 0 ] && [ -L '$P3/var/lib/edgeslot/slots/meter/current' ] && [ -f '$P3/var/cache/edgeslot/agent-report.json' ] && grep -q 'first round done' '$t/agent.log'"
+sh "$installer" --uninstall --purge --prefix "$P3" >"$t/purge3.log" 2>&1
+check purge_removes_agent "[ ! -e '$P3/var/cache/edgeslot' ] && [ ! -e '$P3/usr/local/bin/edgeslot' ]"
+
 sh "$installer" --uninstall --prefix "$P" >"$t/un.log" 2>&1
-check uninstall_keeps_plugins "[ ! -e '$lib/runtime' ] && [ ! -e '$P/usr/local/bin/edgeslotd' ] && [ -L '$lib/slots/meter/current' ] && [ -d '$P/etc/edgeslot/trusted' ]"
+check uninstall_keeps_plugins "[ ! -e '$lib/runtime' ] && [ ! -e '$P/usr/local/bin/edgeslotd' ] && [ ! -e '$tool' ] && [ -L '$lib/slots/meter/current' ] && [ -d '$P/etc/edgeslot/trusted' ]"
 sh "$installer" --uninstall --purge --prefix "$P" >"$t/purge.log" 2>&1
 check purge "[ ! -e '$lib' ] && [ ! -e '$P/etc/edgeslot' ]"
 
 if [ "$fails" != 0 ]; then
-    for f in install bad again daemon; do
+    for f in install bad again daemon repo agent; do
         echo "--- $f.log"
         tail -n 15 "$t/$f.log" 2>/dev/null | sed 's/^/log: /'
     done

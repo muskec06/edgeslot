@@ -1,0 +1,14 @@
+# Example systemd unit for the pull-update agent (docs/REPO.md, "Pull
+# updates"). scripts/install.sh --repo <url> writes one like it.
+[Unit]
+Description=Edgeslot update agent
+After=network-online.target edgeslotd.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/edgeslot agent --repo http://repo.example/edge/ --channel stable --every 300 --root /var/lib/edgeslot/slots --runtime-root /var/lib/edgeslot/runtime
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

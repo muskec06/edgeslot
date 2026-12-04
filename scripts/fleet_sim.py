@@ -13,8 +13,13 @@ first --canary devices are on the canary channel.
      not installed again, promote refused, stable devices never see it
   4. runtime update through the same path (canary, then promoted)
 
+With --vm armv7|aarch64 one more canary device runs in a full-system ARM VM
+(scripts/vm_fleet.sh): it reaches the repository over qemu's user network
+and uploads its report with HTTP PUT; the packages then carry both
+architectures. Its timings are emulated.
+
 Usage: python3 scripts/fleet_sim.py [--devices 20] [--canary 4] [--every 1]
-       [--bin-dir target/release] [--out results/<file>.json]
+       [--bin-dir target/release] [--vm armv7|aarch64] [--out results/<file>.json]
 """
 import argparse
 import functools
@@ -43,8 +48,24 @@ class Counter:
             return self.bytes, self.requests
 
 
-def serve(directory, counter):
+def serve(directory, counter, reports):
     class Handler(http.server.SimpleHTTPRequestHandler):
+        def do_PUT(self):
+            # Device reports: PUT /reports/<device>.json
+            name = self.path[len("/reports/"):] if self.path.startswith("/reports/") else ""
+            n = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(n)
+            if not name.endswith(".json") or "/" in name or name.startswith("."):
+                self.send_response(403)
+            else:
+                tmp = os.path.join(reports, "." + name)
+                with open(tmp, "wb") as f:
+                    f.write(body)
+                os.replace(tmp, os.path.join(reports, name))
+                self.send_response(201)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def copyfile(self, src, dst):
             data = src.read()
             dst.write(data)
@@ -110,8 +131,15 @@ def main():
     ap.add_argument("--canary", type=int, default=4)
     ap.add_argument("--every", type=int, default=1)
     ap.add_argument("--bin-dir")
+    ap.add_argument("--vm", choices=["armv7", "aarch64"])
     ap.add_argument("--out")
     a = ap.parse_args()
+    vm_target = {"armv7": "armv7-unknown-linux-musleabihf", "aarch64": "aarch64-unknown-linux-musl"}.get(a.vm)
+    if vm_target:
+        run(["cargo", "build", "-q", "--release", "--target", vm_target, "-p", "edgeslotd", "-p", "edgeslot-tool",
+             "--bin", "edgeslotd", "--bin", "edgeslot-testee", "--bin", "edgeslot"], cwd=ROOT)
+        vm_bins = os.path.join(ROOT, "target", vm_target, "release")
+    slow = 900 if a.vm else 60  # an emulated device boots and runs slowly
 
     if a.bin_dir:
         bins = os.path.abspath(a.bin_dir)
@@ -125,6 +153,7 @@ def main():
     os.chmod(w, 0o755)  # plugins run as another user and must reach their folder
     procs = []
     checks = {}
+    vm = None
     try:
         run([es, "keygen", "release"], cwd=w)
         trust = os.path.join(w, "trusted")
@@ -136,6 +165,10 @@ def main():
 
         testee = os.path.join(bins, "edgeslot-testee")
 
+        def arch_bins(name):
+            b = ["--bin", os.path.join(bins, name)]
+            return b + ["--bin", os.path.join(vm_bins, name)] if vm_target else b
+
         def meter(version, good=True):
             # The plugin is the runtime's test binary (sandboxed plugins see
             # no /bin/sh); the bad version crashes 200 ms after start.
@@ -146,7 +179,7 @@ def main():
                 f.write(f'name = "meter"\nversion = "{version}"\nexec = "meter"\nargs = {args}\n\n'
                         '[health]\nstable_seconds = 2\n')
             out = src + ".slot"
-            run([es, "pack", src, "-o", out, "--bin", testee, "--sign", key])
+            run([es, "pack", src, "-o", out, *arch_bins("edgeslot-testee"), "--sign", key])
             return out
 
         def runtime(version):
@@ -155,7 +188,7 @@ def main():
             with open(os.path.join(src, "slot.toml"), "w") as f:
                 f.write(f'name = "edgeslotd"\nversion = "{version}"\nexec = "edgeslotd"\n\n[health]\nstable_seconds = 3\n')
             out = src + ".slot"
-            run([es, "pack", src, "-o", out, "--bin", es, "--sign", key])
+            run([es, "pack", src, "-o", out, *arch_bins("edgeslotd"), "--sign", key])
             return out
 
         def publish(pkg, channel):
@@ -171,11 +204,12 @@ def main():
         publish(meter("1.0.0"), "stable")
         publish(rt0, "stable")
         counter = Counter()
-        srv = serve(repo, counter)
-        url = f"http://127.0.0.1:{srv.server_address[1]}/"
+        os.makedirs(reports)
+        srv = serve(repo, counter, reports)
+        port = srv.server_address[1]
+        url = f"http://127.0.0.1:{port}/"
 
         devs = []
-        provision_s = []
         b0 = counter.snap()
         for i in range(a.devices):
             d = os.path.join(w, f"dev{i:02d}")
@@ -188,11 +222,6 @@ def main():
                 "--want", "meter", "--report", reports, "--device", f"dev{i:02d}",
                 "--trust", trust, "--cache", os.path.join(d, "cache"),
                 "--root", os.path.join(d, "slots"), "--runtime-root", os.path.join(d, "runtime")]
-            # Provisioning: one agent round installs the plugins, since
-            # `edgeslotd run` wants at least one slot to start.
-            t_prov = time.monotonic()
-            run(agent_cmd + ["--once"])
-            provision_s.append(time.monotonic() - t_prov)
             log = open(os.path.join(d, "daemon.log"), "w")
             daemon = subprocess.Popen(
                 [os.path.join(d, "runtime/edgeslotd/current/edgeslotd"), "run", os.path.join(d, "slots"),
@@ -202,37 +231,65 @@ def main():
             agent = subprocess.Popen(agent_cmd, stdout=alog, stderr=subprocess.STDOUT)
             procs += [daemon, agent]
             devs.append({"dir": d, "channel": channel, "daemon": daemon, "agent": agent})
-        canary = [x for x in devs if x["channel"] == "canary"]
+        vm = None
+        if a.vm:
+            vdir = os.path.join(w, "vm")
+            os.makedirs(os.path.join(vdir, "trusted"))
+            shutil.copy(os.path.join(w, "release.pub"), os.path.join(vdir, "trusted"))
+            shutil.copy(rt0, os.path.join(vdir, "runtime.slot"))
+            console = open(os.path.join(w, "vm-console.log"), "w")
+            proc = subprocess.Popen(
+                ["bash", os.path.join(ROOT, "scripts/vm_fleet.sh"), a.vm, "--files", vdir,
+                 "--repo", f"http://10.0.2.2:{port}/", "--report", f"http://10.0.2.2:{port}/reports/",
+                 "--device", f"vm-{a.vm}", "--channel", "canary", "--every", "2"],
+                stdout=console, stderr=subprocess.STDOUT, start_new_session=True)
+            vm = {"name": f"vm-{a.vm}", "channel": "canary", "vm": proc}
+        host_canary = [x for x in devs if x["channel"] == "canary"]
+        canary = host_canary + ([vm] if vm else [])
         stable = [x for x in devs if x["channel"] == "stable"]
 
+        def name(x):
+            return x.get("name") or os.path.basename(x["dir"])
+
+        def report(x):
+            try:
+                with open(os.path.join(reports, name(x) + ".json")) as f:
+                    return json.load(f)
+            except (OSError, ValueError):
+                return {}
+
+        def reported(x, slot, v, ok):
+            return any(s["name"] == slot and s["running"] == v and
+                       (not ok or ((s["status"] or {}).get("event") == "ok" and (s["status"] or {}).get("tried") == v))
+                       for s in report(x).get("slots", []))
+
         def meter_at(x, v, ok):
+            if "vm" in x:
+                return reported(x, "meter", v, ok)
             slot = os.path.join(x["dir"], "slots/meter")
             s = status(slot)
             return link(os.path.join(slot, "current")) == v and (
                 not ok or (s.get("event") == "ok" and s.get("tried") == v))
 
         def report_has(x, v):
-            try:
-                with open(os.path.join(reports, os.path.basename(x["dir"]) + ".json")) as f:
-                    r = json.load(f)
-            except (OSError, ValueError):
-                return False
-            return any(s["name"] == "meter" and s["running"] == v and
-                       (s["status"] or {}).get("event") == "ok" for s in r["slots"])
+            return reported(x, "meter", v, True)
 
         phases = {}
-        # 1. first install everywhere (provisioning round), daemons up
-        checks["provisioned"] = all(meter_at(x, "1.0.0", False) for x in devs)
-        wait(lambda: all(x["daemon"].poll() is None for x in devs), 5, "daemons")
+        # 1. daemons start with no plugins; the agents install meter 1.0.0
+        t = wait(lambda: all(meter_at(x, "1.0.0", False) for x in devs), 60, "meter 1.0.0 everywhere")
+        if vm:
+            t_vm = wait(lambda: meter_at(vm, "1.0.0", False), slow, "meter 1.0.0 on the VM device")
+            phases["vm_first_install_seconds"] = round(t_vm, 1)
         time.sleep(1)
-        checks["daemons_running"] = all(x["daemon"].poll() is None for x in devs)
-        phases["first_install"] = {"agent_round_seconds_median": round(sorted(provision_s)[len(provision_s) // 2], 3)}
+        checks["started_empty_then_provisioned"] = all(x["daemon"].poll() is None for x in devs) and all(
+            "waiting for installed slots" in open(os.path.join(x["dir"], "daemon.log")).read() for x in devs)
+        phases["first_install"] = {"seconds_after_last_start": round(t, 2)}
 
         # 2. good version, canary first
         time.sleep(a.every + 1)  # the agents' "nothing new" rounds
         publish(meter("1.1.0"), "canary")
         b1 = counter.snap()
-        t_c = wait(lambda: all(meter_at(x, "1.1.0", True) and report_has(x, "1.1.0") for x in canary), 60,
+        t_c = wait(lambda: all(meter_at(x, "1.1.0", True) and report_has(x, "1.1.0") for x in canary), slow,
                    "meter 1.1.0 on canary")
         checks["stable_waits_for_promotion"] = all(meter_at(x, "1.0.0", False) for x in stable)
         p = promote("meter", "1.1.0", len(canary))
@@ -249,19 +306,16 @@ def main():
         publish(bad, "canary")
 
         def failed_on(x):
-            try:
-                with open(os.path.join(reports, os.path.basename(x["dir"]) + ".json")) as f:
-                    return ["meter", "1.2.0"] in json.load(f)["failed"]
-            except (OSError, ValueError):
-                return False
+            return ["meter", "1.2.0"] in report(x).get("failed", [])
 
-        t_b = wait(lambda: all(failed_on(x) for x in canary), 60, "rollback of meter 1.2.0 on canary")
+        t_b = wait(lambda: all(failed_on(x) for x in canary), slow, "rollback of meter 1.2.0 on canary")
         time.sleep(3 * a.every + 1)
         p = promote("meter", "1.2.0", 1)
         checks["bad_promotion_refused"] = p.returncode != 0 and "rolled back" in p.stderr
         checks["canary_back_on_good"] = all(meter_at(x, "1.1.0", False) for x in canary)
-        installs = [open(os.path.join(x["dir"], "agent.log")).read().count("installed meter 1.2.0") for x in canary]
-        checks["bad_installed_once_per_canary"] = installs == [1] * len(canary)
+        installs = [open(os.path.join(x["dir"], "agent.log")).read().count("installed meter 1.2.0")
+                    for x in host_canary]
+        checks["bad_installed_once_per_canary"] = installs == [1] * len(host_canary)
         checks["stable_never_saw_bad"] = all(
             "1.2.0" not in open(os.path.join(x["dir"], "agent.log")).read() and meter_at(x, "1.1.0", True)
             for x in stable)
@@ -272,11 +326,13 @@ def main():
         publish(runtime("1.0.1"), "canary")
 
         def rt_ok(x):
+            if "vm" in x:
+                return reported(x, "edgeslotd", "1.0.1", True)
             slot = os.path.join(x["dir"], "runtime/edgeslotd")
             s = status(slot)
             return link(os.path.join(slot, "current")) == "1.0.1" and s.get("event") == "ok" and s.get("tried") == "1.0.1"
 
-        t_rc = wait(lambda: all(rt_ok(x) for x in canary), 90, "runtime 1.0.1 on canary")
+        t_rc = wait(lambda: all(rt_ok(x) for x in canary), max(90, slow), "runtime 1.0.1 on canary")
         wait(lambda: promote("edgeslotd", "1.0.1", len(canary)).returncode == 0, 30, "runtime reports")
         t_rs = wait(lambda: all(rt_ok(x) for x in devs), 90, "runtime 1.0.1 everywhere")
         checks["runtime_update_same_pid"] = all(x["daemon"].poll() is None for x in devs) and \
@@ -288,8 +344,17 @@ def main():
         agent_rss = sorted(rss_kb(x["agent"].pid) for x in devs)
         daemon_rss = sorted(rss_kb(x["daemon"].pid) for x in devs)
         bend = counter.snap()
+        vm_result = None
+        if vm:
+            checks["vm_device_alive"] = vm["vm"].poll() is None
+            lines = open(os.path.join(w, "vm-console.log"), errors="replace").read().splitlines()
+            rss = [ln for ln in lines if ln.startswith("@@ rss ")]
+            kernel = [ln[3:] for ln in lines if ln.startswith("@@ kernel ")]
+            vm_result = {"arch": a.vm, "kernel": kernel[0] if kernel else None,
+                         "last_rss_kb": rss[-1][7:] if rss else None,
+                         "machine": f"qemu-system {a.vm}, 256 MB, emulated (not a board)"}
         result = {
-            "step": "faz-4/05a-cekme-guncelleme",
+            "step": "faz-4/05b-ajan-kurulum" if a.vm else "faz-4/05a-cekme-guncelleme",
             "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi",
             "devices": a.devices, "canary": len(canary), "poll_seconds": a.every,
             "phases": phases,
@@ -297,6 +362,7 @@ def main():
             "package_bytes": {"meter": os.path.getsize(bad), "runtime": os.path.getsize(rt0)},
             "rss_kb": {"agent_median": agent_rss[len(agent_rss) // 2], "agent_max": agent_rss[-1],
                        "edgeslotd_median": daemon_rss[len(daemon_rss) // 2], "edgeslotd_max": daemon_rss[-1]},
+            "vm_device": vm_result,
             "checks": checks,
             "passed": all(checks.values()),
         }
@@ -307,6 +373,12 @@ def main():
                 f.write(text + "\n")
         return 0 if result["passed"] else 1
     finally:
+        if vm and vm["vm"].poll() is None:
+            os.killpg(vm["vm"].pid, signal.SIGTERM)
+            try:
+                vm["vm"].wait(10)
+            except subprocess.TimeoutExpired:
+                os.killpg(vm["vm"].pid, signal.SIGKILL)
         for p in procs:
             if p.poll() is None:
                 p.send_signal(signal.SIGTERM)

@@ -3,17 +3,22 @@
 #
 #   sh install.sh --from <dist folder or URL> [--key <release.pub>]
 #                 [--prefix <dir>] [--no-service] [--with-examples]
+#                 [--repo <url|folder> [--want a,b] [--repo-key <file.pub>] [--channel C] [--every <s>]]
 #   sh install.sh --uninstall [--purge] [--prefix <dir>]
 #
 # Picks this machine's architecture, checks the binary against SHA256SUMS,
 # trusts the release key (/etc/edgeslot/trusted), installs the runtime as a
 # signed slot under /var/lib/edgeslot/runtime (so it can update itself),
 # links /usr/local/bin/edgeslotd and sets up a service: systemd, OpenRC or a
-# plain /etc/init.d script. --prefix installs under another root and never
-# touches services (tests, images). POSIX sh: works with busybox.
+# plain /etc/init.d script. The `edgeslot` repository tool goes to
+# /usr/local/bin too; with --repo it also runs one update round (installs
+# the --want packages from the channel) and sets up the update agent as a second service.
+# --prefix installs under another root and never touches services (tests,
+# images). POSIX sh: works with busybox.
 set -eu
 
 from="" key="" prefix="" service=1 examples=0 uninstall=0 purge=0
+repo="" wanted="" repo_key="" channel="stable" every=300
 while [ $# -gt 0 ]; do
     case "$1" in
         --from) from="$2"; shift 2 ;;
@@ -23,6 +28,11 @@ while [ $# -gt 0 ]; do
         --with-examples) examples=1; shift ;;
         --uninstall) uninstall=1; shift ;;
         --purge) purge=1; shift ;;
+        --repo) repo="$2"; shift 2 ;;
+        --want) wanted="$2"; shift 2 ;;
+        --repo-key) repo_key="$2"; shift 2 ;;
+        --channel) channel="$2"; shift 2 ;;
+        --every) every="$2"; shift 2 ;;
         *) echo "install.sh: unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -32,6 +42,10 @@ lib="$prefix/var/lib/edgeslot"
 bin="$prefix/usr/local/bin/edgeslotd"
 unit="$prefix/etc/systemd/system/edgeslotd.service"
 initd="$prefix/etc/init.d/edgeslotd"
+tool="$prefix/usr/local/bin/edgeslot"
+cache="$prefix/var/cache/edgeslot"
+agent_unit="$prefix/etc/systemd/system/edgeslot-agent.service"
+agent_initd="$prefix/etc/init.d/edgeslot-agent"
 say() { echo "install.sh: $*"; }
 die() { echo "install.sh: $*" >&2; exit 1; }
 
@@ -41,18 +55,20 @@ has_openrc() { [ -z "$prefix" ] && command -v openrc-run >/dev/null 2>&1; }
 stop_service() {
     [ "$service" = 1 ] || return 0
     if has_systemd; then
+        systemctl disable --now edgeslot-agent 2>/dev/null || true
         systemctl disable --now edgeslotd 2>/dev/null || true
-    elif [ -x "$initd" ]; then
-        "$initd" stop 2>/dev/null || true
+    else
+        if [ -x "$agent_initd" ]; then "$agent_initd" stop 2>/dev/null || true; fi
+        if [ -x "$initd" ]; then "$initd" stop 2>/dev/null || true; fi
     fi
 }
 
 if [ "$uninstall" = 1 ]; then
     stop_service
-    rm -f "$unit" "$initd" "$bin"
+    rm -f "$unit" "$initd" "$bin" "$tool" "$agent_unit" "$agent_initd"
     rm -rf "$lib/runtime"
     if [ "$purge" = 1 ]; then
-        rm -rf "$lib" "$etc"
+        rm -rf "$lib" "$etc" "$cache"
         say "removed runtime, plugins and configuration"
     else
         say "removed the runtime; kept $lib/slots and $etc (--purge removes them)"
@@ -84,17 +100,27 @@ fetch() {  # fetch <file>: from the dist folder or URL into $work
     esac
 }
 
+fetch_checked() {  # fetch_checked <file>: fetch and compare with SHA256SUMS
+    fetch "$1"
+    want=$(sed -n "s/^\([0-9a-f]*\)  $1\$/\1/p" "$work/SHA256SUMS")
+    got=$(sha256sum "$work/$1" | cut -d' ' -f1)
+    [ -n "$want" ] && [ "$want" = "$got" ] || die "$1 does not match SHA256SUMS"
+}
+
 fetch SHA256SUMS
 version=$(sed -n 's/^[0-9a-f]*  edgeslotd-\(.*\)\.slot$/\1/p' "$work/SHA256SUMS" | head -n 1)
 [ -n "$version" ] || die "SHA256SUMS lists no edgeslotd-<version>.slot"
 plain="edgeslotd-$version-$arch"
 for f in "$plain" "edgeslotd-$version.slot"; do
-    fetch "$f"
-    want=$(sed -n "s/^\([0-9a-f]*\)  $f\$/\1/p" "$work/SHA256SUMS")
-    got=$(sha256sum "$work/$f" | cut -d' ' -f1)
-    [ -n "$want" ] && [ "$want" = "$got" ] || die "$f does not match SHA256SUMS"
+    fetch_checked "$f"
 done
 chmod 755 "$work/$plain"
+toolfile="edgeslot-$version-$arch"
+if grep -q "^[0-9a-f]*  $toolfile\$" "$work/SHA256SUMS"; then
+    fetch_checked "$toolfile"
+elif [ -n "$repo" ]; then
+    die "--repo needs the edgeslot tool, but the release has no $toolfile"
+fi
 
 # The release key: given, or the single .pub next to the release files.
 if [ -z "$key" ]; then
@@ -106,12 +132,16 @@ if [ -z "$key" ]; then
 fi
 mkdir -p "$etc/trusted" "$lib/slots" "$lib/runtime" "$(dirname "$bin")"
 cp "$key" "$etc/trusted/$(basename "$key")"
+[ -z "$repo_key" ] || cp "$repo_key" "$etc/trusted/$(basename "$repo_key")"
 
 stop_service
 # The plain binary verifies the signed runtime slot and installs it.
 "$work/$plain" install "$work/edgeslotd-$version.slot" --root "$lib/runtime" --trust "$etc/trusted"
 current="$lib/runtime/edgeslotd/current/edgeslotd"
 ln -sf "${current#"$prefix"}" "$bin"
+if [ -f "$work/$toolfile" ]; then
+    cp "$work/$toolfile" "$tool.new" && chmod 755 "$tool.new" && mv "$tool.new" "$tool"
+fi
 
 if [ "$examples" = 1 ]; then
     for p in meter uplink; do
@@ -121,6 +151,20 @@ if [ "$examples" = 1 ]; then
     fetch "modbus-sim-$version-$arch"
     cp "$work/modbus-sim-$version-$arch" "$prefix/usr/local/bin/modbus-sim"
     chmod 755 "$prefix/usr/local/bin/modbus-sim"
+fi
+
+# The update agent: one round now (installs the --want packages before the
+# runtime starts), then as a service; it keeps every installed package and
+# the runtime on the newest version of the channel.
+agent_args="--repo $repo --channel $channel${wanted:+ --want $wanted} --root ${lib#"$prefix"}/slots --runtime-root ${lib#"$prefix"}/runtime"
+if [ -n "$repo" ]; then
+    mkdir -p "$cache"
+    if "$tool" agent --once --repo "$repo" --channel "$channel" ${wanted:+--want "$wanted"} --trust "$etc/trusted" --cache "$cache" \
+        --root "$lib/slots" --runtime-root "$lib/runtime"; then
+        say "update agent: first round done ($repo, channel $channel)"
+    else
+        say "update agent: first round failed; the service retries every ${every}s"
+    fi
 fi
 
 run="${current#"$prefix"} run ${lib#"$prefix"}/slots --runtime-root ${lib#"$prefix"}/runtime"
@@ -143,6 +187,25 @@ EOF
         systemctl daemon-reload
         systemctl enable --now edgeslotd
         say "service: systemd (systemctl status edgeslotd)"
+        if [ -n "$repo" ]; then
+            cat >"$agent_unit" <<EOF
+[Unit]
+Description=Edgeslot update agent
+After=network-online.target edgeslotd.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/edgeslot agent $agent_args --every $every
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+EOF
+            systemctl daemon-reload
+            systemctl enable --now edgeslot-agent
+            say "update agent: systemd (systemctl status edgeslot-agent)"
+        fi
     elif has_openrc; then
         cat >"$initd" <<EOF
 #!/sbin/openrc-run
@@ -158,9 +221,26 @@ EOF
         rc-update add edgeslotd default >/dev/null
         rc-service edgeslotd start
         say "service: OpenRC (rc-service edgeslotd status)"
+        if [ -n "$repo" ]; then
+            cat >"$agent_initd" <<EOF
+#!/sbin/openrc-run
+description="Edgeslot update agent"
+command="/usr/local/bin/edgeslot"
+command_args="agent $agent_args --every $every"
+command_background=true
+pidfile="/run/edgeslot-agent.pid"
+supervisor=supervise-daemon
+respawn_delay=30
+EOF
+            chmod 755 "$agent_initd"
+            rc-update add edgeslot-agent default >/dev/null
+            rc-service edgeslot-agent start
+            say "update agent: OpenRC (rc-service edgeslot-agent status)"
+        fi
     else
         say "no systemd or OpenRC: start it with: $run"
         say "(a runtime that dies during an update is only rolled back if something restarts it)"
+        [ -z "$repo" ] || say "update agent: start it with: /usr/local/bin/edgeslot agent $agent_args --every $every"
     fi
 fi
 say "edgeslot $version ($arch) installed: $bin"

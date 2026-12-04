@@ -152,6 +152,7 @@ From a release folder or URL (`scripts/release.sh` output):
 
 ```sh
 sh install.sh --from <dist folder or URL> --key release.pub [--with-examples]
+sh install.sh --from <dist> --repo http://repo.example/edge/ --want meter [--channel canary]
 sh install.sh --uninstall [--purge]
 ```
 
@@ -161,11 +162,16 @@ under `/var/lib/edgeslot/runtime` (so it can update itself) and sets up a
 systemd or OpenRC service (otherwise it prints the command to run).
 Plugins go to `/var/lib/edgeslot/slots`. `--prefix <dir>` installs into
 another root without touching services. POSIX sh, works with busybox.
+The `edgeslot` repository tool goes to `/usr/local/bin`; with `--repo` the
+installer runs one update round (installs the `--want` packages) and sets
+up the update agent as a second service (`edgeslot-agent`), which keeps
+the packages and the runtime on the newest version of the channel
+([docs/REPO.md](docs/REPO.md#pull-updates)).
 
 ## Releases
 
 `bash scripts/release.sh --key release.key` builds everything a release
-ships into `dist/`: static `edgeslotd` for aarch64, armv7, x86_64 and i686,
+ships into `dist/`: static `edgeslotd` and `edgeslot` for aarch64, armv7, x86_64 and i686,
 the runtime as a signed `edgeslotd-<version>.slot`, the Modbus → MQTT
 example plugins as signed `.slot` files, `modbus-sim` for trying them,
 `SHA256SUMS` and `THIRD_PARTY.md`. Builds are reproducible on one machine

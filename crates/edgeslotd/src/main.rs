@@ -73,7 +73,16 @@ fn run(args: RunArgs) -> ExitCode {
         eprintln!("edgeslotd: recovering {}: {e}", dir.display());
         return ExitCode::FAILURE;
     }
-    let report = manifest::check_dir(dir);
+    let mut report = manifest::check_dir(dir);
+    // A folder with no plugins yet (a device the update agent provisions):
+    // start empty and pick slots up as they are installed.
+    if dir.is_dir() && manifest::discover(dir).is_ok_and(|f| f.is_empty()) {
+        eprintln!(
+            "edgeslotd: {}: no plugins yet; waiting for installed slots",
+            dir.display()
+        );
+        report.errors.clear();
+    }
     for e in &report.errors {
         eprintln!("error: {e}");
     }

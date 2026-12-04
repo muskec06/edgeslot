@@ -39,8 +39,8 @@ export RUSTFLAGS="--remap-path-prefix=$PWD=edgeslot --remap-path-prefix=${CARGO_
 build() {  # build <target-dir>
     for t in $targets; do
         CARGO_TARGET_DIR="$1" cargo build -q --release --locked --target "$t" \
-            -p edgeslotd -p modbus-reader -p mqtt-bridge \
-            --bin edgeslotd --bin modbus-reader --bin modbus-sim --bin mqtt-bridge
+            -p edgeslotd -p modbus-reader -p mqtt-bridge -p edgeslot-tool \
+            --bin edgeslotd --bin modbus-reader --bin modbus-sim --bin mqtt-bridge --bin edgeslot
     done
 }
 tdir=target/dist-build
@@ -53,7 +53,8 @@ CARGO_TARGET_DIR="$tdir" cargo build -q --release --locked -p edgeslotd --bin ed
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# Runtime: plain binaries and the runtime slot (installed with --runtime-root).
+# Runtime: plain binaries (edgeslotd, the edgeslot repository tool, the
+# simulator) and the runtime slot (installed with --runtime-root).
 mkdir -p "$work/runtime"
 printf 'name = "edgeslotd"\nversion = "%s"\nexec = "edgeslotd"\n\n[health]\nstable_seconds = 30\n' \
     "$version" >"$work/runtime/slot.toml"
@@ -62,6 +63,7 @@ for t in $targets; do
     a=$(arch_of "$t")
     cp "$tdir/$t/release/edgeslotd" "$out/edgeslotd-$version-$a"
     cp "$tdir/$t/release/modbus-sim" "$out/modbus-sim-$version-$a"
+    cp "$tdir/$t/release/edgeslot" "$out/edgeslot-$version-$a"
     rt_bins+=(--bin "$tdir/$t/release/edgeslotd")
 done
 "$es" pack "$work/runtime" -o "$out/edgeslotd-$version.slot" "${rt_bins[@]}" --sign "$key" >/dev/null
@@ -101,7 +103,7 @@ if [ "$repro" = 1 ]; then
     build target/dist-build-2
     diffs=0
     for t in $targets; do
-        for b in edgeslotd modbus-reader modbus-sim mqtt-bridge; do
+        for b in edgeslotd modbus-reader modbus-sim mqtt-bridge edgeslot; do
             if ! cmp -s "$tdir/$t/release/$b" "target/dist-build-2/$t/release/$b"; then
                 echo "release: $t/$b differs between the two builds" >&2
                 diffs=$((diffs + 1))

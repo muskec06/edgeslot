@@ -106,7 +106,14 @@ edgeslot repo promote repo meter 1.3.0 stable --sign release.key --reports /mnt/
 
 `promote --reports` refuses when any device rolled the version back, or
 when fewer than `--min-ok` devices (default 1) run it healthy (probation
-passed). `scripts/fleet_sim.py` plays this with 20 devices.
+passed). `scripts/fleet_sim.py` plays this with 20 devices (`--vm armv7`
+adds a device in an ARM VM that reports over HTTP).
+
+On a new device, `install.sh --repo <url> --want meter` installs the
+runtime and the tool, runs one round and sets up the agent as a service
+(`packaging/edgeslot-agent.service` is the systemd unit it writes).
+`edgeslotd run` starts with an empty slots folder and picks up what the
+agent installs.
 
 ## Transport
 
