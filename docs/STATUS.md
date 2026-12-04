@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-4/05-cekme-guncelleme
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-4/05b-ajan-kurulum
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-04-faz-4-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062)
 
@@ -29,7 +29,8 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-sanal-kart-v2](steps/faz-4/02-sanal-kart-v2.md) | tamam | 02c9eff |
 | [03-paket-deposu](steps/faz-4/03-paket-deposu.md) | tamam | 75ae908 |
 | [04-oci](steps/faz-4/04-oci.md) | tamam | edbf096 |
-| [05-cekme-guncelleme](steps/faz-4/05-cekme-guncelleme.md) | bekliyor |  |
+| [05a-cekme-guncelleme](steps/faz-4/05a-cekme-guncelleme.md) | tamam | 0b65759 |
+| [05b-ajan-kurulum](steps/faz-4/05b-ajan-kurulum.md) | bekliyor |  |
 | [06-docker-arastirma](steps/faz-4/06-docker-arastirma.md) | bekliyor |  |
 | [07-docker-import](steps/faz-4/07-docker-import.md) | bekliyor |  |
 | [08-faz4-kapisi](steps/faz-4/08-faz4-kapisi.md) | bekliyor |  |
@@ -45,14 +46,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-4/02-sanal-kart-v2 — tamam (02c9eff)
-- Ne var: scripts/vm_devices.sh (Debian 5.10 çekirdek paketi; virt: PCI 16550 + PL061; vexpress-a15: ikinci PL011 + i2c-versatile/i2c-dev; ana makine pty'sinde modbus-sim rtu), crates/edgeslot-bench/src/bin/devcheck.rs (gpio / i2c [nack] / stats)
-- Sonraki adımın kullanacağı: devcheck eklentisi; VM'de modül yükleme (kmod insmod initrd'den)
-- Çalıştır: `bash scripts/vm_devices.sh armv7 --out f.json` (~3 dk; aarch64 ~2 dk)
-- Ölçüm: armv7 2 makine + aarch64 1 makine, 7/7 denetim geçti (results/2026-12-04-qemu-system-*-vm-devices.json; emülasyon). Kart: ölçülmedi
-- Karar: i2c-stub/gpio-mockup Debian çekirdeğinde yok → qemu'nun gerçek denetleyicileri (PL061, Versatile I2C + SiI9022, 16550/PL011) kullanıldı; check'e girmez, kapıda koşar
-- Açık/sorun: Landlock 5.10'da yok (uyarı); vexpress'te GPIO denetlenmedi (serbest denetleyici yok)
-
 ### faz-4/03-paket-deposu — tamam (75ae908)
 - Ne var: crates/edgeslot-tool (`edgeslot` ikilisi): index.rs (Index, Entry, resolve, version_cmp), http.rs (std HTTP/1.1 GET: aralık, chunked, yönlendirme), fetch.rs (Source http/klasör, read_index + seri denetimi, fetch: önbellek/sürdürme/doğrulama), repo.rs (add, promote); sign.rs: `Signer::sign_index`, `verify_index` (ayrı alan); docs/REPO.md (doc-check'li)
 - Sonraki adımın kullanacağı: `fetch::Source`, `fetch::read_index`, `fetch::fetch`, `repo::add/promote`; OCI aynı Entry/doğrulama zincirine bağlanmalı
@@ -67,3 +60,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: registry:2 kapsayıcısıyla push → pull --install çalıştı; Docker Hub alpine (https+token) "not an Edgeslot package (image index)" ile reddedildi (x86)
 - Karar: D-071 (https curl ile; D-069'u değiştirdi), D-072 (serde_json yalnız araçta), D-073 (tek katmanlı OCI artifact)
 - Açık/sorun: etiketlerde serial yok (eski etiket geri oynatılabilir; @sha256 önerilir); DECISIONS.md aktif kararlarla 79 satır (değişmişler arşivde)
+
+### faz-4/05a-cekme-guncelleme — tamam (0b65759)
+- Ne var: crates/edgeslot-tool/src/agent.rs (Agent::round, check_reports), CLI `edgeslot agent` ve `repo promote --reports --min-ok`; scripts/fleet_sim.py (gerçek edgeslotd + ajanlar; check'te 5 cihaz); REPO.md "Pull updates"
+- Sonraki adımın kullanacağı: `edgeslot agent --repo URL --channel C --every S --runtime-root R --report DIR|URL`; `--once` ile ilk kurulum
+- Çalıştır: `python3 scripts/fleet_sim.py --out results/<ad>.json` (~40 sn)
+- Ölçüm: 20 cihaz (4 canary), 1 sn yoklama: terfiden sonra yayılma 3,5 sn; kötü sürüm 2,9 sn'de canary'de geri alındı, terfi reddedildi; runtime güncellemesi 4,7 sn, pid aynı; ajan RSS ~3,7 MB, edgeslotd ~2,9 MB; toplam trafik 38 MB/1250 istek (x86 kapsayıcı; results/2026-12-04-x86-fleet-sim-20.json). Kart: ölçülmedi
+- Karar: adım 05a/05b diye bölündü (kurulum entegrasyonu + VM cihazı 05b'de); ilk kurulum `agent --once` ile (edgeslotd run boş kökle başlamıyor)
+- Açık/sorun: ajan RSS'i edgeslotd'den büyük (serde_json + std HTTP); 1 sn yoklama yalnızca test için, varsayılan 300 sn
