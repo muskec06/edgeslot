@@ -20,3 +20,11 @@
 - Çalıştır: `cargo test -p edgeslot-tool` (14 test: HTTP üzerinden kurulum/yükseltme, kesilen indirmenin sürdürülmesi, değiştirilmiş paket, sahte/eski dizin, değişmez sürüm, güvenilmeyen paket anahtarı, kanallar, CLI)
 - Karar: D-069 (yalnız http:// + klasör), D-070 (metin dizin + seri + ayrı imza alanı)
 - Açık/sorun: `edgeslot` ikilisi henüz release.sh/install.sh'e girmedi (05'te ajanla birlikte); https yok
+
+### faz-4/04-oci — tamam (edbf096)
+- Ne var: crates/edgeslot-tool/src/oci.rs (Reference, Client::push/resolve/pull; token akışı, EDGESLOT_REGISTRY_AUTH), http.rs `request()` + https için sistem curl, fetch.rs `commit()`; CLI `edgeslot push|pull [--install]`; docs/REPO.md OCI bölümü
+- Sonraki adımın kullanacağı: `fetch::read_index/fetch`, `oci::Client::pull`, `install::install`; ajan kaynağı depo URL'i veya OCI referansı olabilir
+- Çalıştır: `cargo test -p edgeslot-tool` (6+3 birim, 8 depo + 3 OCI tümleşik)
+- Ölçüm: registry:2 kapsayıcısıyla push → pull --install çalıştı; Docker Hub alpine (https+token) "not an Edgeslot package (image index)" ile reddedildi (x86)
+- Karar: D-071 (https curl ile; D-069'u değiştirdi), D-072 (serde_json yalnız araçta), D-073 (tek katmanlı OCI artifact)
+- Açık/sorun: etiketlerde serial yok (eski etiket geri oynatılabilir; @sha256 önerilir); DECISIONS.md aktif kararlarla 79 satır (değişmişler arşivde)
