@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>\n       edgeslotd run <folder> [--state-dir <dir>]\n       edgeslotd features   (what this kernel can enforce, JSON)\n       edgeslotd pack <plugin-folder> -o <file.slot> [--bin <executable>]...\n       edgeslotd inspect <file.slot>\n       edgeslotd unpack <file.slot> <new-folder> [--arch <arch>]";
+const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>\n       edgeslotd run <folder> [--state-dir <dir>]\n       edgeslotd features   (what this kernel can enforce, JSON)\n       edgeslotd keygen <name> [--comment <text>]   (writes <name>.key and <name>.pub)\n       edgeslotd pack <plugin-folder> -o <file.slot> [--bin <executable>]... [--sign <name.key>]\n       edgeslotd inspect <file.slot>\n       edgeslotd unpack <file.slot> <new-folder> [--arch <arch>] [--trust <dir> | --allow-unsigned]";
 
 fn parse_run(args: &[String]) -> Option<(PathBuf, Option<PathBuf>)> {
     match args {
@@ -74,33 +74,61 @@ fn run(dir: &Path, state_dir: Option<PathBuf>) -> ExitCode {
 const TICK: Duration = Duration::from_millis(50);
 
 /// Validates every manifest in `dir`; exit 1 on any error.
-/// `pack`, `inspect`, `unpack` (see edgeslotd::package).
+/// `keygen`, `pack`, `inspect`, `unpack` (see edgeslotd::package, ::sign).
 fn package_cmd(args: &[String]) -> ExitCode {
     use edgeslotd::package;
+    use edgeslotd::sign::{self, Signer, Trust};
     let mut pos = Vec::new();
     let (mut out, mut arch, mut bins) = (None, None, Vec::new());
+    let (mut key, mut trust_dir, mut allow_unsigned, mut comment) = (None, None, false, None);
     let mut it = args[1..].iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" => out = it.next().map(PathBuf::from),
             "--arch" => arch = it.next().cloned(),
             "--bin" => bins.extend(it.next().map(PathBuf::from)),
+            "--sign" => key = it.next().map(PathBuf::from),
+            "--trust" => trust_dir = it.next().map(PathBuf::from),
+            "--allow-unsigned" => allow_unsigned = true,
+            "--comment" => comment = it.next().cloned(),
             _ => pos.push(PathBuf::from(a)),
         }
     }
     let res = match (args[0].as_str(), pos.as_slice(), out) {
-        ("pack", [dir], Some(out)) => package::pack(dir, &bins, &out)
-            .map(|p| format!("{}wrote {}", package::describe(&p), out.display())),
-        ("inspect", [file], None) => package::inspect(file).map(|p| package::describe(&p)),
-        ("unpack", [file, dest], None) => {
-            package::extract(file, dest, arch.as_deref()).map(|(p, a)| {
+        ("keygen", [base], None) => {
+            sign::keygen(base, comment.as_deref().unwrap_or("")).map(|(k, p)| {
                 format!(
-                    "{} {} ({a}) -> {}",
-                    p.manifest.name,
-                    p.manifest.version,
-                    dest.display()
+                    "secret key {} (keep private)\npublic key {} (copy to {}/ on devices)",
+                    k.display(),
+                    p.display(),
+                    sign::DEFAULT_TRUST_DIR
                 )
             })
+        }
+        ("pack", [dir], Some(out)) => key
+            .as_deref()
+            .map(Signer::load)
+            .transpose()
+            .and_then(|s| package::pack(dir, &bins, &out, s.as_ref()))
+            .map(|p| format!("{}wrote {}", package::describe(&p), out.display())),
+        ("inspect", [file], None) => package::inspect(file).map(|p| package::describe(&p)),
+        ("unpack", [file, dest], None) if !(allow_unsigned && trust_dir.is_some()) => {
+            let trust = if allow_unsigned {
+                Ok(Trust::AllowUnsigned)
+            } else {
+                let dir = trust_dir.unwrap_or_else(|| PathBuf::from(sign::DEFAULT_TRUST_DIR));
+                Trust::from_dir(&dir)
+            };
+            trust
+                .and_then(|t| package::extract(file, dest, arch.as_deref(), &t))
+                .map(|(p, a, by)| {
+                    format!(
+                        "{} {} ({a}, signed: {by}) -> {}",
+                        p.manifest.name,
+                        p.manifest.version,
+                        dest.display()
+                    )
+                })
         }
         _ => {
             eprintln!("{USAGE}");
@@ -180,7 +208,7 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
-        Some("pack") | Some("inspect") | Some("unpack") => package_cmd(&args),
+        Some("keygen") | Some("pack") | Some("inspect") | Some("unpack") => package_cmd(&args),
         Some(other) => {
             eprintln!("edgeslotd: unknown argument: {other}");
             ExitCode::from(2)

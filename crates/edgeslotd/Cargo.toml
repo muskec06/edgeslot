@@ -13,6 +13,8 @@ workspace = true
 [dependencies]
 edgeslot-proto = { path = "../edgeslot-proto" }
 edgeslot-sdk = { version = "0.0.1", path = "../edgeslot-sdk" }
+# Package signatures (D-052): no dependencies with default features off.
+ed25519-compact = { version = "2.6.1", default-features = false, features = ["std", "opt_size"] }
 libc = "0.2"
 rustix = { version = "1.1.6", features = ["process", "pipe", "fs", "thread", "net", "mm", "param", "mount", "termios", "pty", "system"] }
 serde = { version = "1.0.229", features = ["derive"] }

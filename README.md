@@ -38,11 +38,12 @@ bash scripts/vm_run.sh armv7   # tests + bench in a qemu-system VM (5.10 kernel,
 ## Packages
 
 A `.slot` file carries one plugin for every architecture (a plain tar with
-`SHA256SUMS`, see [docs/PACKAGE.md](docs/PACKAGE.md)):
+`SHA256SUMS` and an Ed25519 signature, see [docs/PACKAGE.md](docs/PACKAGE.md)):
 
 ```sh
-edgeslotd pack meter/ -o meter.slot --bin arm/meter --bin x86/meter
-edgeslotd unpack meter.slot plugins/meter   # picks this machine's binary
+edgeslotd keygen release                       # release.key + release.pub
+edgeslotd pack meter/ -o meter.slot --sign release.key --bin arm/meter --bin x86/meter
+edgeslotd unpack meter.slot plugins/meter      # needs release.pub in /etc/edgeslot/trusted
 ```
 
 ## Isolation

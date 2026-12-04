@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use edgeslotd::manifest::{self, Loaded};
 use edgeslotd::package;
+use edgeslotd::sign::Trust;
 use edgeslotd::supervisor::{Config, RunAs, State, Supervisor};
 
 const EDGESLOTD: &str = env!("CARGO_BIN_EXE_edgeslotd");
@@ -59,6 +60,12 @@ fn cli_pack_unpack_and_run() {
     };
     fake_elf(&d.join("other"), other.0, other.1);
     let out = d.join("sleeper.slot");
+    let trusted = d.join("trusted");
+    fs::create_dir_all(&trusted).unwrap();
+    let key = trusted.join("dev");
+    let (ok, text) = cli(&["keygen", key.to_str().unwrap(), "--comment", "test key"]);
+    assert!(ok, "{text}");
+    let key_file = trusted.join("dev.key");
     let (ok, text) = cli(&[
         "pack",
         src.to_str().unwrap(),
@@ -68,6 +75,8 @@ fn cli_pack_unpack_and_run() {
         TESTEE,
         "--bin",
         d.join("other").to_str().unwrap(),
+        "--sign",
+        key_file.to_str().unwrap(),
     ]);
     assert!(ok, "{text}");
     let (ok, text) = cli(&["inspect", out.to_str().unwrap()]);
@@ -75,11 +84,35 @@ fn cli_pack_unpack_and_run() {
     assert!(text.contains("sleeper 0.3.0"), "{text}");
     assert!(text.contains(package::native_arch()), "{text}");
     assert!(text.contains("data/notes.txt"), "{text}");
+    assert!(!text.contains("signed   no"), "{text}");
 
+    // Verification is on by default: no trust dir given and none at the
+    // default place (or not ours) -> refused. Both flags -> usage error.
     let dest = d.join("plugins/sleeper");
     fs::create_dir_all(dest.parent().unwrap()).unwrap();
-    let (ok, text) = cli(&["unpack", out.to_str().unwrap(), dest.to_str().unwrap()]);
-    assert!(ok, "{text}");
+    let (ok, _) = cli(&["unpack", out.to_str().unwrap(), dest.to_str().unwrap()]);
+    if !std::path::Path::new(edgeslotd::sign::DEFAULT_TRUST_DIR).exists() {
+        assert!(!ok && !dest.exists());
+    }
+    let _ = fs::remove_dir_all(&dest);
+    let (ok, _) = cli(&[
+        "unpack",
+        out.to_str().unwrap(),
+        dest.to_str().unwrap(),
+        "--allow-unsigned",
+        "--trust",
+        trusted.to_str().unwrap(),
+    ]);
+    assert!(!ok && !dest.exists());
+
+    let (ok, text) = cli(&[
+        "unpack",
+        out.to_str().unwrap(),
+        dest.to_str().unwrap(),
+        "--trust",
+        trusted.to_str().unwrap(),
+    ]);
+    assert!(ok && text.contains("signed: "), "{text}");
     assert_eq!(
         fs::read(dest.join("sleeper")).unwrap(),
         fs::read(TESTEE).unwrap()
@@ -131,6 +164,8 @@ fn cli_pack_unpack_and_run() {
         d.join("x").to_str().unwrap(),
         "--arch",
         missing,
+        "--trust",
+        trusted.to_str().unwrap(),
     ]);
     assert!(
         !ok && text.contains(&format!("no {missing} binary")),
@@ -277,7 +312,7 @@ fn hostile_archives_are_refused() {
         let f = d.join("p.slot");
         fs::write(&f, bytes).unwrap();
         let dest = d.join("out");
-        let r = package::extract(&f, &dest, None);
+        let r = package::extract(&f, &dest, None, &Trust::AllowUnsigned);
         if *what == "valid control" {
             r.unwrap();
             fs::remove_dir_all(&dest).unwrap();
@@ -332,7 +367,7 @@ fn fuzz_corrupted_packages() {
             }
         }
         fs::write(&f, &b).unwrap();
-        match package::extract(&f, &dest, None) {
+        match package::extract(&f, &dest, None, &Trust::AllowUnsigned) {
             Ok(_) => {
                 accepted += 1;
                 fs::remove_dir_all(&dest).unwrap();

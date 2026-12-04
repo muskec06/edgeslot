@@ -9,4 +9,5 @@ pub mod manifest;
 pub mod package;
 pub mod sandbox;
 pub mod sha256;
+pub mod sign;
 pub mod supervisor;

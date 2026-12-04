@@ -4,9 +4,11 @@ One file carries a plugin for every architecture, like a multi-arch
 container image but without layers, a registry or a daemon.
 
 ```sh
-edgeslotd pack meter/ -o meter.slot --bin out/aarch64/meter --bin out/armv7/meter \
-    --bin out/x86_64/meter --bin out/i686/meter
+edgeslotd keygen release            # release.key (secret, mode 600) + release.pub
+edgeslotd pack meter/ -o meter.slot --sign release.key \
+    --bin out/aarch64/meter --bin out/armv7/meter --bin out/x86_64/meter --bin out/i686/meter
 edgeslotd inspect meter.slot
+# on the device: release.pub in /etc/edgeslot/trusted/
 edgeslotd unpack meter.slot /var/lib/edgeslot/plugins/meter   # picks this machine's binary
 ```
 
@@ -20,7 +22,8 @@ members, in this order:
 | `slot.toml` | the manifest; `exec` must be a plain file name |
 | `bin/<arch>/<exec>` | one per architecture: `aarch64`, `armv7`, `x86_64`, `i686`, or `any` (scripts) |
 | `data/<path>` | other files of the plugin folder, unpacked next to `slot.toml` |
-| `SHA256SUMS` | last: `<sha256 hex>  <member>` for every other member, sorted by name |
+| `SHA256SUMS` | `<sha256 hex>  <member>` for every other member, sorted by name |
+| `SIGNATURE` | optional, last: `ed25519 <public key hex> <signature hex>`, one line per signer |
 
 The architecture of each `--bin` is read from its ELF header (machine and
 class, little-endian only); a file without an ELF header is `any`.
@@ -39,11 +42,30 @@ binary is written as `<dest>/<exec>` (mode 755), `data/x` as `<dest>/x`.
 - any member type but a regular file (links, devices, directories, pax);
 - names that are absolute, contain `..`, `.`, empty parts or `\`, are not
   UTF-8, are longer than 100 bytes, or use the ustar prefix field;
-- duplicate names, members after `SHA256SUMS`, members outside the layout;
+- duplicate names, members after `SHA256SUMS` other than one `SIGNATURE`,
+  members outside the layout;
 - a member over 64 MiB, more than 256 MiB in total, more than 4096 members;
 - any member whose SHA-256 differs from `SHA256SUMS`, or a missing entry.
 
 `unpack` creates the destination itself (it must not exist), opens every
 file with `O_CREAT|O_EXCL`, reads and verifies the archive again while
-writing, and removes the destination on any error. `SHA256SUMS` is what a
-signature covers (faz-2/02).
+writing, and removes the destination on any error.
+
+## Signatures
+
+A signature is Ed25519 over `edgeslot .slot v1\n` followed by the
+`SHA256SUMS` text; since every other member is checked against those sums,
+it covers the manifest, every binary and every data file. `SIGNATURE`
+itself is not in the sums, so signers can be added without repacking.
+
+`unpack` verifies before writing anything and requires a valid signature
+by a key in the trust folder: every `*.pub` in `/etc/edgeslot/trusted`, or
+`--trust <dir>`. A malformed key file there is an error, an empty folder
+too. Only `--allow-unsigned` turns the check off (development); it cannot
+be combined with `--trust`. Lines by unknown keys are ignored as long as
+one trusted key signed; `inspect` lists every signer and marks invalid ones.
+
+Key files are one line of text: `edgeslot-secret-key-v1 <32-byte seed hex>`
+and `edgeslot-public-key-v1 <32-byte key hex> [comment]`. `keygen` never
+overwrites a secret key. Distributing and revoking keys is not part of the
+runtime yet (Faz 4).

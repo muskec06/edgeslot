@@ -92,7 +92,7 @@ mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null && echo "+memory +cpu" > /sys/f
 echo "@@ kernel \$(uname -r) \$(uname -m)"
 echo "@@ features \$($bins/edgeslotd features)"
 grep -E "MemTotal|MemAvailable" /proc/meminfo | sed 's/^/@@ /'
-echo "@@ unpack \$($bins/edgeslotd unpack /pkg/es.slot /tmp/unpacked 2>&1)"
+echo "@@ unpack \$($bins/edgeslotd unpack /pkg/es.slot /tmp/unpacked --allow-unsigned 2>&1)"
 for t in /tests/*; do
     \$t -q --test-threads=1 > /tmp/out 2>&1; rc=\$?
     echo "@@ test \$(basename \$t) exit=\$rc \$(grep -E '^test result' /tmp/out | tail -n 1)"

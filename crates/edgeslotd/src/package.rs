@@ -3,7 +3,8 @@
 //! Format (docs/PACKAGE.md): an uncompressed ustar archive with
 //! `slot.toml`, `bin/<arch>/<exec>` per architecture (detected from the ELF
 //! header; `any` for scripts), optional `data/<path>` files, and last
-//! `SHA256SUMS` listing every other member. Readers accept regular files
+//! `SHA256SUMS` listing every other member, then optionally `SIGNATURE`
+//! (Ed25519 over SHA256SUMS, see [`crate::sign`]). Readers accept regular files
 //! only, reject unsafe paths and oversized members, and verify every sum.
 
 use std::collections::BTreeMap;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use crate::manifest::{self, Manifest};
 use crate::sha256::{self, Sha256};
+use crate::sign::{self, Signer, Trust, SIGNATURE};
 
 pub const SUMS: &str = "SHA256SUMS";
 /// Largest member accepted (a plugin binary or data file).
@@ -201,20 +203,22 @@ impl<W: Write> TarWriter<W> {
 }
 
 /// Reads every member, handing (name, data) to `f`; checks limits, unique
-/// names and that SHA256SUMS comes last and matches. Returns the sums text.
+/// names and that SHA256SUMS comes last and matches, optionally followed by
+/// one SIGNATURE member. Returns the sums text and the signature text.
 fn read_all(
     r: &mut impl Read,
     mut f: impl FnMut(&str, &[u8]) -> Result<(), String>,
-) -> Result<String, String> {
+) -> Result<(String, Option<String>), String> {
     let mut sums: BTreeMap<String, String> = BTreeMap::new();
     let mut sums_text: Option<String> = None;
+    let mut sig_text: Option<String> = None;
     let mut total = 0u64;
     let mut block = [0u8; BLOCK];
     loop {
         r.read_exact(&mut block)
             .map_err(|e| format!("truncated archive: {e}"))?;
         let Some(m) = read_header(&block)? else { break };
-        if sums_text.is_some() {
+        if sig_text.is_some() || (sums_text.is_some() && m.name != SIGNATURE) {
             return Err(format!("{}: member after {SUMS}", m.name));
         }
         if sums.len() >= MAX_MEMBERS {
@@ -230,6 +234,13 @@ fn read_all(
         let pad = (BLOCK - data.len() % BLOCK) % BLOCK;
         r.read_exact(&mut block[..pad])
             .map_err(|e| format!("truncated archive: {e}"))?;
+        if m.name == SIGNATURE {
+            if sums_text.is_none() {
+                return Err(format!("{SIGNATURE} before {SUMS}"));
+            }
+            sig_text = Some(String::from_utf8(data).map_err(|_| "SIGNATURE is not UTF-8")?);
+            continue;
+        }
         if m.name == SUMS {
             sums_text = Some(String::from_utf8(data).map_err(|_| "SHA256SUMS is not UTF-8")?);
             continue;
@@ -262,7 +273,7 @@ fn read_all(
             .collect();
         return Err(format!("content does not match {SUMS}: {bad:?}"));
     }
-    Ok(text)
+    Ok((text, sig_text))
 }
 
 // ---- pack / inspect / extract ---------------------------------------
@@ -278,6 +289,8 @@ pub struct Package {
     pub members: Vec<(String, u64)>,
     /// The SHA256SUMS text (what a signature covers).
     pub sums: String,
+    /// The SIGNATURE text, if the package is signed (not yet verified).
+    pub signature: Option<String>,
 }
 
 fn exec_name(m: &Manifest) -> Result<&str, String> {
@@ -321,7 +334,13 @@ fn data_files(dir: &Path, exec: &str) -> Result<Vec<PathBuf>, String> {
 
 /// Packs the plugin folder `dir` (slot.toml + data files) with one binary
 /// per architecture into `out`. Without `bins`, `dir/<exec>` is used.
-pub fn pack(dir: &Path, bins: &[PathBuf], out: &Path) -> Result<Package, String> {
+/// With `signer`, a SIGNATURE member over SHA256SUMS is appended.
+pub fn pack(
+    dir: &Path,
+    bins: &[PathBuf],
+    out: &Path,
+    signer: Option<&Signer>,
+) -> Result<Package, String> {
     let mpath = dir.join("slot.toml");
     let text = fs::read_to_string(&mpath).map_err(|e| format!("{}: {e}", mpath.display()))?;
     let m = manifest::parse(&mpath, &text).map_err(|d| d.to_string())?;
@@ -364,6 +383,11 @@ pub fn pack(dir: &Path, bins: &[PathBuf], out: &Path) -> Result<Package, String>
     let sums_text: String = sums.iter().map(|(n, h)| format!("{h}  {n}\n")).collect();
     w.add(SUMS, sums_text.as_bytes(), 0o644)
         .map_err(|e| e.to_string())?;
+    let signature = signer.map(|s| s.sign(&sums_text));
+    if let Some(sig) = &signature {
+        w.add(SIGNATURE, sig.as_bytes(), 0o644)
+            .map_err(|e| e.to_string())?;
+    }
     let f = w.finish().map_err(|e| e.to_string())?;
     f.into_inner()
         .map_err(|e| e.to_string())?
@@ -376,6 +400,7 @@ pub fn pack(dir: &Path, bins: &[PathBuf], out: &Path) -> Result<Package, String>
         arches: by_arch.values().map(|(_, a)| a.to_string()).collect(),
         members,
         sums: sums_text,
+        signature,
     })
 }
 
@@ -385,20 +410,21 @@ pub fn inspect(path: &Path) -> Result<Package, String> {
         io::BufReader::new(File::open(path).map_err(|e| format!("{}: {e}", path.display()))?);
     let mut text = None;
     let mut members = Vec::new();
-    let sums = read_all(&mut r, |name, data| {
+    let (sums, signature) = read_all(&mut r, |name, data| {
         if name == "slot.toml" {
             text = Some(String::from_utf8(data.to_vec()).map_err(|_| "slot.toml is not UTF-8")?);
         }
         members.push((name.to_string(), data.len() as u64));
         Ok(())
     })?;
-    finish(text, members, sums)
+    finish(text, members, sums, signature)
 }
 
 fn finish(
     text: Option<String>,
     members: Vec<(String, u64)>,
     sums: String,
+    signature: Option<String>,
 ) -> Result<Package, String> {
     let text = text.ok_or("slot.toml missing")?;
     let m = manifest::parse(Path::new("slot.toml"), &text).map_err(|d| d.to_string())?;
@@ -426,14 +452,23 @@ fn finish(
         arches,
         members,
         sums,
+        signature,
     })
 }
 
 /// Extracts into `dest` (must not exist): slot.toml, the binary for `arch`
 /// (default: the best of [`runnable_arches`]) as `<exec>`, and data files.
-/// Everything is verified; on any error `dest` is removed.
-pub fn extract(path: &Path, dest: &Path, arch: Option<&str>) -> Result<(Package, String), String> {
+/// Everything is verified, the signature against `trust` before anything
+/// is written; on any error `dest` is removed. Returns the package, the
+/// chosen architecture and who signed it.
+pub fn extract(
+    path: &Path,
+    dest: &Path,
+    arch: Option<&str>,
+    trust: &Trust,
+) -> Result<(Package, String, String), String> {
     let pkg = inspect(path)?;
+    let signer = sign::verify(&pkg.sums, pkg.signature.as_deref(), trust)?;
     let chosen = match arch {
         Some(a) if pkg.arches.iter().any(|x| x == a) => a.to_string(),
         Some(a) => return Err(format!("package has no {a} binary (has {:?})", pkg.arches)),
@@ -453,7 +488,7 @@ pub fn extract(path: &Path, dest: &Path, arch: Option<&str>) -> Result<(Package,
         let _ = fs::remove_dir_all(dest);
         return Err(e);
     }
-    Ok((pkg, chosen))
+    Ok((pkg, chosen, signer))
 }
 
 fn extract_into(path: &Path, dest: &Path, pkg: &Package, arch: &str) -> Result<(), String> {
@@ -463,7 +498,7 @@ fn extract_into(path: &Path, dest: &Path, pkg: &Package, arch: &str) -> Result<(
     let mut r = io::BufReader::new(File::open(path).map_err(|e| e.to_string())?);
     // Second read: the file may have changed since `inspect`; read_all
     // verifies the sums again, and the result must equal the first read.
-    let sums = read_all(&mut r, |name, data| {
+    let read = read_all(&mut r, |name, data| {
         let (rel, mode) = if name == "slot.toml" {
             (name.to_string(), 0o644)
         } else if name == bin {
@@ -490,7 +525,7 @@ fn extract_into(path: &Path, dest: &Path, pkg: &Package, arch: &str) -> Result<(
             .map_err(|e| e.to_string())?;
         f.sync_all().map_err(|e| e.to_string())
     })?;
-    if sums != pkg.sums {
+    if read.0 != pkg.sums || read.1 != pkg.signature {
         return Err("package changed while being extracted".into());
     }
     Ok(())
@@ -504,6 +539,29 @@ pub fn describe(p: &Package) -> String {
         p.manifest.version,
         p.arches.join(" ")
     );
+    s += "  signed   ";
+    match p
+        .signature
+        .as_deref()
+        .map(|t| sign::check_lines(&p.sums, t))
+    {
+        None => s += "no\n",
+        Some(Err(e)) => s += &format!("broken: {e}\n"),
+        Some(Ok(lines)) => {
+            let ids: Vec<String> = lines
+                .iter()
+                .map(|l| {
+                    let id = sign::key_id(&l.key);
+                    if l.valid {
+                        id
+                    } else {
+                        format!("{id} (INVALID)")
+                    }
+                })
+                .collect();
+            s += &format!("{}\n", ids.join(" "));
+        }
+    }
     for (n, size) in &p.members {
         s += &format!("  {size:>10}  {n}\n");
     }
@@ -590,14 +648,14 @@ mod tests {
         let src = d.join("src");
         let bins = sample(&src);
         let out = d.join("meter.slot");
-        let p = pack(&src, &bins, &out).unwrap();
+        let p = pack(&src, &bins, &out, None).unwrap();
         assert_eq!(p.arches, ["aarch64", "armv7", "x86_64", "i686"]);
         let q = inspect(&out).unwrap();
         assert_eq!(q.sums, p.sums);
         assert_eq!(q.manifest.version, "1.2.0");
         for (i, a) in ["x86_64", "i686", "aarch64", "armv7"].iter().enumerate() {
             let dest = d.join(format!("x-{a}"));
-            let (_, chosen) = extract(&out, &dest, Some(a)).unwrap();
+            let (_, chosen, _) = extract(&out, &dest, Some(a), &Trust::AllowUnsigned).unwrap();
             assert_eq!(chosen, *a);
             assert_eq!(
                 fs::read(dest.join("meter")).unwrap(),
@@ -624,14 +682,14 @@ mod tests {
             assert_eq!(l.exec_path(), dest.join("meter"));
         }
         // Auto choice: the native binary.
-        let (_, chosen) = extract(&out, &d.join("auto"), None).unwrap();
+        let (_, chosen, _) = extract(&out, &d.join("auto"), None, &Trust::AllowUnsigned).unwrap();
         assert_eq!(chosen, native_arch());
         // Existing destination: refused, left alone.
-        assert!(extract(&out, &d.join("auto"), None).is_err());
+        assert!(extract(&out, &d.join("auto"), None, &Trust::AllowUnsigned).is_err());
         assert!(d.join("auto/meter").exists());
         // Packing is reproducible.
         let out2 = d.join("again.slot");
-        pack(&src, &bins, &out2).unwrap();
+        pack(&src, &bins, &out2, None).unwrap();
         assert_eq!(fs::read(&out).unwrap(), fs::read(&out2).unwrap());
         let _ = fs::remove_dir_all(&d);
     }
@@ -644,7 +702,7 @@ mod tests {
         let src = d.join("src");
         let bins = sample(&src);
         let out = d.join("m.slot");
-        pack(&src, &bins, &out).unwrap();
+        pack(&src, &bins, &out, None).unwrap();
         let good = fs::read(&out).unwrap();
         // Flip one byte inside the first binary's data (after two headers).
         let mut bad = good.clone();
@@ -653,8 +711,115 @@ mod tests {
         fs::write(&out, &bad).unwrap();
         let e = inspect(&out).unwrap_err();
         assert!(e.contains("does not match"), "{e}");
-        assert!(extract(&out, &d.join("x"), None).is_err());
+        assert!(extract(&out, &d.join("x"), None, &Trust::AllowUnsigned).is_err());
         assert!(!d.join("x").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Every member of a package, in order, SHA256SUMS and SIGNATURE included.
+    fn members_of(path: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut out = Vec::new();
+        let mut r = io::BufReader::new(File::open(path).unwrap());
+        let (sums, sig) = read_all(&mut r, |n, d| {
+            out.push((n.to_string(), d.to_vec()));
+            Ok(())
+        })
+        .unwrap();
+        out.push((SUMS.into(), sums.into_bytes()));
+        out.extend(sig.map(|s| (SIGNATURE.to_string(), s.into_bytes())));
+        out
+    }
+
+    fn write_members(path: &Path, members: &[(String, Vec<u8>)]) {
+        let mut w = TarWriter {
+            w: File::create(path).unwrap(),
+        };
+        for (n, d) in members {
+            w.add(n, d, 0o644).unwrap();
+        }
+        w.finish().unwrap();
+    }
+
+    #[test]
+    fn signature_is_required_and_checked() {
+        let d = std::env::temp_dir().join(format!("edgeslot-pkg-s-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("trusted")).unwrap();
+        fs::create_dir_all(d.join("other")).unwrap();
+        let (key, _) = sign::keygen(&d.join("trusted/dev"), "dev").unwrap();
+        let (other_key, _) = sign::keygen(&d.join("other/x"), "").unwrap();
+        let signer = Signer::load(&key).unwrap();
+        let trust = Trust::from_dir(&d.join("trusted")).unwrap();
+        let src = d.join("src");
+        let bins = sample(&src);
+        let n = std::cell::Cell::new(0);
+        let dest = || {
+            n.set(n.get() + 1);
+            d.join(format!("out{}", n.get()))
+        };
+
+        // Signed by a trusted key: unpacks; describe names the signer.
+        let good = d.join("good.slot");
+        let p = pack(&src, &bins, &good, Some(&signer)).unwrap();
+        assert!(describe(&p).contains(&sign::key_id(&signer.public())));
+        let (_, _, by) = extract(&good, &dest(), None, &trust).unwrap();
+        assert_eq!(by, sign::key_id(&signer.public()));
+
+        // Unsigned: refused unless explicitly allowed; nothing written.
+        let unsigned = d.join("unsigned.slot");
+        pack(&src, &bins, &unsigned, None).unwrap();
+        let t = dest();
+        let e = extract(&unsigned, &t, None, &trust).unwrap_err();
+        assert!(e.contains("not signed"), "{e}");
+        assert!(!t.exists());
+        extract(&unsigned, &dest(), None, &Trust::AllowUnsigned).unwrap();
+
+        // Signed by an untrusted key.
+        let wrong = d.join("wrong.slot");
+        pack(
+            &src,
+            &bins,
+            &wrong,
+            Some(&Signer::load(&other_key).unwrap()),
+        )
+        .unwrap();
+        let e = extract(&wrong, &dest(), None, &trust).unwrap_err();
+        assert!(e.contains("trusted"), "{e}");
+
+        // Modified binary, sums left alone: the sums check catches it.
+        let mut m = members_of(&good);
+        m[1].1[40] ^= 1;
+        let f = d.join("bin.slot");
+        write_members(&f, &m);
+        assert!(extract(&f, &dest(), None, &trust)
+            .unwrap_err()
+            .contains("does not match"));
+
+        // Modified manifest with recomputed sums and the old signature: the
+        // signature no longer matches.
+        let mut src2 = fs::read_to_string(src.join("slot.toml")).unwrap();
+        src2 = src2.replace("1.2.0", "6.6.6");
+        fs::write(src.join("slot.toml"), src2).unwrap();
+        let evil = d.join("evil.slot");
+        pack(&src, &bins, &evil, None).unwrap();
+        let mut m = members_of(&evil);
+        m.push(members_of(&good).pop().unwrap());
+        assert_eq!(m.last().unwrap().0, SIGNATURE);
+        write_members(&evil, &m);
+        let e = extract(&evil, &dest(), None, &trust).unwrap_err();
+        assert!(e.contains("(invalid)"), "{e}");
+        assert!(describe(&inspect(&evil).unwrap()).contains("INVALID"));
+
+        // Layout: SIGNATURE only right after SHA256SUMS, at most once.
+        let mut m = members_of(&good);
+        let sig = m.pop().unwrap();
+        m.insert(0, sig.clone());
+        write_members(&f, &m);
+        assert!(inspect(&f).is_err());
+        let mut m = members_of(&good);
+        m.push(sig);
+        write_members(&f, &m);
+        assert!(inspect(&f).unwrap_err().contains("after"));
         let _ = fs::remove_dir_all(&d);
     }
 }
