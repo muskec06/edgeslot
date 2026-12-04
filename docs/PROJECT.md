@@ -67,13 +67,13 @@ Apache-2.0 çalışma zamanı. Bu pazarda para çalışma zamanına değil filo 
 | 1 | Gerçek kart, gerçek protokol | Raspberry Pi'de aynı zincir; Modbus eklentisi simülatörden okur, MQTT'ye yayınlar; kartta bellek ve gecikme ölçülü; Docker tabanıyla karşılaştırma |
 | 2 | Paket ve güncelleme | `.slot` paketi, atomik kurulum, başarısız güncellemede otomatik geri alma, imza doğrulama |
 | 3 | Yayın | README + ölçüm tablosu + kurulum betiği; açık kaynak duyuru; kendi saha toplayıcımızda deneme |
-| 4 | Filo yönetimi | Uzaktan güncelleme/izleme paneli (kullanıcı kararıyla) |
+| 4 | Depo ve içe aktarma | Depodan/OCI'den kurulum, 20 sanal cihazda aşamalı güncelleme (kötü sürüm durur), Docker imajından dönüştürülmüş eklenti çalışır, VM'de gerçek çekirdek sürücüleriyle aygıt yolu |
 Faz 2–4 adım dosyaları, önceki fazın kapı adımında ölçüm sonuçlarına göre yazılır.
 
 ### Bölünme (D-063, D-064)
-Faz 3 sonrası proje ikiye bölündü: Edgeslot küçük kart ürünü olarak bakımda kalır (Faz 4 filo
-yönetimi ertelendi); aynı model sunucu/masaüstü için ayrı repoda Hostslot olarak sürer.
-Rakip değerlendirmesi ve 12 aylık yol haritası: docs/plans/hostslot.md.
+Faz 3 sonrası aynı model sunucu/masaüstü için ayrı ve bağımsız repoda (Hostslot) sürer; plan
+docs/plans/hostslot.md. Edgeslot bağımsız devam eder (D-065): Faz 4 = sanal kart v2, paket deposu,
+OCI, çekmeyle güncelleme, Docker içe aktarma (statik/musl imajlar, D-068). Filo paneli ertelendi.
 
 ### Faz 3 sonrası adaylar
 - `.slot` paketlerini standart OCI depolarından çekme/gönderme (`edgeslot pull/push`).

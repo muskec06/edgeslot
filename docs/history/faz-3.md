@@ -36,3 +36,10 @@
 | [04-sanal-saha-denemesi](../steps/faz-3/04-sanal-saha-denemesi.md) | tamam | 1290a57 |
 | [05-yayin-karari](../steps/faz-3/05-yayin-karari.md) | tamam | 8ee557d |
 | [06-faz3-kapisi](../steps/faz-3/06-faz3-kapisi.md) | tamam | 657e757 |
+
+### faz-3/04-sanal-saha-denemesi — tamam (1290a57)
+- Ne var: crates/edgeslot-bench/src/bin/field-trial.rs (10 olay türü: çökme, broker/cihaz kesintisi, iyi/kötü eklenti ve çalışma zamanı güncellemesi; sızıntı/kapsama denetimi, JSON), scripts/vm_run.sh `--trial S --every S`, docs/OLCUM.md bölümü
+- Çalıştır: `bash scripts/vm_run.sh armv7 --mem 128 --trial 22000 --every 240 --out /tmp/t.json`
+- Ölçüm: armv7 VM 128 MB (emülasyon) iki kesik koşu 4 sa + 2 sa: 87/87 olay tamam, her olaydan sonra veri yeniden akıyor, edgeslotd RSS 984–988 KB ve fd 15 düz (results/2026-12-04-qemu-system-armv7-128mb-vm-trial-*-partial*.json). x86 8 dk 20/20. Kart: ölçülmedi
+- Karar: D-061 (bulut kapsayıcısı boşta yeniden başladığı için kesintisiz 6 sa yapılamadı; 4+2 sa yeterli sayıldı)
+- Açık/sorun: misafir MemAvailable saatte ~430 KB düşüyor (edgeslotd değil; muhtemelen initramfs'e yazılan günlük/sayfa önbelleği); kesintisiz 6 sa koşu ve gerçek saha denemesi isteğe bağlı

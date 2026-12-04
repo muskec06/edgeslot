@@ -4,6 +4,8 @@ Edgeslot'un küçük kart için kurduğu modelin (eklenti = ayrı süreç, nativ
 kopyasız paylaşımlı bellek, imzalı paket + geri alma) sunucu ve masaüstüne taşınması. Ayrı repo
 `hostslot`; lisans ücretli katman kararıyla verilir (D-063). Edgeslot küçük kart ürünü olarak kalır.
 
+> Not (D-065): Edgeslot Hostslot'tan bağımsızdır; aşağıdaki yol haritasındaki Edgeslot sütunu geçersiz, güncel plan docs/STATUS.md Faz 4.
+
 ## Ad
 `hostslot`: "eklenti sunucusu" anlamı, Edgeslot ile aile adı. crates.io, PyPI, npm'de boş; web'de
 aynı adlı yazılım ürünü yok; GitHub'da aynı adlı tek küçük repo var. Marka/alan adı araması kullanıcıda.
