@@ -43,3 +43,9 @@
 - Ölçüm: armv7 VM 128 MB (emülasyon) iki kesik koşu 4 sa + 2 sa: 87/87 olay tamam, her olaydan sonra veri yeniden akıyor, edgeslotd RSS 984–988 KB ve fd 15 düz (results/2026-12-04-qemu-system-armv7-128mb-vm-trial-*-partial*.json). x86 8 dk 20/20. Kart: ölçülmedi
 - Karar: D-061 (bulut kapsayıcısı boşta yeniden başladığı için kesintisiz 6 sa yapılamadı; 4+2 sa yeterli sayıldı)
 - Açık/sorun: misafir MemAvailable saatte ~430 KB düşüyor (edgeslotd değil; muhtemelen initramfs'e yazılan günlük/sayfa önbelleği); kesintisiz 6 sa koşu ve gerçek saha denemesi isteğe bağlı
+
+### faz-3/05-yayin-karari — tamam (8ee557d)
+- Ne var: kullanıcı kararı D-062 (ad Edgeslot, kanal GitHub Releases, şimdilik yayın yok); 06 adım dosyası buna göre güncellendi
+- Sonraki adımın kullanacağı: gate_faz3 yalnızca yerel dist/ ile; hiçbir şey yayımlanmaz
+- Karar: D-062. Lisans: Apache-2.0; derlenen 32 üçüncü taraf crate'in hepsi MIT/Apache-2.0/Unicode-3.0 (uyumlu)
+- Açık/sorun: ad/marka çakışma araması (GitHub, crates.io, alan adı, marka) yapılmadı, kullanıcıda
