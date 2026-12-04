@@ -1,39 +1,128 @@
 # Edgeslot
 
-A small plugin runtime for Linux single-board computers and industrial gateways.
-Each plugin runs natively in its own process, gets only the hardware it declared
-(serial, I2C, GPIO) and talks to other plugins over shared memory.
+A small plugin runtime for Linux single-board computers and industrial
+gateways. Each plugin is an ordinary executable in its own process, gets
+only the hardware it declared (serial, I2C, GPIO, TCP peers) and talks to
+other plugins over shared memory without copies. The runtime is one static
+binary (about 0.9 MB) for aarch64, armv7, x86_64 and i686.
 
-Status: early proof of concept, nothing usable yet. See `docs/PROJECT.md`
-(Turkish) for the plan.
+**Status:** pre-release (0.0.x). Tested on x86_64 and i686 machines and in
+emulated ARM virtual machines (qemu). It has not run on a real board yet;
+see [Measurements](#measurements).
 
-## Build
+## What it is, and what it is not
+
+It is:
+
+- a supervisor for native plugins on small Linux machines: start, restart
+  the one that crashed, limit memory and CPU, stop cleanly;
+- a permission model where a plugin's `slot.toml` lists the devices, topics
+  and hosts it may use, and the runtime hands over only those, as open file
+  descriptors;
+- a zero-copy publish/subscribe bus between plugins (shared-memory rings);
+- signed `.slot` packages with crash-safe install, health checks, automatic
+  rollback and runtime self-update.
+
+It is not:
+
+- a container engine: no images, layers or registries; plugins share the
+  host's libraries and kernel (they are sandboxed, not virtualised);
+- an orchestrator for many machines (fleet management is a separate,
+  later product);
+- tied to a vendor: protocol support (Modbus, MQTT) lives in separate
+  plugins, not in the runtime.
+
+## Quick start
+
+Needs Linux, Rust (stable) and Python 3.9 or newer. Build the runtime:
+
+```sh
+git clone https://github.com/muskec06/edgeslot && cd edgeslot
+cargo build --release -p edgeslotd
+export PATH="$PWD/target/release:$PATH"
+```
+
+Two plugins, written in Python with the one-file SDK: `counter` publishes
+the numbers 0, 1, 2, ... on topic `nums`; `total` reads 100 of them and
+prints a summary. A plugin is a folder with an executable and a `slot.toml`:
+
+<!-- doc-check expect=^summary py n=100 .* gaps=0 lost=0$ -->
+```sh
+mkdir -p demo/counter demo/total
+for p in counter total; do cp sdk/python/edgeslot.py examples/python/counter.py demo/$p/; done
+cat > demo/counter/slot.toml <<'EOF'
+name = "counter"
+version = "0.1.0"
+exec = "counter.py"
+args = ["pub", "nums", "10000"]   # publish every 10 ms
+
+[[publish]]
+topic = "nums"
+record_size = 8
+EOF
+cat > demo/total/slot.toml <<'EOF'
+name = "total"
+version = "0.1.0"
+exec = "counter.py"
+args = ["sub", "nums", "100"]     # read 100 numbers, print a summary
+
+[[subscribe]]
+topic = "nums"
+record_size = 8
+EOF
+edgeslotd check demo              # validates both manifests
+edgeslotd run demo --state-dir state &
+sleep 5
+cat state/total/plugin.log        # summary py n=100 first=... gaps=0 lost=0
+kill %1                           # stops the runtime and both plugins
+```
+
+Next: [docs/PLUGINS.md](docs/PLUGINS.md) (plugins in Rust, C and Python),
+[docs/MANIFEST.md](docs/MANIFEST.md) (every `slot.toml` field),
+[docs/PACKAGE.md](docs/PACKAGE.md) (packages, install, update) and
+[docs/PROTOCOL.md](docs/PROTOCOL.md) (the wire protocol, for other
+languages). A real-world example: `examples/modbus-mqtt` (Modbus meter →
+MQTT broker, with `modbus-sim` as the meter).
+
+## How it works
+
+```
+             slot.toml (what each plugin may use)
+                        │
+                ┌───────▼────────┐  opens /dev/ttyS1, /dev/i2c-2, gpiochip0,
+                │   edgeslotd    │  TCP peers; starts, watches, restarts,
+                │ (one process)  │  installs, rolls back
+                └─┬──────┬─────┬─┘
+     Unix socket  │      │     │  fds passed with SCM_RIGHTS
+   (control, fds) │      │     │
+          ┌───────▼┐ ┌───▼────┐ ┌▼───────┐
+          │ meter  │ │ filter │ │ uplink │   each: own process, own user,
+          │ (Rust) │ │  (C)   │ │(Python)│   Landlock + seccomp, cgroup
+          └───┬────┘ └─▲───┬──┘ └▲───────┘
+              │ ring   │   │ ring│          shared-memory rings (memfd):
+              └────────┘   └─────┘          no copies between plugins
+```
+
+The runtime opens every device and socket itself and passes the file
+descriptor to the plugin; a plugin cannot see `/dev` or open what its
+manifest does not list. A crash restarts only that plugin.
+
+## Build and test
 
 ```sh
 bash scripts/setup.sh   # Rust targets for ARM, qemu-user if possible
-bash scripts/check.sh   # fmt, clippy, tests, 4-arch builds, qemu and i686 test runs
+bash scripts/check.sh   # fmt, clippy, tests, 4-arch builds, ARM and i686 runs, docs
+bash scripts/vm_run.sh armv7   # tests + benchmarks in a qemu-system ARM VM
 ```
 
-Edgeslot is not tied to small boards: the runtime is one static (musl)
-binary for aarch64, armv7, x86_64 and i686, linked with `rust-lld`, so no C
-cross toolchain is required. A plugin may use another ABI than the runtime
-(an i386 plugin under an x86_64 runtime, arm under aarch64); the seccomp
-filter has a section per ABI.
+The runtime is linked with `rust-lld` against musl, so no C cross
+toolchain is needed. A plugin may use another ABI than the runtime (an
+i386 plugin under an x86_64 runtime, arm under aarch64).
 
-```sh
-cargo build --release -p edgeslotd --target aarch64-unknown-linux-musl
-bash scripts/vm_run.sh armv7   # tests + bench in a qemu-system VM (5.10 kernel, 512 MB)
-```
-
-## Layout
-
-- `crates/edgeslotd` – runtime daemon (single static binary)
-- `crates/edgeslot-proto` – wire protocol types
-- `crates/edgeslot-sdk` – optional Rust SDK for plugins
-- `crates/edgeslot-bench` – footprint and latency benchmarks
-- `plugins/modbus-reader` – read-only Modbus RTU/TCP poller
-- `plugins/mqtt-bridge` – forwards topics to MQTT, spools to disk while offline
-- `examples/` – example plugins (`examples/modbus-mqtt`: meter → MQTT)
+Layout: `crates/edgeslotd` (runtime), `crates/edgeslot-proto` (wire
+types), `crates/edgeslot-sdk` (Rust SDK), `sdk/c`, `sdk/python`,
+`crates/edgeslot-bench` (benchmarks and phase gates),
+`plugins/modbus-reader`, `plugins/mqtt-bridge`, `examples/`.
 
 ## Packages
 
@@ -93,46 +182,64 @@ what yours does):
 Missing kernel features are reported as warnings; `strict = true` in a
 manifest refuses to start the plugin instead.
 
-## Measurements (x86 development machine, not a board)
+## Measurements
 
-`cargo run -p edgeslot-bench --release` on a 4 vCPU cloud VM (Xeon 2.1 GHz, Linux 6.18),
-2026-12-03. Raw data: `results/2026-12-03-x86-faz0.json`; method: `docs/OLCUM.md`.
-Board numbers are not measured yet; these must not be read as board numbers.
+Every number below (1 MB = 1024 KB) comes from a file in [`results/`](results/) and names
+the machine it was taken on. **No board numbers exist yet**: "emulated VM"
+rows ran in qemu-system on the x86 machine, so their timings say nothing
+about a real ARM board. The target board (BeagleBone, armv7) is "not
+measured". Method: [docs/OLCUM.md](docs/OLCUM.md).
 
-| Idle plugins | Daemon RSS | Daemon PSS | Plugin RSS (avg) | Boot until all connected |
+Machines: *x86 dev* = 4 vCPU cloud VM, Xeon 2.1 GHz, Linux 6.18;
+*armv7 VM* / *aarch64 VM* = qemu-system virt machine, 1 CPU, Linux 5.10,
+emulated.
+
+| Measurement | Machine | Value | Source |
+| --- | --- | --- | --- |
+| Runtime RSS, Faz 2 gate (static musl) | x86 dev, x86_64 | 1044 KB | `2026-12-04-gate-faz2.json` |
+| | x86 dev, i686 | 1064 KB | `2026-12-04-gate-faz2.json` |
+| | armv7 VM, 512 MB | 960 KB | `2026-12-04-gate-faz2.json` |
+| | aarch64 VM, 512 MB | 924 KB | `2026-12-04-gate-faz2.json` |
+| | BeagleBone | not measured | – |
+| Plugin outage during runtime self-update | x86 dev, x86_64 / i686 | 26 / 30 ms | `2026-12-04-gate-faz2.json` |
+| | armv7 VM, 512 / 128 MB | 226 / 200 ms | `2026-12-04-gate-faz2.json` |
+| | aarch64 VM | 175 ms | `2026-12-04-gate-faz2.json` |
+| | BeagleBone | not measured | – |
+| Modbus → MQTT chain, start to first record | x86 dev | 124 ms | `2026-12-04-gate-faz1.json` |
+| | armv7 VM | 344 ms | `2026-12-04-qemu-system-armv7-vm.json` |
+| | aarch64 VM | 209 ms | `2026-12-04-qemu-system-aarch64-vm.json` |
+| | BeagleBone | not measured | – |
+| Bus latency, 1 KB records, p50 / p99 | x86 dev | 36 / 121 µs | `2026-12-04-x86-bench.json` |
+| | armv7 VM | 94 / 592 µs | `2026-12-04-qemu-system-armv7-vm.json` |
+| | aarch64 VM | 115 / 679 µs | `2026-12-04-qemu-system-aarch64-vm.json` |
+| | BeagleBone | not measured | – |
+| `edgeslotd` binary size (release, stripped) | x86_64 / aarch64 build | 915 536 / 908 104 bytes | `2026-12-04-x86-bench.json` |
+
+Footprint with N idle plugins (x86 dev, glibc build of the runtime, which
+is larger than the static musl build above; `2026-12-04-x86-bench.json`):
+
+| Idle plugins | Runtime RSS | Runtime PSS | Plugin RSS (avg) | Start until all connected |
 | --- | --- | --- | --- | --- |
-| 1 | 2.6 MB | 1.1 MB | 1.9 MB | 5 ms |
-| 10 | 3.0 MB | 1.3 MB | 2.0 MB | 12 ms |
-| 50 | 4.1 MB | 2.4 MB | 2.0 MB | 116 ms |
+| 1 | 2.8 MB | 1.3 MB | 2.0 MB | 7 ms |
+| 10 | 3.3 MB | 1.5 MB | 2.0 MB | 22 ms |
+| 50 | 4.5 MB | 2.7 MB | 2.0 MB | 130 ms |
 
-- The daemon grows by about 32 KB RSS per plugin; idle CPU stays below 1 %.
-- Bus, 1 KB records between processes: p50 38 µs, p99 143 µs; about 1.7 GB/s when the
-  publisher runs flat out (a slow subscriber skips records and counts them).
-- The x86 binary is dynamically linked against glibc; the ARM binaries are static (musl).
+The runtime grows by about 34 KB RSS per plugin; idle CPU stays at 0 %.
 
-Binary size of `edgeslotd` for aarch64 under different release settings:
-
-| Release settings (aarch64, musl) | Bytes |
-| --- | --- |
-| workspace profile (opt-level=s, lto, codegen-units=1, panic=abort, strip) | 699600 |
-| without strip | 3484208 |
-| without LTO | 826272 |
-| panic=unwind | 751848 |
-| opt-level=3 | 777360 |
-| cargo defaults (opt 3, no lto, 16 cgu, unwind, no strip) | 5656616 |
-
-## Edgeslot vs Docker (x86 development machine, not a board)
+### Edgeslot vs Docker
 
 Same three-stage workload (source → filter → sink, 16-byte records at
 1 kHz), same static binary; Docker 29 with three alpine containers on Unix
-sockets. `sudo python3 scripts/docker_compare.py`; board: not measured yet.
+sockets, which is Docker's cheapest path (D-044). x86 dev only; BeagleBone:
+not measured. `python3 scripts/docker_compare.py` (as root);
+`results/2026-12-04-x86-docker-compare.json`.
 
 | | Edgeslot | Docker |
 | --- | ---: | ---: |
-| Memory, everything running (RSS) | 2.3 MB | 200 MB (daemons alone 168 MB) |
-| Start to first record | 8 ms | 473 ms |
-| Latency p50 / p99 | 110 / 357 µs | 129 / 430 µs |
-| Disk (runtime + workload) | 1.3 MB | 235 MB (engine 222 MB + image 13 MB) |
+| Memory, everything running (RSS) | 2.5 MB | 190 MB (daemons alone 152 MB) |
+| Start to first record | 13 ms | 740 ms |
+| Latency p50 / p99 | 111 / 726 µs | 141 / 1189 µs |
+| Disk (runtime + workload) | 1.5 MB | 235 MB (engine 222 MB + image 13 MB) |
 | Update of one stage | 0.45 MB | 0.45 MB layer (base cached) |
 
 Latency is close: both paths are a few context switches. The gap is in

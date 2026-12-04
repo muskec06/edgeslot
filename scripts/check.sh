@@ -109,6 +109,9 @@ if [ "$FAILED" = 0 ]; then
     grep -E '^ +[0-9]+ \|' "$LOG" | tail -n 2 | sed 's/^/  bench /'
 fi
 
+# The shell blocks of README.md and docs/ marked <!-- doc-check --> (faz-3/03).
+stage doc-check python3 scripts/doc_check.py
+
 if [ -x target/aarch64-unknown-linux-musl/release/edgeslotd ]; then
     echo "  info  aarch64 edgeslotd size: $(stat -c %s target/aarch64-unknown-linux-musl/release/edgeslotd) bytes"
 fi
