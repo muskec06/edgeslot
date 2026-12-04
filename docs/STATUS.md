@@ -25,7 +25,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-4/01-kapsam.md) | tamam | (bu commit) |
+| [01-kapsam](steps/faz-4/01-kapsam.md) | tamam | 53bc021 |
 | [02-sanal-kart-v2](steps/faz-4/02-sanal-kart-v2.md) | bekliyor |  |
 | [03-paket-deposu](steps/faz-4/03-paket-deposu.md) | bekliyor |  |
 | [04-oci](steps/faz-4/04-oci.md) | bekliyor |  |
@@ -58,7 +58,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: README hızlı başlangıcı kurulu ikiliyle yalnızca x86_64/i686'da (VM'lerde Python yok)
 - Açık/sorun: Faz 4 adımları 01 kararına bağlı taslak
 
-### faz-4/01-kapsam — tamam
+### faz-4/01-kapsam — tamam (53bc021)
 - Ne var: Faz 4 yeniden tanımlandı (D-065..D-068): sanal kart v2, paket deposu, OCI, çekmeyle güncelleme, Docker araştırma + import, kapı; adım dosyaları docs/steps/faz-4/; eski filo taslağı docs/history/faz-4-filo-taslak/
 - Sonraki adımın kullanacağı: vm_run.sh (qemu UART → pty; Debian linux-image .deb'den i2c-stub/gpio-mockup)
 - Karar: x86_64 ana platform (KVM yok, VM'siz); ağ işleri ayrı `edgeslot` aracında; Docker dönüşümü statik + musl-dinamik
