@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-2/01-slot-paketi
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-2/02-imza
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-04-faz-1-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049)
 
@@ -25,7 +25,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-slot-paketi](steps/faz-2/01-slot-paketi.md) | bekliyor | |
+| [01-slot-paketi](steps/faz-2/01-slot-paketi.md) | tamam | 9749df0 |
 | [02-imza](steps/faz-2/02-imza.md) | bekliyor | |
 | [03-atomik-kurulum](steps/faz-2/03-atomik-kurulum.md) | bekliyor | |
 | [04-geri-alma](steps/faz-2/04-geri-alma.md) | bekliyor | |
@@ -49,3 +49,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: 5 koşu geçti; daemon RSS x86_64 948 KB (statik musl), armv7 VM 728 KB, aarch64 VM 808 KB; VM gecikmesi emülasyon. Kart: ölçülmedi
 - Karar: D-049 (tüm testler ve kapılar sanal)
 - Açık/sorun: VM'de okuyucu RSS'i 4 KB okundu (ölçüm hatası şüphesi); sdks qemu-user takılması (bir kez)
+
+### faz-2/01-slot-paketi — tamam (9749df0)
+- Ne var: edgeslotd/src/package.rs (`pack`, `inspect`, `extract`, `detect_arch`, `runnable_arches`), src/sha256.rs, CLI `pack/inspect/unpack`, docs/PACKAGE.md, tests/package.rs (saldırgan arşivler + bulandırma)
+- Sonraki adımın kullanacağı: `Package.sums` (SHA256SUMS metni = imzalanacak içerik), `package::extract(path, dest, arch)`
+- Çalıştır: `cargo test -p edgeslotd --test package`; check'te `package-4arch` (4 gerçek ikili)
+- Ölçüm: VM'de (emülasyon) `unpack` armv7/aarch64'te kendi mimarisini seçti. aarch64 ikilisi 761→813 KB; VM daemon RSS ~840 KB (önce 728). Kart: ölçülmedi
+- Karar: D-051
+- Açık/sorun: VM'deki "okuyucu 4 KB" = eski çekirdekte VmRSS gecikmesi; smaps_rollup'a geçildi (çözüldü). Paket kodu daemon'u büyüttü → ayrı araç ikilisi 05'te değerlendirilecek
