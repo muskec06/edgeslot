@@ -2,7 +2,7 @@
 
 **Amaç:** 06'da "dönüşür" çıkan imajları tek komutla imzalı .slot'a çevirmek.
 
-**Oku:** 06'nın sonucu ve eşleme tablosu; crates/edgeslotd/src/package.rs.
+**Oku:** docs/DOCKER.md (06 sonucu ve eşleme tablosu); crates/edgeslotd/src/package.rs.
 
 **Yapılacaklar**
 - `edgeslot import <imaj-ref | docker-save.tar> -o x.slot --sign k.key`: çok mimarili manifestten her mimarinin
@@ -12,5 +12,7 @@
 - Ölçüm: en az 3 gerçek imaj dönüştürülüp edgeslotd altında çalıştırılır; aynı servis Docker'da: bellek, açılış, disk.
 
 **Bitti sayılır:** 3 imaj dönüşüp çalışıyor, kıyas results/'ta; desteklenmeyen imaj açık hata veriyor.
+
+**06 sonucu (güncelleme):** 26 imajın 18'i statik/musl (13 statik, 5 musl). Önce statik, sonra musl + paketlenmiş yükleyici; glibc ve yorumlanan imajlar sınıfı adlandıran hatayla reddedilir. `[env]` tablosu eklenir (D-074). Kıyas imajları: nats, node-exporter, mosquitto.
 
 **Kapsam dışı:** Yorumlanan/çok süreçli imajlar (podman eklentisi yolu, ayrı aday).

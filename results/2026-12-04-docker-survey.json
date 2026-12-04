@@ -1,0 +1,1178 @@
+{
+ "step": "faz-4/06-docker-arastirma",
+ "machine": "x86_64 container, docker, linux/amd64 images",
+ "counts": {
+  "musl-dynamic": 5,
+  "interpreted": 6,
+  "static": 13,
+  "glibc-dynamic": 2
+ },
+ "images": [
+  {
+   "image": "eclipse-mosquitto:2",
+   "size_mb": 41.7,
+   "entrypoint": [
+    "/docker-entrypoint.sh"
+   ],
+   "cmd": [
+    "/usr/sbin/mosquitto",
+    "-c",
+    "/mosquitto/config/mosquitto.conf"
+   ],
+   "user": "",
+   "workdir": "/",
+   "ports": [
+    "1883/tcp"
+   ],
+   "volumes": [
+    "/mosquitto/data",
+    "/mosquitto/log"
+   ],
+   "env": [
+    "DOWNLOAD_SHA256",
+    "GPG_KEYS",
+    "PATH",
+    "VERSION"
+   ],
+   "arches": [
+    "aarch64",
+    "armv6",
+    "i686",
+    "ppc64le",
+    "s390x",
+    "x86_64"
+   ],
+   "base": "alpine 3.24.4",
+   "has_shell": false,
+   "chain": [
+    "/docker-entrypoint.sh",
+    "/usr/sbin/mosquitto"
+   ],
+   "runs": "/usr/sbin/mosquitto",
+   "elf": {
+    "kind": "musl",
+    "interpreter": "/lib/ld-musl-x86_64.so.1",
+    "needed": [
+     "libssl.so.3",
+     "libmicrohttpd.so.12",
+     "libcrypto.so.3",
+     "libcjson.so.1",
+     "libc.musl-x86_64.so.1"
+    ]
+   },
+   "class": "musl-dynamic",
+   "notes": [
+    "docker-entrypoint.sh: ash wrapper (env setup, then exec)",
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "emqx/nanomq:latest",
+   "size_mb": 17.0,
+   "entrypoint": [
+    "/usr/bin/docker-entrypoint.sh"
+   ],
+   "cmd": null,
+   "user": "",
+   "workdir": "/usr/local/nanomq",
+   "ports": [
+    "1883/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "PATH"
+   ],
+   "arches": [
+    "aarch64",
+    "armv7",
+    "x86_64"
+   ],
+   "base": "alpine 3.24.2",
+   "has_shell": false,
+   "chain": [
+    "/usr/bin/docker-entrypoint.sh"
+   ],
+   "runs": "/usr/bin/docker-entrypoint.sh",
+   "elf": {
+    "kind": "script",
+    "shebang": "/bin/sh"
+   },
+   "class": "interpreted",
+   "notes": [
+    "program is a sh script",
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "nats:latest",
+   "size_mb": 26.5,
+   "entrypoint": [
+    "/nats-server"
+   ],
+   "cmd": [
+    "--config",
+    "nats-server.conf"
+   ],
+   "user": "",
+   "workdir": "/",
+   "ports": [
+    "4222/tcp",
+    "6222/tcp",
+    "8222/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "PATH"
+   ],
+   "arches": [
+    "aarch64",
+    "armv6",
+    "armv7",
+    "ppc64le",
+    "s390x",
+    "x86_64"
+   ],
+   "base": "scratch/distroless",
+   "has_shell": false,
+   "chain": [
+    "/nats-server"
+   ],
+   "runs": "/nats-server",
+   "elf": {
+    "kind": "static",
+    "needed": []
+   },
+   "class": "static",
+   "notes": [
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "redis:7-alpine",
+   "size_mb": 58.0,
+   "entrypoint": [
+    "docker-entrypoint.sh"
+   ],
+   "cmd": [
+    "redis-server"
+   ],
+   "user": "",
+   "workdir": "/data",
+   "ports": [
+    "6379/tcp"
+   ],
+   "volumes": [
+    "/data"
+   ],
+   "env": [
+    "PATH",
+    "REDIS_VERSION"
+   ],
+   "arches": null,
+   "base": "alpine 3.22.8",
+   "has_shell": false,
+   "chain": [
+    "/usr/local/bin/docker-entrypoint.sh",
+    "/usr/local/bin/redis-server"
+   ],
+   "runs": "/usr/local/bin/redis-server",
+   "elf": {
+    "kind": "musl",
+    "interpreter": "/lib/ld-musl-x86_64.so.1",
+    "needed": [
+     "libssl.so.3",
+     "libcrypto.so.3",
+     "libc.musl-x86_64.so.1"
+    ]
+   },
+   "class": "musl-dynamic",
+   "notes": [
+    "docker-entrypoint.sh: sh wrapper (env setup, then exec)",
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "rabbitmq:3-alpine",
+   "size_mb": 220.5,
+   "entrypoint": [
+    "docker-entrypoint.sh"
+   ],
+   "cmd": [
+    "rabbitmq-server"
+   ],
+   "user": "",
+   "workdir": "/",
+   "ports": [
+    "15691/tcp",
+    "15692/tcp",
+    "25672/tcp",
+    "4369/tcp",
+    "5671/tcp",
+    "5672/tcp"
+   ],
+   "volumes": [
+    "/var/lib/rabbitmq"
+   ],
+   "env": [
+    "ERLANG_INSTALL_PATH_PREFIX",
+    "HOME",
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "OPENSSL_INSTALL_PATH_PREFIX",
+    "PATH",
+    "RABBITMQ_DATA_DIR",
+    "RABBITMQ_HOME",
+    "RABBITMQ_PGP_KEY_ID",
+    "RABBITMQ_VERSION",
+    "RUNNING_UNDER_SYSTEMD"
+   ],
+   "arches": [
+    "aarch64",
+    "armv6",
+    "armv7",
+    "i686",
+    "ppc64le",
+    "riscv64",
+    "s390x",
+    "x86_64"
+   ],
+   "base": "alpine 3.22.2",
+   "has_shell": false,
+   "chain": [
+    "/usr/local/bin/docker-entrypoint.sh"
+   ],
+   "runs": "/usr/local/bin/docker-entrypoint.sh",
+   "elf": {
+    "kind": "script",
+    "shebang": "/usr/bin/env bash"
+   },
+   "class": "interpreted",
+   "notes": [
+    "program is a bash script",
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "hivemq/hivemq-ce:latest",
+   "size_mb": 608.9,
+   "entrypoint": [
+    "/opt/docker-entrypoint.sh"
+   ],
+   "cmd": [
+    "/opt/hivemq/bin/run.sh"
+   ],
+   "user": "10000",
+   "workdir": "/opt/hivemq",
+   "ports": [
+    "1883",
+    "8000"
+   ],
+   "volumes": [
+    "/opt/hivemq/data",
+    "/opt/hivemq/log"
+   ],
+   "env": [
+    "HIVEMQ_ALLOW_ALL_CLIENTS",
+    "HOME",
+    "JAVA_HOME",
+    "JAVA_OPTS",
+    "JAVA_VERSION",
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "PATH"
+   ],
+   "arches": [
+    "aarch64",
+    "x86_64"
+   ],
+   "base": "ubuntu 24.04",
+   "has_shell": true,
+   "chain": [
+    "/opt/docker-entrypoint.sh"
+   ],
+   "runs": "/opt/docker-entrypoint.sh",
+   "elf": {
+    "kind": "script",
+    "shebang": "/usr/bin/env bash"
+   },
+   "class": "interpreted",
+   "notes": [
+    "program is a bash script"
+   ]
+  },
+  {
+   "image": "nodered/node-red:latest",
+   "size_mb": 1031.4,
+   "entrypoint": [
+    "./entrypoint.sh"
+   ],
+   "cmd": null,
+   "user": "node-red",
+   "workdir": "/usr/src/node-red",
+   "ports": [
+    "1880/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "FLOWS",
+    "NODE_PATH",
+    "NODE_RED_VERSION",
+    "NODE_VERSION",
+    "PATH",
+    "YARN_VERSION"
+   ],
+   "arches": [
+    "aarch64",
+    "x86_64"
+   ],
+   "base": "alpine 3.24.4",
+   "has_shell": false,
+   "chain": [
+    "/usr/src/node-red/entrypoint.sh"
+   ],
+   "runs": "/usr/src/node-red/entrypoint.sh",
+   "elf": {
+    "kind": "script",
+    "shebang": "/bin/bash"
+   },
+   "class": "interpreted",
+   "notes": [
+    "program is a bash script"
+   ]
+  },
+  {
+   "image": "koenkk/zigbee2mqtt:latest",
+   "size_mb": 215.4,
+   "entrypoint": [
+    "docker-entrypoint.sh"
+   ],
+   "cmd": [
+    "/sbin/tini",
+    "--",
+    "node",
+    "index.js"
+   ],
+   "user": "",
+   "workdir": "/app",
+   "ports": [
+    "8080/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "NODE_ENV",
+    "PATH"
+   ],
+   "arches": [
+    "aarch64",
+    "armv6",
+    "armv7",
+    "i686",
+    "riscv64",
+    "x86_64"
+   ],
+   "base": "alpine 3.24.4",
+   "has_shell": false,
+   "chain": [
+    "/usr/local/bin/docker-entrypoint.sh",
+    "/sbin/tini",
+    "/usr/bin/node"
+   ],
+   "runs": "/usr/bin/node",
+   "elf": {
+    "kind": "musl",
+    "interpreter": "/lib/ld-musl-x86_64.so.1",
+    "needed": [
+     "libz.so.1",
+     "libada.so.4",
+     "libsimdjson.so.29",
+     "libsimdutf.so.34",
+     "libbrotlidec.so.1",
+     "libbrotlienc.so.1",
+     "libcares.so.2",
+     "libnghttp2.so.14",
+     "libsqlite3.so.0",
+     "libzstd.so.1",
+     "libcrypto.so.3",
+     "libssl.so.3",
+     "libicui18n.so.78",
+     "libicuuc.so.78",
+     "libstdc++.so.6",
+     "libgcc_s.so.1",
+     "libc.musl-x86_64.so.1"
+    ]
+   },
+   "class": "interpreted",
+   "notes": [
+    "docker-entrypoint.sh: sh wrapper (env setup, then exec)",
+    "tini as PID 1 (not needed under edgeslotd)",
+    "runs the node interpreter",
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "edgexfoundry/core-data:3.1.1",
+   "size_mb": 41.1,
+   "entrypoint": [
+    "/core-data"
+   ],
+   "cmd": [
+    "-cp=consul.http://edgex-core-consul:8500",
+    "--registry"
+   ],
+   "user": "",
+   "workdir": "",
+   "ports": [
+    "59880/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "APP_PORT",
+    "PATH"
+   ],
+   "arches": null,
+   "base": "alpine 3.18.6",
+   "has_shell": false,
+   "chain": [
+    "/core-data"
+   ],
+   "runs": "/core-data",
+   "elf": {
+    "kind": "musl",
+    "interpreter": "/lib/ld-musl-x86_64.so.1",
+    "needed": [
+     "libc.musl-x86_64.so.1"
+    ]
+   },
+   "class": "musl-dynamic",
+   "notes": [
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "telegraf:latest",
+   "size_mb": 773.0,
+   "entrypoint": [
+    "/usr/bin/tini",
+    "--",
+    "/entrypoint.sh"
+   ],
+   "cmd": [
+    "telegraf"
+   ],
+   "user": "",
+   "workdir": "",
+   "ports": [
+    "8092/udp",
+    "8094/tcp",
+    "8125/udp"
+   ],
+   "volumes": [],
+   "env": [
+    "PATH",
+    "TELEGRAF_VERSION"
+   ],
+   "arches": [
+    "aarch64",
+    "armv7",
+    "x86_64"
+   ],
+   "base": "debian 12",
+   "has_shell": true,
+   "chain": [
+    "/usr/bin/tini",
+    "/entrypoint.sh",
+    "/usr/bin/telegraf"
+   ],
+   "runs": "/usr/bin/telegraf",
+   "elf": {
+    "kind": "static",
+    "needed": []
+   },
+   "class": "static",
+   "notes": [
+    "tini as PID 1 (not needed under edgeslotd)",
+    "entrypoint.sh: bash wrapper (env setup, then exec)",
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "fluent/fluent-bit:latest",
+   "size_mb": 184.5,
+   "entrypoint": [
+    "/fluent-bit/bin/fluent-bit"
+   ],
+   "cmd": [
+    "/fluent-bit/bin/fluent-bit",
+    "-c",
+    "/fluent-bit/etc/fluent-bit.conf"
+   ],
+   "user": "0",
+   "workdir": "/",
+   "ports": [
+    "2020/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "FLUENT_BIT_VERSION",
+    "PATH",
+    "SSL_CERT_FILE"
+   ],
+   "arches": [
+    "aarch64",
+    "armv7",
+    "x86_64"
+   ],
+   "base": "distroless (debian 13)",
+   "has_shell": false,
+   "chain": [
+    "/fluent-bit/bin/fluent-bit"
+   ],
+   "runs": "/fluent-bit/bin/fluent-bit",
+   "elf": {
+    "kind": "glibc",
+    "interpreter": "/lib64/ld-linux-x86-64.so.2",
+    "needed": [
+     "libyaml-0.so.2",
+     "libsystemd.so.0",
+     "libssl.so.3",
+     "libcrypto.so.3",
+     "libcurl.so.4",
+     "libz.so.1",
+     "libsasl2.so.2",
+     "libpq.so.5",
+     "libm.so.6",
+     "libstdc++.so.6",
+     "libgcc_s.so.1",
+     "libc.so.6",
+     "ld-linux-x86-64.so.2"
+    ]
+   },
+   "class": "glibc-dynamic",
+   "notes": [
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "timberio/vector:latest-alpine",
+   "size_mb": 239.3,
+   "entrypoint": [
+    "/usr/local/bin/vector"
+   ],
+   "cmd": null,
+   "user": "",
+   "workdir": "/",
+   "ports": [],
+   "volumes": [],
+   "env": [
+    "PATH"
+   ],
+   "arches": [
+    "aarch64",
+    "armv6",
+    "armv7",
+    "x86_64"
+   ],
+   "base": "alpine 3.24.4",
+   "has_shell": false,
+   "chain": [
+    "/usr/local/bin/vector"
+   ],
+   "runs": "/usr/local/bin/vector",
+   "elf": {
+    "kind": "static-pie",
+    "needed": []
+   },
+   "class": "static",
+   "notes": [
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "grafana/promtail:latest",
+   "size_mb": 282.8,
+   "entrypoint": [
+    "/usr/bin/promtail"
+   ],
+   "cmd": [
+    "-config.file=/etc/promtail/config.yml"
+   ],
+   "user": "",
+   "workdir": "",
+   "ports": [],
+   "volumes": [],
+   "env": [
+    "PATH"
+   ],
+   "arches": [
+    "aarch64",
+    "armv7",
+    "x86_64"
+   ],
+   "base": "ubuntu 24.04",
+   "has_shell": true,
+   "chain": [
+    "/usr/bin/promtail"
+   ],
+   "runs": "/usr/bin/promtail",
+   "elf": {
+    "kind": "glibc",
+    "interpreter": "/lib64/ld-linux-x86-64.so.2",
+    "needed": [
+     "libc.so.6"
+    ]
+   },
+   "class": "glibc-dynamic",
+   "notes": [
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "prom/node-exporter:latest",
+   "size_mb": 43.7,
+   "entrypoint": [
+    "/bin/node_exporter"
+   ],
+   "cmd": null,
+   "user": "nobody",
+   "workdir": "",
+   "ports": [
+    "9100/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "PATH"
+   ],
+   "arches": null,
+   "base": "scratch/distroless",
+   "has_shell": true,
+   "chain": [
+    "/bin/node_exporter"
+   ],
+   "runs": "/bin/node_exporter",
+   "elf": {
+    "kind": "static",
+    "needed": []
+   },
+   "class": "static",
+   "notes": []
+  },
+  {
+   "image": "prom/blackbox-exporter:latest",
+   "size_mb": 58.3,
+   "entrypoint": [
+    "/bin/blackbox_exporter"
+   ],
+   "cmd": [
+    "--config.file=/etc/blackbox_exporter/config.yml"
+   ],
+   "user": "",
+   "workdir": "",
+   "ports": [
+    "9115/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "PATH"
+   ],
+   "arches": [
+    "aarch64",
+    "armv7",
+    "ppc64le",
+    "riscv64",
+    "s390x",
+    "x86_64"
+   ],
+   "base": "scratch/distroless",
+   "has_shell": true,
+   "chain": [
+    "/bin/blackbox_exporter"
+   ],
+   "runs": "/bin/blackbox_exporter",
+   "elf": {
+    "kind": "static",
+    "needed": []
+   },
+   "class": "static",
+   "notes": [
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "prom/pushgateway:latest",
+   "size_mb": 40.2,
+   "entrypoint": [
+    "/bin/pushgateway"
+   ],
+   "cmd": null,
+   "user": "65534",
+   "workdir": "/pushgateway",
+   "ports": [
+    "9091/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "PATH"
+   ],
+   "arches": [
+    "aarch64",
+    "armv7",
+    "ppc64le",
+    "riscv64",
+    "s390x",
+    "x86_64"
+   ],
+   "base": "scratch/distroless",
+   "has_shell": true,
+   "chain": [
+    "/bin/pushgateway"
+   ],
+   "runs": "/bin/pushgateway",
+   "elf": {
+    "kind": "static",
+    "needed": []
+   },
+   "class": "static",
+   "notes": []
+  },
+  {
+   "image": "victoriametrics/victoria-metrics:latest",
+   "size_mb": 56.9,
+   "entrypoint": [
+    "/victoria-metrics-prod"
+   ],
+   "cmd": null,
+   "user": "",
+   "workdir": "/",
+   "ports": [
+    "8428/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "PATH"
+   ],
+   "arches": null,
+   "base": "alpine 3.24.3",
+   "has_shell": false,
+   "chain": [
+    "/victoria-metrics-prod"
+   ],
+   "runs": "/victoria-metrics-prod",
+   "elf": {
+    "kind": "static",
+    "needed": []
+   },
+   "class": "static",
+   "notes": [
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "influxdb:2-alpine",
+   "size_mb": 304.5,
+   "entrypoint": [
+    "/entrypoint.sh"
+   ],
+   "cmd": [
+    "influxd"
+   ],
+   "user": "",
+   "workdir": "/",
+   "ports": [
+    "8086/tcp"
+   ],
+   "volumes": [
+    "/etc/influxdb2",
+    "/var/lib/influxdb2"
+   ],
+   "env": [
+    "DOCKER_INFLUXDB_INIT_CLI_CONFIG_NAME",
+    "INFLUXDB_VERSION",
+    "INFLUXD_INIT_PING_ATTEMPTS",
+    "INFLUXD_INIT_PORT",
+    "INFLUX_CLI_VERSION",
+    "INFLUX_CONFIGS_PATH",
+    "PATH"
+   ],
+   "arches": [
+    "aarch64",
+    "x86_64"
+   ],
+   "base": "alpine 3.23.8",
+   "has_shell": false,
+   "chain": [
+    "/entrypoint.sh",
+    "/usr/local/bin/influxd"
+   ],
+   "runs": "/usr/local/bin/influxd",
+   "elf": {
+    "kind": "static-pie",
+    "needed": []
+   },
+   "class": "static",
+   "notes": [
+    "entrypoint.sh: bash wrapper (env setup, then exec)",
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "prom/prometheus:latest",
+   "size_mb": 389.4,
+   "entrypoint": [
+    "/bin/prometheus"
+   ],
+   "cmd": [
+    "--config.file=/etc/prometheus/prometheus.yml",
+    "--storage.tsdb.path=/prometheus"
+   ],
+   "user": "nobody",
+   "workdir": "/prometheus",
+   "ports": [
+    "9090/tcp"
+   ],
+   "volumes": [
+    "/prometheus"
+   ],
+   "env": [
+    "PATH"
+   ],
+   "arches": [
+    "aarch64",
+    "armv7",
+    "ppc64le",
+    "riscv64",
+    "s390x",
+    "x86_64"
+   ],
+   "base": "scratch/distroless",
+   "has_shell": true,
+   "chain": [
+    "/bin/prometheus"
+   ],
+   "runs": "/bin/prometheus",
+   "elf": {
+    "kind": "static",
+    "needed": []
+   },
+   "class": "static",
+   "notes": []
+  },
+  {
+   "image": "grafana/loki:latest",
+   "size_mb": 219.9,
+   "entrypoint": [
+    "/usr/bin/loki"
+   ],
+   "cmd": [
+    "-config.file=/etc/loki/local-config.yaml"
+   ],
+   "user": "10001",
+   "workdir": "/",
+   "ports": [
+    "3100/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "PATH",
+    "SSL_CERT_FILE"
+   ],
+   "arches": [
+    "aarch64",
+    "armv7",
+    "x86_64"
+   ],
+   "base": "distroless (debian 13)",
+   "has_shell": false,
+   "chain": [
+    "/usr/bin/loki"
+   ],
+   "runs": "/usr/bin/loki",
+   "elf": {
+    "kind": "static",
+    "needed": []
+   },
+   "class": "static",
+   "notes": []
+  },
+  {
+   "image": "postgres:16-alpine",
+   "size_mb": 419.6,
+   "entrypoint": [
+    "docker-entrypoint.sh"
+   ],
+   "cmd": [
+    "postgres"
+   ],
+   "user": "",
+   "workdir": "/",
+   "ports": [
+    "5432/tcp"
+   ],
+   "volumes": [
+    "/var/lib/postgresql/data"
+   ],
+   "env": [
+    "DOCKER_PG_LLVM_DEPS",
+    "GOSU_VERSION",
+    "LANG",
+    "PATH",
+    "PGDATA",
+    "PG_MAJOR",
+    "PG_SHA256",
+    "PG_VERSION"
+   ],
+   "arches": [
+    "aarch64",
+    "armv6",
+    "armv7",
+    "i686",
+    "ppc64le",
+    "riscv64",
+    "s390x",
+    "x86_64"
+   ],
+   "base": "alpine 3.24.4",
+   "has_shell": false,
+   "chain": [
+    "/usr/local/bin/docker-entrypoint.sh",
+    "/usr/local/bin/postgres"
+   ],
+   "runs": "/usr/local/bin/postgres",
+   "elf": {
+    "kind": "musl",
+    "interpreter": "/lib/ld-musl-x86_64.so.1",
+    "needed": [
+     "libzstd.so.1",
+     "liblz4.so.1",
+     "libxml2.so.2",
+     "libssl.so.3",
+     "libcrypto.so.3",
+     "libgssapi_krb5.so.2",
+     "libz.so.1",
+     "libldap.so.2",
+     "libicui18n.so.78",
+     "libicuuc.so.78",
+     "libc.musl-x86_64.so.1"
+    ]
+   },
+   "class": "musl-dynamic",
+   "notes": [
+    "docker-entrypoint.sh: bash wrapper (env setup, then exec)",
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "caddy:2-alpine",
+   "size_mb": 91.7,
+   "entrypoint": null,
+   "cmd": [
+    "caddy",
+    "run",
+    "--config",
+    "/etc/caddy/Caddyfile",
+    "--adapter",
+    "caddyfile"
+   ],
+   "user": "",
+   "workdir": "/srv",
+   "ports": [
+    "2019/tcp",
+    "443/tcp",
+    "443/udp",
+    "80/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "CADDY_VERSION",
+    "PATH",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME"
+   ],
+   "arches": null,
+   "base": "alpine 3.24.4",
+   "has_shell": false,
+   "chain": [
+    "/usr/bin/caddy"
+   ],
+   "runs": "/usr/bin/caddy",
+   "elf": {
+    "kind": "static",
+    "needed": []
+   },
+   "class": "static",
+   "notes": [
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "traefik:latest",
+   "size_mb": 292.5,
+   "entrypoint": [
+    "/entrypoint.sh"
+   ],
+   "cmd": [
+    "traefik"
+   ],
+   "user": "",
+   "workdir": "/",
+   "ports": [
+    "80/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "PATH"
+   ],
+   "arches": null,
+   "base": "alpine 3.24.4",
+   "has_shell": false,
+   "chain": [
+    "/entrypoint.sh",
+    "/usr/local/bin/traefik"
+   ],
+   "runs": "/usr/local/bin/traefik",
+   "elf": {
+    "kind": "static",
+    "needed": []
+   },
+   "class": "static",
+   "notes": [
+    "entrypoint.sh: sh wrapper (env setup, then exec)",
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "nginx:alpine",
+   "size_mb": 102.2,
+   "entrypoint": [
+    "/docker-entrypoint.sh"
+   ],
+   "cmd": [
+    "nginx",
+    "-g",
+    "daemon off;"
+   ],
+   "user": "",
+   "workdir": "/",
+   "ports": [
+    "80/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "ACME_VERSION",
+    "DYNPKG_RELEASE",
+    "NGINX_VERSION",
+    "NJS_RELEASE",
+    "NJS_VERSION",
+    "PATH",
+    "PKG_RELEASE"
+   ],
+   "arches": null,
+   "base": "alpine 3.24.4",
+   "has_shell": false,
+   "chain": [
+    "/docker-entrypoint.sh",
+    "/usr/sbin/nginx"
+   ],
+   "runs": "/usr/sbin/nginx",
+   "elf": {
+    "kind": "musl",
+    "interpreter": "/lib/ld-musl-x86_64.so.1",
+    "needed": [
+     "libpcre2-8.so.0",
+     "libssl.so.3",
+     "libcrypto.so.3",
+     "libz.so.1",
+     "libc.musl-x86_64.so.1"
+    ]
+   },
+   "class": "musl-dynamic",
+   "notes": [
+    "docker-entrypoint.sh: sh wrapper (env setup, then exec)",
+    "runs as root (no USER)"
+   ]
+  },
+  {
+   "image": "coredns/coredns:latest",
+   "size_mb": 108.6,
+   "entrypoint": [
+    "/coredns"
+   ],
+   "cmd": null,
+   "user": "65532:65532",
+   "workdir": "/",
+   "ports": [
+    "53/tcp",
+    "53/udp"
+   ],
+   "volumes": [],
+   "env": [
+    "PATH",
+    "SSL_CERT_FILE"
+   ],
+   "arches": [
+    "aarch64",
+    "armv7",
+    "loong64",
+    "ppc64le",
+    "riscv64",
+    "s390x",
+    "x86_64"
+   ],
+   "base": "distroless (debian 12)",
+   "has_shell": false,
+   "chain": [
+    "/coredns"
+   ],
+   "runs": "/coredns",
+   "elf": {
+    "kind": "static",
+    "needed": []
+   },
+   "class": "static",
+   "notes": []
+  },
+  {
+   "image": "grafana/grafana:latest",
+   "size_mb": 2025.8,
+   "entrypoint": [
+    "/run.sh"
+   ],
+   "cmd": null,
+   "user": "472",
+   "workdir": "/usr/share/grafana",
+   "ports": [
+    "3000/tcp"
+   ],
+   "volumes": [],
+   "env": [
+    "GF_PATHS_CONFIG",
+    "GF_PATHS_DATA",
+    "GF_PATHS_HOME",
+    "GF_PATHS_LOGS",
+    "GF_PATHS_PLUGINS",
+    "GF_PATHS_PROVISIONING",
+    "PATH"
+   ],
+   "arches": [
+    "aarch64",
+    "armv7",
+    "x86_64"
+   ],
+   "base": "alpine 3.24.4",
+   "has_shell": false,
+   "chain": [
+    "/run.sh"
+   ],
+   "runs": "/run.sh",
+   "elf": {
+    "kind": "script",
+    "shebang": "/bin/sh"
+   },
+   "class": "interpreted",
+   "notes": [
+    "program is a sh script"
+   ]
+  }
+ ]
+}
