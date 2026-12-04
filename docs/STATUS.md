@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-4/03-paket-deposu
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-4/04-oci
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-04-faz-3-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062)
 
@@ -45,13 +45,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-3/06-faz3-kapisi — tamam (657e757)
-- Ne var: scripts/gate_faz3.sh (yalnızca dist/: install.sh → örnek zincir → iyi/kötü eklenti güncellemesi → yerinde çalışma zamanı güncellemesi → kaldırma/temizleme; POSIX sh, awk'sız), scripts/gate_faz3.py, vm_run.sh `--gate3`, doc_check.py `--bin-dir`; docs/steps/faz-4/ taslağı
-- Çalıştır: `python3 scripts/gate_faz3.py [--skip-vm]` (~35 dk VM'lerle)
-- Ölçüm: 5/5 geçti (results/2026-12-04-gate-faz3.json); daemon RSS x86_64 1064, i686 1072, armv7 VM 956, aarch64 VM 932 KB; kurulum x86 0,1–0,2 s, VM 1,5–2 s (emülasyon). Kart: ölçülmedi
-- Karar: README hızlı başlangıcı kurulu ikiliyle yalnızca x86_64/i686'da (VM'lerde Python yok)
-- Açık/sorun: Faz 4 adımları 01 kararına bağlı taslak
-
 ### faz-4/01-kapsam — tamam (53bc021)
 - Ne var: Faz 4 yeniden tanımlandı (D-065..D-068): sanal kart v2, paket deposu, OCI, çekmeyle güncelleme, Docker araştırma + import, kapı; adım dosyaları docs/steps/faz-4/; eski filo taslağı docs/history/faz-4-filo-taslak/
 - Sonraki adımın kullanacağı: vm_run.sh (qemu UART → pty; Debian linux-image .deb'den i2c-stub/gpio-mockup)
@@ -65,3 +58,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: armv7 2 makine + aarch64 1 makine, 7/7 denetim geçti (results/2026-12-04-qemu-system-*-vm-devices.json; emülasyon). Kart: ölçülmedi
 - Karar: i2c-stub/gpio-mockup Debian çekirdeğinde yok → qemu'nun gerçek denetleyicileri (PL061, Versatile I2C + SiI9022, 16550/PL011) kullanıldı; check'e girmez, kapıda koşar
 - Açık/sorun: Landlock 5.10'da yok (uyarı); vexpress'te GPIO denetlenmedi (serbest denetleyici yok)
+
+### faz-4/03-paket-deposu — tamam (75ae908)
+- Ne var: crates/edgeslot-tool (`edgeslot` ikilisi): index.rs (Index, Entry, resolve, version_cmp), http.rs (std HTTP/1.1 GET: aralık, chunked, yönlendirme), fetch.rs (Source http/klasör, read_index + seri denetimi, fetch: önbellek/sürdürme/doğrulama), repo.rs (add, promote); sign.rs: `Signer::sign_index`, `verify_index` (ayrı alan); docs/REPO.md (doc-check'li)
+- Sonraki adımın kullanacağı: `fetch::Source`, `fetch::read_index`, `fetch::fetch`, `repo::add/promote`; OCI aynı Entry/doğrulama zincirine bağlanmalı
+- Çalıştır: `cargo test -p edgeslot-tool` (14 test: HTTP üzerinden kurulum/yükseltme, kesilen indirmenin sürdürülmesi, değiştirilmiş paket, sahte/eski dizin, değişmez sürüm, güvenilmeyen paket anahtarı, kanallar, CLI)
+- Karar: D-069 (yalnız http:// + klasör), D-070 (metin dizin + seri + ayrı imza alanı)
+- Açık/sorun: `edgeslot` ikilisi henüz release.sh/install.sh'e girmedi (05'te ajanla birlikte); https yok
