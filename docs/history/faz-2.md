@@ -53,3 +53,11 @@
 - Ölçüm: armv7 qemu-system VM 512 MB (emülasyon): tüm testler + gate-faz1 geçti, daemon RSS 896 KB (results/2026-12-04-qemu-system-armv7-vm-faz2-04.json). aarch64 ikilisi 885 KB. Kart: ölçülmedi
 - Karar: D-055; 03b'nin açığı (disk/daemon ayrışması) kapandı
 - Açık/sorun: Deneme yalnız bellekte (daemon deneme sırasında yeniden başlarsa yeni sürüm kalır)
+
+### faz-2/05-calisma-zamani-guncelleme — tamam (188d71e)
+- Ne var: edgeslotd/src/selfupdate.rs (`Runtime::start/poll/exec_failed`, `preflight`), `run --runtime-root`, `exec_runtime` (execve, aynı pid), packaging/edgeslotd.service, test kancası `EDGESLOT_TEST_ABORT_AFTER_MS`
+- Sonraki adımın kullanacağı: kapıda aynı akış (bozuk → ret, iyi → exec + deneme, denemede ölen → previous)
+- Çalıştır: `cargo test -p edgeslotd --test runtime_update`
+- Ölçüm: eklenti kesintisi (eski eklenti sürecinin bitişi → yenisinin başlaması) x86 debug 27–34 ms; armv7 qemu-system VM 303 ms (emülasyon; results/2026-12-04-qemu-system-armv7-vm-faz2-05.json). aarch64 ikilisi 900 KB. Kart: ölçülmedi
+- Karar: D-056 (eklenti fd devri yok; tek ikili korunur)
+- Açık/sorun: Ön sınamayı geçip exec'ten hemen sonra ölen sürüm yalnız servis yöneticisi (Restart=always) varsa geri alınır
