@@ -4,7 +4,7 @@
 # the closest thing to a board without one. Timings are emulated (not
 # board numbers); memory use and kernel behaviour are those of that kernel.
 #
-# Also runs the phase 1 gate (gate-faz1) inside the VM.
+# Also runs the phase 1 and 2 gates (gate-faz1, gate-faz2) inside the VM.
 #
 # Usage: bash scripts/vm_run.sh <armv7|aarch64> [--mem 512] [--out file.json]
 #   armv7:   Debian 11 armmp kernel 5.10 (what BeagleBone images ship), cortex-a15
@@ -105,6 +105,9 @@ dmesg | grep -E 'Killed process' | sed 's/.*Killed process/@@ oomkill/' | cut -c
 cd /tmp && $bins/gate-faz1 > /tmp/gate 2>/tmp/gate.log; echo "@@ gate exit=\$?"
 grep '^{' /tmp/gate | sed 's/^/@@ gatejson /'
 grep -E '^(PASS|FAIL)' /tmp/gate.log | sed 's/^/@@   /'
+cd /tmp && $bins/gate-faz2 --rounds 20 > /tmp/gate2 2>/tmp/gate2.log; echo "@@ gate2 exit=\$?"
+grep '^{' /tmp/gate2 | sed 's/^/@@ gate2json /'
+grep -E '^(PASS|FAIL)' /tmp/gate2.log | sed 's/^/@@   /'
 cd /tmp && $bins/edgeslot-bench --quick > /tmp/bench 2>&1; echo "@@ bench exit=\$?"
 grep '^{' /tmp/bench | sed 's/^/@@ benchjson /'
 echo "@@ done"
@@ -133,6 +136,8 @@ for l in lines:
     elif l.startswith("benchjson "): res["quick_bench"] = json.loads(l.split(" ", 1)[1])
     elif l.startswith("gatejson "): res["gate"] = json.loads(l.split(" ", 1)[1])
     elif l.startswith("gate exit="): res["gate_exit"] = int(l.split("=")[1])
+    elif l.startswith("gate2json "): res["gate2"] = json.loads(l.split(" ", 1)[1])
+    elif l.startswith("gate2 exit="): res["gate2_exit"] = int(l.split("=")[1])
     elif l.startswith("unpack "): res["unpack"] = l[7:]
     elif l.startswith("test "): res["tests"].append(l[5:])
     elif l.startswith("bench exit="): res["bench_exit"] = int(l.split("=")[1])
