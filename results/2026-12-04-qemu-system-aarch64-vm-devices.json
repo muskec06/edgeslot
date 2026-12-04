@@ -1,0 +1,23 @@
+{
+ "bench": "vm-devices",
+ "arch": "aarch64",
+ "machine": "qemu-system (emulated, not a board); kernel Debian 11 5.10.0-32",
+ "machines": {
+  "virt": {
+   "results": {
+    "gpio": "devcheck gpio PASS gpiochip0 line 0 read back [true, false, true]",
+    "stats": "devcheck stats PASS ok=20 timeouts=0 exceptions=0 bad_frames=0"
+   },
+   "notes": [
+    "uart /dev/ttyS0",
+    "gpiochip0  export gpiochip504 unexport",
+    "check 3 manifest(s), 0 error(s), 0 warning(s)",
+    "warning: Landlock unavailable: plugins can read and write any file their user can (strict plugins will not start)",
+    "meter: ready modbus-reader Rtu(\"/dev/ttyS0\") unit 1 points 1"
+   ],
+   "kernel": "machine virt kernel 5.10.0-32-arm64 aarch64",
+   "finished": true
+  }
+ },
+ "passed": true
+}

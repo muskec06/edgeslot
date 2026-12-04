@@ -1,0 +1,42 @@
+{
+ "bench": "vm-devices",
+ "arch": "armv7",
+ "machine": "qemu-system (emulated, not a board); kernel Debian 11 5.10.0-32",
+ "machines": {
+  "virt": {
+   "results": {
+    "gpio": "devcheck gpio PASS gpiochip0 line 0 read back [true, false, true]",
+    "stats": "devcheck stats PASS ok=20 timeouts=0 exceptions=0 bad_frames=0"
+   },
+   "notes": [
+    "uart /dev/ttyS0",
+    "gpiochip0  export gpiochip2040 unexport",
+    "check 3 manifest(s), 0 error(s), 0 warning(s)",
+    "warning: Landlock unavailable: plugins can read and write any file their user can (strict plugins will not start)",
+    "meter: ready modbus-reader Rtu(\"/dev/ttyS0\") unit 1 points 1"
+   ],
+   "kernel": "machine virt kernel 5.10.0-32-armmp armv7l",
+   "finished": true
+  },
+  "vexpress": {
+   "results": {
+    "i2c0": "devcheck i2c PASS bus 0 0x39 reg 0x1b = 0xb0",
+    "i2c1": "devcheck i2c PASS bus 1 0x39: no device (No such device or address (os error 6))",
+    "stats": "devcheck stats PASS ok=20 timeouts=0 exceptions=0 bad_frames=0"
+   },
+   "notes": [
+    "insmod i2c-dev.ko ok",
+    "insmod i2c-versatile.ko ok",
+    "uart /dev/ttyAMA1",
+    "i2c-0 Versatile I2C adapter platform/bus@8000000/bus@8000000:motherboard-bus/bus@8000000:motherboard-bus:iofpga-bus@300000000/1c160000.i2c/i2c-0 expect 0xb0",
+    "i2c-1 Versatile I2C adapter platform/bus@8000000/bus@8000000:motherboard-bus/bus@8000000:motherboard-bus:iofpga-bus@300000000/1c030000.i2c/i2c-1 expect nack",
+    "check 4 manifest(s), 0 error(s), 0 warning(s)",
+    "warning: Landlock unavailable: plugins can read and write any file their user can (strict plugins will not start)",
+    "meter: ready modbus-reader Rtu(\"/dev/ttyAMA1\") unit 1 points 1"
+   ],
+   "kernel": "machine vexpress kernel 5.10.0-32-armmp armv7l",
+   "finished": true
+  }
+ },
+ "passed": true
+}

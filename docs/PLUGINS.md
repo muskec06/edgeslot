@@ -154,6 +154,8 @@ a plugin can be tested on any Linux machine. For devices, the runtime has
 a fake backend (serial ports as pty pairs, I2C and GPIO as in-memory
 doubles) that its own tests use (`crates/edgeslotd/tests`); `modbus-sim`
 simulates a Modbus TCP/RTU meter for `examples/modbus-mqtt`.
+`scripts/vm_devices.sh` runs the same plugins against real kernel drivers
+(UART, GPIO and I2C controllers emulated by qemu) in an ARM virtual machine.
 
 ## Shipping
 

@@ -49,3 +49,18 @@ Amaç: Modbus → MQTT zincirini saatlerce rastgele arıza ve güncellemeyle ko�
    (broker kesintisi ve reddedilen çalışma zamanı kaybedemez). Sızıntı: ilk ve son beşte birlik örneklerin
    daemon RSS/fd medyanı (RSS ≤ +256 KB, fd ≤ +2).
 4. `bash scripts/vm_run.sh armv7 --mem 128 --trial 21600 --out results/<tarih>-...-trial.json` (emülasyon).
+
+## Sanal kart v2: gerçek çekirdek sürücüleri (Faz 4/02, `vm_devices.sh`)
+
+`bash scripts/vm_devices.sh <armv7|aarch64> [--out f.json]` aygıt yolunu bellek içi sahte aygıtlar yerine
+qemu-system VM'de gerçek Debian 5.10 sürücülerinden geçirir (çekirdek ve modüller Debian paketinden):
+
+| Aygıt | Makine | Sürücü | Denetim (`devcheck` eklentisi) |
+| --- | --- | --- | --- |
+| Seri | virt | 8250 (PCI 16550) | ana makinede pty'de `modbus-sim rtu`; meter eklentisi 20 başarılı okuma, 0 hatalı çerçeve |
+| Seri | vexpress-a15 (armv7) | PL011 (ikinci UART) | aynı |
+| GPIO | virt | gpio-pl061 (karakter aygıtı) | çıkış hattı 1/0/1 yazılıp geri okunur |
+| I2C | vexpress-a15 (armv7) | i2c-versatile + i2c-dev | 0x39'daki SiI9022 kimliği 0xb0; diğer veriyolunda boş adres NACK |
+
+Sonuç: results/2026-12-04-qemu-system-{armv7,aarch64}-vm-devices.json (emülasyon; kart: ölçülmedi).
+Sürücü yolunu sınar, zamanlama değil. Landlock 5.13 ile geldi, 5.10 çekirdekte yok; eklentiler uyarıyla çalışır.
