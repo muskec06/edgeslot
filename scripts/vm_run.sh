@@ -4,6 +4,8 @@
 # the closest thing to a board without one. Timings are emulated (not
 # board numbers); memory use and kernel behaviour are those of that kernel.
 #
+# Also runs the phase 1 gate (gate-faz1) inside the VM.
+#
 # Usage: bash scripts/vm_run.sh <armv7|aarch64> [--mem 512] [--out file.json]
 #   armv7:   Debian 11 armmp kernel 5.10 (what BeagleBone images ship), cortex-a15
 #   aarch64: Debian 11 arm64 kernel 5.10, cortex-a53
@@ -63,7 +65,7 @@ bins="$PWD/target/$target/release"
 # Tests find helper binaries by their absolute build path.
 mkdir -p "$root$bins" "$root/tests"
 # ... and fixtures by their source path.
-for d in crates/edgeslotd/tests/fixtures examples/slots; do
+for d in crates/edgeslotd/tests/fixtures examples/slots examples/modbus-mqtt; do
     mkdir -p "$root$PWD/$d"; cp -r "$d/." "$root$PWD/$d/"
 done
 find "$bins" -maxdepth 1 -type f -perm -u+x -exec cp {} "$root$bins/" \;
@@ -89,6 +91,9 @@ for t in /tests/*; do
     rm -f \$t  # the initramfs lives in RAM
 done
 dmesg | grep -E 'Killed process' | sed 's/.*Killed process/@@ oomkill/' | cut -c1-80
+cd /tmp && $bins/gate-faz1 > /tmp/gate 2>/tmp/gate.log; echo "@@ gate exit=\$?"
+grep '^{' /tmp/gate | sed 's/^/@@ gatejson /'
+grep -E '^(PASS|FAIL)' /tmp/gate.log | sed 's/^/@@   /'
 cd /tmp && $bins/edgeslot-bench --quick > /tmp/bench 2>&1; echo "@@ bench exit=\$?"
 grep '^{' /tmp/bench | sed 's/^/@@ benchjson /'
 echo "@@ done"
@@ -115,6 +120,8 @@ for l in lines:
     if l.startswith("kernel "): res["kernel"] = l.split(" ", 1)[1]
     elif l.startswith("features "): res["features"] = json.loads(l.split(" ", 1)[1])
     elif l.startswith("benchjson "): res["quick_bench"] = json.loads(l.split(" ", 1)[1])
+    elif l.startswith("gatejson "): res["gate"] = json.loads(l.split(" ", 1)[1])
+    elif l.startswith("gate exit="): res["gate_exit"] = int(l.split("=")[1])
     elif l.startswith("test "): res["tests"].append(l[5:])
     elif l.startswith("bench exit="): res["bench_exit"] = int(l.split("=")[1])
     elif l.startswith("  "): res["notes"].append(l.strip())

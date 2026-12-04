@@ -35,6 +35,8 @@ version = "0.0.1"
 dependencies = [
  "edgeslot-sdk",
  "edgeslotd",
+ "modbus-reader",
+ "mqtt-bridge",
  "rustix",
 ]
 
