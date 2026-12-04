@@ -92,3 +92,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: x86 bulut (kart değil) 1500 sn, 203 öldürme: daemon RSS 3040→3084 KB, fd 18 sabit, zombi 0, 3 eklenti ayakta. Kart: ölçülmedi
 - Bulunan hatalar: kuyruk uzunluğu 32-bit taşması; halka sıra no taşması (kötü niyetli yayıncı) — ikisi de düzeltildi, testli
 - Açık/sorun: sdks testi check'in armv7 qemu-user aşamasında bir kez takıldı (C abone veri almadı), 23 tekrarda yeniden üretilemedi
+
+### faz-1/07-faz1-kapisi — tamam (767ad16)
+- Ne var: crates/edgeslot-bench/src/bin/gate-faz1.rs (`Device`, `Feed`, 6 denetim), scripts/gate_faz1.py, vm_run.sh VM içinde kapı koşusu
+- Sonraki adımın kullanacağı: gate-faz1 kalıbı (süreç içi simülatör + broker, gerçek edgeslotd) Faz 2 kapısı için
+- Çalıştır: `python3 scripts/gate_faz1.py [--skip-vm]` (~40 dk VM'lerle)
+- Ölçüm: 5 koşu geçti; daemon RSS x86_64 948 KB (statik musl), armv7 VM 728 KB, aarch64 VM 808 KB; VM gecikmesi emülasyon. Kart: ölçülmedi
+- Karar: D-049 (tüm testler ve kapılar sanal)
+- Açık/sorun: VM'de okuyucu RSS'i 4 KB okundu (ölçüm hatası şüphesi); sdks qemu-user takılması (bir kez)

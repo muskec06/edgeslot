@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-2/02-imza
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-2/03-atomik-kurulum
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-04-faz-1-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049)
 
@@ -26,7 +26,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-slot-paketi](steps/faz-2/01-slot-paketi.md) | tamam | 9749df0 |
-| [02-imza](steps/faz-2/02-imza.md) | bekliyor | |
+| [02-imza](steps/faz-2/02-imza.md) | tamam | 0aa1595 |
 | [03-atomik-kurulum](steps/faz-2/03-atomik-kurulum.md) | bekliyor | |
 | [04-geri-alma](steps/faz-2/04-geri-alma.md) | bekliyor | |
 | [05-calisma-zamani-guncelleme](steps/faz-2/05-calisma-zamani-guncelleme.md) | bekliyor | |
@@ -42,14 +42,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-1/07-faz1-kapisi — tamam (767ad16)
-- Ne var: crates/edgeslot-bench/src/bin/gate-faz1.rs (`Device`, `Feed`, 6 denetim), scripts/gate_faz1.py, vm_run.sh VM içinde kapı koşusu
-- Sonraki adımın kullanacağı: gate-faz1 kalıbı (süreç içi simülatör + broker, gerçek edgeslotd) Faz 2 kapısı için
-- Çalıştır: `python3 scripts/gate_faz1.py [--skip-vm]` (~40 dk VM'lerle)
-- Ölçüm: 5 koşu geçti; daemon RSS x86_64 948 KB (statik musl), armv7 VM 728 KB, aarch64 VM 808 KB; VM gecikmesi emülasyon. Kart: ölçülmedi
-- Karar: D-049 (tüm testler ve kapılar sanal)
-- Açık/sorun: VM'de okuyucu RSS'i 4 KB okundu (ölçüm hatası şüphesi); sdks qemu-user takılması (bir kez)
-
 ### faz-2/01-slot-paketi — tamam (9749df0)
 - Ne var: edgeslotd/src/package.rs (`pack`, `inspect`, `extract`, `detect_arch`, `runnable_arches`), src/sha256.rs, CLI `pack/inspect/unpack`, docs/PACKAGE.md, tests/package.rs (saldırgan arşivler + bulandırma)
 - Sonraki adımın kullanacağı: `Package.sums` (SHA256SUMS metni = imzalanacak içerik), `package::extract(path, dest, arch)`
@@ -57,3 +49,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: VM'de (emülasyon) `unpack` armv7/aarch64'te kendi mimarisini seçti. aarch64 ikilisi 761→813 KB; VM daemon RSS ~840 KB (önce 728). Kart: ölçülmedi
 - Karar: D-051
 - Açık/sorun: VM'deki "okuyucu 4 KB" = eski çekirdekte VmRSS gecikmesi; smaps_rollup'a geçildi (çözüldü). Paket kodu daemon'u büyüttü → ayrı araç ikilisi 05'te değerlendirilecek
+
+### faz-2/02-imza — tamam (0aa1595)
+- Ne var: edgeslotd/src/sign.rs (`Signer`, `keygen`, `Trust::from_dir`, `verify`, `check_lines`), package.rs `SIGNATURE` üyesi, CLI `keygen`, `pack --sign`, `unpack --trust/--allow-unsigned`
+- Sonraki adımın kullanacağı: `package::extract(path, dest, arch, &Trust) -> (Package, arch, imzalayan)`; doğrulama yazmadan önce
+- Çalıştır: `cargo test -p edgeslotd --lib sign package`; check'te `package-4arch` imzalı paketi doğrular
+- Ölçüm: aarch64 ikilisi 813→850 KB (`opt_size`; özelliksiz 1047 KB). Kart: ölçülmedi
+- Karar: D-052 (ed25519-compact, MIT, bağımlılıksız)
+- Açık/sorun: Anahtar dağıtımı/iptali Faz 4
