@@ -437,7 +437,10 @@ fn publisher<'a>(set: &'a [Loaded], topic: &str) -> Option<(&'a Loaded, u32)> {
     })
 }
 
-/// Manifest files in `dir`: `dir/slot.toml` and `dir/*/slot.toml`, sorted.
+/// Manifest files in `dir`: `dir/slot.toml` and `dir/*/slot.toml`, and for
+/// installed slots (crate::install) the one of the `current` version, with
+/// the link resolved so a later link change cannot swap files under a
+/// running plugin. Sorted.
 pub fn discover(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     let top = dir.join(MANIFEST_FILE);
@@ -445,7 +448,12 @@ pub fn discover(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
         files.push(top);
     }
     for entry in std::fs::read_dir(dir)? {
-        let p = entry?.path().join(MANIFEST_FILE);
+        let sub = entry?.path();
+        if let Some(cur) = crate::install::current_dir(&sub) {
+            files.push(std::fs::canonicalize(cur.join(MANIFEST_FILE))?);
+            continue;
+        }
+        let p = sub.join(MANIFEST_FILE);
         if p.is_file() {
             files.push(p);
         }

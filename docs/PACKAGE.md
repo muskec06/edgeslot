@@ -69,3 +69,32 @@ Key files are one line of text: `edgeslot-secret-key-v1 <32-byte seed hex>`
 and `edgeslot-public-key-v1 <32-byte key hex> [comment]`. `keygen` never
 overwrites a secret key. Distributing and revoking keys is not part of the
 runtime yet (Faz 4).
+
+## Installing
+
+```sh
+edgeslotd install meter.slot                 # into /var/lib/edgeslot/slots (--root to change)
+edgeslotd run /var/lib/edgeslot/slots
+```
+
+`install` verifies like `unpack`, then keeps versions side by side:
+
+```text
+<root>/meter/.edgeslot-slot        marker: managed by install
+<root>/meter/1.2.0/                unpacked package (+ .edgeslot-sums)
+<root>/meter/current -> 1.2.0
+<root>/meter/previous -> 1.1.0
+```
+
+The package is unpacked into a temporary folder, every file and folder is
+fsynced, the folder is renamed to its version, then `previous` and
+`current` are replaced by renaming new links over them. After a crash or
+power cut at any point the slot is on the old or the new version; the
+leftovers are removed by the next `install` or `run`. A slot whose first
+install never got its `current` link is emptied. Only the versions
+`current` and `previous` name are kept. Reinstalling a version that is
+still there only moves the links; the same version with other content is
+refused. A folder without the marker is never touched.
+
+`run` reads the manifest of `current` with the link resolved, so a running
+plugin's files never change under it.

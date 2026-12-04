@@ -44,6 +44,7 @@ A `.slot` file carries one plugin for every architecture (a plain tar with
 edgeslotd keygen release                       # release.key + release.pub
 edgeslotd pack meter/ -o meter.slot --sign release.key --bin arm/meter --bin x86/meter
 edgeslotd unpack meter.slot plugins/meter      # needs release.pub in /etc/edgeslot/trusted
+edgeslotd install meter.slot                   # versioned, crash-safe: slots/meter/current -> 1.2.0
 ```
 
 ## Isolation

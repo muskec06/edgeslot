@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>\n       edgeslotd run <folder> [--state-dir <dir>]\n       edgeslotd features   (what this kernel can enforce, JSON)\n       edgeslotd keygen <name> [--comment <text>]   (writes <name>.key and <name>.pub)\n       edgeslotd pack <plugin-folder> -o <file.slot> [--bin <executable>]... [--sign <name.key>]\n       edgeslotd inspect <file.slot>\n       edgeslotd unpack <file.slot> <new-folder> [--arch <arch>] [--trust <dir> | --allow-unsigned]";
+const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>\n       edgeslotd run <folder> [--state-dir <dir>]\n       edgeslotd features   (what this kernel can enforce, JSON)\n       edgeslotd keygen <name> [--comment <text>]   (writes <name>.key and <name>.pub)\n       edgeslotd pack <plugin-folder> -o <file.slot> [--bin <executable>]... [--sign <name.key>]\n       edgeslotd inspect <file.slot>\n       edgeslotd unpack <file.slot> <new-folder> [--arch <arch>] [--trust <dir> | --allow-unsigned]\n       edgeslotd install <file.slot> [--root <slots-folder>] [--trust <dir> | --allow-unsigned]";
 
 fn parse_run(args: &[String]) -> Option<(PathBuf, Option<PathBuf>)> {
     match args {
@@ -20,6 +20,11 @@ fn parse_run(args: &[String]) -> Option<(PathBuf, Option<PathBuf>)> {
 
 /// Runs all plugins in `dir` until SIGTERM/SIGINT.
 fn run(dir: &Path, state_dir: Option<PathBuf>) -> ExitCode {
+    // Installed slots: finish or undo whatever a crash interrupted.
+    if let Err(e) = edgeslotd::install::recover(dir) {
+        eprintln!("edgeslotd: recovering {}: {e}", dir.display());
+        return ExitCode::FAILURE;
+    }
     let report = manifest::check_dir(dir);
     for e in &report.errors {
         eprintln!("error: {e}");
@@ -81,6 +86,7 @@ fn package_cmd(args: &[String]) -> ExitCode {
     let mut pos = Vec::new();
     let (mut out, mut arch, mut bins) = (None, None, Vec::new());
     let (mut key, mut trust_dir, mut allow_unsigned, mut comment) = (None, None, false, None);
+    let mut root: Option<PathBuf> = None;
     let mut it = args[1..].iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -91,9 +97,20 @@ fn package_cmd(args: &[String]) -> ExitCode {
             "--trust" => trust_dir = it.next().map(PathBuf::from),
             "--allow-unsigned" => allow_unsigned = true,
             "--comment" => comment = it.next().cloned(),
+            "--root" => root = it.next().map(PathBuf::from),
             _ => pos.push(PathBuf::from(a)),
         }
     }
+    let trust = || {
+        if allow_unsigned {
+            Ok(Trust::AllowUnsigned)
+        } else {
+            let dir = trust_dir
+                .clone()
+                .unwrap_or_else(|| PathBuf::from(sign::DEFAULT_TRUST_DIR));
+            Trust::from_dir(&dir)
+        }
+    };
     let res = match (args[0].as_str(), pos.as_slice(), out) {
         ("keygen", [base], None) => {
             sign::keygen(base, comment.as_deref().unwrap_or("")).map(|(k, p)| {
@@ -112,24 +129,33 @@ fn package_cmd(args: &[String]) -> ExitCode {
             .and_then(|s| package::pack(dir, &bins, &out, s.as_ref()))
             .map(|p| format!("{}wrote {}", package::describe(&p), out.display())),
         ("inspect", [file], None) => package::inspect(file).map(|p| package::describe(&p)),
-        ("unpack", [file, dest], None) if !(allow_unsigned && trust_dir.is_some()) => {
-            let trust = if allow_unsigned {
-                Ok(Trust::AllowUnsigned)
-            } else {
-                let dir = trust_dir.unwrap_or_else(|| PathBuf::from(sign::DEFAULT_TRUST_DIR));
-                Trust::from_dir(&dir)
-            };
-            trust
-                .and_then(|t| package::extract(file, dest, arch.as_deref(), &t))
-                .map(|(p, a, by)| {
-                    format!(
-                        "{} {} ({a}, signed: {by}) -> {}",
-                        p.manifest.name,
-                        p.manifest.version,
-                        dest.display()
-                    )
-                })
-        }
+        ("install", [file], None) if !(allow_unsigned && trust_dir.is_some()) => trust()
+            .and_then(|t| {
+                let root = root.unwrap_or_else(|| PathBuf::from(edgeslotd::install::DEFAULT_ROOT));
+                edgeslotd::install::install(file, &root, &t)
+            })
+            .map(|i| {
+                format!(
+                    "{} {} installed ({}, signed: {}){}",
+                    i.name,
+                    i.version,
+                    i.arch.as_deref().unwrap_or("already unpacked"),
+                    i.signer,
+                    i.previous
+                        .map(|p| format!("; previous {p}"))
+                        .unwrap_or_default()
+                )
+            }),
+        ("unpack", [file, dest], None) if !(allow_unsigned && trust_dir.is_some()) => trust()
+            .and_then(|t| package::extract(file, dest, arch.as_deref(), &t))
+            .map(|(p, a, by)| {
+                format!(
+                    "{} {} ({a}, signed: {by}) -> {}",
+                    p.manifest.name,
+                    p.manifest.version,
+                    dest.display()
+                )
+            }),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -208,7 +234,9 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
-        Some("keygen") | Some("pack") | Some("inspect") | Some("unpack") => package_cmd(&args),
+        Some("keygen") | Some("pack") | Some("inspect") | Some("unpack") | Some("install") => {
+            package_cmd(&args)
+        }
         Some(other) => {
             eprintln!("edgeslotd: unknown argument: {other}");
             ExitCode::from(2)
