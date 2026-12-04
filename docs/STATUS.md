@@ -53,7 +53,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ### faz-2/02-imza — tamam (0aa1595)
 - Ne var: edgeslotd/src/sign.rs (`Signer`, `keygen`, `Trust::from_dir`, `verify`, `check_lines`), package.rs `SIGNATURE` üyesi, CLI `keygen`, `pack --sign`, `unpack --trust/--allow-unsigned`
 - Sonraki adımın kullanacağı: `package::extract(path, dest, arch, &Trust) -> (Package, arch, imzalayan)`; doğrulama yazmadan önce
-- Çalıştır: `cargo test -p edgeslotd --lib sign package`; check'te `package-4arch` imzalı paketi doğrular
+- Çalıştır: `cargo test -p edgeslotd --lib` + `--test package`; check'te `package-4arch` imzalı paketi doğrular
 - Ölçüm: aarch64 ikilisi 813→850 KB (`opt_size`; özelliksiz 1047 KB). Kart: ölçülmedi
 - Karar: D-052 (ed25519-compact, MIT, bağımlılıksız)
 - Açık/sorun: Anahtar dağıtımı/iptali Faz 4
