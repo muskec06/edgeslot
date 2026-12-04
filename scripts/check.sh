@@ -59,6 +59,22 @@ pack4() {
 }
 stage package-4arch pack4
 
+# Release build, dry run for one target with a throwaway key: the runtime
+# slot it makes must install and verify (scripts/release.sh, faz-3/01).
+release_dry() {
+    local d; d="$(mktemp -d)"
+    local es=target/x86_64-unknown-linux-musl/release/edgeslotd
+    mkdir "$d/trusted" && $es keygen "$d/trusted/ci" >/dev/null &&
+        bash scripts/release.sh --key "$d/trusted/ci.key" --out "$d/dist" \
+            --targets x86_64-unknown-linux-musl >/dev/null &&
+        (cd "$d/dist" && sha256sum -c --quiet SHA256SUMS) &&
+        $es install "$d/dist/edgeslotd-"*.slot --root "$d/rt" --trust "$d/trusted" >/dev/null &&
+        "$d/rt/edgeslotd/current/edgeslotd" --version | grep -q '^edgeslotd ' &&
+        $es inspect "$d/dist/meter-"*.slot | grep -q "signed   [0-9a-f]"
+    local rc=$?; rm -rf "$d"; return $rc
+}
+stage release-dry release_dry
+
 for pair in aarch64-unknown-linux-musl:qemu-aarch64 armv7-unknown-linux-musleabihf:qemu-arm; do
     t="${pair%%:*}"; q="${pair##*:}"
     bin="target/$t/release/edgeslotd"

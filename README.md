@@ -47,6 +47,16 @@ edgeslotd unpack meter.slot plugins/meter      # needs release.pub in /etc/edges
 edgeslotd install meter.slot                   # versioned, crash-safe: slots/meter/current -> 1.2.0
 ```
 
+## Releases
+
+`bash scripts/release.sh --key release.key` builds everything a release
+ships into `dist/`: static `edgeslotd` for aarch64, armv7, x86_64 and i686,
+the runtime as a signed `edgeslotd-<version>.slot`, the Modbus → MQTT
+example plugins as signed `.slot` files, `modbus-sim` for trying them,
+`SHA256SUMS` and `THIRD_PARTY.md`. Builds are reproducible on one machine
+(`--repro` builds twice and compares); paths are remapped so other machines
+can match.
+
 ## Isolation
 
 Every plugin gets, where the kernel allows it (`edgeslotd features` shows
