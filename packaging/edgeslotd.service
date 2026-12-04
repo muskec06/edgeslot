@@ -1,0 +1,16 @@
+# Example systemd unit. The runtime is installed as a slot itself:
+#   edgeslotd install edgeslotd.slot --root /var/lib/edgeslot/runtime
+# Restart=always is what lets a runtime that dies during its trial be
+# rolled back (docs/PACKAGE.md, "Updating the runtime").
+[Unit]
+Description=Edgeslot plugin runtime
+After=network.target
+
+[Service]
+ExecStart=/var/lib/edgeslot/runtime/edgeslotd/current/edgeslotd run /var/lib/edgeslot/slots --runtime-root /var/lib/edgeslot/runtime
+Restart=always
+RestartSec=1
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

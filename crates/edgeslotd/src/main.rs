@@ -8,18 +8,66 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>\n       edgeslotd run <folder> [--state-dir <dir>]\n       edgeslotd features   (what this kernel can enforce, JSON)\n       edgeslotd keygen <name> [--comment <text>]   (writes <name>.key and <name>.pub)\n       edgeslotd pack <plugin-folder> -o <file.slot> [--bin <executable>]... [--sign <name.key>]\n       edgeslotd inspect <file.slot>\n       edgeslotd unpack <file.slot> <new-folder> [--arch <arch>] [--trust <dir> | --allow-unsigned]\n       edgeslotd install <file.slot> [--root <slots-folder>] [--trust <dir> | --allow-unsigned]";
+const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>\n       edgeslotd run <folder> [--state-dir <dir>] [--runtime-root <dir>]\n       edgeslotd features   (what this kernel can enforce, JSON)\n       edgeslotd keygen <name> [--comment <text>]   (writes <name>.key and <name>.pub)\n       edgeslotd pack <plugin-folder> -o <file.slot> [--bin <executable>]... [--sign <name.key>]\n       edgeslotd inspect <file.slot>\n       edgeslotd unpack <file.slot> <new-folder> [--arch <arch>] [--trust <dir> | --allow-unsigned]\n       edgeslotd install <file.slot> [--root <slots-folder>] [--trust <dir> | --allow-unsigned]";
 
-fn parse_run(args: &[String]) -> Option<(PathBuf, Option<PathBuf>)> {
-    match args {
-        [dir] => Some((dir.into(), None)),
-        [dir, flag, state] if flag == "--state-dir" => Some((dir.into(), Some(state.into()))),
-        _ => None,
+struct RunArgs {
+    dir: PathBuf,
+    state_dir: Option<PathBuf>,
+    runtime_root: Option<PathBuf>,
+}
+
+fn parse_run(args: &[String]) -> Option<RunArgs> {
+    let (dir, mut rest) = args.split_first()?;
+    let mut r = RunArgs {
+        dir: dir.into(),
+        state_dir: None,
+        runtime_root: std::env::var_os("EDGESLOT_RUNTIME_ROOT").map(PathBuf::from),
+    };
+    while let [flag, value, tail @ ..] = rest {
+        match flag.as_str() {
+            "--state-dir" => r.state_dir = Some(value.into()),
+            "--runtime-root" => r.runtime_root = Some(value.into()),
+            _ => return None,
+        }
+        rest = tail;
     }
+    rest.is_empty().then_some(r)
+}
+
+/// Replaces this process with `bin` (same arguments, same pid); returns
+/// only on failure.
+fn exec_runtime(bin: &Path) -> String {
+    use std::os::unix::process::CommandExt;
+    let e = std::process::Command::new(bin)
+        .args(std::env::args_os().skip(1))
+        .exec();
+    e.to_string()
 }
 
 /// Runs all plugins in `dir` until SIGTERM/SIGINT.
-fn run(dir: &Path, state_dir: Option<PathBuf>) -> ExitCode {
+fn run(args: RunArgs) -> ExitCode {
+    let RunArgs {
+        dir,
+        state_dir,
+        runtime_root,
+    } = args;
+    let dir = dir.as_path();
+    let mut msgs = Vec::new();
+    let mut runtime = runtime_root.map(|root| {
+        let (rt, action) = edgeslotd::selfupdate::Runtime::start(&root, &mut msgs);
+        for m in msgs.drain(..) {
+            eprintln!("edgeslotd: {m}");
+        }
+        if let edgeslotd::selfupdate::Action::Exec(bin) = action {
+            eprintln!("edgeslotd: exec {}: {}", bin.display(), exec_runtime(&bin));
+        }
+        rt
+    });
+    // Test hook: abort after this many ms (a runtime that fails later).
+    let abort_at = std::env::var("EDGESLOT_TEST_ABORT_AFTER_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map(|ms| Instant::now() + Duration::from_millis(ms));
     // Installed slots: finish or undo whatever a crash interrupted.
     if let Err(e) = edgeslotd::install::recover(dir) {
         eprintln!("edgeslotd: recovering {}: {e}", dir.display());
@@ -64,6 +112,25 @@ fn run(dir: &Path, state_dir: Option<PathBuf>) -> ExitCode {
             for msg in sup.sync_installed(dir) {
                 eprintln!("edgeslotd: {msg}");
             }
+            if let Some(rt) = runtime.as_mut() {
+                let action = rt.poll(&mut msgs);
+                for m in msgs.drain(..) {
+                    eprintln!("edgeslotd: {m}");
+                }
+                if let edgeslotd::selfupdate::Action::Exec(bin) = action {
+                    sup.shutdown();
+                    let err = exec_runtime(&bin);
+                    rt.exec_failed(&bin, &err, &mut msgs);
+                    for m in msgs.drain(..) {
+                        eprintln!("edgeslotd: {m}");
+                    }
+                    sup.start_all();
+                }
+            }
+        }
+        if abort_at.is_some_and(|t| Instant::now() >= t) {
+            eprintln!("edgeslotd: test abort");
+            std::process::abort();
         }
         let now = sup.status();
         if now != last {
@@ -230,7 +297,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("run") => match parse_run(&args[1..]) {
-            Some((dir, state)) => run(&dir, state),
+            Some(r) => run(r),
             None => {
                 eprintln!("{USAGE}");
                 ExitCode::from(2)

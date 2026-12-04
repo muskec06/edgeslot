@@ -130,3 +130,29 @@ again until it is installed again. Every outcome is written to the slot's
 version cannot be applied live, see above; `current` is set back too).
 Probation is held in memory: if edgeslotd itself restarts during it, the
 new version is kept as is.
+
+## Updating the runtime
+
+edgeslotd is installed like a plugin, into its own root, and the service
+starts it through the `current` link (example: `packaging/edgeslotd.service`):
+
+```sh
+edgeslotd pack rt/ -o edgeslotd.slot --sign release.key --bin ...   # rt/slot.toml: name = "edgeslotd"
+edgeslotd install edgeslotd.slot --root /var/lib/edgeslot/runtime
+```
+
+`run ... --runtime-root <dir>` checks that link once a second. For a new
+version it first runs `<new> --version`, which must answer `edgeslotd ...`
+within 10 s; if not, `current` goes back and the plugins are not touched
+(`update.json`: `not_applied`). Otherwise it writes a trial file, stops
+the plugins and `execve`s the new binary with the same arguments, so the
+pid stays and the service manager sees no exit. The new version counts its
+start in the trial file. If it dies during its trial (`health.stable_seconds`
+of the runtime's slot.toml), the service manager starts it again, it sees
+that it already started once on this trial, points `current` back at
+`previous` and execs that (`rolled_back`). After the trial it is kept (`ok`).
+
+Plugins are not handed over to the new process: they are stopped and
+started again. The gap measured by `tests/runtime_update.rs` (last plugin
+process gone until the new one runs) is printed as `MEASURE`; see the
+STATUS handoff notes for numbers.

@@ -98,6 +98,7 @@ for t in /tests/*; do
     echo "@@ test \$(basename \$t) exit=\$rc \$(grep -E '^test result' /tmp/out | tail -n 1)"
     [ \$rc = 0 ] || sed -n '/panicked/,+8p' /tmp/out | head -n 24 | sed 's/^/@@   /'
     grep -h SKIP /tmp/out | sort -u | sed 's/^/@@   /'
+    grep -h MEASURE /tmp/out | sed 's/^/@@   /'
     rm -f \$t  # the initramfs lives in RAM
 done
 dmesg | grep -E 'Killed process' | sed 's/.*Killed process/@@ oomkill/' | cut -c1-80
