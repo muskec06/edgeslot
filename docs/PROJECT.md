@@ -70,6 +70,11 @@ Apache-2.0 çalışma zamanı. Bu pazarda para çalışma zamanına değil filo 
 | 4 | Filo yönetimi | Uzaktan güncelleme/izleme paneli (kullanıcı kararıyla) |
 Faz 2–4 adım dosyaları, önceki fazın kapı adımında ölçüm sonuçlarına göre yazılır.
 
+### Bölünme (D-063, D-064)
+Faz 3 sonrası proje ikiye bölündü: Edgeslot küçük kart ürünü olarak bakımda kalır (Faz 4 filo
+yönetimi ertelendi); aynı model sunucu/masaüstü için ayrı repoda Hostslot olarak sürer.
+Rakip değerlendirmesi ve 12 aylık yol haritası: docs/plans/hostslot.md.
+
 ### Faz 3 sonrası adaylar
 - `.slot` paketlerini standart OCI depolarından çekme/gönderme (`edgeslot pull/push`).
 - Tek statik ikili içeren Docker imajları için `edgeslot import`.

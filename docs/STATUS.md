@@ -4,7 +4,7 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-4/01-filo-karari (önce Faz 3 kapı kararı: devam / yön değiştir / dur)
+**Sıradaki adım:** yok (D-064: Faz 4 ertelendi; iş Hostslot'ta, docs/plans/hostslot.md). Bakım: ortak çekirdeği crate'lere ayırma Hostslot planıyla birlikte
 **Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-04-faz-3-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062)
@@ -17,26 +17,26 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 1 | Gerçek kart, gerçek protokol | 11 | tamam (sanal; kart ölçülmedi) |
 | 2 | Paket ve güncelleme | 7 | tamam (sanal; kart ölçülmedi) |
 | 3 | Yayın | 6 | tamam (sanal; yayın yapılmadı, D-062) |
-| 4 | Filo yönetimi | 7 | bekliyor (kapı kararı) |
+| 4 | Filo yönetimi | 7 | ertelendi (D-064) |
 
 ## Faz 4
 
-**Kart yok, testler sanal (D-049). Faz 3 kapısı: karar bekleniyor. Adım dosyaları taslak; 01 kullanıcı kararıdır, 02–07 ona göre güncellenir.**
+**Ertelendi (D-064). Faz 3 kapısı: yön değiştir (D-063) → Hostslot. Adım dosyaları taslak olarak duruyor.**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-filo-karari](steps/faz-4/01-filo-karari.md) | bekliyor | |
-| [02-cihaz-kimligi](steps/faz-4/02-cihaz-kimligi.md) | bekliyor | |
-| [03-guncelleme-dagitimi](steps/faz-4/03-guncelleme-dagitimi.md) | bekliyor | |
-| [04-izleme](steps/faz-4/04-izleme.md) | bekliyor | |
-| [05-anahtar-yonetimi](steps/faz-4/05-anahtar-yonetimi.md) | bekliyor | |
-| [06-panel](steps/faz-4/06-panel.md) | bekliyor | |
-| [07-faz4-kapisi](steps/faz-4/07-faz4-kapisi.md) | bekliyor | |
+| [01-filo-karari](steps/faz-4/01-filo-karari.md) | ertelendi | |
+| [02-cihaz-kimligi](steps/faz-4/02-cihaz-kimligi.md) | ertelendi | |
+| [03-guncelleme-dagitimi](steps/faz-4/03-guncelleme-dagitimi.md) | ertelendi | |
+| [04-izleme](steps/faz-4/04-izleme.md) | ertelendi | |
+| [05-anahtar-yonetimi](steps/faz-4/05-anahtar-yonetimi.md) | ertelendi | |
+| [06-panel](steps/faz-4/06-panel.md) | ertelendi | |
+| [07-faz4-kapisi](steps/faz-4/07-faz4-kapisi.md) | ertelendi | |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Kullanıcıdan beklenen
-- Faz 3 kapısı: devam / yön değiştir / dur. Devamda faz-4/01: filo yönetimi kapsamı (açık kaynak sunucu / barındırılan panel / yalnızca protokol).
+- Hostslot reposunun GitHub'da açılması için onay; marka/alan adı araması (Edgeslot ve Hostslot).
 - Yayın şimdilik yok (D-062); ad/marka çakışma araması kullanıcıda.
 - Kart elde olursa (isteğe bağlı ek kanıt): `bash scripts/board_run.sh faz0|sandbox|soak|docker-karsilastirma`.
 
