@@ -4,6 +4,7 @@ use std::process::exit;
 
 use edgeslot_tool::fetch::{self, Source};
 use edgeslot_tool::index::DEFAULT_CHANNEL;
+use edgeslot_tool::oci;
 use edgeslot_tool::repo;
 use edgeslotd::sign::{Signer, Trust, DEFAULT_TRUST_DIR};
 use edgeslotd::{install, package};
@@ -14,10 +15,14 @@ const USAGE: &str = "usage:
   edgeslot list --repo <url|folder> [--trust <dir>]
   edgeslot fetch <name>[@version] --repo <url|folder> [--channel C] [--trust <dir>] [--cache <dir>]
   edgeslot install <name>[@version] --repo <url|folder> [--channel C] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
+  edgeslot push <file.slot> <registry/repository:tag>
+  edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
 A repository is a folder (served by any static HTTP server, or read
 directly) holding pkgs/*.slot, an index and its signature. Downloads are
 checked against the signed index and the package's own signature.
+push/pull store packages in OCI registries (https unless http:// is
+written; login from EDGESLOT_REGISTRY_AUTH=user:password).
 Defaults: --trust /etc/edgeslot/trusted, --cache /var/cache/edgeslot,
 --root /var/lib/edgeslot/slots, --channel stable.";
 
@@ -29,6 +34,7 @@ struct Opts {
     cache: PathBuf,
     root: PathBuf,
     channel: String,
+    install: bool,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -40,6 +46,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         cache: PathBuf::from(fetch::DEFAULT_CACHE),
         root: PathBuf::from("/var/lib/edgeslot/slots"),
         channel: DEFAULT_CHANNEL.to_string(),
+        install: false,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -51,6 +58,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--cache" => o.cache = val()?.into(),
             "--root" => o.root = val()?.into(),
             "--channel" => o.channel = val()?,
+            "--install" => o.install = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 exit(0)
@@ -150,21 +158,58 @@ fn run(args: &[String]) -> Result<(), String> {
                 println!("{}", f.path.display());
                 return Ok(());
             }
-            let i = install::install(&f.path, &o.root, &trust)?;
-            println!(
-                "{} {} installed ({}, signed: {}){}",
-                i.name,
-                i.version,
-                i.arch.as_deref().unwrap_or("already unpacked"),
-                i.signer,
-                i.previous
-                    .map(|p| format!("; previous {p}"))
-                    .unwrap_or_default()
-            );
+            install_file(&f.path, &o.root, &trust)
+        }
+        ["push", ..] => {
+            let o = parse(&args[1..])?;
+            let [file, r] = &o.pos[..] else {
+                return Err(USAGE.into());
+            };
+            let mut c = oci::Client::new(oci::Reference::parse(r)?);
+            let digest = c.push(Path::new(file))?;
+            println!("{r} {digest}");
             Ok(())
+        }
+        ["pull", ..] => {
+            let o = parse(&args[1..])?;
+            let [r] = &o.pos[..] else {
+                return Err(USAGE.into());
+            };
+            let trust = Trust::from_dir(&o.trust)?;
+            let mut c = oci::Client::new(oci::Reference::parse(r)?);
+            let (e, f) = c.pull(&o.cache, &trust)?;
+            eprintln!(
+                "{} {}: {}",
+                e.name,
+                e.version,
+                match f.transferred {
+                    0 => "in cache".to_string(),
+                    n => format!("{n} bytes"),
+                }
+            );
+            if !o.install {
+                println!("{}", f.path.display());
+                return Ok(());
+            }
+            install_file(&f.path, &o.root, &trust)
         }
         _ => Err(USAGE.into()),
     }
+}
+
+fn install_file(path: &Path, root: &Path, trust: &Trust) -> Result<(), String> {
+    let i = install::install(path, root, trust)?;
+    println!(
+        "{} {} installed ({}, signed: {}){}",
+        i.name,
+        i.version,
+        i.arch.as_deref().unwrap_or("already unpacked"),
+        i.signer,
+        i.previous
+            .map(|p| format!("; previous {p}"))
+            .unwrap_or_default()
+    );
+    Ok(())
 }
 
 fn main() {

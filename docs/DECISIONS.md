@@ -1,7 +1,7 @@
 # Kalıcı kararlar
 
 Her oturum okur. Tek satır: `D-NNN | tarih | adım | karar | gerekçe`.
-Değişen karar silinmez, sonuna "→ D-MMM ile değişti" eklenir.
+Değişen karar silinmez, sonuna "→ D-MMM ile değişti" eklenir; değişmiş kararlar docs/history/decisions-archive.md'de.
 
 | No | Tarih | Adım | Karar | Gerekçe |
 | --- | --- | --- | --- | --- |
@@ -68,10 +68,11 @@ Değişen karar silinmez, sonuna "→ D-MMM ile değişti" eklenir.
 | D-061 | 2026-12-04 | faz-3/04 | Sanal saha denemesinin ≥6 saat şartı bulut oturumunda iki kesik koşuyla (4 sa + 2 sa, 87/87 olay) karşılanmış sayıldı; kesintisiz 6 saat kullanıcı makinesinde/kartta isteğe bağlı | Bulut kapsayıcısı boşta kalınca yeniden başlıyor; 4 saatte RSS/fd düz, sızıntı eğilimi yok |
 | D-062 | 2026-12-04 | faz-3/05 | Ad: Edgeslot; kanal: GitHub Releases (imzalı dist/ + install.sh); şimdilik yayın yok (etiket, Release, duyuru, crates.io yok; depo zaten açık) | Kullanıcı kararı; ad/marka çakışma araması kullanıcıda |
 | D-063 | 2026-12-04 | faz-3/06 | Faz 3 kapısı: yön değiştir. Proje ikiye bölünür: Edgeslot (küçük kart, bu repo, Apache-2.0) + Hostslot (aynı çalışma zamanı modeli sunucu/masaüstü için, ayrı repo, lisans sonra); plan docs/plans/hostslot.md | Kullanıcı kararı; ad Claude'a bırakıldı (kayıtlarda boş, aile adı) |
-| D-064 | 2026-12-04 | faz-3/06 | Edgeslot Faz 4 (filo yönetimi) ertelendi; Edgeslot bakımda, ortak çekirdek ayrı crate'lere ayrılır; D-006 gelir modeli Hostslot ürün kararında yeniden ele alınır | Öncelik Hostslot; kart ölçümü zamanı belirsiz → D-065 ile değişti |
 | D-065 | 2026-12-04 | faz-4/01 | Edgeslot Hostslot'tan tamamen bağımsız; Hostslot için ortak çekirdek ayırma yapılmaz. Faz 4 yeniden tanımlandı: sanal kart v2, paket deposu, OCI, çekmeyle güncelleme, Docker içe aktarma (filo paneli taslağı history'de, ertelendi) | Kullanıcı kararı |
 | D-066 | 2026-12-04 | faz-4/01 | Ana geliştirme/test platformu x86_64 (doğrudan, VM'siz; KVM yok); armv7/aarch64 VM'leri kapı adımlarında; kart sayıları "ölçülmedi" | Kart yok; x86 hızlı ve tam test edilebilir |
 | D-067 | 2026-12-04 | faz-4/01 | Ağ işleri (depo, OCI, import, gerekirse TLS/gzip) ayrı `edgeslot` araç ikilisinde; edgeslotd ağsız ve küçük kalır, yalnız doğrulanmış paket kurar; bütünlük paket imzasından | Tek küçük çalışma zamanı hedefi (D-001 çizgisi); düz HTTP'de de bütünlük korunur |
 | D-068 | 2026-12-04 | faz-4/01 | Docker imajı → .slot yalnızca statik ve musl-dinamik imajlar için; yorumlanan, çok süreçli, root isteyen imajlar podman-eklenti yoluyla (D-060 korunur); dönüştürülebilirlik ölçülerek belirlenir (06) | Kök dosya sistemi kipi yok; tahmin değil ölçüm |
-| D-069 | 2026-12-04 | faz-4/03 | Depo aktarımı yalnızca http:// ve yerel klasör (std ile küçük HTTP/1.1 istemcisi; aralıklı istekle sürdürme); https şimdilik yok | Bütünlük imzalı dizin + sha256 + paket imzasından; TLS bağımlılığı ve boyutu gerekmeden |
 | D-070 | 2026-12-04 | faz-4/03 | Depo dizini satır tabanlı metin (`edgeslot-index 1`, `serial N`, girdi başına 7 alan), `index.sig` ayrı imza alanıyla; cihaz gördüğü en yüksek seriden eskisini reddeder; yayımlanan sürüm değişmez | JSON bağımlılığı yok; geri sarma (replay) saldırısına karşı; paket/dizin imzaları birbirine karışmaz |
+| D-071 | 2026-12-04 | faz-4/04 | https:// sistemdeki `curl` ile; http:// araçta std ile | OCI kayıtları (Docker Hub, GHCR) yalnızca https; TLS yığını çalışma zamanına/araca girmez, curl yoksa http/klasör çalışır |
+| D-072 | 2026-12-04 | faz-4/04 | serde_json yalnızca `edgeslot` aracında (OCI manifest/token JSON) | elle JSON ayrıştırma hata kaynağı; çalışma zamanı (edgeslotd) bağımlılıksız kalır |
+| D-073 | 2026-12-04 | faz-4/04 | .slot OCI'de tek katmanlı artifact (artifactType application/vnd.edgeslot.slot.v1, boş config) | standart kayıtlarda saklanır, imaj sanılmaz; güven yine paket imzasından |

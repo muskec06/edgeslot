@@ -207,23 +207,39 @@ pub fn fetch(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fet
             }
         }
     }
-    if !ok(&done) {
-        let (h, n) = file_sha(&part).map_err(|err| err.to_string())?;
+    commit(&part, &done, e, trust, "the index")?;
+    Ok(res)
+}
+
+/// Moves a finished download (`part`) to its cache name (`done`) once its
+/// size and hash are those `e` lists (`what` names the source of `e` in
+/// messages), then checks the package itself: its name and version, and
+/// its signature against `trust`. A file already at `done` is re-checked.
+pub fn commit(
+    part: &Path,
+    done: &Path,
+    e: &Entry,
+    trust: &Trust,
+    what: &str,
+) -> Result<(), String> {
+    let ok = |p: &Path| file_sha(p).is_ok_and(|(h, n)| h == e.sha256 && n == e.size);
+    if !ok(done) {
+        let (h, n) = file_sha(part).map_err(|err| format!("{}: {err}", part.display()))?;
         if n != e.size || h != e.sha256 {
-            let _ = fs::remove_file(&part);
+            let _ = fs::remove_file(part);
             return Err(format!(
-                "{} {}: downloaded file does not match the index ({n} bytes, sha256 {h})",
+                "{} {}: downloaded file does not match {what} ({n} bytes, sha256 {h})",
                 e.name, e.version
             ));
         }
-        fs::rename(&part, &done).map_err(|err| err.to_string())?;
+        fs::rename(part, done).map_err(|err| err.to_string())?;
     }
-    let p = edgeslotd::package::inspect(&done)?;
+    let p = edgeslotd::package::inspect(done)?;
     if (p.manifest.name.as_str(), p.manifest.version.as_str())
         != (e.name.as_str(), e.version.as_str())
     {
         return Err(format!(
-            "{}: the package is {} {}, the index says {} {}",
+            "{}: the package is {} {}, {what} says {} {}",
             done.display(),
             p.manifest.name,
             p.manifest.version,
@@ -233,5 +249,5 @@ pub fn fetch(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fet
     }
     sign::verify(&p.sums, p.signature.as_deref(), trust)
         .map_err(|err| format!("{} {}: {err}", e.name, e.version))?;
-    Ok(res)
+    Ok(())
 }

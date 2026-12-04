@@ -1,0 +1,442 @@
+//! `.slot` packages in OCI registries (Docker Hub, GHCR, Harbor, zot,
+//! `registry:2`), as single-layer OCI artifacts:
+//!
+//! ```text
+//! manifest  application/vnd.oci.image.manifest.v1+json
+//!   artifactType  application/vnd.edgeslot.slot.v1
+//!   config        application/vnd.oci.empty.v1+json ("{}")
+//!   layers[0]     application/vnd.edgeslot.slot.v1.tar (the .slot file as is)
+//!   annotations   io.edgeslot.name / .version / .arches
+//! ```
+//!
+//! The registry's digests protect the transfer; trust still comes from the
+//! package's own signature, checked after the download as for repositories.
+//! Authentication: the registry's bearer-token flow, anonymous or with
+//! `EDGESLOT_REGISTRY_AUTH=user:password` (or `user:token`).
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use edgeslotd::package;
+use edgeslotd::sha256;
+use edgeslotd::sign::Trust;
+use serde_json::{json, Value};
+
+use crate::fetch::{self, Fetched};
+use crate::http::{self, Reply, Url};
+use crate::index::Entry;
+
+pub const ARTIFACT_TYPE: &str = "application/vnd.edgeslot.slot.v1";
+pub const LAYER_TYPE: &str = "application/vnd.edgeslot.slot.v1.tar";
+const MANIFEST_TYPE: &str = "application/vnd.oci.image.manifest.v1+json";
+const EMPTY_TYPE: &str = "application/vnd.oci.empty.v1+json";
+const EMPTY: &[u8] = b"{}";
+
+/// `[http://|https://]host[:port]/repo/path[:tag|@sha256:…]`; without a
+/// scheme the registry is https (plain http only when written out).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reference {
+    pub registry: Url,
+    pub repo: String,
+    /// A tag, or `sha256:<hex>` for a digest reference.
+    pub tag: String,
+}
+
+impl Reference {
+    pub fn parse(s: &str) -> Result<Reference, String> {
+        let full = if s.contains("://") {
+            s.to_string()
+        } else {
+            format!(
+                "https://{}",
+                s.trim_start_matches("oci:").trim_start_matches("//")
+            )
+        };
+        let u = Url::parse(&full)?;
+        let path = u.path.trim_start_matches('/');
+        let (repo, tag) = if let Some((r, d)) = path.split_once('@') {
+            (r, d.to_string())
+        } else {
+            match path.rsplit_once(':') {
+                Some((r, t)) if !t.contains('/') => (r, t.to_string()),
+                _ => (path, "latest".to_string()),
+            }
+        };
+        let repo_ok = !repo.is_empty()
+            && repo.split('/').all(|c| {
+                !c.is_empty()
+                    && c.bytes().all(|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b)
+                    })
+            });
+        let tag_ok = !tag.is_empty()
+            && tag.len() <= 128
+            && tag
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-:".contains(&b));
+        if !repo_ok || !tag_ok {
+            return Err(format!(
+                "{s}: not a registry reference (host/repository:tag)"
+            ));
+        }
+        Ok(Reference {
+            registry: Url {
+                path: "/".into(),
+                ..u
+            },
+            repo: repo.to_string(),
+            tag,
+        })
+    }
+}
+
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Percent-encodes a query value.
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// `key="value"` pairs of a WWW-Authenticate challenge.
+fn challenge(h: &str) -> Option<(String, Vec<(String, String)>)> {
+    let (scheme, rest) = h.trim().split_once(' ')?;
+    let mut params = Vec::new();
+    let mut rest = rest.trim();
+    while !rest.is_empty() {
+        let (k, v) = rest.split_once('=')?;
+        let v = v.trim_start();
+        let (val, tail) = if let Some(q) = v.strip_prefix('"') {
+            let end = q.find('"')?;
+            (&q[..end], &q[end + 1..])
+        } else {
+            let end = v.find(',').unwrap_or(v.len());
+            (&v[..end], &v[end..])
+        };
+        params.push((k.trim().to_ascii_lowercase(), val.to_string()));
+        rest = tail.trim_start_matches([',', ' ']);
+    }
+    Some((scheme.to_ascii_lowercase(), params))
+}
+
+pub struct Client {
+    pub r: Reference,
+    auth: Option<String>,
+    basic: Option<String>,
+}
+
+impl Client {
+    pub fn new(r: Reference) -> Client {
+        let basic = std::env::var("EDGESLOT_REGISTRY_AUTH")
+            .ok()
+            .filter(|s| s.contains(':'))
+            .map(|s| base64(s.as_bytes()));
+        Client {
+            r,
+            auth: None,
+            basic,
+        }
+    }
+
+    fn url(&self, path: &str) -> Result<Url, String> {
+        self.r.registry.join(path)
+    }
+
+    /// One request; on 401, gets a token as the challenge says and retries once.
+    fn send(
+        &mut self,
+        method: &str,
+        url: &Url,
+        headers: &[(String, String)],
+        body: Option<&[u8]>,
+        sink: &mut dyn io::Write,
+    ) -> Result<Reply, String> {
+        for attempt in 0..2 {
+            let mut h = headers.to_vec();
+            if let Some(a) = &self.auth {
+                h.push(("Authorization".into(), a.clone()));
+            }
+            let r = http::request(method, url, &h, body, sink)
+                .map_err(|e| format!("{}: {e}", url.to_url_string()))?;
+            if r.status != 401 || attempt == 1 {
+                return Ok(r);
+            }
+            let wa = r.header("www-authenticate").unwrap_or("").to_string();
+            self.authenticate(&wa)?;
+        }
+        unreachable!()
+    }
+
+    fn authenticate(&mut self, wa: &str) -> Result<(), String> {
+        let (scheme, params) =
+            challenge(wa).ok_or(format!("registry asks for login with {wa:?}"))?;
+        let get = |k: &str| params.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        if scheme == "basic" {
+            let b = self
+                .basic
+                .clone()
+                .ok_or("registry needs a login: set EDGESLOT_REGISTRY_AUTH=user:password")?;
+            self.auth = Some(format!("Basic {b}"));
+            return Ok(());
+        }
+        let realm = get("realm").ok_or("token challenge without realm")?;
+        let mut q = Vec::new();
+        if let Some(s) = get("service") {
+            q.push(format!("service={}", enc(s)));
+        }
+        if let Some(s) = get("scope") {
+            q.push(format!("scope={}", enc(s)));
+        }
+        let mut token_url = Url::parse(realm)?;
+        if !q.is_empty() {
+            token_url.path = format!(
+                "{}{}{}",
+                token_url.path,
+                if token_url.path.contains('?') {
+                    "&"
+                } else {
+                    "?"
+                },
+                q.join("&")
+            );
+        }
+        let mut h = Vec::new();
+        if let Some(b) = &self.basic {
+            h.push(("Authorization".to_string(), format!("Basic {b}")));
+        }
+        let mut body = Vec::new();
+        let r = http::request("GET", &token_url, &h, None, &mut body)
+            .map_err(|e| format!("token: {e}"))?;
+        if r.status != 200 {
+            return Err(format!(
+                "token request refused (http {}){}",
+                r.status,
+                if self.basic.is_none() {
+                    "; set EDGESLOT_REGISTRY_AUTH=user:password"
+                } else {
+                    ""
+                }
+            ));
+        }
+        let v: Value = serde_json::from_slice(&body).map_err(|e| format!("token: {e}"))?;
+        let t = v["token"]
+            .as_str()
+            .or(v["access_token"].as_str())
+            .ok_or("token reply without a token")?;
+        self.auth = Some(format!("Bearer {t}"));
+        Ok(())
+    }
+
+    fn ensure_blob(&mut self, data: &[u8]) -> Result<String, String> {
+        let digest = format!("sha256:{}", sha256::hex(&sha256::digest(data)));
+        let repo = self.r.repo.clone();
+        let head = self.url(&format!("/v2/{repo}/blobs/{digest}"))?;
+        if self.send("HEAD", &head, &[], None, &mut io::sink())?.status == 200 {
+            return Ok(digest);
+        }
+        let start = self.url(&format!("/v2/{repo}/blobs/uploads/"))?;
+        let r = self.send("POST", &start, &[], None, &mut io::sink())?;
+        if r.status != 202 {
+            return Err(format!("blob upload refused (http {})", r.status));
+        }
+        let loc = r.header("location").ok_or("upload without Location")?;
+        let mut put = self.r.registry.join(loc)?;
+        put.path = format!(
+            "{}{}digest={}",
+            put.path,
+            if put.path.contains('?') { "&" } else { "?" },
+            enc(&digest)
+        );
+        let h = [(
+            "Content-Type".to_string(),
+            "application/octet-stream".to_string(),
+        )];
+        let r = self.send("PUT", &put, &h, Some(data), &mut io::sink())?;
+        if r.status != 201 {
+            return Err(format!("blob upload failed (http {})", r.status));
+        }
+        Ok(digest)
+    }
+
+    /// Pushes a signed package under this reference's tag; returns the
+    /// manifest digest.
+    pub fn push(&mut self, file: &Path) -> Result<String, String> {
+        let p = package::inspect(file)?;
+        if p.signature.is_none() {
+            return Err(format!("{}: package is not signed", file.display()));
+        }
+        let data = fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let layer = self.ensure_blob(&data)?;
+        let config = self.ensure_blob(EMPTY)?;
+        let title = file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("package.slot");
+        let manifest = json!({
+            "schemaVersion": 2,
+            "mediaType": MANIFEST_TYPE,
+            "artifactType": ARTIFACT_TYPE,
+            "config": {"mediaType": EMPTY_TYPE, "digest": config, "size": EMPTY.len()},
+            "layers": [{
+                "mediaType": LAYER_TYPE, "digest": layer, "size": data.len(),
+                "annotations": {"org.opencontainers.image.title": title}
+            }],
+            "annotations": {
+                "io.edgeslot.name": p.manifest.name,
+                "io.edgeslot.version": p.manifest.version,
+                "io.edgeslot.arches": p.arches.join(","),
+            }
+        });
+        let body = serde_json::to_vec(&manifest).map_err(|e| e.to_string())?;
+        let url = self.url(&format!("/v2/{}/manifests/{}", self.r.repo, self.r.tag))?;
+        let h = [("Content-Type".to_string(), MANIFEST_TYPE.to_string())];
+        let r = self.send("PUT", &url, &h, Some(&body), &mut io::sink())?;
+        if r.status != 201 {
+            return Err(format!("manifest push failed (http {})", r.status));
+        }
+        Ok(format!("sha256:{}", sha256::hex(&sha256::digest(&body))))
+    }
+
+    /// Reads the manifest and checks it is an Edgeslot package: returns
+    /// the layer as an index-like entry (name, version, size, hash).
+    pub fn resolve(&mut self) -> Result<Entry, String> {
+        let url = self.url(&format!("/v2/{}/manifests/{}", self.r.repo, self.r.tag))?;
+        let h = [("Accept".to_string(), MANIFEST_TYPE.to_string())];
+        let mut body = Vec::new();
+        let r = self.send("GET", &url, &h, None, &mut body)?;
+        if r.status != 200 {
+            return Err(format!(
+                "{}:{}: manifest not found (http {})",
+                self.r.repo, self.r.tag, r.status
+            ));
+        }
+        if let Some(d) = self.r.tag.strip_prefix("sha256:") {
+            if sha256::hex(&sha256::digest(&body)) != d {
+                return Err("manifest does not match the digest asked for".into());
+            }
+        }
+        let m: Value = serde_json::from_slice(&body).map_err(|e| format!("manifest: {e}"))?;
+        let kind = m["artifactType"]
+            .as_str()
+            .or(m["config"]["mediaType"].as_str())
+            .or(m["mediaType"].as_str())
+            .unwrap_or("?");
+        let layers = m["layers"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let [layer] = layers else {
+            return Err(format!(
+                "not an Edgeslot package ({kind}, {} layers)",
+                layers.len()
+            ));
+        };
+        if kind != ARTIFACT_TYPE || layer["mediaType"].as_str() != Some(LAYER_TYPE) {
+            return Err(format!("not an Edgeslot package (artifact type {kind})"));
+        }
+        let digest = layer["digest"].as_str().unwrap_or("");
+        let sha = digest
+            .strip_prefix("sha256:")
+            .filter(|h| h.len() == 64)
+            .ok_or("layer digest is not sha256")?;
+        let a = &m["annotations"];
+        Ok(Entry {
+            name: a["io.edgeslot.name"].as_str().unwrap_or("").to_string(),
+            version: a["io.edgeslot.version"].as_str().unwrap_or("").to_string(),
+            channel: "oci".into(),
+            arches: a["io.edgeslot.arches"]
+                .as_str()
+                .unwrap_or("")
+                .split(',')
+                .map(String::from)
+                .collect(),
+            size: layer["size"].as_u64().ok_or("layer without size")?,
+            sha256: sha.to_string(),
+            path: digest.to_string(),
+        })
+    }
+
+    /// Downloads the package into `cache` and verifies it like a
+    /// repository download (size and hash, then the package signature).
+    pub fn pull(&mut self, cache: &Path, trust: &Trust) -> Result<(Entry, Fetched), String> {
+        let e = self.resolve()?;
+        fs::create_dir_all(cache).map_err(|err| format!("{}: {err}", cache.display()))?;
+        let done = cache.join(format!("{}.slot", e.sha256));
+        let part = cache.join(format!("{}.part", e.sha256));
+        let mut transferred = 0;
+        if fetch::commit(&part, &done, &e, trust, "the registry manifest").is_err() {
+            let url = self.url(&format!("/v2/{}/blobs/{}", self.r.repo, e.path))?;
+            let mut f =
+                fs::File::create(&part).map_err(|err| format!("{}: {err}", part.display()))?;
+            let r = self.send("GET", &url, &[], None, &mut f)?;
+            if r.status != 200 {
+                return Err(format!("blob download failed (http {})", r.status));
+            }
+            transferred = r.written;
+            fetch::commit(&part, &done, &e, trust, "the registry manifest")?;
+        }
+        Ok((
+            e,
+            Fetched {
+                path: PathBuf::from(&done),
+                transferred,
+                resumed: false,
+            },
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn references() {
+        let r = Reference::parse("http://127.0.0.1:5000/edge/meter:1.0.0").unwrap();
+        assert_eq!(
+            (r.registry.port, r.repo.as_str(), r.tag.as_str()),
+            (5000, "edge/meter", "1.0.0")
+        );
+        assert!(!r.registry.https);
+        let r = Reference::parse("ghcr.io/acme/meter").unwrap();
+        assert!(r.registry.https && r.registry.host == "ghcr.io" && r.tag == "latest");
+        let d = format!("registry.local/meter@sha256:{}", "a".repeat(64));
+        assert!(Reference::parse(&d).unwrap().tag.starts_with("sha256:"));
+        assert!(Reference::parse("host/Meter:1").is_err());
+        assert!(Reference::parse("host/:1").is_err());
+    }
+
+    #[test]
+    fn helpers() {
+        assert_eq!(base64(b"user:pass"), "dXNlcjpwYXNz");
+        assert_eq!(base64(b"ab"), "YWI=");
+        assert_eq!(enc("repository:a/b:pull"), "repository%3Aa%2Fb%3Apull");
+        let (s, p) = challenge(
+            r#"Bearer realm="https://auth.example/token",service="reg",scope="repository:x:pull""#,
+        )
+        .unwrap();
+        assert_eq!(s, "bearer");
+        assert_eq!(p[0], ("realm".into(), "https://auth.example/token".into()));
+        assert_eq!(p[2].1, "repository:x:pull");
+    }
+}

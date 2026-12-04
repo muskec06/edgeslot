@@ -1,9 +1,10 @@
-//! A small HTTP/1.1 client for GET requests, standard library only.
-//!
-//! Plain `http://` only (D-069): every byte that matters is verified
-//! against the signed index and the package signature, so transport
-//! encryption is not what makes a download safe. Supports byte ranges
-//! (to resume a download), chunked bodies and up to five redirects.
+//! A small HTTP/1.1 client, standard library only, for `http://`; an
+//! `https://` request is handed to the system's `curl` (D-071), so the tool
+//! carries no TLS stack and still cross-builds with the plain linker.
+//! Every byte that matters is verified against the signed index, the OCI
+//! digest and the package signature; transport security adds privacy,
+//! not integrity. Supports byte ranges (to resume a download), chunked
+//! bodies and up to five redirects for GET and HEAD.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -16,6 +17,7 @@ const MAX_HEADER: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Url {
+    pub https: bool,
     pub host: String,
     pub port: u16,
     pub path: String,
@@ -23,15 +25,12 @@ pub struct Url {
 
 impl Url {
     pub fn parse(s: &str) -> Result<Url, String> {
-        let rest = match s.split_once("://") {
-            Some(("http", rest)) => rest,
-            Some(("https", _)) => {
-                return Err(format!(
-                    "{s}: https is not supported (D-069); use http:// (the index and packages are signed) or a local folder"
-                ))
-            }
-            _ => return Err(format!("{s}: not an http:// URL")),
+        let (https, rest) = match s.split_once("://") {
+            Some(("http", rest)) => (false, rest),
+            Some(("https", rest)) => (true, rest),
+            _ => return Err(format!("{s}: not an http:// or https:// URL")),
         };
+        let default_port = if https { 443 } else { 80 };
         let (authority, path) = match rest.find('/') {
             Some(i) => (&rest[..i], &rest[i..]),
             None => (rest, "/"),
@@ -40,19 +39,20 @@ impl Url {
             let (h, after) = v6.split_once(']').ok_or(format!("{s}: bad host"))?;
             match after.strip_prefix(':') {
                 Some(p) => (h, p.parse().map_err(|_| format!("{s}: bad port"))?),
-                None if after.is_empty() => (h, 80),
+                None if after.is_empty() => (h, default_port),
                 None => return Err(format!("{s}: bad host")),
             }
         } else {
             match authority.rsplit_once(':') {
                 Some((h, p)) => (h, p.parse().map_err(|_| format!("{s}: bad port"))?),
-                None => (authority, 80),
+                None => (authority, default_port),
             }
         };
         if host.is_empty() || authority.contains('@') {
             return Err(format!("{s}: bad host"));
         }
         Ok(Url {
+            https,
             host: host.to_string(),
             port,
             path: path.to_string(),
@@ -82,11 +82,33 @@ impl Url {
         } else {
             self.host.clone()
         };
-        if self.port == 80 {
+        if self.port == if self.https { 443 } else { 80 } {
             h
         } else {
             format!("{h}:{}", self.port)
         }
+    }
+
+    pub fn to_url_string(&self) -> String {
+        let scheme = if self.https { "https" } else { "http" };
+        format!("{scheme}://{}{}", self.host_header(), self.path)
+    }
+}
+
+/// Status, headers and body size of a reply (any status).
+#[derive(Debug)]
+pub struct Reply {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub written: u64,
+}
+
+impl Reply {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
     }
 }
 
@@ -118,76 +140,228 @@ fn bad(msg: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
 }
 
+/// Sends one request and returns the reply whatever its status; only a
+/// 2xx body goes to `sink` (others are dropped). GET and HEAD follow redirects.
+pub fn request(
+    method: &str,
+    url: &Url,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+    sink: &mut dyn Write,
+) -> io::Result<Reply> {
+    let mut url = url.clone();
+    for _ in 0..=MAX_REDIRECTS {
+        let reply = if url.https {
+            curl(method, &url, headers, body, sink)?
+        } else {
+            plain(method, &url, headers, body, sink)?
+        };
+        let follow =
+            matches!(method, "GET" | "HEAD") && matches!(reply.status, 301 | 302 | 303 | 307 | 308);
+        if !follow || url.https {
+            // curl followed the redirects itself.
+            return Ok(reply);
+        }
+        let loc = reply
+            .header("location")
+            .ok_or_else(|| bad(format!("{} without Location", reply.status)))?;
+        url = url.join(loc).map_err(bad)?;
+    }
+    Err(bad(format!("more than {MAX_REDIRECTS} redirects")))
+}
+
 /// GETs `url` into `sink`. With `from`, asks for the bytes from that
 /// offset on; the caller must check `status` (206: appended from `from`,
 /// 200: the whole body). Any other final status is an error.
 pub fn get(url: &Url, from: Option<u64>, sink: &mut dyn Write) -> io::Result<Response> {
-    let mut url = url.clone();
-    for _ in 0..=MAX_REDIRECTS {
-        let mut s = connect(&url)?;
-        let range = from
-            .map(|n| format!("Range: bytes={n}-\r\n"))
-            .unwrap_or_default();
-        write!(
-            s,
-            "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: edgeslot/{}\r\nAccept-Encoding: identity\r\n{range}Connection: close\r\n\r\n",
-            url.path,
-            url.host_header(),
-            env!("CARGO_PKG_VERSION")
-        )?;
-        let mut r = BufReader::new(s);
-        let (status, headers) = read_head(&mut r)?;
-        let header = |name: &str| {
-            headers
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(name))
-                .map(|(_, v)| v.as_str())
-        };
-        if (300..400).contains(&status) {
-            let loc =
-                header("location").ok_or_else(|| bad(format!("{status} without Location")))?;
-            url = url.join(loc).map_err(bad)?;
-            continue;
-        }
-        if status == 206 {
-            let start = header("content-range")
-                .and_then(|v| v.strip_prefix("bytes "))
-                .and_then(|v| v.split('-').next())
-                .and_then(|v| v.parse::<u64>().ok());
-            if start != from {
-                return Err(bad(format!("206 for another range ({start:?})")));
-            }
-        } else if status != 200 {
+    let headers: Vec<(String, String)> = from
+        .map(|n| vec![("Range".to_string(), format!("bytes={n}-"))])
+        .unwrap_or_default();
+    let r = request("GET", url, &headers, None, sink)?;
+    match r.status {
+        200 | 206 => {}
+        404 => {
             return Err(io::Error::new(
-                if status == 404 {
-                    io::ErrorKind::NotFound
-                } else {
-                    io::ErrorKind::Other
-                },
-                format!("http {status} for {}", url.path),
+                io::ErrorKind::NotFound,
+                format!("http 404 for {}", url.path),
+            ))
+        }
+        s => return Err(io::Error::other(format!("http {s} for {}", url.path))),
+    }
+    if r.status == 206 {
+        let start = r
+            .header("content-range")
+            .and_then(|v| v.strip_prefix("bytes "))
+            .and_then(|v| v.split('-').next())
+            .and_then(|v| v.parse::<u64>().ok());
+        if start != from {
+            return Err(bad(format!("206 for another range ({start:?})")));
+        }
+    }
+    Ok(Response {
+        status: r.status,
+        written: r.written,
+    })
+}
+
+fn plain(
+    method: &str,
+    url: &Url,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+    sink: &mut dyn Write,
+) -> io::Result<Reply> {
+    let mut s = connect(url)?;
+    let mut head = format!(
+        "{method} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: edgeslot/{}\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
+        url.path,
+        url.host_header(),
+        env!("CARGO_PKG_VERSION")
+    );
+    for (k, v) in headers {
+        head += &format!("{k}: {v}\r\n");
+    }
+    if let Some(b) = body {
+        head += &format!("Content-Length: {}\r\n", b.len());
+    } else if matches!(method, "PUT" | "POST" | "PATCH") {
+        head += "Content-Length: 0\r\n";
+    }
+    head += "\r\n";
+    s.write_all(head.as_bytes())?;
+    if let Some(b) = body {
+        s.write_all(b)?;
+    }
+    let mut r = BufReader::new(s);
+    let (status, headers) = read_head(&mut r)?;
+    let reply_header = |name: &str| {
+        headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    };
+    let chunked =
+        reply_header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
+    let length = reply_header("content-length").and_then(|v| v.parse::<u64>().ok());
+    let no_body =
+        method == "HEAD" || status == 204 || status == 304 || (100..200).contains(&status);
+    let mut sink = sink;
+    let mut drop_sink = io::sink();
+    if !(200..300).contains(&status) {
+        sink = &mut drop_sink; // an error or redirect body is not the resource
+    }
+    let written = if no_body {
+        0
+    } else if chunked {
+        read_chunked(&mut r, sink)?
+    } else if let Some(n) = length {
+        let got = io::copy(&mut (&mut r).take(n), sink)?;
+        if got != n {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                format!("body cut after {got} of {n} bytes"),
             ));
         }
-        let chunked =
-            header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
-        let length = header("content-length").and_then(|v| v.parse::<u64>().ok());
-        let written = if chunked {
-            read_chunked(&mut r, sink)?
-        } else if let Some(n) = length {
-            let got = io::copy(&mut (&mut r).take(n), sink)?;
-            if got != n {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    format!("body cut after {got} of {n} bytes"),
-                ));
-            }
-            got
-        } else {
-            io::copy(&mut r, sink)?
-        };
-        return Ok(Response { status, written });
-    }
-    Err(bad(format!("more than {MAX_REDIRECTS} redirects")))
+        got
+    } else {
+        io::copy(&mut r, sink)?
+    };
+    Ok(Reply {
+        status,
+        headers,
+        written,
+    })
 }
+
+/// `https://` through the system's curl: same contract as [`plain`], with
+/// redirects followed by curl. The reply head is read from `-D`.
+fn curl(
+    method: &str,
+    url: &Url,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+    sink: &mut dyn Write,
+) -> io::Result<Reply> {
+    let dir = std::env::temp_dir().join(format!(
+        "edgeslot-curl-{}-{}",
+        std::process::id(),
+        CURL_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir)?;
+    let (head_f, out_f, body_f) = (dir.join("head"), dir.join("out"), dir.join("body"));
+    let mut cmd = std::process::Command::new("curl");
+    cmd.args([
+        "-sS",
+        "--proto",
+        "=https",
+        "--max-redirs",
+        "5",
+        "--connect-timeout",
+        "10",
+    ])
+    .arg("-D")
+    .arg(&head_f)
+    .arg("-o")
+    .arg(&out_f);
+    match method {
+        "HEAD" => {
+            cmd.args(["-I", "-L"]);
+        }
+        "GET" => {
+            cmd.arg("-L");
+        }
+        m => {
+            cmd.args(["-X", m]);
+        }
+    }
+    for (k, v) in headers {
+        cmd.arg("-H").arg(format!("{k}: {v}"));
+    }
+    if let Some(b) = body {
+        std::fs::write(&body_f, b)?;
+        cmd.arg("--data-binary")
+            .arg(format!("@{}", body_f.display()));
+    }
+    cmd.arg(url.to_url_string());
+    let out = cmd.output().map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("https needs the curl program ({e}); use http:// or a local folder"),
+        )
+    })?;
+    let result = (|| {
+        if !out.status.success() {
+            let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(io::Error::other(if msg.starts_with("curl:") {
+                msg
+            } else {
+                format!("curl: {msg}")
+            }));
+        }
+        let head = std::fs::read_to_string(&head_f)?;
+        // After redirects the dump holds several heads: use the last.
+        let last = head
+            .rsplit("\r\n\r\n")
+            .find(|b| b.starts_with("HTTP/"))
+            .ok_or_else(|| bad("curl: no reply head".into()))?
+            .to_string();
+        let (status, headers) = read_head(&mut io::Cursor::new(format!("{last}\r\n\r\n")))?;
+        let mut written = 0;
+        if (200..300).contains(&status) {
+            if let Ok(mut f) = std::fs::File::open(&out_f) {
+                written = io::copy(&mut f, sink)?;
+            }
+        }
+        Ok(Reply {
+            status,
+            headers,
+            written,
+        })
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+static CURL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn read_line(r: &mut impl BufRead, budget: &mut usize) -> io::Result<String> {
     let mut line = Vec::new();
@@ -205,9 +379,11 @@ fn read_line(r: &mut impl BufRead, budget: &mut usize) -> io::Result<String> {
 fn read_head(r: &mut impl BufRead) -> io::Result<(u16, Vec<(String, String)>)> {
     let mut budget = MAX_HEADER;
     let status_line = read_line(r, &mut budget)?;
+    // "HTTP/1.1 200 OK", or "HTTP/2 200" in headers written by curl.
     let status = status_line
-        .strip_prefix("HTTP/1.")
-        .and_then(|s| s.get(2..5))
+        .strip_prefix("HTTP/")
+        .and_then(|s| s.split(' ').nth(1))
+        .filter(|s| s.len() == 3)
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| bad(format!("bad status line {status_line:?}")))?;
     let mut headers = Vec::new();
@@ -259,7 +435,8 @@ mod tests {
         assert_eq!(u.join("/x").unwrap().path, "/x");
         assert_eq!(Url::parse("http://h").unwrap().path, "/");
         assert_eq!(Url::parse("http://[::1]:81/a").unwrap().host, "::1");
-        assert!(Url::parse("https://h/").unwrap_err().contains("D-069"));
+        let h = Url::parse("https://h/x").unwrap();
+        assert!(h.https && h.port == 443 && h.to_url_string() == "https://h/x");
         assert!(Url::parse("ftp://h/").is_err());
         assert!(Url::parse("http://u@h/").is_err());
     }

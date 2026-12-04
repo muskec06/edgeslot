@@ -76,10 +76,36 @@ takes the newest. Publish to `canary`, watch those devices, then
 
 ## Transport
 
-Plain `http://` only for now (D-069): the index signature, the hashes and
-the package signatures make a download safe without TLS; TLS would add
-privacy, not integrity. Use a local folder or a mirror where HTTP is not
-wanted.
+`http://` is spoken by the tool itself; `https://` is handed to the
+system `curl` (D-071), so the runtime stays free of a TLS stack and a
+device without curl still works with http or a local folder. The index
+signature, the hashes and the package signatures make a download safe
+without TLS; TLS adds privacy and passes HTTPS-only proxies.
+
+## OCI registries
+
+Any OCI registry (Docker Hub, GHCR, Harbor, zot, `registry:2`) can hold
+packages next to container images:
+
+```sh
+edgeslot push meter-1.0.0.slot ghcr.io/acme/meter:1.0.0
+edgeslot pull ghcr.io/acme/meter:1.0.0 --install      # or @sha256:<manifest digest>
+```
+
+A package is stored as a single-layer OCI artifact: `artifactType`
+`application/vnd.edgeslot.slot.v1`, the empty config, one layer of type
+`application/vnd.edgeslot.slot.v1.tar` holding the `.slot` file as is,
+and `io.edgeslot.name/.version/.arches` annotations. A reference without
+a scheme means https; write `http://host:port/...` for a plain-HTTP
+registry. Logins use the registry's token flow, anonymously or with
+`EDGESLOT_REGISTRY_AUTH=user:password` (a token works as the password).
+
+`push` refuses unsigned packages. `pull` refuses anything that is not an
+Edgeslot artifact (a container image, an image index), checks the layer
+against the size and digest in the manifest, then checks the package's
+own signature against `--trust`, as for repositories. Tags have no serial,
+so a registry can still hand out an older tag: pin `@sha256:` digests, or
+use a repository index where rollback protection matters.
 
 ## Index format
 
