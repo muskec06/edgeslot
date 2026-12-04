@@ -61,3 +61,10 @@
 - Ölçüm: eklenti kesintisi (eski eklenti sürecinin bitişi → yenisinin başlaması) x86 debug 27–34 ms; armv7 qemu-system VM 303 ms (emülasyon; results/2026-12-04-qemu-system-armv7-vm-faz2-05.json). aarch64 ikilisi 900 KB. Kart: ölçülmedi
 - Karar: D-056 (eklenti fd devri yok; tek ikili korunur)
 - Açık/sorun: Ön sınamayı geçip exec'ten hemen sonra ölen sürüm yalnız servis yöneticisi (Restart=always) varsa geri alınır
+
+### faz-2/06-faz2-kapisi — tamam (c3f53a0)
+- Ne var: crates/edgeslot-bench/src/bin/gate-faz2.rs (6 denetim; kendisi test eklentisi olarak `plugin <kip>`), scripts/gate_faz2.py, vm_run.sh VM içinde gate-faz2
+- Sonraki adımın kullanacağı: gate-faz2 kalıbı ve vm_run, Faz 3 kapısı (temiz VM'de kurulum) için
+- Çalıştır: `python3 scripts/gate_faz2.py [--skip-vm]` (~1 saat VM'lerle)
+- Ölçüm: 5/5 geçti; daemon RSS x86_64 1044, i686 1064, armv7 VM 960, aarch64 VM 924 KB; güncelleme kesintisi x86 26–30 ms, VM 175–226 ms (emülasyon). Kart: ölçülmedi
+- Karar: Faz 3 adımları sanal (D-049) yazıldı; kapı kararı kullanıcıda
