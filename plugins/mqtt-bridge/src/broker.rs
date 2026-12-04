@@ -110,6 +110,12 @@ impl Broker {
         self.state.lock().unwrap().received.clone()
     }
 
+    /// Removes and returns what was received so far (long runs: keeps the
+    /// broker's memory flat).
+    pub fn take(&self) -> Vec<(String, Vec<u8>)> {
+        std::mem::take(&mut self.state.lock().unwrap().received)
+    }
+
     /// Accepted CONNECTs so far.
     pub fn connects(&self) -> u32 {
         self.state.lock().unwrap().connects

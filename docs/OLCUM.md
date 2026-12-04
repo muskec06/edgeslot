@@ -37,3 +37,15 @@ Amaç: aynı işi yapan "Docker tabanı" ile Edgeslot'u aynı kartta, aynı yük
    - Uçtan uca gecikme p50/p99 (aynı 1 KB kayıt, aynı aralık).
    - Disk: imaj/ikili boyutu (`docker image ls` ↔ ikili + manifest).
 3. Sonuç `results/<tarih>-docker-karsilastirma.json`; kart modeli, çekirdek, Docker sürümü kayda girer.
+
+## Sanal saha denemesi (Faz 3/04, `field-trial`)
+Amaç: Modbus → MQTT zincirini saatlerce rastgele arıza ve güncellemeyle koşturmak.
+1. Süreç içinde: sayacı 100 ms'de bir artan Modbus TCP cihazı + test broker'ı. Daemon altında imzalı
+   slot olarak `meter` + `uplink`; çalışma zamanı da slot (`--runtime-root`), çıkarsa betik yeniden başlatır.
+2. Her `--every` saniyede bir rastgele olay: meter/uplink öldürme, broker/cihaz kesintisi (20 sn),
+   eklenti güncellemesi (iyi / çöken → geri alma), çalışma zamanı güncellemesi (iyi / bozuk → reddedilir /
+   deneme sırasında ölen → geri alma). Her olayın beklenen sonucu denetlenir.
+3. Veri: OK sayaç kayıtları arasında >1 s boşluk, veri kaybedebilen bir olayın penceresinde olmalı
+   (broker kesintisi ve reddedilen çalışma zamanı kaybedemez). Sızıntı: ilk ve son beşte birlik örneklerin
+   daemon RSS/fd medyanı (RSS ≤ +256 KB, fd ≤ +2).
+4. `bash scripts/vm_run.sh armv7 --mem 128 --trial 21600 --out results/<tarih>-...-trial.json` (emülasyon).

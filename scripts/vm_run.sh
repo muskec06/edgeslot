@@ -5,19 +5,24 @@
 # board numbers); memory use and kernel behaviour are those of that kernel.
 #
 # Also runs the phase 1 and 2 gates (gate-faz1, gate-faz2) inside the VM.
+# With --trial SECONDS it runs only the field trial (faz-3/04, field-trial)
+# for that long, an event every --every seconds (default 240).
 #
 # Usage: bash scripts/vm_run.sh <armv7|aarch64> [--mem 512] [--out file.json]
+#                               [--trial SECONDS [--every S]]
 #   armv7:   Debian 11 armmp kernel 5.10 (what BeagleBone images ship), cortex-a15
 #   aarch64: Debian 11 arm64 kernel 5.10, cortex-a53
 # Needs: qemu-system-arm / qemu-system-aarch64, cpio, curl, python3.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 arch="${1:?usage: vm_run.sh <armv7|aarch64> [--mem MB] [--out file]}"; shift
-mem=512; out=""
+mem=512; out=""; trial=""; every=240
 while [ $# -gt 0 ]; do
     case "$1" in
         --mem) mem="$2"; shift 2 ;;
         --out) out="$2"; shift 2 ;;
+        --trial) trial="$2"; shift 2 ;;
+        --every) every="$2"; shift 2 ;;
         *) echo "vm_run: unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -43,7 +48,8 @@ mkdir -p "$work"
 
 echo "vm_run: building $target (release, tests)" >&2
 cargo build -q --release --target "$target" --workspace --bins
-tests=$(cargo test -q --release --no-run --workspace --target "$target" --message-format json 2>/dev/null \
+tests=""
+[ -n "$trial" ] || tests=$(cargo test -q --release --no-run --workspace --target "$target" --message-format json 2>/dev/null \
     | python3 -c 'import sys, json
 for l in sys.stdin:
     m = json.loads(l)
@@ -70,6 +76,7 @@ for d in crates/edgeslotd/tests/fixtures examples/slots examples/modbus-mqtt; do
 done
 find "$bins" -maxdepth 1 -type f -perm -u+x -exec cp {} "$root$bins/" \;
 for t in $tests; do cp "$t" "$root/tests/"; done
+if [ -z "$trial" ]; then
 # A .slot package with every edgeslotd build at hand: the VM's runtime
 # must pick its own architecture when unpacking it.
 mkdir -p "$root/pkg" "$work/pkgsrc"
@@ -85,6 +92,25 @@ rm -rf "$work/relkey"; mkdir -p "$work/relkey" "$root/scripts"
 cargo run -q -p edgeslotd --bin edgeslotd -- keygen "$work/relkey/vm" >/dev/null
 bash scripts/release.sh --key "$work/relkey/vm.key" --out "$root/dist" --targets "$target" >/dev/null
 cp scripts/install.sh scripts/test_install_sh.sh "$root/scripts/"
+fi
+if [ -n "$trial" ]; then
+cat > "$root/edgeslot-init" <<INIT
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc; mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null; mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts; mount -t tmpfs shm /dev/shm; mount -t tmpfs tmp /tmp
+ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up
+mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null && echo "+memory +cpu" > /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null
+echo "@@ kernel \$(uname -r) \$(uname -m)"
+grep -E "MemTotal|MemAvailable" /proc/meminfo | sed 's/^/@@ /'
+cd /tmp && $bins/field-trial --seconds $trial --every $every --bin-dir $bins > /tmp/trial; echo "@@ trial exit=\$?"
+grep '^{' /tmp/trial | sed 's/^/@@ trialjson /'
+dmesg | grep -E 'Killed process' | sed 's/.*Killed process/@@ oomkill/' | cut -c1-80
+echo "@@ done"
+poweroff -f
+INIT
+else
 cat > "$root/edgeslot-init" <<INIT
 #!/bin/sh
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -121,12 +147,13 @@ grep '^{' /tmp/bench | sed 's/^/@@ benchjson /'
 echo "@@ done"
 poweroff -f
 INIT
+fi
 chmod +x "$root/edgeslot-init"
 (cd "$root" && find . | cpio -o -H newc --quiet | xz -T0 --check=crc32 > "$work/edgeslot.cpio.gz")  # xz: smaller, so low-RAM VMs can unpack it
 
 echo "vm_run: booting $arch VM with $mem MB (emulated, slow)" >&2
 log="$work/console.log"
-timeout 3600 "${qemu[@]}" -smp 1 -m "$mem" -nographic -no-reboot \
+timeout $((3600 + ${trial:-0})) "${qemu[@]}" -smp 1 -m "$mem" -nographic -no-reboot \
     -kernel "$work/kernel" -initrd "$work/edgeslot.cpio.gz" \
     -append "console=ttyAMA0 rdinit=/edgeslot-init panic=-1 quiet" > "$log" 2>&1 || true
 grep -a '^@@' "$log" | sed 's/^@@ //' | tr -d '\r' > "$work/summary.txt"
@@ -146,6 +173,9 @@ for l in lines:
     elif l.startswith("gate exit="): res["gate_exit"] = int(l.split("=")[1])
     elif l.startswith("gate2json "): res["gate2"] = json.loads(l.split(" ", 1)[1])
     elif l.startswith("gate2 exit="): res["gate2_exit"] = int(l.split("=")[1])
+    elif l.startswith("trialjson "): res["trial"] = json.loads(l.split(" ", 1)[1])
+    elif l.startswith("trial exit="): res["trial_exit"] = int(l.split("=")[1])
+    elif l.startswith("ev ") or l.startswith("hour "): res.setdefault("trial_log", []).append(l)
     elif l.startswith("unpack "): res["unpack"] = l[7:]
     elif l.startswith("installsh exit="): res["installsh_exit"] = int(l.split("=")[1])
     elif l.startswith("test "): res["tests"].append(l[5:])
