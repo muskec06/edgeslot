@@ -4,7 +4,7 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-2/01-slot-paketi (kapı kararı bekleniyor: devam / yön değiştir / dur)
+**Sıradaki adım:** faz-2/01-slot-paketi
 **Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-04-faz-1-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049)
@@ -15,7 +15,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- | --- |
 | 0 | Çekirdek kanıtı | 7 | tamam |
 | 1 | Gerçek kart, gerçek protokol | 11 | tamam (sanal; kart ölçülmedi) |
-| 2 | Paket ve güncelleme | 6 | aktif (kapı kararı bekleniyor) |
+| 2 | Paket ve güncelleme | 6 | aktif |
 | 3 | Yayın | — | bekliyor |
 | 4 | Filo yönetimi | — | bekliyor |
 
@@ -35,7 +35,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Kullanıcıdan beklenen
-- Faz 1 kapısı: devam / yön değiştir / dur kararı (rapor: docs/reports/2026-12-04-faz-1-faz-sonu.md).
+- Yok (Faz 1 kapısı: Devam, D-050).
 - Kart elde olursa (isteğe bağlı ek kanıt): `bash scripts/board_run.sh faz0|sandbox|soak|docker-karsilastirma`.
 
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
