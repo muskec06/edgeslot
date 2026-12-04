@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-3/05-yayin-karari
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-3/06-faz3-kapisi
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-04-faz-3-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım)
 
@@ -29,26 +29,18 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-kurulum-betigi](steps/faz-3/02-kurulum-betigi.md) | tamam | 17cb409 |
 | [03-belgeler](steps/faz-3/03-belgeler.md) | tamam | ba8fd4c |
 | [04-sanal-saha-denemesi](steps/faz-3/04-sanal-saha-denemesi.md) | tamam | 1290a57 |
-| [05-yayin-karari](steps/faz-3/05-yayin-karari.md) | bekliyor | |
+| [05-yayin-karari](steps/faz-3/05-yayin-karari.md) | tamam | (bu commit) |
 | [06-faz3-kapisi](steps/faz-3/06-faz3-kapisi.md) | bekliyor | |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Kullanıcıdan beklenen
-- Yok şimdilik (Faz 2 kapısı: Devam, D-057). Faz 3/05'te ad ve yayın kanalı sorulacak.
+- Faz 3 kapısında devam / yön değiştir / dur kararı. Yayın: şimdilik yok (D-062); ad/marka çakışma araması kullanıcıda.
 - Kart elde olursa (isteğe bağlı ek kanıt): `bash scripts/board_run.sh faz0|sandbox|soak|docker-karsilastirma`.
 
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-3/02-kurulum-betigi — tamam (17cb409)
-- Ne var: scripts/install.sh (`--from`, `--key`, `--prefix`, `--no-service`, `--with-examples`, `--uninstall [--purge]`), scripts/test_install_sh.sh (9 denetim), check `release-dry` içinde, vm_run VM içinde (`installsh_exit`)
-- Sonraki adımın kullanacağı: README "Install" bölümü; hızlı başlangıç bu betikle yazılacak
-- Çalıştır: `sh scripts/test_install_sh.sh <dist>`
-- Ölçüm: x86_64, armv7 VM 128 MB ve aarch64 VM 512 MB'da 9/9 (emülasyon; results/2026-12-04-qemu-system-*-installsh.json). systemd/OpenRC yolu gerçek servis yöneticisinde sınanmadı. Kart: ölçülmedi
-- Karar: D-059; install yeniden kurulumda "previous" artık aynı sürümü göstermiyor
-- Açık/sorun: aarch64 VM 128 MB ile açılmıyor (kapılarda zaten 512 MB); busybox'ta `install` yok → cp+chmod
 
 ### faz-3/03-belgeler — tamam (ba8fd4c)
 - Ne var: README (ne/ne değil, hızlı başlangıç: iki Python eklentisi, mimari çizimi, makine etiketli ölçüm tablosu + kaynak dosya), docs/MANIFEST.md, docs/PLUGINS.md (Rust/C/Python), scripts/doc_check.py (check aşaması `doc-check`)
@@ -64,3 +56,9 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: armv7 VM 128 MB (emülasyon) iki kesik koşu 4 sa + 2 sa: 87/87 olay tamam, her olaydan sonra veri yeniden akıyor, edgeslotd RSS 984–988 KB ve fd 15 düz (results/2026-12-04-qemu-system-armv7-128mb-vm-trial-*-partial*.json). x86 8 dk 20/20. Kart: ölçülmedi
 - Karar: D-061 (bulut kapsayıcısı boşta yeniden başladığı için kesintisiz 6 sa yapılamadı; 4+2 sa yeterli sayıldı)
 - Açık/sorun: misafir MemAvailable saatte ~430 KB düşüyor (edgeslotd değil; muhtemelen initramfs'e yazılan günlük/sayfa önbelleği); kesintisiz 6 sa koşu ve gerçek saha denemesi isteğe bağlı
+
+### faz-3/05-yayin-karari — tamam
+- Ne var: kullanıcı kararı D-062 (ad Edgeslot, kanal GitHub Releases, şimdilik yayın yok); 06 adım dosyası buna göre güncellendi
+- Sonraki adımın kullanacağı: gate_faz3 yalnızca yerel dist/ ile; hiçbir şey yayımlanmaz
+- Karar: D-062. Lisans: Apache-2.0; derlenen 32 üçüncü taraf crate'in hepsi MIT/Apache-2.0/Unicode-3.0 (uyumlu)
+- Açık/sorun: ad/marka çakışma araması (GitHub, crates.io, alan adı, marka) yapılmadı, kullanıcıda
