@@ -23,3 +23,11 @@
 - Ölçüm: aarch64 ikilisi 850→866 KB. Kart: ölçülmedi
 - Karar: D-053; adım 03a/03b diye bölündü (canlı değişim 03b)
 - Açık/sorun: SIGKILL güç kesintisini tam taklit etmez (sayfa önbelleği); fsync sırası belgelendi
+
+### faz-2/03b-canli-degisim — tamam (7dec8d5)
+- Ne var: supervisor.rs (`replace`, `add`, `stop`, `compatible`, `sync_installed`), `manifest::load`, main döngüsü saniyede bir `sync_installed`
+- Sonraki adımın kullanacağı: `Supervisor::replace(Loaded)`, `install::{CURRENT,PREVIOUS}`; reddedilen sürüm `rejected` listesinde (disk current'ı yeni sürümü gösterir, daemon eskiyi çalıştırır → 04 geri alma bunu düzeltmeli)
+- Çalıştır: `cargo test -p edgeslotd --test live_update`
+- Ölçüm: aarch64 ikilisi 866→874 KB. Test x86 15 sn, armv7 qemu-user 133 sn (emülasyon, debug SHA-256). Kart: ölçülmedi
+- Karar: D-054
+- Açık/sorun: DECISIONS 61 satır, değişmiş karar yok (arşivlenecek satır yok)

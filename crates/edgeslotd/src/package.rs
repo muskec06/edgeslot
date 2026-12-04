@@ -266,7 +266,7 @@ fn read_all(
         }
     }
     if listed != sums {
-        let bad: Vec<&String> = sums
+        let bad: std::collections::BTreeSet<&String> = sums
             .keys()
             .chain(listed.keys())
             .filter(|n| sums.get(*n) != listed.get(*n))
