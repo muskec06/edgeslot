@@ -70,6 +70,11 @@ Apache-2.0 çalışma zamanı. Bu pazarda para çalışma zamanına değil filo 
 | 4 | Filo yönetimi | Uzaktan güncelleme/izleme paneli (kullanıcı kararıyla) |
 Faz 2–4 adım dosyaları, önceki fazın kapı adımında ölçüm sonuçlarına göre yazılır.
 
+### Faz 3 sonrası adaylar
+- `.slot` paketlerini standart OCI depolarından çekme/gönderme (`edgeslot pull/push`).
+- Tek statik ikili içeren Docker imajları için `edgeslot import`.
+- podman ile çalışan bir konteyneri sıradan eklenti olarak başlatıp izleme (Docker'ın yerine değil, yanında).
+
 ## 9. Riskler
 - Fonlu rakip (Atym) aynı iş modelini kullanıyor → niş dar tutulur, ilk kullanıcı kendi ürünlerimiz.
 - Gerçek sandbox olmadan "güvenli" iddiası zayıf → iddia "dar yetki + çökme izolasyonu" ile sınırlı tutulur.
