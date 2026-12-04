@@ -1,0 +1,60 @@
+{
+  "step": "faz-4/05b-ajan-kurulum",
+  "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+  "devices": 5,
+  "canary": 3,
+  "poll_seconds": 1,
+  "phases": {
+    "vm_first_install_seconds": 12.3,
+    "first_install": {
+      "seconds_after_last_start": 0.1
+    },
+    "good_update": {
+      "canary_seconds": 6.02,
+      "spread_after_promote_seconds": 3.61,
+      "bytes": 5538231,
+      "requests": 104,
+      "bytes_after_promote": 2763888
+    },
+    "bad_update": {
+      "rollback_seen_seconds": 2.91
+    },
+    "runtime_update": {
+      "canary_seconds": 5.01,
+      "spread_after_promote_seconds": 5.02
+    }
+  },
+  "traffic_total": {
+    "bytes": 24887538,
+    "requests": 473
+  },
+  "package_bytes": {
+    "meter": 918016,
+    "runtime": 1827840
+  },
+  "rss_kb": {
+    "agent_median": 3664,
+    "agent_max": 3716,
+    "edgeslotd_median": 2924,
+    "edgeslotd_max": 2948
+  },
+  "vm_device": {
+    "arch": "armv7",
+    "kernel": "kernel 5.10.0-32-armmp armv7l net 10.0.2.15/24",
+    "last_rss_kb": "agent=928 edgeslotd=944",
+    "machine": "qemu-system armv7, 256 MB, emulated (not a board)"
+  },
+  "checks": {
+    "started_empty_then_provisioned": true,
+    "stable_waits_for_promotion": true,
+    "good_promotion_accepted": true,
+    "bad_promotion_refused": true,
+    "canary_back_on_good": true,
+    "bad_installed_once_per_canary": true,
+    "stable_never_saw_bad": true,
+    "runtime_update_same_pid": true,
+    "plugins_back_after_runtime_update": true,
+    "vm_device_alive": true
+  },
+  "passed": true
+}
