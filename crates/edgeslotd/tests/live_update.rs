@@ -1,0 +1,145 @@
+//! Live version change (faz-2/03b): a running edgeslotd follows `install`,
+//! restarting only the updated plugin; a version it cannot apply is
+//! refused and the running one kept.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use edgeslotd::install;
+use edgeslotd::package;
+use edgeslotd::sign::Trust;
+
+const EDGESLOTD: &str = env!("CARGO_BIN_EXE_edgeslotd");
+const TESTEE: &str = env!("CARGO_BIN_EXE_edgeslot-testee");
+
+fn tmp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("edgeslot-live-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn package(d: &Path, name: &str, version: &str, extra: &str) -> PathBuf {
+    let src = d.join(format!("src-{name}-{version}"));
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("slot.toml"),
+        format!(
+            "name = \"{name}\"\nversion = \"{version}\"\nexec = \"{name}\"\nargs = [\"sleep\"]\n{extra}"
+        ),
+    )
+    .unwrap();
+    let out = d.join(format!("{name}-{version}.slot"));
+    package::pack(&src, &[PathBuf::from(TESTEE)], &out, None).unwrap();
+    out
+}
+
+/// Plugin processes of the daemon: (pid, command line).
+fn plugins(daemon: u32) -> Vec<(u32, String)> {
+    let mut out = Vec::new();
+    for e in fs::read_dir("/proc").unwrap().flatten() {
+        let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else {
+            continue;
+        };
+        let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            continue;
+        };
+        let fields: Vec<&str> = stat
+            .rsplit_once(')')
+            .unwrap()
+            .1
+            .split_whitespace()
+            .collect();
+        if fields[1] != daemon.to_string() || fields[0] == "Z" {
+            continue;
+        }
+        // The command line, not /proc/<pid>/exe: under qemu-user (armv7
+        // tests) exe is the emulator.
+        if let Ok(cmd) = fs::read(format!("/proc/{pid}/cmdline")) {
+            out.push((pid, String::from_utf8_lossy(&cmd).replace('\0', " ")));
+        }
+    }
+    out
+}
+
+/// Waits until a plugin runs from `<slot>/<version>/`; returns its pid.
+fn wait_for(daemon: &mut Child, slot: &str, version: &str) -> u32 {
+    let want = format!("/{slot}/{version}/{slot}");
+    let end = Instant::now() + Duration::from_secs(15);
+    loop {
+        assert!(daemon.try_wait().unwrap().is_none(), "daemon exited");
+        if let Some((pid, _)) = plugins(daemon.id())
+            .into_iter()
+            .find(|(_, e)| e.contains(&want))
+        {
+            return pid;
+        }
+        assert!(
+            Instant::now() < end,
+            "{want} not running: {:?}",
+            plugins(daemon.id())
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn running_daemon_follows_install() {
+    let d = tmp("follow");
+    let root = d.join("slots");
+    let open = Trust::AllowUnsigned;
+    let topic = "[[publish]]\ntopic = \"m/v\"\nrecord_size = 16\n";
+    install::install(&package(&d, "meter", "1.0", topic), &root, &open).unwrap();
+    install::install(&package(&d, "other", "1.0", ""), &root, &open).unwrap();
+    let log = d.join("daemon.log");
+    let mut daemon = Command::new(EDGESLOTD)
+        .args([
+            "run",
+            root.to_str().unwrap(),
+            "--state-dir",
+            d.join("state").to_str().unwrap(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let meter1 = wait_for(&mut daemon, "meter", "1.0");
+    let other = wait_for(&mut daemon, "other", "1.0");
+
+    // Upgrade: meter restarts on 2.0, other keeps its process.
+    install::install(&package(&d, "meter", "2.0", topic), &root, &open).unwrap();
+    let meter2 = wait_for(&mut daemon, "meter", "2.0");
+    assert_ne!(meter1, meter2);
+    assert!(plugins(daemon.id())
+        .iter()
+        .all(|(p, e)| *p == meter2 || *p == other && e.contains("/other/1.0/")));
+
+    // A version with a new topic cannot be applied live: 2.0 keeps running.
+    let bad = format!("{topic}[[publish]]\ntopic = \"m/new\"\nrecord_size = 16\n");
+    install::install(&package(&d, "meter", "3.0", &bad), &root, &open).unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    while !fs::read_to_string(&log).unwrap().contains("not applied") {
+        assert!(Instant::now() < end, "no refusal logged");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(wait_for(&mut daemon, "meter", "2.0"), meter2);
+
+    // A new slot is started while running.
+    install::install(&package(&d, "third", "0.1", ""), &root, &open).unwrap();
+    wait_for(&mut daemon, "third", "0.1");
+    assert_eq!(wait_for(&mut daemon, "other", "1.0"), other);
+
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(daemon.id() as i32).unwrap(),
+        rustix::process::Signal::TERM,
+    )
+    .unwrap();
+    assert!(daemon.wait().unwrap().success());
+    let text = fs::read_to_string(&log).unwrap();
+    assert!(text.contains("meter: 1.0 -> 2.0"), "{text}");
+    assert!(text.contains("third: started 0.1"), "{text}");
+    let _ = fs::remove_dir_all(&d);
+}

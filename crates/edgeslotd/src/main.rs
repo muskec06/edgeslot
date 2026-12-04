@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>\n       edgeslotd run <folder> [--state-dir <dir>]\n       edgeslotd features   (what this kernel can enforce, JSON)\n       edgeslotd keygen <name> [--comment <text>]   (writes <name>.key and <name>.pub)\n       edgeslotd pack <plugin-folder> -o <file.slot> [--bin <executable>]... [--sign <name.key>]\n       edgeslotd inspect <file.slot>\n       edgeslotd unpack <file.slot> <new-folder> [--arch <arch>] [--trust <dir> | --allow-unsigned]\n       edgeslotd install <file.slot> [--root <slots-folder>] [--trust <dir> | --allow-unsigned]";
 
@@ -56,8 +56,15 @@ fn run(dir: &Path, state_dir: Option<PathBuf>) -> ExitCode {
     }
     sup.start_all();
     let mut last = Vec::new();
+    let mut next_sync = Instant::now();
     while !stop.load(Ordering::Relaxed) {
         sup.tick();
+        if Instant::now() >= next_sync {
+            next_sync += SYNC_EVERY;
+            for msg in sup.sync_installed(dir) {
+                eprintln!("edgeslotd: {msg}");
+            }
+        }
         let now = sup.status();
         if now != last {
             for s in now.iter().filter(|s| !last.contains(*s)) {
@@ -77,6 +84,8 @@ fn run(dir: &Path, state_dir: Option<PathBuf>) -> ExitCode {
 
 /// Supervisor poll interval.
 const TICK: Duration = Duration::from_millis(50);
+/// How often installed slots are checked for a new `current` version.
+const SYNC_EVERY: Duration = Duration::from_secs(1);
 
 /// Validates every manifest in `dir`; exit 1 on any error.
 /// `keygen`, `pack`, `inspect`, `unpack` (see edgeslotd::package, ::sign).

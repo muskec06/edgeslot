@@ -462,6 +462,21 @@ pub fn discover(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+/// Reads, parses and validates one manifest (no cross-manifest checks).
+pub fn load(file: &Path) -> Result<Loaded, Vec<Diag>> {
+    let text = std::fs::read_to_string(file)
+        .map_err(|e| vec![diag(file, "", format!("cannot read: {e}"))])?;
+    let manifest = parse(file, &text).map_err(|d| vec![d])?;
+    let errs = validate(file, &manifest);
+    if !errs.is_empty() {
+        return Err(errs);
+    }
+    Ok(Loaded {
+        file: file.to_path_buf(),
+        manifest,
+    })
+}
+
 /// Loads and checks every manifest in `dir`.
 pub fn check_dir(dir: &Path) -> Report {
     let mut report = Report::default();
@@ -480,25 +495,9 @@ pub fn check_dir(dir: &Path) -> Report {
             .push(diag(dir, "", format!("no {MANIFEST_FILE} found")));
     }
     for file in files {
-        let text = match std::fs::read_to_string(&file) {
-            Ok(t) => t,
-            Err(e) => {
-                report
-                    .errors
-                    .push(diag(&file, "", format!("cannot read: {e}")));
-                continue;
-            }
-        };
-        match parse(&file, &text) {
-            Ok(manifest) => {
-                let errs = validate(&file, &manifest);
-                if errs.is_empty() {
-                    report.loaded.push(Loaded { file, manifest });
-                } else {
-                    report.errors.extend(errs);
-                }
-            }
-            Err(d) => report.errors.push(d),
+        match load(&file) {
+            Ok(l) => report.loaded.push(l),
+            Err(errs) => report.errors.extend(errs),
         }
     }
     let (errors, warnings) = validate_set(&report.loaded);

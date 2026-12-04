@@ -154,6 +154,8 @@ pub struct Supervisor {
     devices: Arc<dyn DeviceProvider>,
     isolation: Isolation,
     slots: Vec<Slot>,
+    /// Installed manifests that could not be applied (reported once).
+    rejected: Vec<PathBuf>,
 }
 
 impl Supervisor {
@@ -230,46 +232,189 @@ impl Supervisor {
             ));
         }
         let bus = Arc::new(Bus::from_manifests(&plugins)?);
-        let mut slots = Vec::new();
+        let mut sup = Self {
+            cfg,
+            mode,
+            bus,
+            devices,
+            isolation,
+            slots: Vec::new(),
+            rejected: Vec::new(),
+        };
         for loaded in plugins {
-            let name = loaded.manifest.name.clone();
-            let work = cfg.state_dir.join(&name).join("work");
-            fs::create_dir_all(&work)?;
-            if let Some(uid) = isolation.uid {
-                let gid = run_as_gid(cfg.run_as);
-                rustix::fs::chown(
-                    &work,
-                    Some(rustix::process::Uid::from_raw(uid)),
-                    Some(rustix::process::Gid::from_raw(gid)),
-                )?;
-            }
-            let prepared = limits::prepare(&mode, &name, &loaded.manifest.limits)
-                .map_err(|e| io::Error::other(format!("{name}: limits: {e}")))?;
-            slots.push(Slot {
-                loaded,
-                prepared,
-                state: State::Stopped,
-                pid: None,
-                started: Instant::now(),
-                restart_at: None,
-                failures: 0,
-                restarts: 0,
-                last_exit: None,
-                oom_before: 0,
-                dead_groups: Vec::new(),
-            });
+            let slot = sup.new_slot(loaded)?;
+            sup.slots.push(slot);
         }
-        Ok((
-            Self {
-                cfg,
-                mode,
-                bus,
-                devices,
-                isolation,
-                slots,
-            },
-            warnings,
-        ))
+        Ok((sup, warnings))
+    }
+
+    /// State folder and limits for a plugin that is not started yet.
+    fn new_slot(&self, loaded: Loaded) -> io::Result<Slot> {
+        let name = loaded.manifest.name.clone();
+        let work = self.cfg.state_dir.join(&name).join("work");
+        fs::create_dir_all(&work)?;
+        if let Some(uid) = self.isolation.uid {
+            let gid = run_as_gid(self.cfg.run_as);
+            rustix::fs::chown(
+                &work,
+                Some(rustix::process::Uid::from_raw(uid)),
+                Some(rustix::process::Gid::from_raw(gid)),
+            )?;
+        }
+        let prepared = limits::prepare(&self.mode, &name, &loaded.manifest.limits)
+            .map_err(|e| io::Error::other(format!("{name}: limits: {e}")))?;
+        Ok(Slot {
+            loaded,
+            prepared,
+            state: State::Stopped,
+            pid: None,
+            started: Instant::now(),
+            restart_at: None,
+            failures: 0,
+            restarts: 0,
+            last_exit: None,
+            oom_before: 0,
+            dead_groups: Vec::new(),
+        })
+    }
+
+    /// Whether `l` can join the running set in place of slot `skip`:
+    /// cross-manifest checks, and its topics must already exist with the
+    /// same record size (shared rings cannot be resized under readers).
+    fn compatible(&self, l: &Loaded, skip: Option<usize>) -> Result<(), String> {
+        let mut set: Vec<Loaded> = (0..self.slots.len())
+            .filter(|i| Some(*i) != skip)
+            .map(|i| self.slots[i].loaded.clone())
+            .collect();
+        set.push(l.clone());
+        let (errors, _) = crate::manifest::validate_set(&set);
+        if !errors.is_empty() {
+            let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
+            return Err(list.join("; "));
+        }
+        for t in l.manifest.publish.iter().chain(&l.manifest.subscribe) {
+            match self.bus.get(&t.topic) {
+                Some(have) if have.record_size == t.record_size => {}
+                Some(have) => {
+                    return Err(format!(
+                        "topic {} has record_size {} here, {} in the new version; restart edgeslotd to apply",
+                        t.topic, have.record_size, t.record_size
+                    ))
+                }
+                None => {
+                    return Err(format!(
+                        "topic {} is new; restart edgeslotd to apply",
+                        t.topic
+                    ))
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Stops plugin `name` and starts `l` (its new version) in its place;
+    /// other plugins are not touched. Refused, with the old version left
+    /// running, if `l` is not [compatible](Self::compatible).
+    pub fn replace(&mut self, l: Loaded) -> Result<(), String> {
+        let i = self
+            .slots
+            .iter()
+            .position(|s| s.loaded.manifest.name == l.manifest.name)
+            .ok_or(format!("no plugin {}", l.manifest.name))?;
+        self.compatible(&l, Some(i))?;
+        let prepared = limits::prepare(&self.mode, &l.manifest.name, &l.manifest.limits)
+            .map_err(|e| format!("{}: limits: {e}", l.manifest.name))?;
+        self.stop(i);
+        let s = &mut self.slots[i];
+        s.loaded = l;
+        s.prepared = prepared;
+        s.failures = 0;
+        s.last_exit = None;
+        self.spawn(i);
+        Ok(())
+    }
+
+    /// Adds and starts a plugin that is not running yet.
+    pub fn add(&mut self, l: Loaded) -> Result<(), String> {
+        self.compatible(&l, None)?;
+        let slot = self.new_slot(l).map_err(|e| e.to_string())?;
+        self.slots.push(slot);
+        self.spawn(self.slots.len() - 1);
+        Ok(())
+    }
+
+    /// Stops one plugin: SIGTERM to its group, SIGKILL after the grace
+    /// period; leftovers are reaped by [`tick`](Self::tick).
+    fn stop(&mut self, i: usize) {
+        let grace = self.cfg.stop_grace;
+        let s = &mut self.slots[i];
+        s.restart_at = None;
+        if let Some(pid) = s.pid.take() {
+            let _ = rustix::process::kill_process_group(pid, Signal::TERM);
+            let deadline = Instant::now() + grace;
+            while Instant::now() < deadline {
+                if let Some(exit) = reap_group(pid, Some(pid)).flatten() {
+                    let exit = classify(s, exit);
+                    s.last_exit = Some(exit);
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let _ = rustix::process::kill_process_group(pid, Signal::KILL);
+            s.dead_groups.push(pid);
+        }
+        s.state = State::Stopped;
+    }
+
+    /// Follows installed slots (crate::install) under `dir`: a slot whose
+    /// `current` now names another version is restarted on it, a new slot
+    /// is started. A version that cannot be applied is reported once and
+    /// the running one is kept. Returns what happened, for the log.
+    pub fn sync_installed(&mut self, dir: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        let Ok(entries) = fs::read_dir(dir) else {
+            return out;
+        };
+        for e in entries.flatten() {
+            let Some(cur) = crate::install::current_dir(&e.path()) else {
+                continue;
+            };
+            let Ok(file) = fs::canonicalize(cur.join(crate::manifest::MANIFEST_FILE)) else {
+                continue;
+            };
+            if self.slots.iter().any(|s| s.loaded.file == file) || self.rejected.contains(&file) {
+                continue;
+            }
+            let res = crate::manifest::load(&file)
+                .map_err(|d| {
+                    d.iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                })
+                .and_then(|l| {
+                    let (name, version) = (l.manifest.name.clone(), l.manifest.version.clone());
+                    let old = self
+                        .slots
+                        .iter()
+                        .find(|s| s.loaded.manifest.name == name)
+                        .map(|s| s.loaded.manifest.version.clone());
+                    match old {
+                        Some(old) => self
+                            .replace(l)
+                            .map(|()| format!("{name}: {old} -> {version}")),
+                        None => self.add(l).map(|()| format!("{name}: started {version}")),
+                    }
+                });
+            match res {
+                Ok(msg) => out.push(msg),
+                Err(err) => {
+                    out.push(format!("{}: not applied: {err}", file.display()));
+                    self.rejected.push(file);
+                }
+            }
+        }
+        out
     }
 
     pub fn limit_mode(&self) -> &Mode {
