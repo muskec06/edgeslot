@@ -36,7 +36,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Kullanıcıdan beklenen
-- Hostslot reposunun GitHub'da açılması için onay; marka/alan adı araması (Edgeslot ve Hostslot).
+- Marka/alan adı araması (Edgeslot ve Hostslot). Hostslot reposu açıldı: muskec06/hostslot (5a99445), geliştirme orada ayrı oturumda.
 - Yayın şimdilik yok (D-062); ad/marka çakışma araması kullanıcıda.
 - Kart elde olursa (isteğe bağlı ek kanıt): `bash scripts/board_run.sh faz0|sandbox|soak|docker-karsilastirma`.
 
