@@ -4,7 +4,7 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-3/01-surum-derlemesi (kapı kararından sonra)
+**Sıradaki adım:** faz-3/01-surum-derlemesi
 **Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-04-faz-2-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım)
@@ -16,12 +16,12 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 0 | Çekirdek kanıtı | 7 | tamam |
 | 1 | Gerçek kart, gerçek protokol | 11 | tamam (sanal; kart ölçülmedi) |
 | 2 | Paket ve güncelleme | 7 | tamam (sanal; kart ölçülmedi) |
-| 3 | Yayın | 6 | kapı kararı bekleniyor |
+| 3 | Yayın | 6 | aktif |
 | 4 | Filo yönetimi | — | bekliyor |
 
 ## Faz 3
 
-**Kart yok, tüm testler sanal (D-049). Faz 3'e başlamak kullanıcının kapı kararını bekliyor.**
+**Kart yok, tüm testler sanal (D-049). Faz 2 kapısı: Devam (D-057).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Kullanıcıdan beklenen
-- Faz 2 kapı kararı: devam / yön değiştir / dur.
+- Yok şimdilik (Faz 2 kapısı: Devam, D-057). Faz 3/05'te ad ve yayın kanalı sorulacak.
 - Kart elde olursa (isteğe bağlı ek kanıt): `bash scripts/board_run.sh faz0|sandbox|soak|docker-karsilastirma`.
 
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
