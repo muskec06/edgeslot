@@ -2,6 +2,7 @@
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
+use edgeslot_tool::agent::{self, Agent};
 use edgeslot_tool::fetch::{self, Source};
 use edgeslot_tool::index::DEFAULT_CHANNEL;
 use edgeslot_tool::oci;
@@ -11,10 +12,12 @@ use edgeslotd::{install, package};
 
 const USAGE: &str = "usage:
   edgeslot repo add <repo-folder> <file.slot>... --sign <name.key> [--channel stable]
-  edgeslot repo promote <repo-folder> <name> <version> <channel> --sign <name.key>
+  edgeslot repo promote <repo-folder> <name> <version> <channel> --sign <name.key> [--reports <dir> [--min-ok N]]
   edgeslot list --repo <url|folder> [--trust <dir>]
   edgeslot fetch <name>[@version] --repo <url|folder> [--channel C] [--trust <dir>] [--cache <dir>]
   edgeslot install <name>[@version] --repo <url|folder> [--channel C] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
+  edgeslot agent --repo <url|folder> [--channel C] [--every <s>|--once] [--want a,b] [--report <dir|url>] [--device <id>]
+                 [--trust <dir>] [--cache <dir>] [--root <slots-folder>] [--runtime-root <dir>]
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
@@ -35,6 +38,14 @@ struct Opts {
     root: PathBuf,
     channel: String,
     install: bool,
+    every: u64,
+    once: bool,
+    want: Vec<String>,
+    report: Option<String>,
+    device: Option<String>,
+    runtime_root: Option<PathBuf>,
+    reports: Option<PathBuf>,
+    min_ok: usize,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -47,6 +58,14 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         root: PathBuf::from("/var/lib/edgeslot/slots"),
         channel: DEFAULT_CHANNEL.to_string(),
         install: false,
+        every: 300,
+        once: false,
+        want: Vec::new(),
+        report: None,
+        device: None,
+        runtime_root: None,
+        reports: None,
+        min_ok: 1,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -59,6 +78,20 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--root" => o.root = val()?.into(),
             "--channel" => o.channel = val()?,
             "--install" => o.install = true,
+            "--once" => o.once = true,
+            "--every" => o.every = val()?.parse().map_err(|_| "--every needs seconds")?,
+            "--want" => {
+                o.want = val()?
+                    .split(',')
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                    .collect()
+            }
+            "--report" => o.report = Some(val()?),
+            "--device" => o.device = Some(val()?),
+            "--runtime-root" => o.runtime_root = Some(val()?.into()),
+            "--reports" => o.reports = Some(val()?.into()),
+            "--min-ok" => o.min_ok = val()?.parse().map_err(|_| "--min-ok needs a number")?,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 exit(0)
@@ -113,6 +146,10 @@ fn run(args: &[String]) -> Result<(), String> {
             let [dir, name, version, channel] = &o.pos[..] else {
                 return Err(USAGE.into());
             };
+            if let Some(reports) = &o.reports {
+                let ok = agent::check_reports(reports, name, version, o.min_ok)?;
+                eprintln!("{name} {version}: healthy on {ok} device(s), none rolled back");
+            }
             repo::promote(Path::new(dir), name, version, channel, &signer(&o)?)?;
             println!("{name} {version} -> {channel}");
             Ok(())
@@ -160,6 +197,46 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             install_file(&f.path, &o.root, &trust)
         }
+        ["agent", ..] => {
+            let o = parse(&args[1..])?;
+            if !o.pos.is_empty() || o.every == 0 {
+                return Err(USAGE.into());
+            }
+            let mut roots = vec![o.root.clone()];
+            roots.extend(o.runtime_root.clone());
+            let device = o.device.clone().unwrap_or_else(|| {
+                std::fs::read_to_string("/proc/sys/kernel/hostname")
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_else(|_| "device".into())
+            });
+            let a = Agent {
+                device,
+                source: source(&o)?,
+                channel: o.channel.clone(),
+                trust: Trust::from_dir(&o.trust)?,
+                cache: o.cache.clone(),
+                roots,
+                want: o.want.clone(),
+                report_to: o.report.clone(),
+            };
+            loop {
+                let r = a.round();
+                for (n, v) in &r.installed {
+                    eprintln!("agent: installed {n} {v}");
+                }
+                for e in &r.errors {
+                    eprintln!("agent: {e}");
+                }
+                if o.once {
+                    return if r.errors.is_empty() {
+                        Ok(())
+                    } else {
+                        Err("round had errors".into())
+                    };
+                }
+                std::thread::sleep(std::time::Duration::from_millis(jitter(o.every)));
+            }
+        }
         ["push", ..] => {
             let o = parse(&args[1..])?;
             let [file, r] = &o.pos[..] else {
@@ -195,6 +272,15 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         _ => Err(USAGE.into()),
     }
+}
+
+/// `every` seconds plus up to 10 % more, so devices that started together
+/// do not all ask the server at the same moment.
+fn jitter(every: u64) -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos() as u64);
+    every * 1000 + nanos % (every * 100 + 1)
 }
 
 fn install_file(path: &Path, root: &Path, trust: &Trust) -> Result<(), String> {

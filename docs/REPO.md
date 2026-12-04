@@ -74,6 +74,40 @@ versions; a device on `canary` sees `canary` and `stable` versions and
 takes the newest. Publish to `canary`, watch those devices, then
 `repo promote ... stable`.
 
+## Pull updates
+
+`edgeslot agent` keeps a device up to date on its own:
+
+```sh
+edgeslot agent --repo http://repo.example/edge/ --channel canary --every 300 \
+    --runtime-root /var/lib/edgeslot/runtime --report /mnt/reports
+```
+
+Every round (every `--every` seconds, plus up to 10 % so devices spread
+out) it reads the index, and for each package on the device (`--root`,
+and `--runtime-root` for edgeslotd itself; `--want a,b` adds packages that
+are not there yet) installs the newest version of its channel. The
+running `edgeslotd run` applies it and rolls it back if it fails its
+health check; the agent reads that from the slot's `update.json`, writes
+the version to `agent-skip` in its cache and never installs it again (a
+fixed, newer version still comes). `--once` runs one round, e.g. to
+provision a device before `edgeslotd run` starts.
+
+After each round the agent writes `agent-report.json` in its cache and,
+with `--report`, `<device>.json` to a folder (a shared mount) or with an
+HTTP `PUT` to a URL: running version, `previous`, last update event and
+failed versions of each package. Staged rollout uses these reports:
+
+```sh
+edgeslot repo add repo meter-1.3.0.slot --channel canary --sign release.key
+# ... canary devices update and report ...
+edgeslot repo promote repo meter 1.3.0 stable --sign release.key --reports /mnt/reports --min-ok 4
+```
+
+`promote --reports` refuses when any device rolled the version back, or
+when fewer than `--min-ok` devices (default 1) run it healthy (probation
+passed). `scripts/fleet_sim.py` plays this with 20 devices.
+
 ## Transport
 
 `http://` is spoken by the tool itself; `https://` is handed to the

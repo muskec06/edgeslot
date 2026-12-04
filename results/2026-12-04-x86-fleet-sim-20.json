@@ -1,0 +1,53 @@
+{
+  "step": "faz-4/05a-cekme-guncelleme",
+  "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+  "devices": 20,
+  "canary": 4,
+  "poll_seconds": 1,
+  "phases": {
+    "first_install": {
+      "agent_round_seconds_median": 0.026
+    },
+    "good_update": {
+      "canary_seconds": 3.51,
+      "spread_after_promote_seconds": 3.52,
+      "bytes": 8927224,
+      "requests": 288,
+      "bytes_after_promote": 7117820
+    },
+    "bad_update": {
+      "rollback_seen_seconds": 2.91
+    },
+    "runtime_update": {
+      "canary_seconds": 5.01,
+      "spread_after_promote_seconds": 4.72
+    }
+  },
+  "traffic_total": {
+    "bytes": 38280140,
+    "requests": 1250
+  },
+  "package_bytes": {
+    "meter": 442368,
+    "runtime": 920064
+  },
+  "rss_kb": {
+    "agent_median": 3684,
+    "agent_max": 3712,
+    "edgeslotd_median": 2920,
+    "edgeslotd_max": 2952
+  },
+  "checks": {
+    "provisioned": true,
+    "daemons_running": true,
+    "stable_waits_for_promotion": true,
+    "good_promotion_accepted": true,
+    "bad_promotion_refused": true,
+    "canary_back_on_good": true,
+    "bad_installed_once_per_canary": true,
+    "stable_never_saw_bad": true,
+    "runtime_update_same_pid": true,
+    "plugins_back_after_runtime_update": true
+  },
+  "passed": true
+}

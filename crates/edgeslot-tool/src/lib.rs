@@ -4,6 +4,7 @@
 //! local folder. Packages keep their own signatures; the index signature
 //! makes the package list and its hashes trustworthy over plain HTTP.
 
+pub mod agent;
 pub mod fetch;
 pub mod http;
 pub mod index;

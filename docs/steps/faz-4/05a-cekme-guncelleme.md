@@ -1,4 +1,4 @@
-# 05 — Çekmeyle güncelleme ajanı
+# 05a — Çekmeyle güncelleme ajanı (ajan, terfi denetimi, 20 cihaz)
 
 **Amaç:** Cihazın depodan kendi kanalındaki yeni sürümleri kendiliğinden kurması; kötü sürümün yayılmaması.
 
@@ -15,3 +15,5 @@
 **Bitti sayılır:** 20 cihazlı senaryo testli ve ölçülü (yayılma süresi, ağ trafiği, cihaz başı bellek).
 
 **Kapsam dışı:** Web panel, ücretli katman, cihaz kimliği/kayıt sunucusu (ertelenen filo taslağı).
+
+**Bölünme:** 05a = ajan, raporlar, `promote --reports`, 20 sanal x86 cihaz senaryosu. VM cihazı ve kurulum entegrasyonu 05b'de.

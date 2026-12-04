@@ -1,0 +1,287 @@
+//! The pull-update agent: on every round it reads the repository index for
+//! its channel, installs newer versions of the packages on the device and
+//! writes a report. The running `edgeslotd run` applies the new version and
+//! rolls it back if it fails its health check; the agent then remembers the
+//! failed version and never installs it again, and the report tells the
+//! maintainer (and `repo promote --reports`) what happened.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use edgeslotd::install;
+use edgeslotd::package;
+use edgeslotd::sign::Trust;
+use serde_json::{json, Value};
+
+use crate::fetch::{self, write_atomic, Source};
+use crate::http::{self, Url};
+use crate::index::{version_cmp, Index};
+
+/// Name of the agent's list of failed versions in its cache folder.
+pub const SKIP_FILE: &str = "agent-skip";
+/// Name of the last report in the cache folder.
+pub const REPORT_FILE: &str = "agent-report.json";
+
+pub struct Agent {
+    pub device: String,
+    pub source: Source,
+    pub channel: String,
+    pub trust: Trust,
+    pub cache: PathBuf,
+    /// Package roots: plugins, and optionally the runtime's own root.
+    pub roots: Vec<PathBuf>,
+    /// Packages to install when they are not on the device yet (into roots[0]).
+    pub want: Vec<String>,
+    /// Folder or http(s) URL that receives `<device>.json` after each round.
+    pub report_to: Option<String>,
+}
+
+/// What one round did.
+#[derive(Debug, Default)]
+pub struct Round {
+    pub installed: Vec<(String, String)>,
+    pub errors: Vec<String>,
+    pub report: Value,
+}
+
+fn version_of(slot: &Path) -> Option<String> {
+    install::current_dir(slot)?
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+}
+
+/// Managed slots under a root: (name, slot folder).
+fn slots(root: &Path) -> Vec<(String, PathBuf)> {
+    let mut v: Vec<_> = fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            install::current_dir(&p)?;
+            Some((e.file_name().to_string_lossy().into_owned(), p))
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+fn status(slot: &Path) -> Value {
+    fs::read(slot.join(install::STATUS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(Value::Null)
+}
+
+impl Agent {
+    fn skip_path(&self) -> PathBuf {
+        self.cache.join(SKIP_FILE)
+    }
+
+    fn load_skip(&self) -> BTreeSet<(String, String)> {
+        fs::read_to_string(self.skip_path())
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| {
+                let (n, v) = l.split_once(' ')?;
+                Some((n.to_string(), v.to_string()))
+            })
+            .collect()
+    }
+
+    /// One round: learn failed versions from the slots' status files,
+    /// read the index, install what is newer, report.
+    pub fn round(&self) -> Round {
+        let mut r = Round::default();
+        if let Err(e) = fs::create_dir_all(&self.cache) {
+            r.errors.push(format!("{}: {e}", self.cache.display()));
+        }
+        let mut skip = self.load_skip();
+        let before = skip.len();
+        for root in &self.roots {
+            for (name, slot) in slots(root) {
+                let s = status(&slot);
+                if matches!(s["event"].as_str(), Some("rolled_back" | "not_applied")) {
+                    if let Some(t) = s["tried"].as_str() {
+                        skip.insert((name, t.to_string()));
+                    }
+                }
+            }
+        }
+        if skip.len() != before {
+            let text: String = skip.iter().map(|(n, v)| format!("{n} {v}\n")).collect();
+            if let Err(e) = write_atomic(&self.skip_path(), text.as_bytes()) {
+                r.errors.push(e);
+            }
+        }
+
+        match fetch::read_index(&self.source, &self.trust, Some(&self.cache)) {
+            Ok(idx) => self.update(&idx, &skip, &mut r),
+            Err(e) => r.errors.push(format!("index: {e}")),
+        }
+
+        r.report = self.report(&skip, &r);
+        let text = serde_json::to_vec_pretty(&r.report).unwrap_or_default();
+        if let Err(e) = write_atomic(&self.cache.join(REPORT_FILE), &text) {
+            r.errors.push(e);
+        }
+        if let Some(to) = &self.report_to {
+            if let Err(e) = self.send_report(to, &text) {
+                r.errors.push(format!("report: {e}"));
+            }
+        }
+        r
+    }
+
+    fn update(&self, idx: &Index, skip: &BTreeSet<(String, String)>, r: &mut Round) {
+        let arches = package::runnable_arches();
+        let mut todo: Vec<(String, Option<String>, PathBuf)> = Vec::new();
+        for root in &self.roots {
+            for (name, slot) in slots(root) {
+                todo.push((name, version_of(&slot), root.clone()));
+            }
+        }
+        for w in &self.want {
+            if !todo.iter().any(|(n, _, _)| n == w) {
+                todo.push((w.clone(), None, self.roots[0].clone()));
+            }
+        }
+        for (name, running, root) in todo {
+            // Newest in the channel that has not failed here before.
+            let Ok(e) = idx.resolve(&name, None, &self.channel, &arches) else {
+                continue;
+            };
+            if skip.contains(&(name.clone(), e.version.clone())) {
+                continue;
+            }
+            if running
+                .as_deref()
+                .is_some_and(|v| version_cmp(&e.version, v).is_le())
+            {
+                continue;
+            }
+            let res = fetch::fetch(&self.source, e, &self.cache, &self.trust)
+                .and_then(|f| install::install(&f.path, &root, &self.trust));
+            match res {
+                Ok(_) => r.installed.push((name, e.version.clone())),
+                Err(err) => r.errors.push(format!("{name} {}: {err}", e.version)),
+            }
+        }
+    }
+
+    fn report(&self, skip: &BTreeSet<(String, String)>, r: &Round) -> Value {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let slots: Vec<Value> = self
+            .roots
+            .iter()
+            .flat_map(|root| slots(root))
+            .map(|(name, slot)| {
+                json!({
+                    "name": name,
+                    "running": version_of(&slot),
+                    "previous": fs::read_link(slot.join("previous")).ok().map(|p| p.to_string_lossy().into_owned()),
+                    "status": status(&slot),
+                })
+            })
+            .collect();
+        json!({
+            "device": self.device,
+            "channel": self.channel,
+            "unix_time": now,
+            "slots": slots,
+            "failed": skip.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
+            "installed": r.installed.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
+            "errors": r.errors,
+        })
+    }
+
+    fn send_report(&self, to: &str, text: &[u8]) -> Result<(), String> {
+        let file = format!("{}.json", self.device);
+        if to.starts_with("http://") || to.starts_with("https://") {
+            let base = Url::parse(&if to.ends_with('/') {
+                to.to_string()
+            } else {
+                format!("{to}/")
+            })?;
+            let url = base.join(&file)?;
+            let h = [("Content-Type".to_string(), "application/json".to_string())];
+            let reply = http::request("PUT", &url, &h, Some(text), &mut std::io::sink())
+                .map_err(|e| format!("{}: {e}", url.to_url_string()))?;
+            if !(200..300).contains(&reply.status) {
+                return Err(format!("{}: http {}", url.to_url_string(), reply.status));
+            }
+            Ok(())
+        } else {
+            let dir = Path::new(to);
+            fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            write_atomic(&dir.join(file), text)
+        }
+    }
+}
+
+/// Promotion check over device reports in `dir` (one `<device>.json`
+/// each): refuses when any device failed `name version`, and needs at
+/// least `min_ok` devices that run it healthy (probation passed, or a
+/// first install: no update event and no other `previous`).
+pub fn check_reports(
+    dir: &Path,
+    name: &str,
+    version: &str,
+    min_ok: usize,
+) -> Result<usize, String> {
+    let mut ok = 0;
+    let mut failed = Vec::new();
+    let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.extension().and_then(|x| x.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(v) = fs::read(&p)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        else {
+            continue;
+        };
+        let device = v["device"].as_str().unwrap_or("?").to_string();
+        let bad = v["failed"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|f| f[0] == name && f[1] == version);
+        if bad {
+            failed.push(device);
+            continue;
+        }
+        let healthy = v["slots"].as_array().into_iter().flatten().any(|s| {
+            s["name"] == name
+                && s["running"] == version
+                && match &s["status"] {
+                    // No update event yet: healthy only as a first install
+                    // (an update still on probation has another `previous`).
+                    Value::Null => s["previous"].is_null() || s["previous"] == version,
+                    st => st["event"] == "ok" && st["tried"] == version,
+                }
+        });
+        if healthy {
+            ok += 1;
+        }
+    }
+    if !failed.is_empty() {
+        failed.sort();
+        return Err(format!(
+            "{name} {version} was rolled back on {} device(s): {}",
+            failed.len(),
+            failed.join(", ")
+        ));
+    }
+    if ok < min_ok {
+        return Err(format!(
+            "{name} {version} runs healthy on {ok} device(s), {min_ok} needed"
+        ));
+    }
+    Ok(ok)
+}

@@ -109,6 +109,10 @@ if [ "$FAILED" = 0 ]; then
     grep -E '^ +[0-9]+ \|' "$LOG" | tail -n 2 | sed 's/^/  bench /'
 fi
 
+# Pull updates with real daemons and agents, small fleet (faz-4/05; the
+# 20-device run is `python3 scripts/fleet_sim.py --out ...`).
+stage fleet-sim python3 scripts/fleet_sim.py --devices 5 --canary 2
+
 # The shell blocks of README.md and docs/ marked <!-- doc-check --> (faz-3/03).
 stage doc-check python3 scripts/doc_check.py
 
