@@ -15,3 +15,11 @@
 - Ölçüm: aarch64 ikilisi 813→850 KB (`opt_size`; özelliksiz 1047 KB). Kart: ölçülmedi
 - Karar: D-052 (ed25519-compact, MIT, bağımlılıksız)
 - Açık/sorun: Anahtar dağıtımı/iptali Faz 4
+
+### faz-2/03a-atomik-kurulum — tamam (d54d44c)
+- Ne var: edgeslotd/src/install.rs (`install`, `recover`, `current_dir`, `crash_point`), `manifest::discover` current bağını çözer, CLI `install --root`, `run` açılışta `recover`
+- Sonraki adımın kullanacağı: `<kök>/<ad>/{current,previous}` bağları, `install::current_dir(slot)`; Loaded.file kanonik (sürüm klasörü)
+- Çalıştır: `cargo test -p edgeslotd --test install` (5 adımda SIGKILL)
+- Ölçüm: aarch64 ikilisi 850→866 KB. Kart: ölçülmedi
+- Karar: D-053; adım 03a/03b diye bölündü (canlı değişim 03b)
+- Açık/sorun: SIGKILL güç kesintisini tam taklit etmez (sayfa önbelleği); fsync sırası belgelendi

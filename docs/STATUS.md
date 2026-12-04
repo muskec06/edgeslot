@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-2/04-geri-alma
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-2/05-calisma-zamani-guncelleme
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-04-faz-2-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049)
 
@@ -29,7 +29,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-imza](steps/faz-2/02-imza.md) | tamam | 0aa1595 |
 | [03a-atomik-kurulum](steps/faz-2/03a-atomik-kurulum.md) | tamam | d54d44c |
 | [03b-canli-degisim](steps/faz-2/03b-canli-degisim.md) | tamam | 7dec8d5 |
-| [04-geri-alma](steps/faz-2/04-geri-alma.md) | bekliyor | |
+| [04-geri-alma](steps/faz-2/04-geri-alma.md) | tamam | 785b640 |
 | [05-calisma-zamani-guncelleme](steps/faz-2/05-calisma-zamani-guncelleme.md) | bekliyor | |
 | [06-faz2-kapisi](steps/faz-2/06-faz2-kapisi.md) | bekliyor | |
 
@@ -43,14 +43,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-2/03a-atomik-kurulum — tamam (d54d44c)
-- Ne var: edgeslotd/src/install.rs (`install`, `recover`, `current_dir`, `crash_point`), `manifest::discover` current bağını çözer, CLI `install --root`, `run` açılışta `recover`
-- Sonraki adımın kullanacağı: `<kök>/<ad>/{current,previous}` bağları, `install::current_dir(slot)`; Loaded.file kanonik (sürüm klasörü)
-- Çalıştır: `cargo test -p edgeslotd --test install` (5 adımda SIGKILL)
-- Ölçüm: aarch64 ikilisi 850→866 KB. Kart: ölçülmedi
-- Karar: D-053; adım 03a/03b diye bölündü (canlı değişim 03b)
-- Açık/sorun: SIGKILL güç kesintisini tam taklit etmez (sayfa önbelleği); fsync sırası belgelendi
-
 ### faz-2/03b-canli-degisim — tamam (7dec8d5)
 - Ne var: supervisor.rs (`replace`, `add`, `stop`, `compatible`, `sync_installed`), `manifest::load`, main döngüsü saniyede bir `sync_installed`
 - Sonraki adımın kullanacağı: `Supervisor::replace(Loaded)`, `install::{CURRENT,PREVIOUS}`; reddedilen sürüm `rejected` listesinde (disk current'ı yeni sürümü gösterir, daemon eskiyi çalıştırır → 04 geri alma bunu düzeltmeli)
@@ -58,3 +50,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: aarch64 ikilisi 866→874 KB. Test x86 15 sn, armv7 qemu-user 133 sn (emülasyon, debug SHA-256). Kart: ölçülmedi
 - Karar: D-054
 - Açık/sorun: DECISIONS 61 satır, değişmiş karar yok (arşivlenecek satır yok)
+
+### faz-2/04-geri-alma — tamam (785b640)
+- Ne var: supervisor.rs (`Trial`, `check_trials`, `back_to`), manifest `[health] ready_seconds/stable_seconds`, control `Grants.ready` (Hello), install.rs (`rollback`, `write_status` → `<slot>/update.json`), testee `ready` kipi
+- Sonraki adımın kullanacağı: deneme/geri alma kalıbı (yeni sürüm → sağlık → eskiye dön) çalışma zamanının kendi güncellemesi için
+- Çalıştır: `cargo test -p edgeslotd --test rollback` (açılışta çöken, Hello'suz, geç çöken → geri; iyi → kalır; canlı uygulanamayan → current geri)
+- Ölçüm: armv7 qemu-system VM 512 MB (emülasyon): tüm testler + gate-faz1 geçti, daemon RSS 896 KB (results/2026-12-04-qemu-system-armv7-vm-faz2-04.json). aarch64 ikilisi 885 KB. Kart: ölçülmedi
+- Karar: D-055; 03b'nin açığı (disk/daemon ayrışması) kapandı
+- Açık/sorun: Deneme yalnız bellekte (daemon deneme sırasında yeniden başlarsa yeni sürüm kalır)
