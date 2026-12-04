@@ -15,3 +15,24 @@
 - Ölçüm: x86_64, armv7 VM 128 MB ve aarch64 VM 512 MB'da 9/9 (emülasyon; results/2026-12-04-qemu-system-*-installsh.json). systemd/OpenRC yolu gerçek servis yöneticisinde sınanmadı. Kart: ölçülmedi
 - Karar: D-059; install yeniden kurulumda "previous" artık aynı sürümü göstermiyor
 - Açık/sorun: aarch64 VM 128 MB ile açılmıyor (kapılarda zaten 512 MB); busybox'ta `install` yok → cp+chmod
+
+### faz-3/03-belgeler — tamam (ba8fd4c)
+- Ne var: README (ne/ne değil, hızlı başlangıç: iki Python eklentisi, mimari çizimi, makine etiketli ölçüm tablosu + kaynak dosya), docs/MANIFEST.md, docs/PLUGINS.md (Rust/C/Python), scripts/doc_check.py (check aşaması `doc-check`)
+- Sonraki adımın kullanacağı: belgelerde `<!-- doc-check [expect=REGEX] -->` + ```sh bloğu; geçici klasörde sdk/ examples/ scripts/ bağlı, PATH'te target/release
+- Çalıştır: `python3 scripts/doc_check.py` (3 blok)
+- Ölçüm: x86 geliştirme makinesi yeniden ölçüldü (results/2026-12-04-x86-bench.json, -x86-docker-compare.json): Docker 190 MB vs Edgeslot 2,5 MB RSS, ilk kayıt 740 vs 13 ms. Kart: ölçülmedi
+- Karar: README'deki eski sayıların results/ dosyası yoktu (x86-faz0, docker) → yeniden ölçülüp yenileriyle değiştirildi; ikili boyut matrisi kaynaksız olduğu için çıkarıldı
+- Açık/sorun: check'te test-armv7-qemu binfmt kaybolduğu için atlandı (yalnızca belge değişikliği)
+
+## Faz 3
+
+**Kart yok, tüm testler sanal (D-049). Faz 2 kapısı: Devam (D-057).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-surum-derlemesi](../steps/faz-3/01-surum-derlemesi.md) | tamam | b586b3f |
+| [02-kurulum-betigi](../steps/faz-3/02-kurulum-betigi.md) | tamam | 17cb409 |
+| [03-belgeler](../steps/faz-3/03-belgeler.md) | tamam | ba8fd4c |
+| [04-sanal-saha-denemesi](../steps/faz-3/04-sanal-saha-denemesi.md) | tamam | 1290a57 |
+| [05-yayin-karari](../steps/faz-3/05-yayin-karari.md) | tamam | 8ee557d |
+| [06-faz3-kapisi](../steps/faz-3/06-faz3-kapisi.md) | tamam | 657e757 |
