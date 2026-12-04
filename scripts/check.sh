@@ -60,7 +60,8 @@ pack4() {
 stage package-4arch pack4
 
 # Release build, dry run for one target with a throwaway key: the runtime
-# slot it makes must install and verify (scripts/release.sh, faz-3/01).
+# slot it makes must install and verify (scripts/release.sh, faz-3/01), and
+# install.sh must install, run and remove it (scripts/test_install_sh.sh).
 release_dry() {
     local d; d="$(mktemp -d)"
     local es=target/x86_64-unknown-linux-musl/release/edgeslotd
@@ -70,7 +71,9 @@ release_dry() {
         (cd "$d/dist" && sha256sum -c --quiet SHA256SUMS) &&
         $es install "$d/dist/edgeslotd-"*.slot --root "$d/rt" --trust "$d/trusted" >/dev/null &&
         "$d/rt/edgeslotd/current/edgeslotd" --version | grep -q '^edgeslotd ' &&
-        $es inspect "$d/dist/meter-"*.slot | grep -q "signed   [0-9a-f]"
+        $es inspect "$d/dist/meter-"*.slot | grep -q "signed   [0-9a-f]" &&
+        sh scripts/test_install_sh.sh "$d/dist" >"$d/ish.log" 2>&1 ||
+        { cat "$d/ish.log" 2>/dev/null; false; }
     local rc=$?; rm -rf "$d"; return $rc
 }
 stage release-dry release_dry

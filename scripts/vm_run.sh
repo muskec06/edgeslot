@@ -79,6 +79,12 @@ for t in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-unknow
     [ -x "target/$t/release/edgeslotd" ] && pbins+=(--bin "target/$t/release/edgeslotd")
 done
 cargo run -q -p edgeslotd --bin edgeslotd -- pack "$work/pkgsrc" -o "$root/pkg/es.slot" "${pbins[@]}" >/dev/null
+# Release files for this architecture and the installer, tested in the VM
+# from a scratch root (faz-3/02).
+rm -rf "$work/relkey"; mkdir -p "$work/relkey" "$root/scripts"
+cargo run -q -p edgeslotd --bin edgeslotd -- keygen "$work/relkey/vm" >/dev/null
+bash scripts/release.sh --key "$work/relkey/vm.key" --out "$root/dist" --targets "$target" >/dev/null
+cp scripts/install.sh scripts/test_install_sh.sh "$root/scripts/"
 cat > "$root/edgeslot-init" <<INIT
 #!/bin/sh
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -93,6 +99,8 @@ echo "@@ kernel \$(uname -r) \$(uname -m)"
 echo "@@ features \$($bins/edgeslotd features)"
 grep -E "MemTotal|MemAvailable" /proc/meminfo | sed 's/^/@@ /'
 echo "@@ unpack \$($bins/edgeslotd unpack /pkg/es.slot /tmp/unpacked --allow-unsigned 2>&1)"
+sh /scripts/test_install_sh.sh /dist /scripts/install.sh > /tmp/ish 2>&1; echo "@@ installsh exit=\$?"
+grep -E '^(PASS|FAIL|log: )' /tmp/ish | sed 's/^/@@   /'
 for t in /tests/*; do
     \$t -q --test-threads=1 > /tmp/out 2>&1; rc=\$?
     echo "@@ test \$(basename \$t) exit=\$rc \$(grep -E '^test result' /tmp/out | tail -n 1)"
@@ -139,6 +147,7 @@ for l in lines:
     elif l.startswith("gate2json "): res["gate2"] = json.loads(l.split(" ", 1)[1])
     elif l.startswith("gate2 exit="): res["gate2_exit"] = int(l.split("=")[1])
     elif l.startswith("unpack "): res["unpack"] = l[7:]
+    elif l.startswith("installsh exit="): res["installsh_exit"] = int(l.split("=")[1])
     elif l.startswith("test "): res["tests"].append(l[5:])
     elif l.startswith("bench exit="): res["bench_exit"] = int(l.split("=")[1])
     elif l.startswith("  "): res["notes"].append(l.strip())

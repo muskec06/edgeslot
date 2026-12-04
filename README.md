@@ -47,6 +47,22 @@ edgeslotd unpack meter.slot plugins/meter      # needs release.pub in /etc/edges
 edgeslotd install meter.slot                   # versioned, crash-safe: slots/meter/current -> 1.2.0
 ```
 
+## Install
+
+From a release folder or URL (`scripts/release.sh` output):
+
+```sh
+sh install.sh --from <dist folder or URL> --key release.pub [--with-examples]
+sh install.sh --uninstall [--purge]
+```
+
+It picks the machine's architecture, checks the binary against
+`SHA256SUMS`, trusts the release key, installs the runtime as a signed slot
+under `/var/lib/edgeslot/runtime` (so it can update itself) and sets up a
+systemd or OpenRC service (otherwise it prints the command to run).
+Plugins go to `/var/lib/edgeslot/slots`. `--prefix <dir>` installs into
+another root without touching services. POSIX sh, works with busybox.
+
 ## Releases
 
 `bash scripts/release.sh --key release.key` builds everything a release

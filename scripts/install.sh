@@ -1,0 +1,166 @@
+#!/bin/sh
+# Installs Edgeslot from release files (scripts/release.sh output).
+#
+#   sh install.sh --from <dist folder or URL> [--key <release.pub>]
+#                 [--prefix <dir>] [--no-service] [--with-examples]
+#   sh install.sh --uninstall [--purge] [--prefix <dir>]
+#
+# Picks this machine's architecture, checks the binary against SHA256SUMS,
+# trusts the release key (/etc/edgeslot/trusted), installs the runtime as a
+# signed slot under /var/lib/edgeslot/runtime (so it can update itself),
+# links /usr/local/bin/edgeslotd and sets up a service: systemd, OpenRC or a
+# plain /etc/init.d script. --prefix installs under another root and never
+# touches services (tests, images). POSIX sh: works with busybox.
+set -eu
+
+from="" key="" prefix="" service=1 examples=0 uninstall=0 purge=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --from) from="$2"; shift 2 ;;
+        --key) key="$2"; shift 2 ;;
+        --prefix) prefix="$2"; service=0; shift 2 ;;
+        --no-service) service=0; shift ;;
+        --with-examples) examples=1; shift ;;
+        --uninstall) uninstall=1; shift ;;
+        --purge) purge=1; shift ;;
+        *) echo "install.sh: unknown option $1" >&2; exit 2 ;;
+    esac
+done
+
+etc="$prefix/etc/edgeslot"
+lib="$prefix/var/lib/edgeslot"
+bin="$prefix/usr/local/bin/edgeslotd"
+unit="$prefix/etc/systemd/system/edgeslotd.service"
+initd="$prefix/etc/init.d/edgeslotd"
+say() { echo "install.sh: $*"; }
+die() { echo "install.sh: $*" >&2; exit 1; }
+
+has_systemd() { [ -z "$prefix" ] && [ -d /run/systemd/system ]; }
+has_openrc() { [ -z "$prefix" ] && command -v openrc-run >/dev/null 2>&1; }
+
+stop_service() {
+    [ "$service" = 1 ] || return 0
+    if has_systemd; then
+        systemctl disable --now edgeslotd 2>/dev/null || true
+    elif [ -x "$initd" ]; then
+        "$initd" stop 2>/dev/null || true
+    fi
+}
+
+if [ "$uninstall" = 1 ]; then
+    stop_service
+    rm -f "$unit" "$initd" "$bin"
+    rm -rf "$lib/runtime"
+    if [ "$purge" = 1 ]; then
+        rm -rf "$lib" "$etc"
+        say "removed runtime, plugins and configuration"
+    else
+        say "removed the runtime; kept $lib/slots and $etc (--purge removes them)"
+    fi
+    has_systemd && systemctl daemon-reload || true
+    exit 0
+fi
+
+[ -n "$from" ] || die "--from <dist folder or URL> is required"
+case "$(uname -m)" in
+    aarch64 | arm64) arch=aarch64 ;;
+    armv7* | armv8l) arch=armv7 ;;
+    x86_64 | amd64) arch=x86_64 ;;
+    i386 | i486 | i586 | i686) arch=i686 ;;
+    *) die "unsupported architecture $(uname -m)" ;;
+esac
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fetch() {  # fetch <file>: from the dist folder or URL into $work
+    case "$from" in
+        http://* | https://*)
+            if command -v curl >/dev/null 2>&1; then
+                curl -fsSL -o "$work/$1" "$from/$1"
+            else
+                wget -q -O "$work/$1" "$from/$1"
+            fi ;;
+        *) cp "$from/$1" "$work/$1" ;;
+    esac
+}
+
+fetch SHA256SUMS
+version=$(sed -n 's/^[0-9a-f]*  edgeslotd-\(.*\)\.slot$/\1/p' "$work/SHA256SUMS" | head -n 1)
+[ -n "$version" ] || die "SHA256SUMS lists no edgeslotd-<version>.slot"
+plain="edgeslotd-$version-$arch"
+for f in "$plain" "edgeslotd-$version.slot"; do
+    fetch "$f"
+    want=$(sed -n "s/^\([0-9a-f]*\)  $f\$/\1/p" "$work/SHA256SUMS")
+    got=$(sha256sum "$work/$f" | cut -d' ' -f1)
+    [ -n "$want" ] && [ "$want" = "$got" ] || die "$f does not match SHA256SUMS"
+done
+chmod 755 "$work/$plain"
+
+# The release key: given, or the single .pub next to the release files.
+if [ -z "$key" ]; then
+    pubs=$(sed -n 's/^[0-9a-f]*  \(.*\.pub\)$/\1/p' "$work/SHA256SUMS")
+    [ "$(echo "$pubs" | grep -c .)" = 1 ] || die "give the release key with --key <file.pub>"
+    fetch "$pubs"
+    key="$work/$pubs"
+    say "trusting $pubs from the release files; check its fingerprint against a second source"
+fi
+mkdir -p "$etc/trusted" "$lib/slots" "$lib/runtime" "$(dirname "$bin")"
+cp "$key" "$etc/trusted/$(basename "$key")"
+
+stop_service
+# The plain binary verifies the signed runtime slot and installs it.
+"$work/$plain" install "$work/edgeslotd-$version.slot" --root "$lib/runtime" --trust "$etc/trusted"
+current="$lib/runtime/edgeslotd/current/edgeslotd"
+ln -sf "${current#"$prefix"}" "$bin"
+
+if [ "$examples" = 1 ]; then
+    for p in meter uplink; do
+        fetch "$p-$version.slot"
+        "$current" install "$work/$p-$version.slot" --root "$lib/slots" --trust "$etc/trusted"
+    done
+    fetch "modbus-sim-$version-$arch"
+    cp "$work/modbus-sim-$version-$arch" "$prefix/usr/local/bin/modbus-sim"
+    chmod 755 "$prefix/usr/local/bin/modbus-sim"
+fi
+
+run="${current#"$prefix"} run ${lib#"$prefix"}/slots --runtime-root ${lib#"$prefix"}/runtime"
+if [ "$service" = 1 ]; then
+    if has_systemd; then
+        cat >"$unit" <<EOF
+[Unit]
+Description=Edgeslot plugin runtime
+After=network.target
+
+[Service]
+ExecStart=$run
+Restart=always
+RestartSec=1
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target
+EOF
+        systemctl daemon-reload
+        systemctl enable --now edgeslotd
+        say "service: systemd (systemctl status edgeslotd)"
+    elif has_openrc; then
+        cat >"$initd" <<EOF
+#!/sbin/openrc-run
+description="Edgeslot plugin runtime"
+command="${current#"$prefix"}"
+command_args="run ${lib#"$prefix"}/slots --runtime-root ${lib#"$prefix"}/runtime"
+command_background=true
+pidfile="/run/edgeslotd.pid"
+supervisor=supervise-daemon
+respawn_delay=1
+EOF
+        chmod 755 "$initd"
+        rc-update add edgeslotd default >/dev/null
+        rc-service edgeslotd start
+        say "service: OpenRC (rc-service edgeslotd status)"
+    else
+        say "no systemd or OpenRC: start it with: $run"
+        say "(a runtime that dies during an update is only rolled back if something restarts it)"
+    fi
+fi
+say "edgeslot $version ($arch) installed: $bin"

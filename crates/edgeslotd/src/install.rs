@@ -195,12 +195,13 @@ pub fn install(pkg: &Path, root: &Path, trust: &Trust) -> Result<Installed, Stri
         crash_point("linked");
     }
     prune(&dir)?;
+    let previous = old.filter(|o| *o != version);
     Ok(Installed {
         name,
         version,
         arch,
         signer,
-        previous: old,
+        previous,
     })
 }
 
