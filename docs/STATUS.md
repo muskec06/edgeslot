@@ -29,7 +29,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-kurulum-betigi](steps/faz-3/02-kurulum-betigi.md) | tamam | 17cb409 |
 | [03-belgeler](steps/faz-3/03-belgeler.md) | tamam | ba8fd4c |
 | [04-sanal-saha-denemesi](steps/faz-3/04-sanal-saha-denemesi.md) | tamam | 1290a57 |
-| [05-yayin-karari](steps/faz-3/05-yayin-karari.md) | tamam | (bu commit) |
+| [05-yayin-karari](steps/faz-3/05-yayin-karari.md) | tamam | 8ee557d |
 | [06-faz3-kapisi](steps/faz-3/06-faz3-kapisi.md) | bekliyor | |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -57,7 +57,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-061 (bulut kapsayıcısı boşta yeniden başladığı için kesintisiz 6 sa yapılamadı; 4+2 sa yeterli sayıldı)
 - Açık/sorun: misafir MemAvailable saatte ~430 KB düşüyor (edgeslotd değil; muhtemelen initramfs'e yazılan günlük/sayfa önbelleği); kesintisiz 6 sa koşu ve gerçek saha denemesi isteğe bağlı
 
-### faz-3/05-yayin-karari — tamam
+### faz-3/05-yayin-karari — tamam (8ee557d)
 - Ne var: kullanıcı kararı D-062 (ad Edgeslot, kanal GitHub Releases, şimdilik yayın yok); 06 adım dosyası buna göre güncellendi
 - Sonraki adımın kullanacağı: gate_faz3 yalnızca yerel dist/ ile; hiçbir şey yayımlanmaz
 - Karar: D-062. Lisans: Apache-2.0; derlenen 32 üçüncü taraf crate'in hepsi MIT/Apache-2.0/Unicode-3.0 (uyumlu)
