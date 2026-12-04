@@ -35,6 +35,29 @@ pub struct Manifest {
     pub publish: Vec<Topic>,
     #[serde(default)]
     pub subscribe: Vec<Topic>,
+    #[serde(default)]
+    pub health: Health,
+}
+
+/// When a newly installed version counts as healthy (faz-2/04); if it
+/// does not, the runtime goes back to the previous version.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Health {
+    /// The plugin must complete Hello on its control socket within this
+    /// many seconds; 0: not required (plugins that do not use the protocol).
+    pub ready_seconds: u32,
+    /// The plugin must run this many seconds without a crash.
+    pub stable_seconds: u32,
+}
+
+impl Default for Health {
+    fn default() -> Self {
+        Self {
+            ready_seconds: 0,
+            stable_seconds: 30,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -216,6 +239,9 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
     }
     if m.exec.trim().is_empty() {
         out.push(diag(file, "exec", "must not be empty"));
+    }
+    if m.health.ready_seconds > 3600 || m.health.stable_seconds > 3600 {
+        out.push(diag(file, "health", "seconds must be <= 3600"));
     }
     if m.limits.memory_mb == Some(0) {
         out.push(diag(file, "limits.memory_mb", "must be > 0"));

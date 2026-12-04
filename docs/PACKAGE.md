@@ -104,3 +104,29 @@ add a topic or change a topic's `record_size`, or that conflicts with
 another plugin, is not applied: the daemon logs `not applied` once and
 keeps the running version (the shared rings cannot change under their
 readers; restart edgeslotd to apply it).
+
+## Health and rollback
+
+A version that `run` switches to is on probation. Its manifest says when
+it counts as healthy:
+
+```toml
+[health]
+ready_seconds = 10   # must complete Hello on its control socket in time; 0 (default): not required
+stable_seconds = 30  # must run this long without a crash (default 30)
+```
+
+If it crashes during probation, or does not say Hello in time, `run`
+points `current` (and `previous`) back at the version it replaced, starts
+that again, and removes the failed version. A failed version is not tried
+again until it is installed again. Every outcome is written to the slot's
+`update.json`, e.g.
+
+```json
+{"event": "rolled_back", "tried": "2.0", "running": "1.0", "reason": "crashed (Some(Code(3)))", "unix_time": 1796342400}
+```
+
+`event` is `ok` (probation passed), `rolled_back` or `not_applied` (the
+version cannot be applied live, see above; `current` is set back too).
+Probation is held in memory: if edgeslotd itself restarts during it, the
+new version is kept as is.

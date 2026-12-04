@@ -271,3 +271,62 @@ pub fn current_dir(slot: &Path) -> Option<PathBuf> {
     slot.join(MARKER).is_file().then_some(())?;
     read_link(slot, CURRENT).map(|v| slot.join(v))
 }
+
+/// Points `current` (and `previous`) of a slot at `version`, which must be
+/// on disk, and removes other versions: used when a new version failed.
+pub fn rollback(slot: &Path, version: &str) -> Result<(), String> {
+    check_component("version", version)?;
+    if !slot.join(version).is_dir() {
+        return Err(format!(
+            "{}: version {version} is not on disk",
+            slot.display()
+        ));
+    }
+    swap_link(slot, PREVIOUS, version)?;
+    swap_link(slot, CURRENT, version)?;
+    prune(slot)
+}
+
+/// Status file of a slot: the last update event, as one JSON object.
+pub const STATUS_FILE: &str = "update.json";
+
+fn json_str(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o += "\\\"",
+            '\\' => o += "\\\\",
+            c if (c as u32) < 0x20 => o += &format!("\\u{:04x}", c as u32),
+            c => o.push(c),
+        }
+    }
+    o + "\""
+}
+
+/// Writes the slot's status file atomically: `event` is "ok",
+/// "rolled_back" or "not_applied"; `tried` the new version, `running`
+/// the one in use.
+pub fn write_status(
+    slot: &Path,
+    event: &str,
+    tried: &str,
+    running: &str,
+    reason: &str,
+) -> Result<(), String> {
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let text = format!(
+        "{{\"event\": {}, \"tried\": {}, \"running\": {}, \"reason\": {}, \"unix_time\": {at}}}\n",
+        json_str(event),
+        json_str(tried),
+        json_str(running),
+        json_str(reason)
+    );
+    let tmp = slot.join(format!("{STATUS_FILE}{NEW_SUFFIX}"));
+    fs::write(&tmp, text)
+        .and_then(|()| File::open(&tmp)?.sync_all())
+        .map_err(|e| err(&tmp, e))?;
+    fs::rename(&tmp, slot.join(STATUS_FILE)).map_err(|e| err(&tmp, e))?;
+    sync_dir(slot)
+}

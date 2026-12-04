@@ -12,6 +12,7 @@ use std::io;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -145,6 +146,44 @@ struct Slot {
     oom_before: u64,
     /// Groups of exited instances whose leftovers are still being reaped.
     dead_groups: Vec<Pid>,
+    /// Set by the control thread once the current instance said Hello.
+    ready: Arc<AtomicBool>,
+    /// A newly installed version on probation (faz-2/04).
+    trial: Option<Trial>,
+}
+
+/// Probation of a new version: if it is not healthy by its manifest's
+/// [`Health`](crate::manifest::Health), `old` is restored.
+struct Trial {
+    since: Instant,
+    restarts_before: u32,
+    old: Loaded,
+}
+
+/// Points the slot's `current` back at `keep` (the version that runs) and
+/// records why in the slot's status file; returns a log line.
+fn back_to(slot_dir: &Path, keep: &Loaded, bad: &Path, event: &str, why: &str) -> String {
+    let keep_dir = keep.file.parent().and_then(Path::file_name);
+    let bad_ver = bad
+        .parent()
+        .and_then(Path::file_name)
+        .map(|v| v.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let res = keep_dir
+        .and_then(|v| v.to_str())
+        .ok_or("version folder name".to_string())
+        .and_then(|v| {
+            crate::install::rollback(slot_dir, v)?;
+            crate::install::write_status(slot_dir, event, &bad_ver, v, why)
+        });
+    match res {
+        Ok(()) => format!(
+            "{}: current -> {} ({event})",
+            slot_dir.display(),
+            keep.manifest.version
+        ),
+        Err(e) => format!("{}: cannot restore current: {e}", slot_dir.display()),
+    }
 }
 
 pub struct Supervisor {
@@ -275,6 +314,8 @@ impl Supervisor {
             last_exit: None,
             oom_before: 0,
             dead_groups: Vec::new(),
+            ready: Arc::default(),
+            trial: None,
         })
     }
 
@@ -330,6 +371,7 @@ impl Supervisor {
         s.prepared = prepared;
         s.failures = 0;
         s.last_exit = None;
+        s.trial = None;
         self.spawn(i);
         Ok(())
     }
@@ -367,16 +409,21 @@ impl Supervisor {
     }
 
     /// Follows installed slots (crate::install) under `dir`: a slot whose
-    /// `current` now names another version is restarted on it, a new slot
-    /// is started. A version that cannot be applied is reported once and
-    /// the running one is kept. Returns what happened, for the log.
+    /// `current` now names another version is restarted on it, on
+    /// probation (see [`check_trials`](Self::check_trials)); a new slot is
+    /// started. A version that cannot be applied is reported once and the
+    /// running one is kept, with `current` pointed back at it. Returns what
+    /// happened, for the log.
     pub fn sync_installed(&mut self, dir: &Path) -> Vec<String> {
-        let mut out = Vec::new();
+        let mut out = self.check_trials();
         let Ok(entries) = fs::read_dir(dir) else {
             return out;
         };
         for e in entries.flatten() {
-            let Some(cur) = crate::install::current_dir(&e.path()) else {
+            let Ok(slot_dir) = fs::canonicalize(e.path()) else {
+                continue;
+            };
+            let Some(cur) = crate::install::current_dir(&slot_dir) else {
                 continue;
             };
             let Ok(file) = fs::canonicalize(cur.join(crate::manifest::MANIFEST_FILE)) else {
@@ -385,6 +432,11 @@ impl Supervisor {
             if self.slots.iter().any(|s| s.loaded.file == file) || self.rejected.contains(&file) {
                 continue;
             }
+            // The plugin now running from this slot, if any.
+            let running = self
+                .slots
+                .iter()
+                .position(|s| s.loaded.file.parent().and_then(Path::parent) == Some(&slot_dir));
             let res = crate::manifest::load(&file)
                 .map_err(|d| {
                     d.iter()
@@ -393,25 +445,94 @@ impl Supervisor {
                         .join("; ")
                 })
                 .and_then(|l| {
-                    let (name, version) = (l.manifest.name.clone(), l.manifest.version.clone());
-                    let old = self
-                        .slots
-                        .iter()
-                        .find(|s| s.loaded.manifest.name == name)
-                        .map(|s| s.loaded.manifest.version.clone());
-                    match old {
-                        Some(old) => self
-                            .replace(l)
-                            .map(|()| format!("{name}: {old} -> {version}")),
-                        None => self.add(l).map(|()| format!("{name}: started {version}")),
+                    let version = l.manifest.version.clone();
+                    match running {
+                        Some(i) if self.slots[i].loaded.manifest.name == l.manifest.name => {
+                            let before = self.slots[i].loaded.clone();
+                            self.replace(l)?;
+                            let s = &mut self.slots[i];
+                            s.trial = Some(Trial {
+                                since: Instant::now(),
+                                restarts_before: s.restarts,
+                                old: before.clone(),
+                            });
+                            Ok(format!(
+                                "{}: {} -> {version} (on probation)",
+                                before.manifest.name, before.manifest.version
+                            ))
+                        }
+                        Some(_) => Err("the plugin name changed".to_string()),
+                        None => self
+                            .add(l)
+                            .map(|()| format!("{}: started {version}", slot_dir.display())),
                     }
                 });
             match res {
                 Ok(msg) => out.push(msg),
                 Err(err) => {
                     out.push(format!("{}: not applied: {err}", file.display()));
+                    if let Some(i) = running {
+                        let keep = self.slots[i].loaded.clone();
+                        out.push(back_to(&slot_dir, &keep, &file, "not_applied", &err));
+                    }
                     self.rejected.push(file);
                 }
+            }
+        }
+        out
+    }
+
+    /// Ends probations: a new version that crashed, or did not say Hello
+    /// within `health.ready_seconds`, is replaced by the version it
+    /// replaced (also on disk); one that ran `health.stable_seconds` is kept.
+    pub fn check_trials(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        for i in 0..self.slots.len() {
+            let s = &self.slots[i];
+            let Some(t) = &s.trial else { continue };
+            let h = &s.loaded.manifest.health;
+            let age = t.since.elapsed();
+            let ready = s.ready.load(Ordering::Relaxed);
+            let crashed = s.restarts > t.restarts_before
+                || matches!(s.state, State::Backoff | State::Failed(_))
+                || s.last_exit.is_some_and(Exit::is_failure);
+            let late =
+                h.ready_seconds > 0 && !ready && age >= Duration::from_secs(h.ready_seconds.into());
+            let file = s.loaded.file.clone();
+            let slot_dir = file.parent().and_then(Path::parent).map(Path::to_path_buf);
+            if crashed || late {
+                let why = if crashed {
+                    format!("crashed ({:?})", s.last_exit)
+                } else {
+                    format!("no Hello within {} s", h.ready_seconds)
+                };
+                let old = self.slots[i].trial.take().expect("on trial").old;
+                let version = self.slots[i].loaded.manifest.version.clone();
+                if let Some(d) = &slot_dir {
+                    out.push(back_to(d, &old, &file, "rolled_back", &why));
+                }
+                match self.replace(old) {
+                    Ok(()) => out.push(format!(
+                        "{}: {version} {why}; rolled back to {}",
+                        self.slots[i].loaded.manifest.name, self.slots[i].loaded.manifest.version
+                    )),
+                    Err(e) => out.push(format!("rollback failed: {e}")),
+                }
+                // A rolled-back version is not tried again until reinstalled.
+                self.rejected.push(file);
+            } else if age >= Duration::from_secs(h.stable_seconds.into())
+                && (h.ready_seconds == 0 || ready)
+            {
+                let s = &mut self.slots[i];
+                s.trial = None;
+                if let Some(d) = &slot_dir {
+                    let v = &s.loaded.manifest.version;
+                    let _ = crate::install::write_status(d, "ok", v, v, "healthy");
+                }
+                out.push(format!(
+                    "{}: {} healthy, kept",
+                    s.loaded.manifest.name, s.loaded.manifest.version
+                ));
             }
         }
         out
@@ -444,6 +565,7 @@ impl Supervisor {
 
     fn spawn(&mut self, i: usize) {
         let slot = &mut self.slots[i];
+        slot.ready = Arc::default();
         let env = SpawnEnv {
             cfg: &self.cfg,
             bus: &self.bus,
@@ -722,7 +844,8 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
     drop(cmd);
     let pid = Pid::from_child(&child);
     drop(child); // We reap by pid ourselves.
-    let grants = Grants::from_manifest(m);
+    let mut grants = Grants::from_manifest(m);
+    grants.ready = Arc::clone(&slot.ready);
     let bus = Arc::clone(bus);
     std::thread::Builder::new()
         .name(format!("ctl-{}", m.name))

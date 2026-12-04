@@ -33,6 +33,11 @@ fn main() {
     println!("testee up: {}", args.join(" "));
     match arg(0).as_str() {
         "sleep" => forever(),
+        // Completes Hello (the runtime's readiness signal), then sleeps.
+        "ready" => {
+            let _c = edgeslot_sdk::Client::from_env().unwrap();
+            forever();
+        }
         "crash" => {
             std::thread::sleep(Duration::from_millis(arg(1).parse().unwrap_or(0)));
             eprintln!("testee crashing");

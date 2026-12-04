@@ -3,6 +3,7 @@
 
 use std::io;
 use std::os::fd::OwnedFd;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use edgeslot_proto::msg::{ErrorCode, Kind, Msg};
@@ -19,6 +20,8 @@ pub struct Grants {
     pub publish: Vec<String>,
     pub subscribe: Vec<String>,
     pub connect: Vec<String>,
+    /// Set once the plugin completed Hello (its readiness, faz-2/04).
+    pub ready: Arc<AtomicBool>,
 }
 
 impl Grants {
@@ -28,6 +31,7 @@ impl Grants {
             publish: m.publish.iter().map(|t| t.topic.clone()).collect(),
             subscribe: m.subscribe.iter().map(|t| t.topic.clone()).collect(),
             connect: m.needs.connect.clone(),
+            ready: Arc::default(),
         }
     }
 }
@@ -98,6 +102,7 @@ pub fn serve(sock: OwnedFd, grants: Grants, bus: Arc<Bus>, devices: Vec<Opened>)
                     &[std::os::fd::AsFd::as_fd(&d.fd)],
                 )?;
             }
+            grants.ready.store(true, Ordering::Relaxed);
         }
         Some((Msg::Hello { version }, _)) => {
             return error(
