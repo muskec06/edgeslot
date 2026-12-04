@@ -70,6 +70,15 @@ for d in crates/edgeslotd/tests/fixtures examples/slots examples/modbus-mqtt; do
 done
 find "$bins" -maxdepth 1 -type f -perm -u+x -exec cp {} "$root$bins/" \;
 for t in $tests; do cp "$t" "$root/tests/"; done
+# A .slot package with every edgeslotd build at hand: the VM's runtime
+# must pick its own architecture when unpacking it.
+mkdir -p "$root/pkg" "$work/pkgsrc"
+printf 'name = "es"\nversion = "1"\nexec = "edgeslotd"\n' > "$work/pkgsrc/slot.toml"
+pbins=()
+for t in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-unknown-linux-musl i686-unknown-linux-musl; do
+    [ -x "target/$t/release/edgeslotd" ] && pbins+=(--bin "target/$t/release/edgeslotd")
+done
+cargo run -q -p edgeslotd --bin edgeslotd -- pack "$work/pkgsrc" -o "$root/pkg/es.slot" "${pbins[@]}" >/dev/null
 cat > "$root/edgeslot-init" <<INIT
 #!/bin/sh
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -83,6 +92,7 @@ mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null && echo "+memory +cpu" > /sys/f
 echo "@@ kernel \$(uname -r) \$(uname -m)"
 echo "@@ features \$($bins/edgeslotd features)"
 grep -E "MemTotal|MemAvailable" /proc/meminfo | sed 's/^/@@ /'
+echo "@@ unpack \$($bins/edgeslotd unpack /pkg/es.slot /tmp/unpacked 2>&1)"
 for t in /tests/*; do
     \$t -q --test-threads=1 > /tmp/out 2>&1; rc=\$?
     echo "@@ test \$(basename \$t) exit=\$rc \$(grep -E '^test result' /tmp/out | tail -n 1)"
@@ -122,6 +132,7 @@ for l in lines:
     elif l.startswith("benchjson "): res["quick_bench"] = json.loads(l.split(" ", 1)[1])
     elif l.startswith("gatejson "): res["gate"] = json.loads(l.split(" ", 1)[1])
     elif l.startswith("gate exit="): res["gate_exit"] = int(l.split("=")[1])
+    elif l.startswith("unpack "): res["unpack"] = l[7:]
     elif l.startswith("test "): res["tests"].append(l[5:])
     elif l.startswith("bench exit="): res["bench_exit"] = int(l.split("=")[1])
     elif l.startswith("  "): res["notes"].append(l.strip())

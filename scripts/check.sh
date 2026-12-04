@@ -40,6 +40,22 @@ for t in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-unknow
     stage "build-$t" cargo build -q --release -p edgeslotd --target "$t"
 done
 
+# One .slot package carrying the four static edgeslotd builds: the ELF
+# arch detection must name each (docs/PACKAGE.md).
+pack4() {
+    local d; d="$(mktemp -d)"
+    mkdir "$d/p" && printf 'name = "es"\nversion = "1"\nexec = "edgeslotd"\n' >"$d/p/slot.toml"
+    local bins=()
+    for t in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-unknown-linux-musl i686-unknown-linux-musl; do
+        bins+=(--bin "target/$t/release/edgeslotd")
+    done
+    cargo run -q -p edgeslotd --bin edgeslotd -- pack "$d/p" -o "$d/es.slot" "${bins[@]}" >/dev/null &&
+        cargo run -q -p edgeslotd --bin edgeslotd -- inspect "$d/es.slot" | grep -q "arches   aarch64 armv7 x86_64 i686" &&
+        cargo run -q -p edgeslotd --bin edgeslotd -- unpack "$d/es.slot" "$d/u" | grep -q "($(uname -m | sed 's/i.86/i686/'))"
+    local rc=$?; rm -rf "$d"; return $rc
+}
+stage package-4arch pack4
+
 for pair in aarch64-unknown-linux-musl:qemu-aarch64 armv7-unknown-linux-musleabihf:qemu-arm; do
     t="${pair%%:*}"; q="${pair##*:}"
     bin="target/$t/release/edgeslotd"

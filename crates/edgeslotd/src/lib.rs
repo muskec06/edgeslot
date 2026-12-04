@@ -6,5 +6,7 @@ pub mod devices;
 pub mod limits;
 pub mod logfile;
 pub mod manifest;
+pub mod package;
 pub mod sandbox;
+pub mod sha256;
 pub mod supervisor;

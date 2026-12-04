@@ -35,6 +35,16 @@ bash scripts/vm_run.sh armv7   # tests + bench in a qemu-system VM (5.10 kernel,
 - `plugins/mqtt-bridge` – forwards topics to MQTT, spools to disk while offline
 - `examples/` – example plugins (`examples/modbus-mqtt`: meter → MQTT)
 
+## Packages
+
+A `.slot` file carries one plugin for every architecture (a plain tar with
+`SHA256SUMS`, see [docs/PACKAGE.md](docs/PACKAGE.md)):
+
+```sh
+edgeslotd pack meter/ -o meter.slot --bin arm/meter --bin x86/meter
+edgeslotd unpack meter.slot plugins/meter   # picks this machine's binary
+```
+
 ## Isolation
 
 Every plugin gets, where the kernel allows it (`edgeslotd features` shows

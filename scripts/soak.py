@@ -44,6 +44,17 @@ def status(pid, key):
         return None
 
 
+def rss_kb(pid):
+    """RSS from smaps_rollup (exact); status VmRSS can lag on older kernels."""
+    try:
+        for line in open(f"/proc/{pid}/smaps_rollup"):
+            if line.startswith("Rss:"):
+                return int(line.split()[1])
+    except OSError:
+        pass
+    return status(pid, "VmRSS")
+
+
 def children(pid):
     """{pid: (role, state, start_ticks)} of the daemon's direct children."""
     out = {}
@@ -133,7 +144,7 @@ def main():
                     got = 0
                 samples.append({
                     "t": round(now - t0, 1),
-                    "rss_kb": status(daemon.pid, "VmRSS"),
+                    "rss_kb": rss_kb(daemon.pid),
                     "fds": len(os.listdir(f"/proc/{daemon.pid}/fd")),
                     "threads": status(daemon.pid, "Threads"),
                     "plugins": sum(1 for r, s, _ in kids.values() if s != "Z"),

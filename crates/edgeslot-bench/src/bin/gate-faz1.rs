@@ -223,14 +223,20 @@ fn pid_of(daemon: u32, exe: &str) -> Option<u32> {
         .map(|(p, _)| p)
 }
 
+/// RSS in KB from smaps_rollup (a page-table walk, exact); /proc/<pid>/status
+/// can under-report on older kernels, whose RSS counters are cached per
+/// thread (seen as 4 KB for an active plugin on 5.10).
 fn rss_kb(pid: u32) -> Option<u64> {
-    let s = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
-    s.lines()
-        .find(|l| l.starts_with("VmRSS:"))?
-        .split_whitespace()
-        .nth(1)?
-        .parse()
-        .ok()
+    let field = |file: &str, key: &str| -> Option<u64> {
+        let s = fs::read_to_string(format!("/proc/{pid}/{file}")).ok()?;
+        s.lines()
+            .find(|l| l.starts_with(key))?
+            .split_whitespace()
+            .nth(1)?
+            .parse()
+            .ok()
+    };
+    field("smaps_rollup", "Rss:").or_else(|| field("status", "VmRSS:"))
 }
 
 fn machine() -> String {
