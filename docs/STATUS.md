@@ -27,7 +27,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-6/01-kapsam.md) | tamam | HASH |
+| [01-kapsam](steps/faz-6/01-kapsam.md) | tamam | 2bf483b |
 | [02-delta-guncelleme](steps/faz-6/02-delta-guncelleme.md) | bekliyor |  |
 | [03-ajan-oci](steps/faz-6/03-ajan-oci.md) | bekliyor |  |
 | [04-durum-raporu](steps/faz-6/04-durum-raporu.md) | bekliyor |  |
@@ -60,7 +60,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: 6/6 geçti (results/2026-12-05-gate-faz5.json); ilk koşuda Faz 4 zincirinin OCI itmesi kayıt defteri hazır olmadan başladı (düzeltildi). Kart: ölçülmedi
 - Açık/sorun: kapı docker, podman, qemu-system-x86_64, debootstrap ister (apt ile kuruldu; setup.sh'de yok)
 
-### faz-6/01-kapsam — tamam (HASH)
+### faz-6/01-kapsam — tamam (2bf483b)
 - Ne var: D-084 (kapı: devam, kapsam taslaktaki gibi); docs/steps/faz-6/ 02–06; Faz 5 tablosu docs/history/faz-5.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-6/02-delta-guncelleme.md; fetch.rs, repo.rs, index.rs
 - Karar: filo paneli ve yayın yine ertelendi (kullanıcı kararı)
