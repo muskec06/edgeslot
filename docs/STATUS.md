@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-7/05b-postgres-agaci
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-7/05c-ilk-acilis
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-05-faz-7-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2)
 
@@ -20,7 +20,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 4 | Depo, sanal kart v2, Docker içe aktarma | 9 | tamam (sanal; kart ölçülmedi) |
 | 5 | glibc/podman imajları, ajan belleği, gerçek init | 6 | tamam (sanal; kart ölçülmedi) |
 | 6 | Fark güncellemesi, OCI ajanı, durum raporu, import eksikleri | 7 | tamam (sanal; kart ölçülmedi) |
-| 7 | İmaj düzeni, düşük port, OCI farkı | 7 | aktif (D-090) |
+| 7 | İmaj düzeni, düşük port, OCI farkı | 8 | aktif (D-090) |
 
 ## Faz 7
 
@@ -33,7 +33,8 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-dusuk-port](steps/faz-7/03-dusuk-port.md) | tamam | 3e8837d |
 | [04-oci-fark](steps/faz-7/04-oci-fark.md) | tamam | 04466d2 |
 | [05a-kendini-bulma](steps/faz-7/05a-kendini-bulma.md) | tamam | 6fd5b68 |
-| [05b-postgres-agaci](steps/faz-7/05b-postgres-agaci.md) | bekliyor |  |
+| [05b-postgres-agaci](steps/faz-7/05b-postgres-agaci.md) | tamam | d2f21b9 |
+| [05c-ilk-acilis](steps/faz-7/05c-ilk-acilis.md) | bekliyor |  |
 | [06-faz7-kapisi](steps/faz-7/06-faz7-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -46,14 +47,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-7/03-dusuk-port — tamam (3e8837d)
-- Ne var: manifest `needs.bind_low_ports` (yalnız net open); supervisor.rs `ChildSetup.bind_low` (keep-caps → setuid → capset → ambient); import 1024 altı portta yazar; testee `low-port-probe`
-- Sonraki adımın kullanacağı: değişmedi; import_batch sonuçları results/2026-12-05-import-batch-lowport.json
-- Çalıştır: `cargo test -p edgeslotd --test sandbox low_ports` (root gerekir)
-- Ölçüm (x86): değişikliksiz çalışan 8→11/20 (caddy, traefik, coredns). Kart: ölçülmedi
-- Karar: D-092 (D-089'un port kısmı değişti)
-- Açık/sorun: nginx derlenmiş `/etc/nginx/nginx.conf` yolunu arıyor (`-c` gerekir)
 
 ### faz-7/04-oci-fark — tamam (04466d2)
 - Ne var: oci.rs `CHUNKS_TYPE` ikinci katman, `blob_get`, `blob_range`, `chunk_list`; fetch.rs `Remote` (Http/Oci: get, range, chunk_list); http.rs `get_range_with`, `check_get`, curl stdout akışı
@@ -70,3 +63,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): 11/20 değişmedi (results/2026-12-05-import-batch-selfexe.json). Kart: ölçülmedi
 - Karar: D-094; adım bölündü (05b: postgres kurulum ağacı + initdb); ara rapor docs/reports/2026-12-05-faz-7-ara-1.md
 - Açık/sorun: LD_LIBRARY_PATH alt süreçlere geçer
+
+### faz-7/05b-postgres-agaci — tamam (d2f21b9)
+- Ne var: package.rs `exec_for`, `ARCH_VAR` (exec göreli yol + `${ARCH}`); manifest `exec_path` mimari çözer; import.rs `install_tree`; scripts/postgres_check.py
+- Sonraki adımın kullanacağı: `postgres_check.py` (initdb adımı 05c'de kalkmalı); paket exec `arch/${ARCH}/usr/local/bin/postgres`
+- Çalıştır: `python3 scripts/postgres_check.py --out results/<ad>.json` (root + docker)
+- Ölçüm (x86): bir kez hazırlanan veri klasörüyle 5432 0,2 s'de açık, SQL cevap veriyor (results/2026-12-05-postgres-check.json). Kart: ölçülmedi
+- Karar: D-095; adım bölündü (05c: ilk açılış — initdb, soket dizini, parola)
+- Açık/sorun: Unix soket dizini derlenmiş `/run/postgresql` (host'un); şimdilik initdb ayarıyla veri klasörüne

@@ -12,3 +12,11 @@
 - Ölçüm (x86): değişikliksiz çalışan 5→8/20 (prometheus, loki, mosquitto eklendi) (results/2026-12-05-import-batch-layout.json). Kart: ölçülmedi
 - Karar: D-091
 - Açık/sorun: vector bayrağı metinde görünmüyor; telegraf imaj yapılandırmasında çıkış yok; 4 imaj düşük port (03)
+
+### faz-7/03-dusuk-port — tamam (3e8837d)
+- Ne var: manifest `needs.bind_low_ports` (yalnız net open); supervisor.rs `ChildSetup.bind_low` (keep-caps → setuid → capset → ambient); import 1024 altı portta yazar; testee `low-port-probe`
+- Sonraki adımın kullanacağı: değişmedi; import_batch sonuçları results/2026-12-05-import-batch-lowport.json
+- Çalıştır: `cargo test -p edgeslotd --test sandbox low_ports` (root gerekir)
+- Ölçüm (x86): değişikliksiz çalışan 8→11/20 (caddy, traefik, coredns). Kart: ölçülmedi
+- Karar: D-092 (D-089'un port kısmı değişti)
+- Açık/sorun: nginx derlenmiş `/etc/nginx/nginx.conf` yolunu arıyor (`-c` gerekir)
