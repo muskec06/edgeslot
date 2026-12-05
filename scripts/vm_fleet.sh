@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One update-agent device in a full-system ARM VM (faz-4/05b), for
 # scripts/fleet_sim.py --vm: the Debian 11 netboot kernel with virtio-net
-# (modules virtio_pci + virtio_net from the installer initrd), qemu user networking (the host is
+# (virtio modules from the installer initrd), qemu user networking (the host is
 # 10.0.2.2), the cross-built edgeslotd and edgeslot. The device installs
 # the runtime slot it is given, starts `edgeslotd run` through the runtime's
 # `current` link with no plugins, and runs `edgeslot agent` against the
@@ -65,8 +65,12 @@ libc=$(cd "$src" && find lib -name libc.so.6 | head -n 1)
 mkdir -p "$root/$(dirname "$libc")"; cp -L "$src/$libc" "$root/$libc"
 cp "$src/bin/kmod" "$root/bin/"; ln -sf /bin/kmod "$root/sbin/insmod"
 kmods=$(ls -d "$src"/lib/modules/*/kernel)
-for m in drivers/virtio/virtio_pci.ko net/core/failover.ko drivers/net/net_failover.ko drivers/net/virtio_net.ko; do
-    cp "$kmods/$m" "$root/mods/"
+# armmp builds virtio and virtio_ring in; arm64 has them as modules.
+mods=""
+for m in drivers/virtio/virtio.ko drivers/virtio/virtio_ring.ko drivers/virtio/virtio_pci.ko \
+         net/core/failover.ko drivers/net/net_failover.ko drivers/net/virtio_net.ko; do
+    [ -f "$kmods/$m" ] || continue
+    cp "$kmods/$m" "$root/mods/"; mods="$mods $(basename "$m" .ko)"
 done
 cp "$bins/edgeslotd" "$bins/edgeslot" "$root/bin/"
 cp -r "$files/." "$root/files/"
@@ -78,7 +82,7 @@ mount -t proc proc /proc; mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev 2>/dev/null; mkdir -p /dev/pts /dev/shm
 mount -t devpts devpts /dev/pts; mount -t tmpfs shm /dev/shm; mount -t tmpfs tmp /tmp
 ip link set lo up
-for k in virtio_pci failover net_failover virtio_net; do insmod /mods/\$k.ko || echo "@@ insmod \$k FAIL"; done
+for k in$mods; do insmod /mods/\$k.ko || echo "@@ insmod \$k FAIL"; done
 i=0; while [ ! -e /sys/class/net/eth0 ] && [ \$i -lt 20 ]; do sleep 0.5; i=\$((i + 1)); done
 ip link set eth0 up && ip addr add 10.0.2.15/24 dev eth0 && ip route add default via 10.0.2.2
 echo "@@ kernel \$(uname -r) \$(uname -m) net \$(ip -o -4 addr show eth0 | sed 's/.*inet \([^ ]*\).*/\1/')"
