@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-5/04-ajan-bellek
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-05-faz-4-faz-sonu.md
+**Sıradaki adım:** faz-5/05-init-dogrulama
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-05-faz-5-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım)
 
 ## Fazlar
@@ -29,7 +29,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-5/01-kapsam.md) | tamam | bf62a22 |
 | [02-glibc-import](steps/faz-5/02-glibc-import.md) | tamam | cf618ee |
 | [03-podman-eklenti](steps/faz-5/03-podman-eklenti.md) | tamam | 6d5fd81 |
-| [04-ajan-bellek](steps/faz-5/04-ajan-bellek.md) | bekliyor |  |
+| [04-ajan-bellek](steps/faz-5/04-ajan-bellek.md) | tamam | 623d8c9 |
 | [05-init-dogrulama](steps/faz-5/05-init-dogrulama.md) | bekliyor |  |
 | [06-faz5-kapisi](steps/faz-5/06-faz5-kapisi.md) | bekliyor |  |
 
@@ -43,11 +43,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-5/01-kapsam — tamam (bf62a22)
-- Ne var: D-077 (kapı: devam), D-078 (Faz 5 kapsamı); docs/steps/faz-5/ 02–06; Faz 4 tablosu docs/history/faz-4.md'de
-- Sonraki adımın kullanacağı: docs/steps/faz-5/02-glibc-import.md; import.rs `musl_libs`, `Kind::Glibc`
-- Karar: filo paneli yine ertelendi (ürün kararı kullanıcıda)
 
 ### faz-5/02-glibc-import — tamam (cf618ee)
 - Ne var: import.rs glibc yolu (`needed_libs`, `glibc_has_argv0`, exec `ld-linux`), multiarch kütüphane klasörleri, `--net`, sürüm etiketten değilse tag'den (`default_version`); paket sınırı üye 256 MiB / toplam 1 GiB (D-079); import_compare.py `--only`, fluent-bit + promtail
@@ -64,3 +59,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 kapsayıcı, podman 4.9.3): node-red 1,1 s'de 1880'de; `podman kill` sonrası yalnız node-red yeniden başladı (nats pid aynı), 1,5 s; durdurunca konteyner silindi; container-run 2,3 MB + edgeslotd 3,0 MB, conmon 2,4 MB, podman servisi 59 MB, konteyner 60 MB (results/2026-12-05-x86-container-plugin.json). Kart: ölçülmedi
 - Karar: D-081
 - Açık/sorun: soket erişimi = motor erişimi (testte chmod 666; cihazda grup); konteyner host ağında; podman bulut kapsayıcısına apt ile kuruldu (check'te yok, testler sahte motorla)
+
+### faz-5/04-ajan-bellek — tamam (623d8c9)
+- Ne var: package.rs `read_all` akışlı (`MemberReader`: okurken SHA-256, üye bellekte tutulmaz; SUMS/SIGNATURE ≤1 MiB); scripts/agent_memory.py; check.sh araç + container-run'ı her hedefe derler, boyutları basar
+- Sonraki adımın kullanacağı: install.sh `--repo` ile ajan servisi (05 gerçek init altında dener)
+- Çalıştır: `python3 scripts/agent_memory.py --out results/<ad>.json`
+- Ölçüm (x86 kapsayıcı, 64 MB üyeli paket kurulduktan sonra): ajan tepe 69,3 MB → 3,0 MB (glibc), 66,6 MB → 1,1 MB (musl); boşta ajan 3,0 / edgeslotd 3,1 MB (glibc), 1,15 / 1,05 MB (musl); aarch64 boyut: edgeslotd 934 KB, edgeslot 1022 KB, container-run 433 KB (results/2026-12-05-x86-agent-memory.json). Kart: ölçülmedi
+- Karar: D-082 (akışlı okuma; ajan bütçesi)
+- Açık/sorun: Faz 4'teki "ajan 3,8 MB" glibc'nin kurulumdan sonra tuttuğu yığındı; musl'da fark yalnız kod sayfaları
