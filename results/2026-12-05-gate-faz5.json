@@ -3,33 +3,33 @@
  "host": "x86_64 6.18.44-fc-v1252 (development container)",
  "board": "not measured (D-049)",
  "note": "VM timings are emulated (qemu TCG); x86 numbers are not board numbers",
- "passed": false,
+ "passed": true,
  "runs": {
   "glibc": {
    "passed": true,
-   "seconds": 89,
+   "seconds": 88,
    "fluent-bit": {
     "start_ms": 23,
-    "docker_start_ms": 307,
+    "docker_start_ms": 321,
     "disk_mb": 70.3
    },
    "promtail": {
     "start_ms": 53,
-    "docker_start_ms": 473,
+    "docker_start_ms": 475,
     "disk_mb": 111.8
    }
   },
   "container": {
    "passed": true,
    "seconds": 15,
-   "start_ms": 1124,
-   "crash_back_seconds": 1.51,
+   "start_ms": 1126,
+   "crash_back_seconds": 1.62,
    "rss_kb": {
-    "container_run": 2256,
-    "edgeslotd": 3100,
+    "container_run": 2252,
+    "edgeslotd": 3060,
     "conmon": 2376,
-    "podman_service": 55252,
-    "nats": 14000
+    "podman_service": 55196,
+    "nats": 13952
    },
    "checks": {
     "node_red_up": true,
@@ -47,31 +47,31 @@
      "VmRSS": 3004
     },
     "edgeslotd": {
-     "VmHWM": 3080,
-     "VmRSS": 3080
+     "VmHWM": 3116,
+     "VmRSS": 3116
     }
    },
    "musl static": {
     "agent": {
-     "VmHWM": 1140,
+     "VmHWM": 1132,
      "VmRSS": 1100
     },
     "edgeslotd": {
-     "VmHWM": 1044,
-     "VmRSS": 1044
+     "VmHWM": 1040,
+     "VmRSS": 1040
     }
    }
   },
   "systemd": {
    "passed": true,
-   "seconds": 142,
+   "seconds": 157,
    "distro": "Debian 12 (systemd)",
-   "install_ms": 11140,
-   "update_after_publish_ms": 2390,
-   "restart_ms": 8790,
+   "install_ms": 10960,
+   "update_after_publish_ms": 2330,
+   "restart_ms": 8510,
    "rss_kb": {
-    "edgeslotd": "1040",
-    "agent": "992"
+    "edgeslotd": "1044",
+    "agent": "928"
    },
    "checks": {
     "pid1_is_the_init": true,
@@ -86,14 +86,14 @@
   },
   "openrc": {
    "passed": true,
-   "seconds": 190,
+   "seconds": 299,
    "distro": "Alpine 3.20 (OpenRC, supervise-daemon)",
-   "install_ms": 4120,
-   "update_after_publish_ms": 2150,
-   "restart_ms": 3820,
+   "install_ms": 4130,
+   "update_after_publish_ms": 2120,
+   "restart_ms": 3380,
    "rss_kb": {
-    "edgeslotd": "1056",
-    "agent": "1076"
+    "edgeslotd": "1032",
+    "agent": "936"
    },
    "checks": {
     "pid1_is_the_init": true,
@@ -107,10 +107,10 @@
    }
   },
   "phase4": {
-   "passed": false,
-   "seconds": 39,
+   "passed": true,
+   "seconds": 40,
    "chain": {
-    "passed": false
+    "passed": true
    },
    "fleet": {
     "passed": true
