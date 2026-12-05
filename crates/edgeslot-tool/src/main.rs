@@ -12,12 +12,12 @@ use edgeslotd::sign::{Signer, Trust, DEFAULT_TRUST_DIR};
 use edgeslotd::{install, package};
 
 const USAGE: &str = "usage:
-  edgeslot repo add <repo-folder> <file.slot>... --sign <name.key> [--channel stable]
-  edgeslot repo promote <repo-folder> <name> <version> <channel> --sign <name.key> [--reports <dir> [--min-ok N]]
-  edgeslot list --repo <url|folder> [--trust <dir>]
-  edgeslot fetch <name>[@version] --repo <url|folder> [--channel C] [--trust <dir>] [--cache <dir>]
-  edgeslot install <name>[@version] --repo <url|folder> [--channel C] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
-  edgeslot agent --repo <url|folder> [--channel C] [--every <s>|--once] [--want a,b] [--report <dir|url>] [--device <id>]
+  edgeslot repo add <repo-folder|oci://registry/ns> <file.slot>... --sign <name.key> [--channel stable]
+  edgeslot repo promote <repo-folder|oci://registry/ns> <name> <version> <channel> --sign <name.key> [--reports <dir> [--min-ok N]]
+  edgeslot list --repo <url|folder|oci://registry/ns> [--trust <dir>]
+  edgeslot fetch <name>[@version] --repo <url|folder|oci://registry/ns> [--channel C] [--trust <dir>] [--cache <dir>]
+  edgeslot install <name>[@version] --repo <url|folder|oci://registry/ns> [--channel C] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
+  edgeslot agent --repo <url|folder|oci://registry/ns> [--channel C] [--every <s>|--once] [--want a,b] [--report <dir|url>] [--device <id>]
                  [--trust <dir>] [--cache <dir>] [--root <slots-folder>] [--runtime-root <dir>]
   edgeslot import <image-ref|docker-save.tar> -o <file.slot> --sign <name.key> [--name N] [--version V]
                   [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
@@ -154,7 +154,11 @@ fn signer(o: &Opts) -> Result<Signer, String> {
 }
 
 fn source(o: &Opts) -> Result<Source, String> {
-    Source::parse(o.repo.as_deref().ok_or("--repo <url|folder> is required")?)
+    Source::parse(
+        o.repo
+            .as_deref()
+            .ok_or("--repo <url|folder|oci://registry/ns> is required")?,
+    )
 }
 
 fn name_version(s: &str) -> (&str, Option<&str>) {
@@ -176,7 +180,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 return Err(USAGE.into());
             }
             let paths: Vec<&Path> = pkgs.iter().map(Path::new).collect();
-            for e in repo::add(Path::new(dir), &paths, &o.channel, &signer(&o)?)? {
+            for e in repo::add_to(&repo::Store::parse(dir)?, &paths, &o.channel, &signer(&o)?)? {
                 println!(
                     "{} {} {} ({})",
                     e.name,
@@ -196,7 +200,13 @@ fn run(args: &[String]) -> Result<(), String> {
                 let ok = agent::check_reports(reports, name, version, o.min_ok)?;
                 eprintln!("{name} {version}: healthy on {ok} device(s), none rolled back");
             }
-            repo::promote(Path::new(dir), name, version, channel, &signer(&o)?)?;
+            repo::promote_in(
+                &repo::Store::parse(dir)?,
+                name,
+                version,
+                channel,
+                &signer(&o)?,
+            )?;
             println!("{name} {version} -> {channel}");
             Ok(())
         }

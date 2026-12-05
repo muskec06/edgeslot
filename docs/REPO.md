@@ -195,6 +195,29 @@ own signature against `--trust`, as for repositories. Tags have no serial,
 so a registry can still hand out an older tag: pin `@sha256:` digests, or
 use a repository index where rollback protection matters.
 
+### A registry namespace as a repository
+
+A registry namespace can hold a whole repository, signed index included,
+so devices and the agent need no separate HTTP server:
+
+```sh
+edgeslot repo add oci://ghcr.io/acme/edge meter-1.3.0.slot --channel canary --sign release.key
+edgeslot repo promote oci://ghcr.io/acme/edge meter 1.3.0 stable --sign release.key --reports /mnt/reports
+edgeslot agent --repo oci://ghcr.io/acme/edge --channel canary --want meter
+```
+
+`oci://` means https; write `oci+http://host:port/ns` for a plain-HTTP
+registry. The index and its signature are the two layers of the artifact
+`<ns>/edgeslot-index:latest` (type `application/vnd.edgeslot.index.v1`),
+replaced in one manifest write, so a reader sees the old pair or the new
+one. Each package is `<ns>/<name>:<version>` (a split version:
+`<version>-<arches>`), and `repo add`/`promote` move the tag
+`<name>:<channel>` along, so `edgeslot pull <ns>/meter:stable` follows the
+channel. Devices still go by the signed index: its serial protects them
+against an older index put back, which a tag alone cannot. Downloads from
+a registry are whole files (no delta, no resume yet).
+`scripts/fleet_sim.py --oci` runs the staged rollout against `registry:2`.
+
 ## Index format
 
 ```text

@@ -27,11 +27,37 @@ pub const DEFAULT_CACHE: &str = "/var/cache/edgeslot";
 pub enum Source {
     Http(Url),
     Dir(PathBuf),
+    /// A registry namespace (`oci://host/ns`, `oci+http://host:port/ns`):
+    /// the index at `<ns>/edgeslot-index:latest`, packages in `<ns>/<name>`.
+    Oci(crate::oci::Reference),
+}
+
+/// `oci://host/ns` (https) or `oci+http://host:port/ns` (plain http) as a
+/// reference to the namespace (its tag is unused).
+pub fn oci_namespace(s: &str) -> Option<Result<crate::oci::Reference, String>> {
+    let full = if let Some(rest) = s.strip_prefix("oci+http://") {
+        format!("http://{rest}")
+    } else {
+        format!("https://{}", s.strip_prefix("oci://")?)
+    };
+    Some(crate::oci::Reference::parse(full.trim_end_matches('/')))
+}
+
+/// A client for `<ns>/<repo>:<tag>`.
+pub fn oci_client(ns: &crate::oci::Reference, repo: &str, tag: &str) -> crate::oci::Client {
+    crate::oci::Client::new(crate::oci::Reference {
+        registry: ns.registry.clone(),
+        repo: format!("{}/{repo}", ns.repo),
+        tag: tag.to_string(),
+    })
 }
 
 impl Source {
     /// `http://host/path/` or a local folder (`file:///srv/repo` or a path).
     pub fn parse(s: &str) -> Result<Source, String> {
+        if let Some(r) = oci_namespace(s) {
+            return Ok(Source::Oci(r?));
+        }
         if let Some(p) = s.strip_prefix("file://") {
             return Ok(Source::Dir(PathBuf::from(p)));
         }
@@ -50,6 +76,7 @@ impl Source {
         let loc = match self {
             Source::Http(u) => format!("http://{}:{}{}", u.host, u.port, u.path),
             Source::Dir(p) => format!("file://{}", p.display()),
+            Source::Oci(r) => format!("oci://{}:{}/{}", r.registry.host, r.registry.port, r.repo),
         };
         sha256::hex(&sha256::digest(loc.as_bytes()))[..16].to_string()
     }
@@ -59,6 +86,7 @@ impl Source {
             Source::Dir(d) => {
                 fs::read(d.join(rel)).map_err(|e| format!("{}: {e}", d.join(rel).display()))?
             }
+            Source::Oci(_) => unreachable!("read_index reads OCI indexes itself"),
             Source::Http(u) => {
                 let url = u.join(rel)?;
                 let mut out = Vec::new();
@@ -71,9 +99,11 @@ impl Source {
     }
 }
 
-struct LimitedWriter<'a>(&'a mut Vec<u8>, usize);
+/// Collects at most `.1` bytes; more is an error.
+pub struct Limited<'a>(pub &'a mut Vec<u8>, pub usize);
+use Limited as LimitedWriter;
 
-impl Write for LimitedWriter<'_> {
+impl Write for Limited<'_> {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
         if self.0.len() + b.len() > self.1 {
             return Err(io::Error::new(
@@ -93,8 +123,18 @@ impl Write for LimitedWriter<'_> {
 /// index older than one already seen from this repository (recorded in
 /// the cache when `cache` is given).
 pub fn read_index(src: &Source, trust: &Trust, cache: Option<&Path>) -> Result<Index, String> {
-    let text = src.read_small(index::INDEX)?;
-    let sig = src.read_small(index::SIGNATURE)?;
+    let (text, sig) = match src {
+        Source::Oci(ns) => oci_client(ns, crate::oci::INDEX_REPO, "latest")
+            .read_index()?
+            .ok_or(format!(
+                "{}: no Edgeslot index in this registry namespace",
+                ns.repo
+            ))?,
+        _ => (
+            src.read_small(index::INDEX)?,
+            src.read_small(index::SIGNATURE)?,
+        ),
+    };
     sign::verify_index(&text, &sig, trust)?;
     let idx = Index::parse(&text)?;
     if let Some(c) = cache {
@@ -171,6 +211,12 @@ pub fn fetch(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fet
                 let from = d.join(&e.path);
                 fs::copy(&from, &part).map_err(|err| format!("{}: {err}", from.display()))?;
                 res.transferred = e.size;
+            }
+            Source::Oci(ns) => {
+                // The package's registry repository is the first part of its
+                // path (`<name>/<tag>`); its layer is the file as is.
+                let repo = e.path.split('/').next().unwrap_or(&e.name);
+                res.transferred = oci_client(ns, repo, "latest").blob_raw(&e.sha256, &part)?;
             }
             Source::Http(u) => {
                 // A fresh download: try the delta first (an interrupted one resumes).

@@ -1,0 +1,54 @@
+{
+  "step": "faz-6/03-ajan-oci",
+  "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+  "devices": 5,
+  "canary": 2,
+  "poll_seconds": 1,
+  "repository": "oci (registry:2)",
+  "phases": {
+    "first_install": {
+      "seconds_after_last_start": 0.1
+    },
+    "good_update": {
+      "canary_seconds": 3.31,
+      "spread_after_promote_seconds": 3.52,
+      "bytes": 0,
+      "requests": 0,
+      "bytes_after_promote": 0
+    },
+    "bad_update": {
+      "rollback_seen_seconds": 2.81
+    },
+    "runtime_update": {
+      "canary_seconds": 5.02,
+      "spread_after_promote_seconds": 4.72
+    }
+  },
+  "traffic_total": {
+    "bytes": 0,
+    "requests": 0
+  },
+  "package_bytes": {
+    "meter": 442880,
+    "runtime": 952320
+  },
+  "rss_kb": {
+    "agent_median": 3052,
+    "agent_max": 3088,
+    "edgeslotd_median": 2952,
+    "edgeslotd_max": 2976
+  },
+  "vm_device": null,
+  "checks": {
+    "started_empty_then_provisioned": true,
+    "stable_waits_for_promotion": true,
+    "good_promotion_accepted": true,
+    "bad_promotion_refused": true,
+    "canary_back_on_good": true,
+    "bad_installed_once_per_canary": true,
+    "stable_never_saw_bad": true,
+    "runtime_update_same_pid": true,
+    "plugins_back_after_runtime_update": true
+  },
+  "passed": true
+}

@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use edgeslot_tool::fetch::{self, Source};
 use edgeslot_tool::oci::{Client, Reference};
+use edgeslot_tool::repo::{self, Store};
 use edgeslotd::sha256;
 use edgeslotd::sign::{self, Signer, Trust};
 use edgeslotd::{install, package};
@@ -111,7 +113,11 @@ fn serve(reg: Arc<Mutex<Registry>>) -> String {
                     "WWW-Authenticate: Bearer realm=\"{realm}\",service=\"test\",scope=\"repository:edge/meter:pull,push\"\r\n"
                 );
                 (401, Vec::new())
-            } else if let Some(rest) = path.strip_prefix("/v2/edge/meter/") {
+            } else if let Some((repo, rest)) = path.strip_prefix("/v2/").and_then(|p| {
+                ["/blobs/", "/manifests/"]
+                    .iter()
+                    .find_map(|k| p.find(k).map(|i| (p[..i].to_string(), &p[i + 1..])))
+            }) {
                 match (method, rest) {
                     ("HEAD" | "GET", r) if r.starts_with("blobs/sha256:") => {
                         match g.blobs.get(&r["blobs/".len()..]) {
@@ -127,7 +133,7 @@ fn serve(reg: Arc<Mutex<Registry>>) -> String {
                         }
                     }
                     ("POST", "blobs/uploads/") => {
-                        extra = "Location: /v2/edge/meter/blobs/uploads/u1?state=x\r\n".into();
+                        extra = format!("Location: /v2/{repo}/blobs/uploads/u1?state=x\r\n");
                         (202, Vec::new())
                     }
                     ("PUT", r) if r.starts_with("blobs/uploads/") => {
@@ -146,12 +152,16 @@ fn serve(reg: Arc<Mutex<Registry>>) -> String {
                     }
                     ("PUT", r) if r.starts_with("manifests/") => {
                         g.manifests
-                            .insert(r["manifests/".len()..].to_string(), body.clone());
-                        g.manifests.insert(digest(&body), body);
+                            .insert(format!("{repo}/{}", &r["manifests/".len()..]), body.clone());
+                        g.manifests
+                            .insert(format!("{repo}/{}", digest(&body)), body);
                         (201, Vec::new())
                     }
                     ("GET", r) if r.starts_with("manifests/") => {
-                        match g.manifests.get(&r["manifests/".len()..]) {
+                        match g
+                            .manifests
+                            .get(&format!("{repo}/{}", &r["manifests/".len()..]))
+                        {
                             Some(m) => (200, m.clone()),
                             None => (404, Vec::new()),
                         }
@@ -248,7 +258,7 @@ fn foreign_images_corrupt_blobs_and_unsigned_packages_are_refused() {
     reg.lock()
         .unwrap()
         .manifests
-        .insert("img".into(), image.to_vec());
+        .insert("edge/meter/img".into(), image.to_vec());
     let err = Client::new(at("img")).resolve().unwrap_err();
     assert!(err.contains("not an Edgeslot package"), "{err}");
 
@@ -274,4 +284,86 @@ fn foreign_images_corrupt_blobs_and_unsigned_packages_are_refused() {
     let (_, stranger) = keys(&other);
     assert!(Client::new(at("1.0.0")).pull(&cache, &stranger).is_err());
     assert!(Client::new(at("1.0.0")).pull(&cache, &trust).is_ok());
+}
+
+#[test]
+fn a_registry_namespace_is_a_repository_with_a_signed_index() {
+    let d = scratch("ns");
+    let (signer, trust) = keys(&d);
+    let reg = Arc::new(Mutex::new(Registry::default()));
+    let base = serve(reg.clone());
+    let ns = format!("oci+{base}/edge");
+    let store = Store::parse(&ns).unwrap();
+    let src = Source::parse(&ns).unwrap();
+    // No index yet.
+    assert!(fetch::read_index(&src, &trust, None).is_err());
+
+    repo::add_to(
+        &store,
+        &[&pkg(&d, "1.0.0", Some(&signer))],
+        "stable",
+        &signer,
+    )
+    .unwrap();
+    repo::add_to(
+        &store,
+        &[&pkg(&d, "1.1.0", Some(&signer))],
+        "canary",
+        &signer,
+    )
+    .unwrap();
+    let cache = d.join("cache");
+    let idx = fetch::read_index(&src, &trust, Some(&cache)).unwrap();
+    assert_eq!(idx.serial, 2);
+    let e = idx.resolve("meter", None, "stable", &["any"]).unwrap();
+    assert_eq!(
+        (e.version.as_str(), e.path.as_str()),
+        ("1.0.0", "meter/1.0.0")
+    );
+    let f = fetch::fetch(&src, e, &cache, &trust).unwrap();
+    assert!(f.transferred > 0);
+    let i = install::install(&f.path, &d.join("slots"), &trust).unwrap();
+    assert_eq!(i.version, "1.0.0");
+    // Channel tags follow the index: `edgeslot pull <ns>/meter:canary`.
+    let tag = |t: &str| {
+        Client::new(Reference::parse(&format!("{base}/edge/meter:{t}")).unwrap())
+            .resolve()
+            .unwrap()
+            .version
+    };
+    assert_eq!(
+        (tag("stable"), tag("canary")),
+        ("1.0.0".into(), "1.1.0".into())
+    );
+
+    repo::promote_in(&store, "meter", "1.1.0", "stable", &signer).unwrap();
+    assert_eq!(tag("stable"), "1.1.0");
+    let idx = fetch::read_index(&src, &trust, Some(&cache)).unwrap();
+    assert_eq!(
+        idx.resolve("meter", None, "stable", &["any"])
+            .unwrap()
+            .version,
+        "1.1.0"
+    );
+
+    // An older index put back in the registry is refused (serial), and an
+    // index signed by another key is refused.
+    let old = reg.lock().unwrap().manifests["edge/edgeslot-index/latest"].clone();
+    repo::add_to(
+        &store,
+        &[&pkg(&d, "1.2.0", Some(&signer))],
+        "canary",
+        &signer,
+    )
+    .unwrap();
+    fetch::read_index(&src, &trust, Some(&cache)).unwrap();
+    reg.lock()
+        .unwrap()
+        .manifests
+        .insert("edge/edgeslot-index/latest".into(), old);
+    let err = fetch::read_index(&src, &trust, Some(&cache)).unwrap_err();
+    assert!(err.contains("older"), "{err}");
+    fs::create_dir_all(d.join("other")).unwrap();
+    let (other, _) = keys(&d.join("other"));
+    assert!(repo::add_to(&store, &[&pkg(&d, "1.3.0", Some(&other))], "canary", &other).is_err());
 }

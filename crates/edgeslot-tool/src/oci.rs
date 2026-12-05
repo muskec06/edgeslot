@@ -28,6 +28,13 @@ use crate::http::{self, Reply, Url};
 use crate::index::Entry;
 
 pub const ARTIFACT_TYPE: &str = "application/vnd.edgeslot.slot.v1";
+/// A repository index kept in a registry (faz-6/03): two layers, the
+/// index text and its signature, switched in one manifest write.
+pub const INDEX_TYPE: &str = "application/vnd.edgeslot.index.v1";
+const INDEX_LAYER: &str = "application/vnd.edgeslot.index.v1.text";
+const INDEX_SIG_LAYER: &str = "application/vnd.edgeslot.index.v1.sig";
+/// The registry repository (under the namespace) holding the index.
+pub const INDEX_REPO: &str = "edgeslot-index";
 pub const LAYER_TYPE: &str = "application/vnd.edgeslot.slot.v1.tar";
 const MANIFEST_TYPE: &str = "application/vnd.oci.image.manifest.v1+json";
 const EMPTY_TYPE: &str = "application/vnd.oci.empty.v1+json";
@@ -310,14 +317,132 @@ impl Client {
                 "io.edgeslot.arches": p.arches.join(","),
             }
         });
-        let body = serde_json::to_vec(&manifest).map_err(|e| e.to_string())?;
-        let url = self.url(&format!("/v2/{}/manifests/{}", self.r.repo, self.r.tag))?;
+        self.put_manifest(&self.r.tag.clone(), &manifest)
+    }
+
+    fn put_manifest(&mut self, tag: &str, manifest: &Value) -> Result<String, String> {
+        let body = serde_json::to_vec(manifest).map_err(|e| e.to_string())?;
+        self.put_manifest_bytes(tag, &body)
+    }
+
+    fn put_manifest_bytes(&mut self, tag: &str, body: &[u8]) -> Result<String, String> {
+        let url = self.url(&format!("/v2/{}/manifests/{tag}", self.r.repo))?;
         let h = [("Content-Type".to_string(), MANIFEST_TYPE.to_string())];
-        let r = self.send("PUT", &url, &h, Some(&body), &mut io::sink())?;
+        let r = self.send("PUT", &url, &h, Some(body), &mut io::sink())?;
         if r.status != 201 {
             return Err(format!("manifest push failed (http {})", r.status));
         }
-        Ok(format!("sha256:{}", sha256::hex(&sha256::digest(&body))))
+        Ok(format!("sha256:{}", sha256::hex(&sha256::digest(body))))
+    }
+
+    /// Points tag `to` at the manifest `from` (a tag or digest) names.
+    pub fn retag(&mut self, from: &str, to: &str) -> Result<(), String> {
+        let url = self.url(&format!("/v2/{}/manifests/{from}", self.r.repo))?;
+        let h = [("Accept".to_string(), MANIFEST_TYPE.to_string())];
+        let mut body = Vec::new();
+        let r = self.send("GET", &url, &h, None, &mut body)?;
+        if r.status != 200 {
+            return Err(format!(
+                "{}:{from}: manifest not found (http {})",
+                self.r.repo, r.status
+            ));
+        }
+        self.put_manifest_bytes(to, &body).map(|_| ())
+    }
+
+    /// A small blob (at most `limit` bytes), checked against its digest.
+    fn blob_bytes(&mut self, digest: &str, limit: usize) -> Result<Vec<u8>, String> {
+        let hex = digest
+            .strip_prefix("sha256:")
+            .ok_or("blob digest is not sha256")?;
+        let url = self.url(&format!("/v2/{}/blobs/{digest}", self.r.repo))?;
+        let mut body = Vec::new();
+        let r = self.send(
+            "GET",
+            &url,
+            &[],
+            None,
+            &mut fetch::Limited(&mut body, limit),
+        )?;
+        if r.status != 200 {
+            return Err(format!("blob {digest}: http {}", r.status));
+        }
+        if sha256::hex(&sha256::digest(&body)) != hex {
+            return Err(format!("blob {digest}: content does not match its digest"));
+        }
+        Ok(body)
+    }
+
+    /// Stores a repository index and its signature under this reference's
+    /// tag (one manifest write: readers see the old or the new pair).
+    pub fn push_index(&mut self, text: &str, sig: &str) -> Result<(), String> {
+        let a = self.ensure_blob(text.as_bytes())?;
+        let b = self.ensure_blob(sig.as_bytes())?;
+        let config = self.ensure_blob(EMPTY)?;
+        let manifest = json!({
+            "schemaVersion": 2,
+            "mediaType": MANIFEST_TYPE,
+            "artifactType": INDEX_TYPE,
+            "config": {"mediaType": EMPTY_TYPE, "digest": config, "size": EMPTY.len()},
+            "layers": [
+                {"mediaType": INDEX_LAYER, "digest": a, "size": text.len()},
+                {"mediaType": INDEX_SIG_LAYER, "digest": b, "size": sig.len()},
+            ],
+        });
+        self.put_manifest(&self.r.tag.clone(), &manifest)
+            .map(|_| ())
+    }
+
+    /// The index and signature under this reference's tag; None when the
+    /// registry has none yet.
+    pub fn read_index(&mut self) -> Result<Option<(String, String)>, String> {
+        let url = self.url(&format!("/v2/{}/manifests/{}", self.r.repo, self.r.tag))?;
+        let h = [("Accept".to_string(), MANIFEST_TYPE.to_string())];
+        let mut body = Vec::new();
+        let r = self.send(
+            "GET",
+            &url,
+            &h,
+            None,
+            &mut fetch::Limited(&mut body, 1 << 20),
+        )?;
+        if r.status == 404 {
+            return Ok(None);
+        }
+        if r.status != 200 {
+            return Err(format!("{}:{}: http {}", self.r.repo, self.r.tag, r.status));
+        }
+        let m: Value = serde_json::from_slice(&body).map_err(|e| format!("index manifest: {e}"))?;
+        let layers = m["layers"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let ([a, b], Some(INDEX_TYPE)) = (layers, m["artifactType"].as_str()) else {
+            return Err(format!(
+                "{}:{}: not an Edgeslot index",
+                self.r.repo, self.r.tag
+            ));
+        };
+        let mut text = |l: &Value, kind: &str| -> Result<String, String> {
+            if l["mediaType"].as_str() != Some(kind) {
+                return Err("index manifest: unexpected layer".into());
+            }
+            let d = l["digest"].as_str().unwrap_or("").to_string();
+            String::from_utf8(self.blob_bytes(&d, 16 << 20)?).map_err(|_| "index: not text".into())
+        };
+        Ok(Some((text(a, INDEX_LAYER)?, text(b, INDEX_SIG_LAYER)?)))
+    }
+
+    /// Downloads the blob with SHA-256 `sha` into `path` (no digest check:
+    /// the caller checks against its own record).
+    pub fn blob_raw(&mut self, sha: &str, path: &Path) -> Result<u64, String> {
+        let url = self.url(&format!("/v2/{}/blobs/sha256:{sha}", self.r.repo))?;
+        let mut f = fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let r = self.send("GET", &url, &[], None, &mut f)?;
+        if r.status != 200 {
+            return Err(format!(
+                "{}: blob sha256:{sha}: http {}",
+                self.r.repo, r.status
+            ));
+        }
+        Ok(r.written)
     }
 
     /// Any manifest or image index under `reference` (a tag or digest):

@@ -18,8 +18,13 @@ With --vm armv7|aarch64 one more canary device runs in a full-system ARM VM
 and uploads its report with HTTP PUT; the packages then carry both
 architectures. Its timings are emulated.
 
+With --oci the repository is a registry namespace instead (registry:2 in
+Docker, `oci+http://127.0.0.1:<port>/fleet`, faz-6/03): `repo add/promote`
+and the agents use it; the signed index is an artifact there. Byte counts
+then cover only the reports.
+
 Usage: python3 scripts/fleet_sim.py [--devices 20] [--canary 4] [--every 1]
-       [--bin-dir target/release] [--vm armv7|aarch64] [--out results/<file>.json]
+       [--bin-dir target/release] [--vm armv7|aarch64 | --oci] [--out results/<file>.json]
 """
 import argparse
 import functools
@@ -28,11 +33,13 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -132,8 +139,11 @@ def main():
     ap.add_argument("--every", type=int, default=1)
     ap.add_argument("--bin-dir")
     ap.add_argument("--vm", choices=["armv7", "aarch64"])
+    ap.add_argument("--oci", action="store_true")
     ap.add_argument("--out")
     a = ap.parse_args()
+    if a.oci and a.vm:
+        ap.error("--oci and --vm are not combined")
     vm_target = {"armv7": "armv7-unknown-linux-musleabihf", "aarch64": "aarch64-unknown-linux-musl"}.get(a.vm)
     if vm_target:
         run(["cargo", "build", "-q", "--release", "--target", vm_target, "-p", "edgeslotd", "-p", "edgeslot-tool",
@@ -154,6 +164,7 @@ def main():
     procs = []
     checks = {}
     vm = None
+    registry = None
     try:
         run([es, "keygen", "release"], cwd=w)
         trust = os.path.join(w, "trusted")
@@ -191,6 +202,22 @@ def main():
             run([es, "pack", src, "-o", out, *arch_bins("edgeslotd"), "--sign", key])
             return out
 
+        if a.oci:
+            with socket.socket() as so:
+                so.bind(("127.0.0.1", 0))
+                rport = so.getsockname()[1]
+            registry = subprocess.run(
+                ["docker", "run", "-d", "--rm", "-p", f"127.0.0.1:{rport}:5000", "mirror.gcr.io/library/registry:2"],
+                capture_output=True, text=True, check=True).stdout.strip()
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < 30:
+                try:
+                    urllib.request.urlopen(f"http://127.0.0.1:{rport}/v2/", timeout=1).read()
+                    break
+                except OSError:
+                    time.sleep(0.2)
+            repo = f"oci+http://127.0.0.1:{rport}/fleet"
+
         def publish(pkg, channel):
             run([tool, "repo", "add", repo, pkg, "--sign", key, "--channel", channel])
 
@@ -205,9 +232,9 @@ def main():
         publish(rt0, "stable")
         counter = Counter()
         os.makedirs(reports)
-        srv = serve(repo, counter, reports)
+        srv = serve(w if a.oci else repo, counter, reports)
         port = srv.server_address[1]
-        url = f"http://127.0.0.1:{port}/"
+        url = repo if a.oci else f"http://127.0.0.1:{port}/"
 
         devs = []
         b0 = counter.snap()
@@ -354,9 +381,10 @@ def main():
                          "last_rss_kb": rss[-1][7:] if rss else None,
                          "machine": f"qemu-system {a.vm}, 256 MB, emulated (not a board)"}
         result = {
-            "step": "faz-4/05b-ajan-kurulum" if a.vm else "faz-4/05a-cekme-guncelleme",
+            "step": "faz-6/03-ajan-oci" if a.oci else "faz-4/05b-ajan-kurulum" if a.vm else "faz-4/05a-cekme-guncelleme",
             "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi",
             "devices": a.devices, "canary": len(canary), "poll_seconds": a.every,
+            "repository": "oci (registry:2)" if a.oci else "http",
             "phases": phases,
             "traffic_total": {"bytes": bend[0] - b0[0], "requests": bend[1] - b0[1]},
             "package_bytes": {"meter": os.path.getsize(bad), "runtime": os.path.getsize(rt0)},
@@ -387,6 +415,8 @@ def main():
                 p.wait(5)
             except subprocess.TimeoutExpired:
                 p.kill()
+        if registry:
+            subprocess.run(["docker", "rm", "-f", registry], capture_output=True)
         if os.environ.get("FLEET_KEEP"):
             print(f"kept {w}", file=sys.stderr)
         else:
