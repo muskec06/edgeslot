@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-8/02-imaj-gorunumu
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-8/03-import-deneme
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-05-faz-7-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2)
 
@@ -30,7 +30,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsam](steps/faz-8/01-kapsam.md) | tamam | 2441835 |
-| [02-imaj-gorunumu](steps/faz-8/02-imaj-gorunumu.md) | bekliyor |  |
+| [02-imaj-gorunumu](steps/faz-8/02-imaj-gorunumu.md) | tamam | (bu commit) |
 | [03-import-deneme](steps/faz-8/03-import-deneme.md) | bekliyor |  |
 | [04-pull-fark](steps/faz-8/04-pull-fark.md) | bekliyor |  |
 | [05-arm-oykunme](steps/faz-8/05-arm-oykunme.md) | bekliyor |  |
@@ -47,14 +47,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-7/05c-ilk-acilis — tamam (bf64aba)
-- Ne var: manifest `Init` (`[init]`), `Loaded::path_of`; supervisor `initializing`, `INIT_DONE`; import `--init`, ICU_DATA taşıma; http.rs curl hata yarışı düzeltildi (`in_body`)
-- Sonraki adımın kullanacağı: `scripts/postgres_check.py` (kapıya girebilir); `--init`
-- Çalıştır: `python3 scripts/postgres_check.py --out results/<ad>.json` (root + docker)
-- Ölçüm (x86): boş veri klasörü → initdb + 5432 1,0 s, SQL cevap; paket 72 MB (ICU verisi 33 MB) (results/2026-12-05-postgres-init.json). Kart: ölçülmedi
-- Karar: D-096
-- Açık/sorun: import_batch seçeneksiz koşar, postgres orada hâlâ "crashes" (initdb yok); run.json `last_exit` init'in çıkışını gösterir
-
 ### faz-7/06-faz7-kapisi — tamam (ddf4bec)
 - Ne var: scripts/gate_faz7.py (import_batch, delta --oci --split, postgres_check, fleet_sim --oci 5 cihaz, agent_memory); faz raporu; docs/steps/faz-8/ taslağı
 - Sonraki adımın kullanacağı: docs/steps/faz-8/01-kapsam.md (kullanıcı kararıyla güncellenir)
@@ -66,3 +58,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ne var: D-097 (kapı: devam, kapsam taslaktaki gibi); Faz 7 tablosu ve eski notlar docs/history/faz-7.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-8/02-imaj-gorunumu.md; supervisor.rs `private_dev`
 - Karar: filo paneli ve yayın yine ertelendi (kullanıcı kararı)
+
+### faz-8/02-imaj-gorunumu — tamam (bu commit)
+- Ne var: manifest `Mount` (`[[mount]]`: source/work/tmpfs), crates/edgeslotd/src/mounts.rs (`Plan::build/apply/rules`: gölge tmpfs + geri bağlama, kaynak ağaçları çalışma zamanında `open_tree`), supervisor `new_mount_ns`, `open_work_dir`, `mount_plan`; sandbox `mount_rules`, `Rules::access_at`; import `--mounts` (`image_mounts`)
+- Sonraki adımın kullanacağı: `import_batch.py --import-arg=--mounts`, `postgres_check.py --mounts`
+- Çalıştır: `python3 scripts/import_batch.py --import-arg=--mounts --out results/<ad>.json` (root + docker)
+- Ölçüm (x86): --mounts ile 13/20 (nginx, vector eklendi; results/2026-12-05-import-batch-mounts.json); postgres soket ayarsız 1,2 s, sorgu 42 (results/2026-12-05-postgres-mounts.json). Kart: ölçülmedi
+- Karar: D-098 (import varsayılanı yol yeniden yazma kalır; bağlama kök ister)
+- Açık/sorun: nginx günlükleri iş klasöründe dosyaya gider (imajdaki /dev/stdout bağları paketlenmiyor)

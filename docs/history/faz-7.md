@@ -59,3 +59,11 @@
 - Ölçüm (x86): bir kez hazırlanan veri klasörüyle 5432 0,2 s'de açık, SQL cevap veriyor (results/2026-12-05-postgres-check.json). Kart: ölçülmedi
 - Karar: D-095; adım bölündü (05c: ilk açılış — initdb, soket dizini, parola)
 - Açık/sorun: Unix soket dizini derlenmiş `/run/postgresql` (host'un); şimdilik initdb ayarıyla veri klasörüne
+
+### faz-7/05c-ilk-acilis — tamam (bf64aba)
+- Ne var: manifest `Init` (`[init]`), `Loaded::path_of`; supervisor `initializing`, `INIT_DONE`; import `--init`, ICU_DATA taşıma; http.rs curl hata yarışı düzeltildi (`in_body`)
+- Sonraki adımın kullanacağı: `scripts/postgres_check.py` (kapıya girebilir); `--init`
+- Çalıştır: `python3 scripts/postgres_check.py --out results/<ad>.json` (root + docker)
+- Ölçüm (x86): boş veri klasörü → initdb + 5432 1,0 s, SQL cevap; paket 72 MB (ICU verisi 33 MB) (results/2026-12-05-postgres-init.json). Kart: ölçülmedi
+- Karar: D-096
+- Açık/sorun: import_batch seçeneksiz koşar, postgres orada hâlâ "crashes" (initdb yok); run.json `last_exit` init'in çıkışını gösterir
