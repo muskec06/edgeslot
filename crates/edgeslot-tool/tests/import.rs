@@ -473,3 +473,36 @@ fn image_layout_volumes_data_folders_and_config_paths() {
     );
     assert!(r.manifest.contains(r#""vol/agentdata""#), "{}", r.manifest);
 }
+
+#[test]
+fn a_port_below_1024_asks_for_low_ports_only() {
+    let d = scratch("lowport");
+    let (signer, _) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(&base, "usr/local/bin/web", &elf(None), true);
+    fs::create_dir_all(&top).unwrap();
+    let cfg = config("null", r#"["web"]"#).replace("4222/tcp", "80/tcp");
+    let img = save(&d, "web", &cfg, &base, &top);
+    let r = import(img.to_str().unwrap(), &d.join("web.slot"), &signer, &opts()).unwrap();
+    assert!(r.manifest.contains("net = \"open\""), "{}", r.manifest);
+    assert!(
+        r.manifest.contains("bind_low_ports = true"),
+        "{}",
+        r.manifest
+    );
+    let file = d.join("slot.toml");
+    let m = edgeslotd::manifest::parse(&file, &r.manifest).unwrap();
+    assert!(m.needs.bind_low_ports);
+    assert!(edgeslotd::manifest::validate(&file, &m).is_empty());
+
+    // An explicit closed network keeps the port as a note, no capability.
+    let mut o = opts();
+    o.net = Some("none".into());
+    let r = import(img.to_str().unwrap(), &d.join("web2.slot"), &signer, &o).unwrap();
+    assert!(!r.manifest.contains("bind_low_ports"), "{}", r.manifest);
+    assert!(
+        r.notes.iter().any(|n| n.contains("bind_low_ports")),
+        "{:?}",
+        r.notes
+    );
+}

@@ -97,6 +97,10 @@ pub struct Needs {
     /// Extra paths the plugin may write (absolute).
     #[serde(default)]
     pub write: Vec<String>,
+    /// Bind TCP/UDP ports below 1024: the plugin keeps CAP_NET_BIND_SERVICE
+    /// (and nothing else) after the uid change. Only with `net = "open"`.
+    #[serde(default)]
+    pub bind_low_ports: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -284,6 +288,9 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
                 format!("{d:?} must be a relative path of letters, digits, '.', '_', '-'"),
             ));
         }
+    }
+    if m.needs.bind_low_ports && m.needs.net != Net::Open {
+        out.push(diag(file, "needs.bind_low_ports", "needs net = \"open\""));
     }
     if m.health.ready_seconds > 3600 || m.health.stable_seconds > 3600 {
         out.push(diag(file, "health", "seconds must be <= 3600"));
@@ -620,6 +627,9 @@ pub fn summary(l: &Loaded) -> String {
         needs.push(format!("write {p}"));
     }
     needs.push(format!("net {:?}", m.needs.net).to_lowercase());
+    if m.needs.bind_low_ports {
+        needs.push("bind low ports".into());
+    }
     s += &format!("  needs    {}\n", needs.join("; "));
     let topics = |v: &[Topic]| {
         if v.is_empty() {

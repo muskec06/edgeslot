@@ -38,7 +38,7 @@ builds; a package gets one binary per architecture, as now.
 | `tini` / `dumb-init` as PID 1 | 2 | dropped: edgeslotd already reaps and restarts the plugin. |
 | `Env` | 16 of 26 set more than PATH | `[env]` (faz-4/07); a value naming a file of the image is carried into the package (faz-6/05). |
 | `User` | 18 run as root (no USER) | ignored: edgeslotd runs every plugin as its own unprivileged user. |
-| `ExposedPorts` | 24 | `net = "open"` (servers listen on their own sockets; `connect` is outbound only). Ports below 1024 (nginx 80, caddy 80/443, traefik 80, coredns 53) need the args changed to a high port; the runtime grants no capabilities. |
+| `ExposedPorts` | 24 | `net = "open"` (servers listen on their own sockets; `connect` is outbound only). Ports below 1024 (nginx 80, caddy 80/443, traefik 80, coredns 53) add `bind_low_ports = true`: the plugin keeps CAP_NET_BIND_SERVICE only (faz-7/03). |
 | `Volumes`, `WorkingDir` | 7 declare data volumes | the plugin's `$HOME` is writable; the data path goes into the args (`--dir`, `--data-dir`, config file) or into `write = [...]`. Absolute image paths such as `/mosquitto/data` do not exist on the device. |
 | image files besides the program (configs, CA bundles, `/usr/share/...`) | most | copied into the package and reached through relative paths or `read`; the importer copies the program's own folder tree only on request. |
 | musl / glibc shared libraries | 5 / 2 | bundled next to the program with the image's loader (`ld-musl-*.so.1`, `ld-linux-*.so.*`); `exec` runs the loader with `--library-path` and `--argv0`. |
@@ -95,11 +95,12 @@ config then.
 `scripts/import_batch.py` imports each of the 20 with `--arch x86_64` and
 no other option, runs it under `edgeslotd` (as root, so plugins run as
 `nobody` in the sandbox) and reads the slot's `run.json` (x86_64
-container). **8 of 20 work unchanged** (2026-12-05 after faz-7/02, raw
-data `results/2026-12-05-import-batch-layout.json`; 5 before it,
+container). **11 of 20 work unchanged** (2026-12-05 after faz-7/03, raw
+data `results/2026-12-05-import-batch-lowport.json`; 8 after faz-7/02,
+`results/2026-12-05-import-batch-layout.json`; 5 before,
 `results/2026-12-05-import-batch.json`): nats, blackbox-exporter,
-pushgateway, victoria-metrics, prometheus, loki, mosquitto and redis serve
-their port.
+pushgateway, victoria-metrics, prometheus, loki, caddy, traefik, coredns,
+mosquitto and redis serve their port.
 
 What import does with the image's file layout (faz-7/02):
 
@@ -118,11 +119,10 @@ What import does with the image's file layout (faz-7/02):
   `config.*`) when no argument names one: carried, and passed with
   `--config` when the program's text shows that flag.
 
-The other 12, by cause:
+The other 9, by cause:
 
 | Cause | Images | Fix today |
 | --- | --- | --- |
-| Port below 1024, no capabilities | caddy, traefik, coredns (nginx) | `--arg` with a high port |
 | Default config not taken | vector (flag not seen), nginx (`-c`), telegraf (image config has no output) | `--arg` to the carried config |
 | Home from the user database (`/nonexistent` for nobody) | influxdb | `[env]` or `--arg` for its data path |
 | Sandbox: reads /sys, /proc | node-exporter | `--read /sys --read /proc` |

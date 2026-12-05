@@ -208,6 +208,28 @@ fn main() {
             );
             forever();
         }
+        "low-port-probe" => {
+            // Binds the given port below 1024; reports the effective
+            // capability mask too (it must hold at most CAP_NET_BIND_SERVICE).
+            let port: u16 = arg(1).parse().unwrap_or(999);
+            let low = match std::net::TcpListener::bind(("127.0.0.1", port)) {
+                Ok(_) => "ok".to_string(),
+                Err(e) => format!("err{}", e.raw_os_error().unwrap_or(0)),
+            };
+            let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+            let eff = status
+                .lines()
+                .find_map(|l| l.strip_prefix("CapEff:"))
+                .map(str::trim)
+                .unwrap_or("?");
+            let uid = status
+                .lines()
+                .find_map(|l| l.strip_prefix("Uid:"))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .unwrap_or("?");
+            println!("probe low={low} capeff={eff} euid={uid}");
+            forever();
+        }
         "sys-probe" => {
             let show = |r: std::io::Result<()>| match r {
                 Ok(()) => "ok".to_string(),

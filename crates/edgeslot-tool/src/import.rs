@@ -1460,7 +1460,12 @@ fn import_in(
                 .and_then(|n| n.parse::<u32>().ok())
                 .is_some_and(|n| n < 1024)
         }) {
-            notes.push("a port below 1024 is exposed: the runtime grants no capabilities, move it to a high port in args".into());
+            if net == Some("open") {
+                t += "bind_low_ports = true\n";
+                notes.push("a port below 1024 is exposed: bind_low_ports = true (CAP_NET_BIND_SERVICE only)".into());
+            } else {
+                notes.push("a port below 1024 is exposed: binding it needs net = \"open\" and bind_low_ports = true".into());
+            }
         }
     }
     if !env.is_empty() {

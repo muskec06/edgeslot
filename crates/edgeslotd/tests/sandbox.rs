@@ -222,3 +222,87 @@ fn work_dirs_and_slot_link_stay_inside_the_work_folder() {
     assert!(!outside.join("data").exists());
     sup.shutdown();
 }
+
+#[test]
+fn low_ports_only_when_declared_and_no_other_capability() {
+    if !rustix::process::geteuid().is_root() {
+        eprintln!("note: not root, plugins keep the runtime's user; skipped");
+        return;
+    }
+    let d = tmp("lowport");
+    fs::set_permissions(&d, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let port = (900 + std::process::id() % 100).to_string();
+    let plain = plugin(
+        &d,
+        "plain",
+        &["low-port-probe", &port],
+        "[needs]\nnet = \"open\"\n",
+    );
+    let port2 = (800 + std::process::id() % 100).to_string();
+    let low = plugin(
+        &d,
+        "low",
+        &["low-port-probe", &port2],
+        "[needs]\nnet = \"open\"\nbind_low_ports = true\n",
+    );
+    let names = ["plain", "low"];
+    let cfg = Config {
+        state_dir: d.join("state"),
+        stop_grace: Duration::from_millis(200),
+        cgroup: false,
+        run_as: RunAs::User {
+            uid: 65534,
+            gid: 65534,
+        },
+        ..Config::default()
+    };
+    let (mut sup, _) = Supervisor::new(cfg, vec![plain, low]).unwrap();
+    sup.start_all();
+    let mut lines = Vec::new();
+    for n in names {
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            sup.tick();
+            let log = fs::read_to_string(sup.log_path(n)).unwrap_or_default();
+            if let Some(l) = log.lines().find(|l| l.starts_with("probe ")) {
+                lines.push(l.to_string());
+                break;
+            }
+            assert!(Instant::now() < end, "{n}: {log}\n{:?}", sup.status());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    sup.shutdown();
+    assert_eq!(field(&lines[0], "euid"), "65534", "{}", lines[0]);
+    assert_eq!(field(&lines[0], "low"), EACCES, "{}", lines[0]);
+    assert_eq!(
+        field(&lines[0], "capeff"),
+        "0000000000000000",
+        "{}",
+        lines[0]
+    );
+    assert_eq!(field(&lines[1], "euid"), "65534", "{}", lines[1]);
+    // EADDRINUSE (98) also proves the permission check passed.
+    let l = field(&lines[1], "low");
+    assert!(l == "ok" || l == "err98", "{}", lines[1]);
+    // CAP_NET_BIND_SERVICE is bit 10, nothing else.
+    assert_eq!(
+        field(&lines[1], "capeff"),
+        "0000000000000400",
+        "{}",
+        lines[1]
+    );
+}
+
+#[test]
+fn low_ports_need_an_open_network() {
+    let d = tmp("lowport-net");
+    let p = plugin(&d, "x", &["sleep"], "[needs]\nbind_low_ports = true\n");
+    let diags = manifest::validate(&p.file, &p.manifest);
+    assert!(
+        diags
+            .iter()
+            .any(|x| format!("{x:?}").contains("bind_low_ports")),
+        "{diags:?}"
+    );
+}

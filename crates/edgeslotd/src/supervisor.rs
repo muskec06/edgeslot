@@ -930,6 +930,7 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
         hide_dev: env.isolation.dev_hidden,
         ids: env.isolation.uid.map(|uid| (uid, run_as_gid(cfg.run_as))),
         new_netns: env.isolation.netns && m.needs.net == Net::None,
+        bind_low: m.needs.bind_low_ports,
         sandbox,
     };
     child_setup.install(&mut cmd);
@@ -969,6 +970,8 @@ struct ChildSetup {
     /// (uid, gid) to switch to.
     ids: Option<(u32, u32)>,
     new_netns: bool,
+    /// Keep CAP_NET_BIND_SERVICE across the uid change and exec.
+    bind_low: bool,
     sandbox: crate::sandbox::Prepared,
 }
 
@@ -978,7 +981,7 @@ impl ChildSetup {
         // SAFETY: the closure runs between fork and exec, where only
         // async-signal-safe operations are allowed. It performs raw syscalls
         // only (setsid, unshare, mount, open_tree, move_mount, mkdir, symlink,
-        // prctl, getppid, fcntl, open, write, close, setrlimit, set*id) on
+        // prctl, getppid, fcntl, open, write, close, setrlimit, set*id, capset) on
         // data prepared before the fork (C string literals, integers); it
         // does not allocate or take locks.
         unsafe {
@@ -1028,9 +1031,30 @@ impl ChildSetup {
         if let Some((uid, gid)) = self.ids {
             // In the forked child there is a single thread, so the
             // thread-level calls change the whole process.
+            if self.bind_low {
+                // Keep the permitted set through setuid so one capability
+                // can be put back below.
+                rustix::thread::set_keep_capabilities(true)?;
+            }
             rustix::thread::set_thread_groups(&[])?;
             rustix::thread::set_thread_gid(rustix::process::Gid::from_raw(gid))?;
             rustix::thread::set_thread_uid(rustix::process::Uid::from_raw(uid))?;
+            if self.bind_low {
+                use rustix::thread::{CapabilitySet, CapabilitySets};
+                let one = CapabilitySet::NET_BIND_SERVICE;
+                rustix::thread::set_capabilities(
+                    None,
+                    CapabilitySets {
+                        effective: one,
+                        permitted: one,
+                        inheritable: one,
+                    },
+                )?;
+                // Ambient: survives exec of an unprivileged binary, also
+                // under no_new_privs (the sandbox sets it last).
+                rustix::thread::configure_capability_in_ambient_set(one, true)?;
+                rustix::thread::set_keep_capabilities(false)?;
+            }
         }
         // After the uid change: changing credentials clears PDEATHSIG.
         rustix::process::set_parent_process_death_signal(Some(Signal::KILL))?;
