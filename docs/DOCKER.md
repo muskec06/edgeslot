@@ -109,3 +109,35 @@ container), which likely explains its larger memory. The service itself uses abo
 either way (Go programs a little more under edgeslotd); the difference is
 the per-container shim and the daemons, and disk: the package carries the
 program and its libraries, not the base image. Board: not measured.
+
+## Interpreted images: `--container` (podman)
+
+Images that need their runtime (Node.js, JVM, Erlang) or an old glibc do
+not convert. `edgeslot import <image> --container <container-run binary>`
+packages them as a plugin that asks the container engine to run the image
+(D-060, D-081): `plugins/container-run` speaks the Docker-compatible API
+that podman (`podman system service`) and Docker both serve on a Unix
+socket, relays the container's output, exits with its exit code, stops and
+removes the container on SIGTERM, and replaces a container a killed plugin
+left behind. edgeslotd supervises it like any plugin; the package holds
+only the 0.4 MB plugin, the engine pulls the image.
+
+```sh
+edgeslot import nodered/node-red:4.0.5 -o node-red.slot --sign release.key \
+    --container dist/container-run-0.0.1-x86_64 [--engine-socket /run/podman/podman.sock] [--arg ...]
+```
+
+Access to the engine's socket is access to the engine (it can start any
+container, as root for a rootful engine): give the plugin's user that
+socket (a group) only for slots you trust. The container runs with the
+host network.
+
+`python3 scripts/container_plugin.py` (raw data:
+`results/2026-12-05-x86-container-plugin.json`, x86_64 container, podman
+4.9.3, image already pulled): node-red next to nats (imported) in one
+slots folder answers on 1880 1.1 s after `edgeslotd run`; after
+`podman kill` only node-red restarts (nats keeps its pid) and answers
+again in 1.5 s; stopping edgeslotd removes the container. Memory:
+container-run 2.3 MB + edgeslotd 3.0 MB; on the engine side conmon 2.4 MB
+per container and the podman API service 59 MB; the container itself
+60 MB. Board: not measured.

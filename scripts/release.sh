@@ -39,8 +39,9 @@ export RUSTFLAGS="--remap-path-prefix=$PWD=edgeslot --remap-path-prefix=${CARGO_
 build() {  # build <target-dir>
     for t in $targets; do
         CARGO_TARGET_DIR="$1" cargo build -q --release --locked --target "$t" \
-            -p edgeslotd -p modbus-reader -p mqtt-bridge -p edgeslot-tool \
-            --bin edgeslotd --bin modbus-reader --bin modbus-sim --bin mqtt-bridge --bin edgeslot
+            -p edgeslotd -p modbus-reader -p mqtt-bridge -p edgeslot-tool -p container-run \
+            --bin edgeslotd --bin modbus-reader --bin modbus-sim --bin mqtt-bridge --bin edgeslot \
+            --bin container-run
     done
 }
 tdir=target/dist-build
@@ -54,7 +55,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # Runtime: plain binaries (edgeslotd, the edgeslot repository tool, the
-# simulator) and the runtime slot (installed with --runtime-root).
+# simulator, container-run) and the runtime slot (installed with --runtime-root).
 mkdir -p "$work/runtime"
 printf 'name = "edgeslotd"\nversion = "%s"\nexec = "edgeslotd"\n\n[health]\nstable_seconds = 30\n' \
     "$version" >"$work/runtime/slot.toml"
@@ -64,6 +65,8 @@ for t in $targets; do
     cp "$tdir/$t/release/edgeslotd" "$out/edgeslotd-$version-$a"
     cp "$tdir/$t/release/modbus-sim" "$out/modbus-sim-$version-$a"
     cp "$tdir/$t/release/edgeslot" "$out/edgeslot-$version-$a"
+    # For `edgeslot import --container` (interpreted images run by podman).
+    cp "$tdir/$t/release/container-run" "$out/container-run-$version-$a"
     rt_bins+=(--bin "$tdir/$t/release/edgeslotd")
 done
 "$es" pack "$work/runtime" -o "$out/edgeslotd-$version.slot" "${rt_bins[@]}" --sign "$key" >/dev/null

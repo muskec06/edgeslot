@@ -21,6 +21,7 @@ const USAGE: &str = "usage:
                  [--trust <dir>] [--cache <dir>] [--root <slots-folder>] [--runtime-root <dir>]
   edgeslot import <image-ref|docker-save.tar> -o <file.slot> --sign <name.key> [--name N] [--version V]
                   [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
+                  [--container <container-run binary>]... [--engine-socket <path>]
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
@@ -58,6 +59,8 @@ struct Opts {
     read: Vec<String>,
     write: Vec<String>,
     net: Option<String>,
+    container: Vec<PathBuf>,
+    engine_socket: Option<String>,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -87,6 +90,8 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         read: Vec::new(),
         write: Vec::new(),
         net: None,
+        container: Vec::new(),
+        engine_socket: None,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -115,6 +120,8 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--read" => o.read.push(val()?),
             "--write" => o.write.push(val()?),
             "--net" => o.net = Some(val()?),
+            "--container" => o.container.push(PathBuf::from(val()?)),
+            "--engine-socket" => o.engine_socket = Some(val()?),
             "--every" => o.every = val()?.parse().map_err(|_| "--every needs seconds")?,
             "--want" => {
                 o.want = val()?
@@ -288,6 +295,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 read: o.read.clone(),
                 write: o.write.clone(),
                 net: o.net.clone(),
+                container: o.container.clone(),
+                engine_socket: o.engine_socket.clone(),
             };
             let r = import::import(src, &out, &signer(&o)?, &opts)?;
             for n in &r.notes {

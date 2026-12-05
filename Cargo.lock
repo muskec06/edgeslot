@@ -30,6 +30,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "container-run"
+version = "0.0.1"
+dependencies = [
+ "signal-hook",
+]
+
+[[package]]
 name = "ed25519-compact"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

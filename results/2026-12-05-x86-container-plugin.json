@@ -1,0 +1,23 @@
+{
+  "step": "faz-5/03-podman-eklenti",
+  "machine": "x86_64 container (6.18.44-fc-v1252), podman version 4.9.3; board: ölçülmedi",
+  "note": "start_ms: edgeslotd start until node-red answers on 1880 (image already pulled)",
+  "package_bytes": 387584,
+  "start_ms": 1126,
+  "rss_kb": {
+    "container_run": 2296,
+    "edgeslotd": 3040,
+    "conmon": 2364,
+    "podman_service": 59080,
+    "nats": 16036
+  },
+  "container_memory": "59.76MB",
+  "crash_back_seconds": 1.51,
+  "checks": {
+    "node_red_up": true,
+    "node_red_restarted": true,
+    "nats_untouched": true,
+    "container_removed_on_stop": true
+  },
+  "passed": true
+}

@@ -65,6 +65,11 @@ pub struct Options {
     pub write: Vec<String>,
     /// `net` for the manifest; default `open` when the image exposes ports.
     pub net: Option<String>,
+    /// container-run binaries (one per architecture): package the image as
+    /// a container run by the engine instead of converting it (D-081).
+    pub container: Vec<PathBuf>,
+    /// The engine's API socket for `container`; default podman's.
+    pub engine_socket: Option<String>,
 }
 
 /// One architecture of the image, unpacked.
@@ -652,7 +657,7 @@ fn program(
                 continue;
             }
             return Err(format!(
-                "{p} is a {shell} script, not a program: an interpreted image (D-080), or name the program with --exec"
+                "{p} is a {shell} script, not a program: an interpreted image (D-080): name the program with --exec, or run the image in podman with --container"
             ));
         }
         return Ok((p, f, words[i + 1..].to_vec(), notes));
@@ -824,6 +829,98 @@ fn default_version(src: &str, img: &Image) -> String {
     }
 }
 
+/// A package whose plugin is container-run: the engine pulls and runs the
+/// image; nothing of the image is in the package. For images that do not
+/// convert (interpreted programs). The image is not downloaded here.
+fn container_package(
+    src: &str,
+    out: &Path,
+    signer: &Signer,
+    o: &Options,
+    work: &Path,
+) -> Result<Imported, String> {
+    if Path::new(src).exists() {
+        return Err(
+            "--container needs a registry reference: the engine pulls the image itself".into(),
+        );
+    }
+    // The engine's own spelling of Docker Hub (podman refuses short names
+    // without a terminal).
+    let full = registry_ref(src);
+    let reference = match full.strip_prefix("registry-1.docker.io/") {
+        Some(rest) => format!("docker.io/{rest}"),
+        None => full,
+    };
+    let name = o.name.clone().unwrap_or_else(|| default_name(src));
+    let version = o.version.clone().unwrap_or_else(|| {
+        default_version(
+            src,
+            &Image {
+                arch: String::new(),
+                root: PathBuf::new(),
+                config: Value::Null,
+            },
+        )
+    });
+    let mut bins = Vec::new();
+    for (i, b) in o.container.iter().enumerate() {
+        let dir = work.join(format!("bin-{i}"));
+        fs::create_dir_all(&dir).map_err(err(&dir))?;
+        let dst = dir.join("container-run");
+        fs::copy(b, &dst).map_err(err(b))?;
+        bins.push(dst);
+    }
+    let socket = o
+        .engine_socket
+        .clone()
+        .unwrap_or_else(|| "/run/podman/podman.sock".into());
+    let mut args = vec![
+        "--socket".to_string(),
+        socket.clone(),
+        "--image".into(),
+        reference.clone(),
+    ];
+    if let Some(a) = &o.args {
+        args.push("--".into());
+        args.extend(a.iter().cloned());
+    }
+    let list = |v: &[String]| v.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", ");
+    let mut t = format!(
+        "# {src} run by the container engine through container-run (`edgeslot import --container`).\n\
+         # The plugin's user needs access to {socket}: that is access to the engine.\n"
+    );
+    t += &format!(
+        "name = {}\nversion = {}\nexec = \"container-run\"\nargs = [{}]\n",
+        toml_str(&name),
+        toml_str(&version),
+        list(&args)
+    );
+    if !o.read.is_empty() || !o.write.is_empty() {
+        t += "\n[needs]\n";
+        if !o.read.is_empty() {
+            t += &format!("read = [{}]\n", list(&o.read));
+        }
+        if !o.write.is_empty() {
+            t += &format!("write = [{}]\n", list(&o.write));
+        }
+    }
+    let pkg = work.join("pkg");
+    fs::create_dir_all(&pkg).map_err(err(&pkg))?;
+    fs::write(pkg.join("slot.toml"), &t).map_err(err(&pkg))?;
+    let p = package::pack(&pkg, &bins, out, Some(signer))?;
+    Ok(Imported {
+        name,
+        version,
+        arches: p.arches,
+        kind: "container".into(),
+        manifest: t,
+        notes: vec![
+            format!("the image is pulled and run by the engine at {socket} on the device (network: host)"),
+            "the plugin's user must be allowed to use the engine socket; it can start any container".into(),
+        ],
+    })
+}
+
 /// Converts `src` into a signed package at `out`.
 pub fn import(src: &str, out: &Path, signer: &Signer, o: &Options) -> Result<Imported, String> {
     static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -843,6 +940,9 @@ fn import_in(
     o: &Options,
     work: &Path,
 ) -> Result<Imported, String> {
+    if !o.container.is_empty() {
+        return container_package(src, out, signer, o, work);
+    }
     let images = load(src, work, &o.arches)?;
     let first = &images[0];
     let name = o.name.clone().unwrap_or_else(|| default_name(src));
@@ -918,7 +1018,7 @@ fn import_in(
             }
             Kind::Script(s) => {
                 return Err(format!(
-                    "{path} is a script ({s}): an interpreted image (D-080)"
+                    "{path} is a script ({s}): an interpreted image (D-080); run it in podman with --container"
                 ))
             }
             Kind::Other => return Err(format!("{path}: not an ELF program")),

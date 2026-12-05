@@ -114,6 +114,8 @@ fn opts() -> Options {
         read: vec![],
         write: vec![],
         net: None,
+        container: vec![],
+        engine_socket: None,
     }
 }
 
@@ -309,4 +311,31 @@ fn old_glibc_and_interpreted_images_are_refused_by_class() {
         .unwrap();
     assert!(e.contains("interpreted"), "{e}");
     assert!(!d.join("a.slot").exists() && !d.join("b.slot").exists());
+}
+
+#[test]
+fn interpreted_image_as_a_container_package() {
+    let d = scratch("container");
+    let (signer, trust) = keys(&d);
+    let bin = d.join("container-run");
+    write(&d, "container-run", &elf(None), true);
+    let mut o = opts();
+    o.container = vec![bin];
+    o.args = Some(vec!["npm".into(), "start".into()]);
+    let out = d.join("nr.slot");
+    let r = import("nodered/node-red:4.0.5", &out, &signer, &o).unwrap();
+    assert_eq!(
+        (r.name.as_str(), r.version.as_str(), r.kind.as_str()),
+        ("node-red", "4.0.5", "container")
+    );
+    assert!(
+        r.manifest.contains(r#"args = ["--socket", "/run/podman/podman.sock", "--image", "docker.io/nodered/node-red:4.0.5", "--", "npm", "start"]"#),
+        "{}",
+        r.manifest
+    );
+    let dest = d.join("x");
+    package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
+    assert!(dest.join("container-run").exists());
+    // A docker save file cannot be handed to the engine.
+    assert!(import(out.to_str().unwrap(), &d.join("y.slot"), &signer, &o).is_err());
 }

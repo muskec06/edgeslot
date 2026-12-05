@@ -149,7 +149,9 @@ edgeslot install meter --repo http://repo.example/edge/
 Which Docker images could become packages is measured in
 [docs/DOCKER.md](docs/DOCKER.md): 20 of 26 common edge images run a static,
 musl or glibc program, and `edgeslot import <image> -o x.slot --sign k.key`
-turns such an image into a signed package.
+turns such an image into a signed package. Images that need their runtime
+(Node.js, JVM) run in podman under a small supervising plugin
+(`--container`).
 
 ## Install
 
