@@ -1,0 +1,128 @@
+{
+ "bench": "gate-faz7",
+ "host": "x86_64 6.18.44-fc-v1252 (development container)",
+ "board": "not measured (D-049)",
+ "note": "x86 numbers are not board numbers; byte counts do not depend on the machine",
+ "passed": true,
+ "runs": {
+  "import": {
+   "passed": true,
+   "seconds": 404,
+   "counts": {
+    "serves": 11,
+    "crashes": 7,
+    "port-closed": 2
+   },
+   "works_unchanged": 11,
+   "working": [
+    "nats",
+    "blackbox-exporter",
+    "pushgateway",
+    "victoria-metrics",
+    "prometheus",
+    "loki",
+    "caddy",
+    "traefik",
+    "coredns",
+    "mosquitto",
+    "redis"
+   ]
+  },
+  "ocidelta": {
+   "passed": true,
+   "seconds": 177,
+   "nats": {
+    "new_sent": 14833757,
+    "saved_percent": -0.1
+   },
+   "node-exporter": {
+    "new_sent": 20520579,
+    "saved_percent": -0.1
+   },
+   "fluent-bit": {
+    "new_sent": 42410734,
+    "saved_percent": 39.9
+   },
+   "mosquitto": {
+    "new_sent": 6431054,
+    "saved_percent": -0.1
+   },
+   "config-only": {
+    "new_sent": 157162,
+    "saved_percent": 98.9
+   }
+  },
+  "postgres": {
+   "passed": true,
+   "seconds": 21,
+   "package_bytes": 72156672,
+   "port_open_s": 1.2,
+   "query": "42",
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": "code 0",
+    "rss_kb": 884
+   }
+  },
+  "oci": {
+   "passed": true,
+   "seconds": 44,
+   "phases": {
+    "first_install": {
+     "seconds_after_last_start": 0.1
+    },
+    "good_update": {
+     "canary_seconds": 4.31,
+     "spread_after_promote_seconds": 4.52,
+     "bytes": 0,
+     "requests": 0,
+     "bytes_after_promote": 0
+    },
+    "bad_update": {
+     "rollback_seen_seconds": 2.81
+    },
+    "runtime_update": {
+     "canary_seconds": 4.91,
+     "spread_after_promote_seconds": 4.42
+    },
+    "flaky_update": {
+     "restarts_seen_seconds": 11.54,
+     "report_bytes_max": 1012,
+     "report_bytes_median": 963
+    }
+   },
+   "rss_kb": {
+    "agent_median": 3140,
+    "agent_max": 3180,
+    "edgeslotd_median": 3012,
+    "edgeslotd_max": 3168
+   },
+   "failed_checks": []
+  },
+  "agent": {
+   "passed": true,
+   "seconds": 32,
+   "glibc dynamic": {
+    "agent": {
+     "VmHWM": 3108,
+     "VmRSS": 3108
+    },
+    "edgeslotd": {
+     "VmHWM": 3124,
+     "VmRSS": 3124
+    }
+   },
+   "musl static": {
+    "agent": {
+     "VmHWM": 1292,
+     "VmRSS": 1208
+    },
+    "edgeslotd": {
+     "VmHWM": 1084,
+     "VmRSS": 1084
+    }
+   }
+  }
+ }
+}
