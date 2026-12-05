@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-4/07-docker-import
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-04-faz-4-ara-1.md
+**Sıradaki adım:** faz-4/08-faz4-kapisi
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-05-faz-4-ara-2.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062)
 
 ## Fazlar
@@ -32,7 +32,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [05a-cekme-guncelleme](steps/faz-4/05a-cekme-guncelleme.md) | tamam | 0b65759 |
 | [05b-ajan-kurulum](steps/faz-4/05b-ajan-kurulum.md) | tamam | 6dbb6a9 |
 | [06-docker-arastirma](steps/faz-4/06-docker-arastirma.md) | tamam | 090abe4 |
-| [07-docker-import](steps/faz-4/07-docker-import.md) | bekliyor |  |
+| [07-docker-import](steps/faz-4/07-docker-import.md) | tamam | d9603ab |
 | [08-faz4-kapisi](steps/faz-4/08-faz4-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -45,14 +45,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-4/05a-cekme-guncelleme — tamam (0b65759)
-- Ne var: crates/edgeslot-tool/src/agent.rs (Agent::round, check_reports), CLI `edgeslot agent` ve `repo promote --reports --min-ok`; scripts/fleet_sim.py (gerçek edgeslotd + ajanlar; check'te 5 cihaz); REPO.md "Pull updates"
-- Sonraki adımın kullanacağı: `edgeslot agent --repo URL --channel C --every S --runtime-root R --report DIR|URL`; `--once` ile ilk kurulum
-- Çalıştır: `python3 scripts/fleet_sim.py --out results/<ad>.json` (~40 sn)
-- Ölçüm: 20 cihaz (4 canary), 1 sn yoklama: terfiden sonra yayılma 3,5 sn; kötü sürüm 2,9 sn'de canary'de geri alındı, terfi reddedildi; runtime güncellemesi 4,7 sn, pid aynı; ajan RSS ~3,7 MB, edgeslotd ~2,9 MB; toplam trafik 38 MB/1250 istek (x86 kapsayıcı; results/2026-12-04-x86-fleet-sim-20.json). Kart: ölçülmedi
-- Karar: adım 05a/05b diye bölündü (kurulum entegrasyonu + VM cihazı 05b'de); ilk kurulum `agent --once` ile (edgeslotd run boş kökle başlamıyor)
-- Açık/sorun: ajan RSS'i edgeslotd'den büyük (serde_json + std HTTP); 1 sn yoklama yalnızca test için, varsayılan 300 sn
 
 ### faz-4/05b-ajan-kurulum — tamam (6dbb6a9)
 - Ne var: release.sh `edgeslot-<sürüm>-<arch>`; install.sh `--repo --want --repo-key --channel --every` (ilk tur + edgeslot-agent servisi, kaldırmada temizlik); packaging/edgeslot-agent.service; edgeslotd run boş kökle başlar; scripts/vm_fleet.sh (virtio_pci/virtio_net, 10.0.2.2); fleet_sim.py `--vm`, rapor PUT
@@ -69,3 +61,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: 26 imaj: 13 statik, 5 musl, 2 glibc, 6 yorumlanan (nanomq/grafana betik arkasında native) → 18/26 dönüşür; arm listesi okunabilen 19'un 16'sında armv7/v6 (x86 kapsayıcı)
 - Karar: D-074 (`[env]` eklenecek; giriş betiği/tini atılır, User yok sayılır, port → net=open)
 - Açık/sorun: Docker Hub anonim oran sınırı 7 imajın mimari listesini ve 3 çekmeyi engelledi (yeniden denendi); 1024 altı port isteyen imajlarda args değişmeli
+
+### faz-4/07-docker-import — tamam (d9603ab)
+- Ne var: crates/edgeslot-tool/src/import.rs (import, Options, ELF okuyucu, katman/whiteout, tini+giriş betiği takibi, musl kütüphane çözümü); oci.rs manifest_any/blob_to; manifest `[env]`, args'ta `${SLOT_DIR}`/`${ARCH}`; paket `data/arch/<arch>/`; scripts/import_compare.py
+- Sonraki adımın kullanacağı: `edgeslot import <imaj|tar> -o x.slot --sign k [--arch --exec --arg --read --write]`; results/2026-12-04-x86-import-vs-docker.json
+- Çalıştır: `python3 scripts/import_compare.py --out results/<ad>.json` (docker gerekir)
+- Ölçüm (x86 kapsayıcı): başlama 11–13 ms / Docker 193–224 ms; servis+daemon 7,5+2,9 – 16,0+2,9 MB / servis+shim 7,4+11,0 – 13,7+10,9 MB (dockerd 127 + containerd 60 MB hariç); disk 15,7–20,5 / 38,2–41,7 MB. Kart: ölçülmedi
+- Karar: D-075 (args genişletme), D-076 (katmanlar sistem tar'ı ile)
+- Açık/sorun: glibc imajları reddediliyor; kopyalanan config imajın başka dosyalarını isteyebilir (mosquitto); 1024 altı port args değişikliği ister
