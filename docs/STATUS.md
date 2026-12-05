@@ -54,7 +54,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-089 (1024 altı port için yetki yok)
 - Açık/sorun: postgres musl yükleyiciyle /proc/self/exe'den kendini bulamıyor; imaj volume/config yolları otomatik değil
 
-### faz-6/06-faz6-kapisi — tamam (kapı commit'i)
+### faz-6/06-faz6-kapisi — tamam (e0b3734)
 - Ne var: scripts/gate_faz6.py (delta --split, fleet_sim --oci 5 cihaz, fleet_sim 20 cihaz + çöken sürüm, import_batch, import_compare glibc, agent_memory); faz raporu; docs/steps/faz-7/ taslağı
 - Sonraki adımın kullanacağı: docs/steps/faz-7/01-kapsam.md (kullanıcı kararıyla güncellenir)
 - Çalıştır: `python3 scripts/gate_faz6.py --out results/<ad>.json` (~15 dk; docker gerekir)

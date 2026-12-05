@@ -10,7 +10,7 @@ Faz 6 kapısı 6/6 koşuda geçti (x86 ve registry:2; kart: ölçülmedi). Fark 
 | --- | --- | --- |
 | faz-6/04-durum-raporu | c2b28b3 | `run.json`, raporda `run`, `promote --max-restarts` |
 | faz-6/05-import-eksikleri | b09d0b0 | `[env]` içinde `${SLOT_DIR}`, Env dosya taşıma, NSS, `--lib`; 20 imaj denemesi |
-| faz-6/06-faz6-kapisi | (bu commit) | `gate_faz6.py`: delta, oci, status, import, glibc, ajan |
+| faz-6/06-faz6-kapisi | e0b3734 | `gate_faz6.py`: delta, oci, status, import, glibc, ajan |
 
 ## Ölçümler (kapı: results/2026-12-05-gate-faz6.json)
 | Metrik | Değer | Önceki | Hedef |

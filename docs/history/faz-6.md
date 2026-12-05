@@ -32,7 +32,7 @@
 | [03-ajan-oci](steps/faz-6/03-ajan-oci.md) | tamam | 3509b8a |
 | [04-durum-raporu](steps/faz-6/04-durum-raporu.md) | tamam | c2b28b3 |
 | [05-import-eksikleri](steps/faz-6/05-import-eksikleri.md) | tamam | b09d0b0 |
-| [06-faz6-kapisi](steps/faz-6/06-faz6-kapisi.md) | tamam | (kapı commit'i) |
+| [06-faz6-kapisi](steps/faz-6/06-faz6-kapisi.md) | tamam | (e0b3734) |
 
 ### faz-6/03-ajan-oci — tamam (3509b8a)
 - Ne var: fetch.rs `Source::Oci`, `oci_namespace`, `oci_client`; oci.rs `push_index`/`read_index`/`retag`/`blob_raw`; repo.rs `Store` (`add_to`, `promote_in`, `load_from`, `save_to`, kanal etiketi); fleet_sim.py `--oci` (registry:2); ara rapor faz-6-ara-1
