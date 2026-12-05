@@ -33,6 +33,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMAGE = "mirror.gcr.io/library/nats:2.10-alpine"
@@ -97,7 +98,14 @@ def chain(work):
     rport = free_port()
     cid = sh(["docker", "run", "-d", "--rm", "-p", f"127.0.0.1:{rport}:5000", REGISTRY_IMAGE]).stdout.strip()
     try:
-        wait_port(rport)
+        # docker-proxy opens the port before the registry answers: wait for /v2/.
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 30:
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{rport}/v2/", timeout=1).read()
+                break
+            except OSError:
+                time.sleep(0.2)
         ref = f"http://127.0.0.1:{rport}/edge/nats:2.10"
         p = sh([tool, "push", pkg, ref])
         checks["oci_push"] = p.returncode == 0

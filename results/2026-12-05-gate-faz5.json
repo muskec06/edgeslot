@@ -1,0 +1,120 @@
+{
+ "bench": "gate-faz5",
+ "host": "x86_64 6.18.44-fc-v1252 (development container)",
+ "board": "not measured (D-049)",
+ "note": "VM timings are emulated (qemu TCG); x86 numbers are not board numbers",
+ "passed": false,
+ "runs": {
+  "glibc": {
+   "passed": true,
+   "seconds": 89,
+   "fluent-bit": {
+    "start_ms": 23,
+    "docker_start_ms": 307,
+    "disk_mb": 70.3
+   },
+   "promtail": {
+    "start_ms": 53,
+    "docker_start_ms": 473,
+    "disk_mb": 111.8
+   }
+  },
+  "container": {
+   "passed": true,
+   "seconds": 15,
+   "start_ms": 1124,
+   "crash_back_seconds": 1.51,
+   "rss_kb": {
+    "container_run": 2256,
+    "edgeslotd": 3100,
+    "conmon": 2376,
+    "podman_service": 55252,
+    "nats": 14000
+   },
+   "checks": {
+    "node_red_up": true,
+    "node_red_restarted": true,
+    "nats_untouched": true,
+    "container_removed_on_stop": true
+   }
+  },
+  "agent": {
+   "passed": true,
+   "seconds": 29,
+   "glibc dynamic": {
+    "agent": {
+     "VmHWM": 3004,
+     "VmRSS": 3004
+    },
+    "edgeslotd": {
+     "VmHWM": 3080,
+     "VmRSS": 3080
+    }
+   },
+   "musl static": {
+    "agent": {
+     "VmHWM": 1140,
+     "VmRSS": 1100
+    },
+    "edgeslotd": {
+     "VmHWM": 1044,
+     "VmRSS": 1044
+    }
+   }
+  },
+  "systemd": {
+   "passed": true,
+   "seconds": 142,
+   "distro": "Debian 12 (systemd)",
+   "install_ms": 11140,
+   "update_after_publish_ms": 2390,
+   "restart_ms": 8790,
+   "rss_kb": {
+    "edgeslotd": "1040",
+    "agent": "992"
+   },
+   "checks": {
+    "pid1_is_the_init": true,
+    "install_ok": true,
+    "services_active_after_reboot": true,
+    "meter_running_after_reboot": true,
+    "agent_installed_update": true,
+    "runtime_restarted_by_init": true,
+    "uninstall_purge_clean": true,
+    "done": true
+   }
+  },
+  "openrc": {
+   "passed": true,
+   "seconds": 190,
+   "distro": "Alpine 3.20 (OpenRC, supervise-daemon)",
+   "install_ms": 4120,
+   "update_after_publish_ms": 2150,
+   "restart_ms": 3820,
+   "rss_kb": {
+    "edgeslotd": "1056",
+    "agent": "1076"
+   },
+   "checks": {
+    "pid1_is_the_init": true,
+    "install_ok": true,
+    "services_active_after_reboot": true,
+    "meter_running_after_reboot": true,
+    "agent_installed_update": true,
+    "runtime_restarted_by_init": true,
+    "uninstall_purge_clean": true,
+    "done": true
+   }
+  },
+  "phase4": {
+   "passed": false,
+   "seconds": 39,
+   "chain": {
+    "passed": false
+   },
+   "fleet": {
+    "passed": true
+   }
+  }
+ }
+}
