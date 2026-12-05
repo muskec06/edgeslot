@@ -226,7 +226,11 @@ Edgeslot artifact (a container image, an image index), checks the layer
 against the size and digest in the manifest, then checks the package's
 own signature against `--trust`, as for repositories. Tags have no serial,
 so a registry can still hand out an older tag: pin `@sha256:` digests, or
-use a repository index where rollback protection matters.
+use a repository index where rollback protection matters. `pull` downloads
+like a repository fetch (faz-8/04): into `--cache`, from cached chunks plus
+byte ranges of the blob when the manifest has a chunk list layer, and an
+interrupted download resumes from its `.part`; the output says `(delta)`
+or `(resumed)`.
 
 ### A registry namespace as a repository
 

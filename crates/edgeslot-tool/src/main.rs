@@ -385,6 +385,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 e.version,
                 match f.transferred {
                     0 => "in cache".to_string(),
+                    n if f.delta => format!("{n} bytes (delta)"),
+                    n if f.resumed => format!("{n} bytes (resumed)"),
                     n => format!("{n} bytes"),
                 }
             );

@@ -16,7 +16,7 @@
 
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use edgeslotd::package;
 use edgeslotd::sha256;
@@ -622,30 +622,15 @@ impl Client {
     /// repository download (size and hash, then the package signature).
     pub fn pull(&mut self, cache: &Path, trust: &Trust) -> Result<(Entry, Fetched), String> {
         let e = self.resolve()?;
-        fs::create_dir_all(cache).map_err(|err| format!("{}: {err}", cache.display()))?;
-        let done = cache.join(format!("{}.slot", e.sha256));
-        let part = cache.join(format!("{}.part", e.sha256));
-        let mut transferred = 0;
-        if fetch::commit(&part, &done, &e, trust, "the registry manifest").is_err() {
-            let url = self.url(&format!("/v2/{}/blobs/{}", self.r.repo, e.path))?;
-            let mut f =
-                fs::File::create(&part).map_err(|err| format!("{}: {err}", part.display()))?;
-            let r = self.send("GET", &url, &[], None, &mut f)?;
-            if r.status != 200 {
-                return Err(format!("blob download failed (http {})", r.status));
-            }
-            transferred = r.written;
-            fetch::commit(&part, &done, &e, trust, "the registry manifest")?;
-        }
-        Ok((
-            e,
-            Fetched {
-                path: PathBuf::from(&done),
-                transferred,
-                resumed: false,
-                delta: false,
-            },
-        ))
+        // The same download as a repository's: delta from cached chunks
+        // (the manifest's chunk layer), resume of a `.part` (faz-8/04).
+        let c = Client {
+            r: self.r.clone(),
+            auth: self.auth.clone(),
+            basic: self.basic.clone(),
+        };
+        let f = fetch::fetch_oci(c, &e, cache, trust)?;
+        Ok((e, f))
     }
 }
 

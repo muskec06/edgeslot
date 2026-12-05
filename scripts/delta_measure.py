@@ -20,7 +20,12 @@ measures every byte the registry sent (HTTP heads and manifests
 included); the bytes of reading the index alone (`edgeslot list`) are
 subtracted, as the index file is in the http measurement.
 
-Usage: python3 scripts/delta_measure.py [--split] [--oci] [--out results/<file>.json] [--bin-dir target/release]
+With --pull (implies --oci, faz-8/04) each version is also pushed as a
+single reference (`edgeslot push <registry>/<name>-ref:<version>`) and
+fetched with `edgeslot pull` through the relay: pull_new_sent are the
+bytes for the new version (manifest reads included), next to fetch's.
+
+Usage: python3 scripts/delta_measure.py [--split] [--oci] [--pull] [--out results/<file>.json] [--bin-dir target/release]
 Needs: network to the registries; docker for --oci. x86 numbers; the bytes do not depend on the machine.
 """
 import argparse
@@ -146,7 +151,9 @@ def main():
     ap.add_argument("--bin-dir")
     ap.add_argument("--split", action="store_true")
     ap.add_argument("--oci", action="store_true")
+    ap.add_argument("--pull", action="store_true")
     a = ap.parse_args()
+    a.oci = a.oci or a.pull
     if not a.bin_dir:
         sh(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"], cwd=ROOT, check=True)
     bins = os.path.abspath(a.bin_dir or os.path.join(ROOT, "target/release"))
@@ -185,6 +192,9 @@ def main():
                     size_new = os.path.getsize(os.path.join(w, f"{name}-{i}-x86_64.slot"))
                 else:
                     size_new = os.path.getsize(files[0])
+                if a.pull:
+                    one = os.path.join(w, f"{name}-{i}-x86_64.slot") if a.split else files[0]
+                    sh([tool, "push", one, f"http://127.0.0.1:{rport}/{name}-ref:1.0.{i}"], check=True)
             if "error" in row:
                 print(f"{name}: {row['error']}", file=sys.stderr)
                 rows.append(row)
@@ -213,11 +223,22 @@ def main():
                     sent.append(RangeHandler.sent)
                 srv.shutdown()
                 index_bytes = sum(os.path.getsize(os.path.join(repo, f)) for f in ("index", "index.sig"))
+            if a.pull:
+                pulled = []
+                for i in range(2):
+                    relay.sent = 0
+                    sh([tool, "pull", f"http://127.0.0.1:{relay.addr}/{name}-ref:1.0.{i}", "--trust", trust,
+                        "--cache", cache + "-pull"], check=True)
+                    pulled.append(relay.sent)
+                row.update({"pull_first_sent": pulled[0], "pull_new_sent": pulled[1],
+                            "pull_saved_percent": round(100 * (1 - pulled[1] / size_new), 1)})
             size = size_new
             row.update({"versions": versions, "new_size": size,
                         "new_sent": sent[1] - index_bytes, "first_sent": sent[0] - index_bytes,
                         "saved_percent": round(100 * (1 - (sent[1] - index_bytes) / size), 1)})
-            print(f"{name}: {row['new_sent']} of {size} bytes ({row['saved_percent']} % saved)", file=sys.stderr)
+            print(f"{name}: {row['new_sent']} of {size} bytes ({row['saved_percent']} % saved)"
+                  + (f"; pull {row['pull_new_sent']} ({row['pull_saved_percent']} %)" if a.pull else ""),
+                  file=sys.stderr)
             rows.append(row)
     finally:
         shutil.rmtree(w, ignore_errors=True)
@@ -226,6 +247,8 @@ def main():
     step = "faz-6/02b-mimari-basina-paket" if a.split else "faz-6/02-delta-guncelleme"
     if a.oci:
         step = "faz-7/04-oci-fark"
+    if a.pull:
+        step = "faz-8/04-pull-fark"
     res = {"step": step,
            "repository": "oci (registry:2; bytes on the wire, HTTP heads included)" if a.oci else "http (body bytes)",
            "machine": f"x86_64 container ({os.uname().release}); bytes do not depend on the machine",
@@ -237,7 +260,8 @@ def main():
            "criterion": "every pair imports; no pair costs more than 1 % over a whole download; "
                         "the config-only pair saves at least 90 %",
            "passed": all("error" not in r and r["new_sent"] <= r["new_size"] * 1.01 for r in rows)
-           and all(r.get("saved_percent", 0) >= 90 for r in rows if r["name"] == "config-only")}
+           and all(r.get("saved_percent", 0) >= 90 for r in rows if r["name"] == "config-only")
+           and all(r.get("pull_new_sent", 0) <= r.get("new_sent", 0) + 64 * 1024 for r in rows if a.pull)}
     text = json.dumps(res, indent=2, ensure_ascii=False)
     print(text)
     if a.out:

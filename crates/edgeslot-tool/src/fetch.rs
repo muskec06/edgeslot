@@ -195,6 +195,35 @@ pub struct Fetched {
 /// Downloads `e` into `cache` (or reuses it), checks size and hash against
 /// the index entry, then the package's own signature against `trust`.
 pub fn fetch(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fetched, String> {
+    let dir = match src {
+        Source::Dir(d) => Some(d.as_path()),
+        _ => None,
+    };
+    fetch_via(dir, Remote::open(src, e), e, cache, trust, "the index")
+}
+
+/// [`fetch`] for one registry reference (`edgeslot pull`): `e` is what the
+/// manifest named, the blob comes with the same delta and resume.
+pub fn fetch_oci(
+    c: crate::oci::Client,
+    e: &Entry,
+    cache: &Path,
+    trust: &Trust,
+) -> Result<Fetched, String> {
+    let rm = Remote::Oci(c, e.sha256.clone());
+    fetch_via(None, Some(rm), e, cache, trust, "the registry manifest")
+}
+
+/// From a local folder (`dir`) or over the network (`rm`); `what` names
+/// where `e` came from in messages.
+fn fetch_via(
+    dir: Option<&Path>,
+    mut rm: Option<Remote>,
+    e: &Entry,
+    cache: &Path,
+    trust: &Trust,
+    what: &str,
+) -> Result<Fetched, String> {
     fs::create_dir_all(cache).map_err(|err| format!("{}: {err}", cache.display()))?;
     let done = cache.join(format!("{}.slot", e.sha256));
     let mut res = Fetched {
@@ -206,37 +235,37 @@ pub fn fetch(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fet
     let ok = |p: &Path| file_sha(p).is_ok_and(|(h, n)| h == e.sha256 && n == e.size);
     let part = cache.join(format!("{}.part", e.sha256));
     if !ok(&done) && !ok(&part) {
-        match src {
-            Source::Dir(d) => {
+        match (dir, rm.as_mut()) {
+            (Some(d), _) => {
                 let from = d.join(&e.path);
                 fs::copy(&from, &part).map_err(|err| format!("{}: {err}", from.display()))?;
                 res.transferred = e.size;
             }
-            Source::Oci(_) | Source::Http(_) => {
-                let mut rm = Remote::open(src, e).expect("remote source");
+            (None, Some(rm)) => {
                 // A fresh download: try the delta first (an interrupted one resumes).
                 if !part.exists() {
-                    if let Some(n) = try_delta(&mut rm, e, cache, &part) {
+                    if let Some(n) = try_delta(rm, e, cache, &part) {
                         res.transferred = n;
                         res.delta = true;
                     }
                 }
                 if !res.delta {
-                    let (n, resumed) = download(&mut rm, e, &part)?;
+                    let (n, resumed) = download(rm, e, &part)?;
                     res.transferred = n;
                     res.resumed = resumed;
                 }
             }
+            (None, None) => return Err("no source".into()),
         }
     }
-    if let Err(err) = commit(&part, &done, e, trust, "the index") {
-        if !res.delta {
+    if let Err(err) = commit(&part, &done, e, trust, what) {
+        let Some(rm) = rm.as_mut().filter(|_| res.delta) else {
             return Err(err);
-        }
+        };
         // A wrong chunk list or a changed cache: download the whole file.
         let _ = fs::remove_file(&part);
         let _ = fs::remove_file(done.with_extension("chunks"));
-        return fetch_whole(src, e, cache, trust);
+        return fetch_whole(rm, e, cache, trust, what);
     }
     // Keep the chunk list of every cached package for the next delta.
     let list = done.with_extension("chunks");
@@ -337,14 +366,17 @@ fn download(rm: &mut Remote, e: &Entry, part: &Path) -> Result<(u64, bool), Stri
 }
 
 /// [`fetch`] without the delta path (its fallback).
-fn fetch_whole(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fetched, String> {
-    let Some(mut rm) = Remote::open(src, e) else {
-        return fetch(src, e, cache, trust);
-    };
+fn fetch_whole(
+    rm: &mut Remote,
+    e: &Entry,
+    cache: &Path,
+    trust: &Trust,
+    what: &str,
+) -> Result<Fetched, String> {
     let part = cache.join(format!("{}.part", e.sha256));
-    let (n, _) = download(&mut rm, e, &part)?;
+    let (n, _) = download(rm, e, &part)?;
     let done = cache.join(format!("{}.slot", e.sha256));
-    commit(&part, &done, e, trust, "the index")?;
+    commit(&part, &done, e, trust, what)?;
     let _ = crate::delta::write_list_for(&done, &done.with_extension("chunks"));
     Ok(Fetched {
         path: done,

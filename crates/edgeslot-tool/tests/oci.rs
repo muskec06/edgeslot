@@ -489,3 +489,45 @@ fn registry_downloads_resume_and_fetch_only_changed_chunks() {
         .unwrap();
     assert_eq!(e.version, "1.1.0");
 }
+
+#[test]
+fn pull_resumes_and_fetches_only_changed_chunks() {
+    let d = scratch("pull-delta");
+    let (signer, trust) = keys(&d);
+    let reg = Arc::new(Mutex::new(Registry::default()));
+    let base = serve(reg.clone());
+    let mut x: u32 = 11;
+    let shared: Vec<u8> = (0..3_000_000)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x as u8
+        })
+        .collect();
+    let at = |tag: &str| Reference::parse(&format!("{base}/edge/meter:{tag}")).unwrap();
+    let v1 = big_pkg(&d, "1.0.0", &shared, &signer);
+    Client::new(at("1.0.0")).push(&v1).unwrap();
+    let cache = d.join("cache");
+
+    // Cut after 1 MB: the `.part` stays, the next pull resumes it.
+    reg.lock().unwrap().cut = Some(1 << 20);
+    let err = Client::new(at("1.0.0")).pull(&cache, &trust).unwrap_err();
+    assert!(err.contains("resumed next time"), "{err}");
+    let (e1, f1) = Client::new(at("1.0.0")).pull(&cache, &trust).unwrap();
+    assert!(f1.resumed && !f1.delta, "{f1:?}");
+    assert_eq!(f1.transferred, e1.size - (1 << 20));
+    assert_eq!(fs::read(&f1.path).unwrap(), fs::read(&v1).unwrap());
+
+    // The next version: only the changed chunks cross the network.
+    let v2 = big_pkg(&d, "1.1.0", &shared, &signer);
+    Client::new(at("1.1.0")).push(&v2).unwrap();
+    let before = reg.lock().unwrap().served;
+    let (e2, f2) = Client::new(at("1.1.0")).pull(&cache, &trust).unwrap();
+    let blob_bytes = reg.lock().unwrap().served - before;
+    assert!(f2.delta, "{f2:?}");
+    assert!(blob_bytes * 10 < e2.size, "{blob_bytes} of {}", e2.size);
+    assert_eq!(fs::read(&f2.path).unwrap(), fs::read(&v2).unwrap());
+    let i = install::install(&f2.path, &d.join("slots"), &trust).unwrap();
+    assert_eq!(i.version, "1.1.0");
+}
