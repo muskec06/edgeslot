@@ -1,5 +1,21 @@
 # Faz 4 devir notları (arşiv)
 
+## Faz 4 tablosu (kapandı 2026-12-05)
+
+**Depo, sanal kart v2, Docker içe aktarma (D-065). Ana platform x86_64, ARM VM'leri kapıda (D-066). Kart yok (D-049).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-kapsam](steps/faz-4/01-kapsam.md) | tamam | 53bc021 |
+| [02-sanal-kart-v2](steps/faz-4/02-sanal-kart-v2.md) | tamam | 02c9eff |
+| [03-paket-deposu](steps/faz-4/03-paket-deposu.md) | tamam | 75ae908 |
+| [04-oci](steps/faz-4/04-oci.md) | tamam | edbf096 |
+| [05a-cekme-guncelleme](steps/faz-4/05a-cekme-guncelleme.md) | tamam | 0b65759 |
+| [05b-ajan-kurulum](steps/faz-4/05b-ajan-kurulum.md) | tamam | 6dbb6a9 |
+| [06-docker-arastirma](steps/faz-4/06-docker-arastirma.md) | tamam | 090abe4 |
+| [07-docker-import](steps/faz-4/07-docker-import.md) | tamam | d9603ab |
+| [08-faz4-kapisi](steps/faz-4/08-faz4-kapisi.md) | tamam | 1b7d07e |
+
 ### faz-4/01-kapsam — tamam (53bc021)
 - Ne var: Faz 4 yeniden tanımlandı (D-065..D-068): sanal kart v2, paket deposu, OCI, çekmeyle güncelleme, Docker araştırma + import, kapı; adım dosyaları docs/steps/faz-4/; eski filo taslağı docs/history/faz-4-filo-taslak/
 - Sonraki adımın kullanacağı: vm_run.sh (qemu UART → pty; Debian linux-image .deb'den i2c-stub/gpio-mockup)
@@ -44,3 +60,11 @@
 - Ölçüm: armv7 VM cihazı (256 MB, emülasyon) 10/10: ilk kurulum 12,3 sn, iyi sürüm canary 6,0 sn, kötü sürüm geri alındı, runtime 1.0.1 tutuldu; VM'de ajan RSS 928 KB, edgeslotd 944 KB (results/2026-12-04-x86-armv7vm-fleet-sim.json). Kart: ölçülmedi
 - Karar: install.sh `--want` olmadan ajan yalnızca kurulu paketleri günceller; dizin imzası ayrı anahtarla olabilir (`--repo-key`)
 - Açık/sorun: VM RSS'i x86'dan çok küçük (musl statik + 32 bit); install.sh ajan servisi gerçek systemd/OpenRC'de denenmedi (kapsayıcıda init yok)
+
+### faz-4/06-docker-arastirma — tamam (090abe4)
+- Ne var: scripts/docker_survey.py (imajı dışa aktarır, tini/giriş betiğini geçip çalışan programın ELF'ini okur); docs/DOCKER.md (sınıflar + Docker→slot.toml eşleme tablosu)
+- Sonraki adımın kullanacağı: DOCKER.md "Scope for 07"; results/2026-12-04-docker-survey.json (exec zinciri, env, port, volume)
+- Çalıştır: `python3 scripts/docker_survey.py --out results/<ad>.json` (~25 dk, ~6 GB indirme)
+- Ölçüm: 26 imaj: 13 statik, 5 musl, 2 glibc, 6 yorumlanan (nanomq/grafana betik arkasında native) → 18/26 dönüşür; arm listesi okunabilen 19'un 16'sında armv7/v6 (x86 kapsayıcı)
+- Karar: D-074 (`[env]` eklenecek; giriş betiği/tini atılır, User yok sayılır, port → net=open)
+- Açık/sorun: Docker Hub anonim oran sınırı 7 imajın mimari listesini ve 3 çekmeyi engelledi (yeniden denendi); 1024 altı port isteyen imajlarda args değişmeli

@@ -1,4 +1,4 @@
-# 01 — Faz 5 kapsamı (taslak; Faz 4 kapısında kullanıcı kararına bağlı)
+# 01 — Faz 5 kapsamı
 
 **Amaç:** Faz 4 kapısındaki "devam / yön değiştir / dur" kararını adımlara çevirmek.
 
@@ -12,3 +12,5 @@
 **Bitti sayılır:** Kararlar DECISIONS'ta, STATUS tablosu kurulu.
 
 **Kapsam dışı:** Kod.
+
+**Karar (2026-12-05):** Devam (D-077); kapsam taslaktaki gibi (D-078).

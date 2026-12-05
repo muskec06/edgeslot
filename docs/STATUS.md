@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** Faz 4 kapı kararı (kullanıcı: devam / yön değiştir / dur), sonra faz-5/01-kapsam
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-5/02-glibc-import
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-05-faz-4-faz-sonu.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062)
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım)
 
 ## Fazlar
 
@@ -17,24 +17,21 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 1 | Gerçek kart, gerçek protokol | 11 | tamam (sanal; kart ölçülmedi) |
 | 2 | Paket ve güncelleme | 7 | tamam (sanal; kart ölçülmedi) |
 | 3 | Yayın | 6 | tamam (sanal; yayın yapılmadı, D-062) |
-| 4 | Depo, sanal kart v2, Docker içe aktarma | 9 | tamam (sanal; kart ölçülmedi) — kapı kararı bekleniyor |
-| 5 | glibc/podman imajları, ajan belleği, gerçek init (taslak) | 6 | taslak (kapı kararına bağlı) |
+| 4 | Depo, sanal kart v2, Docker içe aktarma | 9 | tamam (sanal; kart ölçülmedi) |
+| 5 | glibc/podman imajları, ajan belleği, gerçek init | 6 | aktif (D-077, D-078) |
 
-## Faz 4
+## Faz 5
 
-**Depo, sanal kart v2, Docker içe aktarma (D-065). Ana platform x86_64, ARM VM'leri kapıda (D-066). Kart yok (D-049).**
+**glibc/podman imajları, ajan belleği, gerçek init (D-077, D-078). Ana platform x86_64, ARM VM'leri kapıda (D-066). Kart yok (D-049).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-4/01-kapsam.md) | tamam | 53bc021 |
-| [02-sanal-kart-v2](steps/faz-4/02-sanal-kart-v2.md) | tamam | 02c9eff |
-| [03-paket-deposu](steps/faz-4/03-paket-deposu.md) | tamam | 75ae908 |
-| [04-oci](steps/faz-4/04-oci.md) | tamam | edbf096 |
-| [05a-cekme-guncelleme](steps/faz-4/05a-cekme-guncelleme.md) | tamam | 0b65759 |
-| [05b-ajan-kurulum](steps/faz-4/05b-ajan-kurulum.md) | tamam | 6dbb6a9 |
-| [06-docker-arastirma](steps/faz-4/06-docker-arastirma.md) | tamam | 090abe4 |
-| [07-docker-import](steps/faz-4/07-docker-import.md) | tamam | d9603ab |
-| [08-faz4-kapisi](steps/faz-4/08-faz4-kapisi.md) | tamam | 1b7d07e |
+| [01-kapsam](steps/faz-5/01-kapsam.md) | tamam |  |
+| [02-glibc-import](steps/faz-5/02-glibc-import.md) | bekliyor |  |
+| [03-podman-eklenti](steps/faz-5/03-podman-eklenti.md) | bekliyor |  |
+| [04-ajan-bellek](steps/faz-5/04-ajan-bellek.md) | bekliyor |  |
+| [05-init-dogrulama](steps/faz-5/05-init-dogrulama.md) | bekliyor |  |
+| [06-faz5-kapisi](steps/faz-5/06-faz5-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -46,14 +43,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-4/06-docker-arastirma — tamam (090abe4)
-- Ne var: scripts/docker_survey.py (imajı dışa aktarır, tini/giriş betiğini geçip çalışan programın ELF'ini okur); docs/DOCKER.md (sınıflar + Docker→slot.toml eşleme tablosu)
-- Sonraki adımın kullanacağı: DOCKER.md "Scope for 07"; results/2026-12-04-docker-survey.json (exec zinciri, env, port, volume)
-- Çalıştır: `python3 scripts/docker_survey.py --out results/<ad>.json` (~25 dk, ~6 GB indirme)
-- Ölçüm: 26 imaj: 13 statik, 5 musl, 2 glibc, 6 yorumlanan (nanomq/grafana betik arkasında native) → 18/26 dönüşür; arm listesi okunabilen 19'un 16'sında armv7/v6 (x86 kapsayıcı)
-- Karar: D-074 (`[env]` eklenecek; giriş betiği/tini atılır, User yok sayılır, port → net=open)
-- Açık/sorun: Docker Hub anonim oran sınırı 7 imajın mimari listesini ve 3 çekmeyi engelledi (yeniden denendi); 1024 altı port isteyen imajlarda args değişmeli
 
 ### faz-4/07-docker-import — tamam (d9603ab)
 - Ne var: crates/edgeslot-tool/src/import.rs (import, Options, ELF okuyucu, katman/whiteout, tini+giriş betiği takibi, musl kütüphane çözümü); oci.rs manifest_any/blob_to; manifest `[env]`, args'ta `${SLOT_DIR}`/`${ARCH}`; paket `data/arch/<arch>/`; scripts/import_compare.py
@@ -69,3 +58,8 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `python3 scripts/gate_faz4.py --out results/<ad>.json` (~40 dk; `--skip-vm` ~2 dk)
 - Ölçüm: 5/5 koşu geçti; daemon boşta x86 2,9 MB, armv7 VM 964 KB, aarch64 VM 936 KB; ajan 3,8 MB / 988 / 1004 KB (results/2026-12-05-gate-faz4.json). Kart: ölçülmedi
 - Açık/sorun: aarch64 VM'de ağ yoktu (arm64 çekirdeğinde virtio/virtio_ring modül); vm_fleet.sh mevcut modülleri yükler
+
+### faz-5/01-kapsam — tamam (HASH)
+- Ne var: D-077 (kapı: devam), D-078 (Faz 5 kapsamı); docs/steps/faz-5/ 02–06; Faz 4 tablosu docs/history/faz-4.md'de
+- Sonraki adımın kullanacağı: docs/steps/faz-5/02-glibc-import.md; import.rs `musl_libs`, `Kind::Glibc`
+- Karar: filo paneli yine ertelendi (ürün kararı kullanıcıda)
