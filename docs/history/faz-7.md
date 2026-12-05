@@ -1,5 +1,20 @@
 # Faz 7 — devir notları (arşiv)
 
+## Faz 7
+
+**İmaj dosya düzeni, düşük port, OCI farkı, kendini bulan programlar. Ana platform x86_64 (D-066). Kart yok (D-049).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-kapsam](steps/faz-7/01-kapsam.md) | tamam | 02d5c7f |
+| [02-imaj-duzeni](steps/faz-7/02-imaj-duzeni.md) | tamam | d596eeb |
+| [03-dusuk-port](steps/faz-7/03-dusuk-port.md) | tamam | 3e8837d |
+| [04-oci-fark](steps/faz-7/04-oci-fark.md) | tamam | 04466d2 |
+| [05a-kendini-bulma](steps/faz-7/05a-kendini-bulma.md) | tamam | 6fd5b68 |
+| [05b-postgres-agaci](steps/faz-7/05b-postgres-agaci.md) | tamam | d2f21b9 |
+| [05c-ilk-acilis](steps/faz-7/05c-ilk-acilis.md) | tamam | bf64aba |
+| [06-faz7-kapisi](steps/faz-7/06-faz7-kapisi.md) | tamam | ddf4bec |
+
 ### faz-7/01-kapsam — tamam (02d5c7f)
 - Ne var: D-090 (kapı: devam, kapsam taslaktaki gibi); Faz 6 tablosu ve eski notlar docs/history/faz-6.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-7/02-imaj-duzeni.md; import.rs; results/2026-12-05-import-batch.json
@@ -28,3 +43,11 @@
 - Ölçüm (x86, bayt makineden bağımsız): OCI'de HTTP ile aynı tasarruf; yapılandırma değişikliği %98.9, fluent-bit %39.7; sürüm başına ~2 KB başlık (results/2026-12-05-delta-oci.json). Kart: ölçülmedi
 - Karar: D-093 (eski `edgeslot` sürümleri iki katmanlı artefaktı reddeder; yayın yok, D-062)
 - Açık/sorun: `edgeslot pull` (tek referans) hâlâ bütün dosya indirir
+
+### faz-7/05a-kendini-bulma — tamam (6fd5b68)
+- Ne var: import.rs `set_interp` (PT_INTERP yerinde), Musl/Glibc kolu doğrudan exec (yedek: yükleyici); manifest `exec_files`; package.rs kurulumda 0755
+- Sonraki adımın kullanacağı: `exec_files`, `.slot/arch/<arch>/ld`; postgres günlüğü: `/usr/local/lib/postgresql` yok
+- Çalıştır: `python3 scripts/import_batch.py --only postgres`
+- Ölçüm (x86): 11/20 değişmedi (results/2026-12-05-import-batch-selfexe.json). Kart: ölçülmedi
+- Karar: D-094; adım bölündü (05b: postgres kurulum ağacı + initdb); ara rapor docs/reports/2026-12-05-faz-7-ara-1.md
+- Açık/sorun: LD_LIBRARY_PATH alt süreçlere geçer
