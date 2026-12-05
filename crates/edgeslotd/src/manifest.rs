@@ -23,6 +23,10 @@ pub struct Manifest {
     pub exec: String,
     #[serde(default)]
     pub args: Vec<String>,
+    /// Environment variables for the plugin (D-074). PATH, HOME, TMPDIR and
+    /// EDGESLOT_* are the runtime's and cannot be set here.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
     /// Refuse to start when the kernel cannot enforce the sandbox
     /// (Landlock, seccomp) instead of running with a warning.
     #[serde(default)]
@@ -239,6 +243,25 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
     }
     if m.exec.trim().is_empty() {
         out.push(diag(file, "exec", "must not be empty"));
+    }
+    for (k, v) in &m.env {
+        let name_ok = k
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+            && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        if !name_ok {
+            out.push(diag(
+                file,
+                format!("env.{k}"),
+                "name must be letters, digits and '_', not starting with a digit",
+            ));
+        } else if matches!(k.as_str(), "PATH" | "HOME" | "TMPDIR") || k.starts_with("EDGESLOT_") {
+            out.push(diag(file, format!("env.{k}"), "is set by the runtime"));
+        }
+        if v.contains('\0') {
+            out.push(diag(file, format!("env.{k}"), "value must not contain NUL"));
+        }
     }
     if m.health.ready_seconds > 3600 || m.health.stable_seconds > 3600 {
         out.push(diag(file, "health", "seconds must be <= 3600"));
@@ -652,6 +675,25 @@ record_size = 64
         assert!(s.contains("a/slot.toml"), "{s}");
         assert!(s.contains("colour"), "{s}");
         assert!(s.contains("line 4"), "{s}");
+    }
+
+    #[test]
+    fn env_names_are_checked_and_runtime_ones_refused() {
+        let t = "name='x'\nversion='1'\nexec='x'\n[env]\nMQTT_HOST='b'\n_X1='y'\n";
+        let m = parse(p(), t).unwrap();
+        assert_eq!(m.env["MQTT_HOST"], "b");
+        assert!(validate(p(), &m).is_empty());
+        for bad in ["PATH", "HOME", "EDGESLOT_PLUGIN", "1X", "A-B"] {
+            let t = format!("name='x'\nversion='1'\nexec='x'\n[env]\n\"{bad}\"='v'\n");
+            let m = parse(p(), &t).unwrap();
+            let errs = validate(p(), &m);
+            assert_eq!(errs.len(), 1, "{bad}: {errs:?}");
+            assert!(
+                errs[0].to_string().contains(&format!("env.{bad}")),
+                "{}",
+                errs[0]
+            );
+        }
     }
 
     #[test]

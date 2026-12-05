@@ -504,6 +504,12 @@ fn extract_into(path: &Path, dest: &Path, pkg: &Package, arch: &str) -> Result<(
         } else if name == bin {
             (exec.clone(), 0o755)
         } else if let Some(d) = name.strip_prefix("data/") {
+            // data/arch/<arch>/...: files for one architecture (bundled
+            // libraries of an imported image); the others are not unpacked.
+            let for_arch = d.strip_prefix("arch/").and_then(|r| r.split('/').next());
+            if for_arch.is_some_and(|a| a != arch && ARCHES.contains(&a)) {
+                return Ok(());
+            }
             (d.to_string(), 0o644)
         } else {
             return Ok(()); // another architecture
@@ -647,6 +653,10 @@ mod tests {
         fs::create_dir_all(&d).unwrap();
         let src = d.join("src");
         let bins = sample(&src);
+        for a in ["x86_64", "aarch64"] {
+            fs::create_dir_all(src.join("arch").join(a)).unwrap();
+            fs::write(src.join("arch").join(a).join("lib.so"), a).unwrap();
+        }
         let out = d.join("meter.slot");
         let p = pack(&src, &bins, &out, None).unwrap();
         assert_eq!(p.arches, ["aarch64", "armv7", "x86_64", "i686"]);
@@ -665,6 +675,21 @@ mod tests {
                 fs::read_to_string(dest.join("lib/table.csv")).unwrap(),
                 "a,b\n1,2\n"
             );
+            // Only this architecture's arch/<arch>/ files.
+            let mut have: Vec<String> = fs::read_dir(dest.join("arch"))
+                .map(|r| {
+                    r.flatten()
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_default();
+            have.sort();
+            let want: Vec<String> = ["x86_64", "aarch64"]
+                .iter()
+                .filter(|x| *x == a)
+                .map(|x| x.to_string())
+                .collect();
+            assert_eq!(have, want, "{a}");
             use std::os::unix::fs::PermissionsExt;
             let mode = fs::metadata(dest.join("meter"))
                 .unwrap()

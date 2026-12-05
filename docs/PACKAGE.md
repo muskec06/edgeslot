@@ -22,6 +22,7 @@ members, in this order:
 | `slot.toml` | the manifest; `exec` must be a plain file name |
 | `bin/<arch>/<exec>` | one per architecture: `aarch64`, `armv7`, `x86_64`, `i686`, or `any` (scripts) |
 | `data/<path>` | other files of the plugin folder, unpacked next to `slot.toml` |
+| `data/arch/<arch>/<path>` | files for one architecture (e.g. bundled libraries), unpacked only on that architecture |
 | `SHA256SUMS` | `<sha256 hex>  <member>` for every other member, sorted by name |
 | `SIGNATURE` | optional, last: `ed25519 <public key hex> <signature hex>`, one line per signer |
 

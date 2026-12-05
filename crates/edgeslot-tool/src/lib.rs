@@ -7,6 +7,7 @@
 pub mod agent;
 pub mod fetch;
 pub mod http;
+pub mod import;
 pub mod index;
 pub mod oci;
 pub mod repo;

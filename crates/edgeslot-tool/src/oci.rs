@@ -320,6 +320,58 @@ impl Client {
         Ok(format!("sha256:{}", sha256::hex(&sha256::digest(&body))))
     }
 
+    /// Any manifest or image index under `reference` (a tag or digest):
+    /// its media type and bytes. Used by `edgeslot import` for images.
+    pub fn manifest_any(&mut self, reference: &str) -> Result<(String, Vec<u8>), String> {
+        let url = self.url(&format!("/v2/{}/manifests/{reference}", self.r.repo))?;
+        let accept = [
+            "application/vnd.oci.image.index.v1+json",
+            "application/vnd.docker.distribution.manifest.list.v2+json",
+            MANIFEST_TYPE,
+            "application/vnd.docker.distribution.manifest.v2+json",
+        ]
+        .join(", ");
+        let h = [("Accept".to_string(), accept)];
+        let mut body = Vec::new();
+        let r = self.send("GET", &url, &h, None, &mut body)?;
+        if r.status != 200 {
+            return Err(format!(
+                "{}:{reference}: manifest not found (http {})",
+                self.r.repo, r.status
+            ));
+        }
+        if let Some(d) = reference.strip_prefix("sha256:") {
+            if sha256::hex(&sha256::digest(&body)) != d {
+                return Err("manifest does not match its digest".into());
+            }
+        }
+        let v: Value = serde_json::from_slice(&body).map_err(|e| format!("manifest: {e}"))?;
+        let kind = v["mediaType"]
+            .as_str()
+            .or(r.header("content-type"))
+            .unwrap_or("")
+            .to_string();
+        Ok((kind, body))
+    }
+
+    /// Downloads blob `digest` (sha256:...) into `path`, checking the digest.
+    pub fn blob_to(&mut self, digest: &str, path: &Path) -> Result<(), String> {
+        let hex = digest
+            .strip_prefix("sha256:")
+            .ok_or("blob digest is not sha256")?;
+        let url = self.url(&format!("/v2/{}/blobs/{digest}", self.r.repo))?;
+        let mut f = fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let r = self.send("GET", &url, &[], None, &mut f)?;
+        if r.status != 200 {
+            return Err(format!("blob {digest}: http {}", r.status));
+        }
+        let (sha, _) = fetch::file_sha(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if sha != hex {
+            return Err(format!("blob {digest}: content does not match its digest"));
+        }
+        Ok(())
+    }
+
     /// Reads the manifest and checks it is an Edgeslot package: returns
     /// the layer as an index-like entry (name, version, size, hash).
     pub fn resolve(&mut self) -> Result<Entry, String> {

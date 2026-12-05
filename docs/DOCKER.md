@@ -53,3 +53,50 @@ builds; a package gets one binary per architecture, as now.
   are exposed, a `# volumes:` comment per declared volume.
 - Measure at least three conversions against the same image in Docker:
   nats (static), node-exporter (static), mosquitto (musl).
+
+## `edgeslot import`
+
+```sh
+edgeslot import mirror.gcr.io/library/nats:2.10-alpine -o nats.slot --sign release.key
+edgeslot import quay.io/prometheus/node-exporter:v1.8.2 -o ne.slot --sign release.key --read /sys --read /proc
+docker save my/image:1 -o image.tar && edgeslot import image.tar -o image.slot --sign release.key
+```
+
+It takes every architecture of a multi-architecture image that Edgeslot
+runs on (`--arch` to choose; armv6 builds stand in for armv7 when there is
+no v7), applies the layers with the system `tar`, follows the command line
+to the program and writes the package: a static program as the
+executable; a musl program as `arch/<arch>/` (program and libraries)
+with the image's loader as the executable. Files the arguments name in
+the image (a config file) are carried into `files/`; license files into
+`licenses/`. It prints notes on what it dropped (entrypoint scripts,
+`tini`) and the slot.toml it wrote. `--exec` names the program when the
+command line does not reach it, `--arg` replaces the arguments,
+`--read`/`--write` add sandbox paths. glibc and interpreted images are
+refused, naming the class.
+
+The sandbox applies to imported programs as to any plugin: node-exporter
+stops with "permission denied" on `/sys` until `--read /sys --read /proc`
+is given. A copied config may name other files of the image (mosquitto's
+default config points at a dashboard folder); give your own arguments or
+config then.
+
+### Against Docker (x86_64 container, not a board)
+
+`python3 scripts/import_compare.py` (raw data:
+`results/2026-12-04-x86-import-vs-docker.json`). Start: process start to
+an open TCP port (`edgeslotd run` / `docker run --network host`).
+Memory after 3 s, MB: service + edgeslotd / service + containerd-shim.
+Disk, MB: installed version folder / image size.
+
+| Image | Kind | Start ms (edgeslot / docker) | Memory MB | Disk MB |
+| --- | --- | --- | --- | --- |
+| nats | static | 13 / 210 | 16.0 + 2.9 / 13.7 + 10.9 | 16.2 / 38.7 |
+| node-exporter | static | 11 / 193 | 15.4 + 2.8 / 13.2 + 11.0 | 20.5 / 38.2 |
+| mosquitto | musl | 11 / 224 | 7.5 + 2.9 / 7.4 + 11.0 | 15.7 / 41.7 |
+
+Not counted on the Docker side: dockerd (127 MB) and containerd
+(60 MB) here. The service itself uses about the same memory
+either way (Go programs a little more under edgeslotd); the difference is
+the per-container shim and the daemons, and disk: the package carries the
+program and its libraries, not the base image. Board: not measured.

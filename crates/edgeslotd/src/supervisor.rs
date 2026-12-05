@@ -815,9 +815,11 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
     // Absolute: the child changes into its work dir before exec, where a
     // manifest-relative path would no longer resolve.
     let exec = std::path::absolute(slot.loaded.exec_path())?;
+    let args = expand_args(&m.args, slot.loaded.dir(), &exec)?;
     let mut cmd = Command::new(exec);
-    cmd.args(&m.args)
+    cmd.args(&args)
         .env_clear()
+        .envs(&m.env)
         .env("PATH", PLUGIN_PATH)
         .env("HOME", &work)
         .env("TMPDIR", &work)
@@ -1019,6 +1021,28 @@ fn private_dev() -> io::Result<()> {
         rustix::fs::symlink(target, link)?;
     }
     Ok(())
+}
+
+/// `${SLOT_DIR}` in an argument is the plugin's folder (absolute), `${ARCH}`
+/// the architecture of its executable (`bin/<arch>` in a package): files a
+/// package ships, such as a config or bundled libraries, can be named in
+/// `args` although the plugin starts in its work folder (D-075).
+fn expand_args(
+    args: &[String],
+    dir: &std::path::Path,
+    exec: &std::path::Path,
+) -> std::io::Result<Vec<String>> {
+    if !args.iter().any(|a| a.contains("${")) {
+        return Ok(args.to_vec());
+    }
+    let slot_dir = std::path::absolute(dir)?.to_string_lossy().into_owned();
+    let mut head = [0u8; 64];
+    let n = std::io::Read::read(&mut std::fs::File::open(exec)?, &mut head)?;
+    let arch = crate::package::detect_arch(&head[..n]).unwrap_or("any");
+    Ok(args
+        .iter()
+        .map(|a| a.replace("${SLOT_DIR}", &slot_dir).replace("${ARCH}", arch))
+        .collect())
 }
 
 /// Landlock rules and seccomp program for one plugin; refuses a `strict`

@@ -1,0 +1,261 @@
+//! `edgeslot import` from `docker save` files built here (classic layout,
+//! two layers with a whiteout): static and musl programs convert, glibc
+//! and interpreted images are refused with their class named. The real
+//! images are measured by scripts/import_compare.py.
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use edgeslot_tool::import::{import, Options};
+use edgeslotd::package;
+use edgeslotd::sign::{self, Signer, Trust};
+
+fn scratch(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("es-import-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// A minimal x86-64 ELF executable; with `interp`, a PT_INTERP header.
+fn elf(interp: Option<&str>) -> Vec<u8> {
+    let mut h = vec![0u8; 64];
+    h[..4].copy_from_slice(b"\x7fELF");
+    h[4] = 2;
+    h[5] = 1;
+    h[6] = 1;
+    h[16] = 2; // ET_EXEC
+    h[18..20].copy_from_slice(&0x3Eu16.to_le_bytes());
+    if let Some(i) = interp {
+        h[32..40].copy_from_slice(&64u64.to_le_bytes()); // e_phoff
+        h[54..56].copy_from_slice(&56u16.to_le_bytes()); // e_phentsize
+        h[56..58].copy_from_slice(&1u16.to_le_bytes()); // e_phnum
+        let mut ph = vec![0u8; 56];
+        ph[..4].copy_from_slice(&3u32.to_le_bytes()); // PT_INTERP
+        let s = format!("{i}\0");
+        ph[8..16].copy_from_slice(&120u64.to_le_bytes());
+        ph[32..40].copy_from_slice(&(s.len() as u64).to_le_bytes());
+        h.extend(ph);
+        h.extend(s.as_bytes());
+    }
+    h.extend([0u8; 64]);
+    h
+}
+
+fn write(root: &Path, rel: &str, data: &[u8], exec: bool) {
+    let p = root.join(rel);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(&p, data).unwrap();
+    if exec {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+fn tar_dir(dir: &Path, out: &Path) {
+    let ok = Command::new("tar")
+        .arg("-cf")
+        .arg(out)
+        .arg("-C")
+        .arg(dir)
+        .arg(".")
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+}
+
+/// A `docker save` file: layer 1 is `base`, layer 2 is `top` (applied over it).
+fn save(d: &Path, tag: &str, config: &str, base: &Path, top: &Path) -> PathBuf {
+    let s = d.join(format!("save-{tag}"));
+    fs::create_dir_all(s.join("l1")).unwrap();
+    fs::create_dir_all(s.join("l2")).unwrap();
+    tar_dir(base, &s.join("l1/layer.tar"));
+    tar_dir(top, &s.join("l2/layer.tar"));
+    fs::write(s.join("config.json"), config).unwrap();
+    fs::write(
+        s.join("manifest.json"),
+        r#"[{"Config":"config.json","RepoTags":["x:1"],"Layers":["l1/layer.tar","l2/layer.tar"]}]"#,
+    )
+    .unwrap();
+    let out = d.join(format!("{tag}.tar"));
+    let inner = d.join(format!("inner-{tag}"));
+    fs::create_dir_all(&inner).unwrap();
+    for f in [
+        "config.json",
+        "manifest.json",
+        "l1/layer.tar",
+        "l2/layer.tar",
+    ] {
+        let dst = inner.join(f);
+        fs::create_dir_all(dst.parent().unwrap()).unwrap();
+        fs::copy(s.join(f), dst).unwrap();
+    }
+    tar_dir(&inner, &out);
+    out
+}
+
+fn config(entry: &str, cmd: &str) -> String {
+    format!(
+        r#"{{"architecture":"amd64","os":"linux","config":{{"Entrypoint":{entry},"Cmd":{cmd},
+        "Env":["PATH=/usr/local/bin:/usr/bin:/bin","BROKER_MODE=edge"],
+        "ExposedPorts":{{"4222/tcp":{{}}}},"Volumes":{{"/data":{{}}}},
+        "Labels":{{"org.opencontainers.image.version":"2.1.0"}}}}}}"#
+    )
+}
+
+fn opts() -> Options {
+    Options {
+        name: None,
+        version: None,
+        arches: vec![],
+        exec: None,
+        args: None,
+        read: vec![],
+        write: vec![],
+    }
+}
+
+fn keys(d: &Path) -> (Signer, Trust) {
+    let (key, public) = sign::keygen(&d.join("k"), "t").unwrap();
+    let t = d.join("trust");
+    fs::create_dir_all(&t).unwrap();
+    fs::copy(public, t.join("k.pub")).unwrap();
+    (Signer::load(&key).unwrap(), Trust::from_dir(&t).unwrap())
+}
+
+#[test]
+fn static_program_behind_tini_and_an_entrypoint_script() {
+    let d = scratch("static");
+    let (signer, trust) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(&base, "sbin/tini", &elf(None), true);
+    write(
+        &base,
+        "usr/local/bin/docker-entrypoint.sh",
+        b"#!/bin/sh\nexec \"$@\"\n",
+        true,
+    );
+    write(&base, "usr/local/bin/broker", &elf(None), true);
+    write(&base, "etc/broker/broker.conf", b"port 4222\n", false);
+    write(&base, "usr/local/bin/old-tool", b"x", false);
+    write(&base, "LICENSE", b"MIT\n", false);
+    // Layer 2 deletes old-tool (a whiteout) and adds nothing else.
+    write(&top, "usr/local/bin/.wh.old-tool", b"", false);
+    let img = save(
+        &d,
+        "static",
+        &config(
+            r#"["/sbin/tini","--","docker-entrypoint.sh"]"#,
+            r#"["broker","-c","/etc/broker/broker.conf"]"#,
+        ),
+        &base,
+        &top,
+    );
+    let out = d.join("broker.slot");
+    let r = import(img.to_str().unwrap(), &out, &signer, &opts()).unwrap();
+    assert_eq!(
+        (r.name.as_str(), r.version.as_str(), r.kind.as_str()),
+        ("static", "2.1.0", "static")
+    );
+    assert_eq!(r.arches, ["x86_64"]);
+    assert!(r.manifest.contains(r#"exec = "broker""#), "{}", r.manifest);
+    assert!(
+        r.manifest
+            .contains(r#"args = ["-c", "${SLOT_DIR}/files/etc/broker/broker.conf"]"#),
+        "{}",
+        r.manifest
+    );
+    assert!(r.manifest.contains("net = \"open\""), "{}", r.manifest);
+    assert!(
+        r.manifest.contains("BROKER_MODE = \"edge\""),
+        "{}",
+        r.manifest
+    );
+    assert!(!r.manifest.contains("PATH ="), "{}", r.manifest);
+    assert!(r.notes.iter().any(|n| n.contains("tini")), "{:?}", r.notes);
+    assert!(
+        r.notes.iter().any(|n| n.contains("LICENSE")),
+        "{:?}",
+        r.notes
+    );
+    // A valid, signed package that installs.
+    let p = package::inspect(&out).unwrap();
+    assert!(p.signature.is_some());
+    let dest = d.join("x");
+    package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
+    assert_eq!(fs::read(dest.join("broker")).unwrap(), elf(None));
+    assert_eq!(
+        fs::read(dest.join("files/etc/broker/broker.conf")).unwrap(),
+        b"port 4222\n"
+    );
+    assert!(dest.join("licenses/LICENSE").exists());
+}
+
+#[test]
+fn musl_program_runs_through_the_bundled_loader() {
+    let d = scratch("musl");
+    let (signer, trust) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(&base, "lib/ld-musl-x86_64.so.1", &elf(None), true);
+    write(
+        &base,
+        "usr/sbin/mosq",
+        &elf(Some("/lib/ld-musl-x86_64.so.1")),
+        true,
+    );
+    fs::create_dir_all(&top).unwrap();
+    let img = save(
+        &d,
+        "musl",
+        &config("null", r#"["/usr/sbin/mosq","-v"]"#),
+        &base,
+        &top,
+    );
+    let out = d.join("m.slot");
+    let mut o = opts();
+    o.name = Some("mosq".into());
+    let r = import(img.to_str().unwrap(), &out, &signer, &o).unwrap();
+    assert_eq!(r.kind, "musl");
+    assert!(r.manifest.contains(r#"exec = "ld-musl""#), "{}", r.manifest);
+    assert!(
+        r.manifest.contains(r#"args = ["--library-path", "${SLOT_DIR}/arch/${ARCH}", "--argv0", "mosq", "${SLOT_DIR}/arch/${ARCH}/mosq", "-v"]"#),
+        "{}",
+        r.manifest
+    );
+    let dest = d.join("x");
+    package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
+    assert!(dest.join("ld-musl").exists() && dest.join("arch/x86_64/mosq").exists());
+}
+
+#[test]
+fn glibc_and_interpreted_images_are_refused_by_class() {
+    let d = scratch("refuse");
+    let (signer, _) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(
+        &base,
+        "usr/bin/svc",
+        &elf(Some("/lib64/ld-linux-x86-64.so.2")),
+        true,
+    );
+    write(&base, "app/run.js", b"#!/usr/bin/env node\n", true);
+    fs::create_dir_all(&top).unwrap();
+    let glibc = save(&d, "glibc", &config("null", r#"["svc"]"#), &base, &top);
+    let e = import(glibc.to_str().unwrap(), &d.join("a.slot"), &signer, &opts())
+        .err()
+        .unwrap();
+    assert!(e.contains("glibc") && e.contains("D-068"), "{e}");
+    let node = save(
+        &d,
+        "node",
+        &config("null", r#"["/app/run.js"]"#),
+        &base,
+        &top,
+    );
+    let e = import(node.to_str().unwrap(), &d.join("b.slot"), &signer, &opts())
+        .err()
+        .unwrap();
+    assert!(e.contains("interpreted"), "{e}");
+    assert!(!d.join("a.slot").exists() && !d.join("b.slot").exists());
+}

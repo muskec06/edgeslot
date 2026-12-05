@@ -1,0 +1,1014 @@
+//! `edgeslot import`: a container image (a registry reference or a
+//! `docker save` file) to a signed `.slot` package, for images whose
+//! program is a static or musl-dynamic ELF (D-068, docs/DOCKER.md).
+//!
+//! The image's layers are applied in order (whiteouts included) with the
+//! system `tar` (D-076). The command line is followed past `tini` and
+//! entrypoint shell scripts to the program. A static program becomes the
+//! package's executable; a musl program is run by the image's own musl
+//! loader with its libraries bundled under `arch/<arch>/` (unpacked only
+//! on that architecture) (`${SLOT_DIR}`
+//! and `${ARCH}` in args, D-075). The image config becomes a slot.toml:
+//! args, `[env]`, `net = "open"` for exposed ports.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use edgeslotd::package;
+use edgeslotd::sign::Signer;
+use serde_json::Value;
+
+use crate::oci::{Client, Reference};
+
+const INDEX_TYPES: [&str; 2] = [
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+];
+const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+const LIB_DIRS: [&str; 4] = ["/lib", "/usr/lib", "/usr/local/lib", "/lib64"];
+
+pub struct Options {
+    pub name: Option<String>,
+    pub version: Option<String>,
+    /// Architectures to take from a multi-architecture image (empty: all
+    /// that Edgeslot runs on).
+    pub arches: Vec<String>,
+    /// The program inside the image, when the command line does not lead
+    /// to it (e.g. an entrypoint script without arguments).
+    pub exec: Option<String>,
+    /// Replaces the image's arguments.
+    pub args: Option<Vec<String>>,
+    /// Extra paths the program reads or writes (needs.read / needs.write),
+    /// e.g. /sys for an exporter.
+    pub read: Vec<String>,
+    pub write: Vec<String>,
+}
+
+/// One architecture of the image, unpacked.
+pub struct Image {
+    pub arch: String,
+    pub root: PathBuf,
+    pub config: Value,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Kind {
+    Static,
+    Musl(String),
+    Glibc(String),
+    Script(String),
+    Other,
+}
+
+pub struct Imported {
+    pub name: String,
+    pub version: String,
+    pub arches: Vec<String>,
+    pub kind: String,
+    pub manifest: String,
+    pub notes: Vec<String>,
+}
+
+fn err<E: std::fmt::Display>(p: &Path) -> impl Fn(E) -> String + '_ {
+    move |e| format!("{}: {e}", p.display())
+}
+
+fn run(cmd: &mut Command) -> Result<String, String> {
+    let out = cmd
+        .output()
+        .map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
+    if !out.status.success() {
+        return Err(format!(
+            "{:?} failed: {}",
+            cmd.get_program(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Edgeslot's name for an OCI platform.
+pub fn arch_name(arch: &str, variant: Option<&str>) -> Option<&'static str> {
+    match (arch, variant.unwrap_or("")) {
+        ("amd64", _) => Some("x86_64"),
+        ("arm64", _) => Some("aarch64"),
+        // armv6 code runs on armv7; taken only when there is no v7 build.
+        ("arm", "v7") | ("arm", "") | ("arm", "v6") => Some("armv7"),
+        ("386", _) => Some("i686"),
+        _ => None,
+    }
+}
+
+/// `nats:2` and `library/nats` mean Docker Hub, as with docker.
+fn registry_ref(s: &str) -> String {
+    if s.contains("://") {
+        return s.to_string();
+    }
+    let first = s.split('/').next().unwrap_or("");
+    let has_host =
+        s.contains('/') && (first.contains('.') || first.contains(':') || first == "localhost");
+    if has_host {
+        return s.replacen("docker.io/", "registry-1.docker.io/", 1);
+    }
+    if s.contains('/') {
+        format!("registry-1.docker.io/{s}")
+    } else {
+        format!("registry-1.docker.io/library/{s}")
+    }
+}
+
+// ---------------------------------------------------------------- layers
+
+fn layer_flag(path: &Path) -> Result<&'static str, String> {
+    let mut head = [0u8; 4];
+    let n = std::io::Read::read(&mut fs::File::open(path).map_err(err(path))?, &mut head)
+        .map_err(err(path))?;
+    match &head[..n] {
+        [0x1f, 0x8b, ..] => Ok("-z"),
+        [0x28, 0xb5, 0x2f, 0xfd] => {
+            Err("zstd-compressed layers are not supported; use `docker save`".into())
+        }
+        _ => Ok(""),
+    }
+}
+
+fn tar(flag: &str, op: &str) -> Command {
+    let mut c = Command::new("tar");
+    c.arg(format!("-{op}{}f", flag.trim_start_matches('-')));
+    c
+}
+
+/// Applies one layer onto `root`: opaque directories are emptied first,
+/// then the layer is unpacked and its whiteouts remove what they name.
+fn apply_layer(root: &Path, layer: &Path) -> Result<(), String> {
+    let flag = layer_flag(layer)?;
+    let list = run(tar(flag, "t").arg(layer))?;
+    let mut whiteouts = Vec::new();
+    for name in list.lines() {
+        let name = name.trim_start_matches("./");
+        let (dir, base) = name.rsplit_once('/').unwrap_or(("", name));
+        if base == ".wh..wh..opq" {
+            let d = root.join(dir);
+            if let Ok(rd) = fs::read_dir(&d) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    let _ = if p.is_dir() && !p.is_symlink() {
+                        fs::remove_dir_all(&p)
+                    } else {
+                        fs::remove_file(&p)
+                    };
+                }
+            }
+            whiteouts.push(root.join(name));
+        } else if let Some(t) = base.strip_prefix(".wh.") {
+            whiteouts.push(root.join(name));
+            let target = root.join(dir).join(t);
+            let _ = if target.is_dir() && !target.is_symlink() {
+                fs::remove_dir_all(&target)
+            } else {
+                fs::remove_file(&target)
+            };
+        }
+    }
+    run(tar(flag, "x").arg(layer).arg("-C").arg(root).args([
+        "--no-same-owner",
+        "--exclude=dev/*",
+        "--exclude=./dev/*",
+    ]))?;
+    for w in whiteouts {
+        let _ = fs::remove_file(w);
+    }
+    Ok(())
+}
+
+fn image_from_layers(
+    work: &Path,
+    arch_hint: Option<&str>,
+    config: Value,
+    layers: &[PathBuf],
+) -> Result<Image, String> {
+    let arch = arch_name(
+        config["architecture"].as_str().unwrap_or(""),
+        config["variant"].as_str(),
+    )
+    .or(arch_hint.and_then(|a| package::ARCHES.iter().copied().find(|x| *x == a)))
+    .ok_or_else(|| {
+        format!(
+            "image architecture {}{} is not one Edgeslot runs on",
+            config["architecture"].as_str().unwrap_or("?"),
+            config["variant"]
+                .as_str()
+                .map(|v| format!("/{v}"))
+                .unwrap_or_default()
+        )
+    })?;
+    let root = work.join(format!("rootfs-{arch}"));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).map_err(err(&root))?;
+    for l in layers {
+        apply_layer(&root, l)?;
+    }
+    Ok(Image {
+        arch: arch.to_string(),
+        root,
+        config,
+    })
+}
+
+// ---------------------------------------------------------------- sources
+
+fn read_json(p: &Path) -> Result<Value, String> {
+    let b = fs::read(p).map_err(err(p))?;
+    serde_json::from_slice(&b).map_err(err(p))
+}
+
+fn blob_path(dir: &Path, digest: &str) -> Result<PathBuf, String> {
+    let hex = digest
+        .strip_prefix("sha256:")
+        .ok_or("digest is not sha256")?;
+    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("bad digest {digest}"));
+    }
+    Ok(dir.join("blobs/sha256").join(hex))
+}
+
+fn wanted(arch: Option<&str>, want: &[String]) -> bool {
+    arch.is_some_and(|a| want.is_empty() || want.iter().any(|w| w == a))
+}
+
+/// A `docker save` file: the classic layout (manifest.json) or the OCI
+/// layout (index.json) that newer Docker writes.
+fn from_save(file: &Path, work: &Path, want: &[String]) -> Result<Vec<Image>, String> {
+    let outer = work.join("save");
+    fs::create_dir_all(&outer).map_err(err(&outer))?;
+    run(tar("", "x")
+        .arg(file)
+        .arg("-C")
+        .arg(&outer)
+        .arg("--no-same-owner"))?;
+    let mut images = Vec::new();
+    if outer.join("index.json").is_file() {
+        let mut stack = vec![read_json(&outer.join("index.json"))?];
+        while let Some(idx) = stack.pop() {
+            for m in idx["manifests"].as_array().into_iter().flatten() {
+                let mt = m["mediaType"].as_str().unwrap_or("");
+                let p = blob_path(&outer, m["digest"].as_str().unwrap_or(""))?;
+                if INDEX_TYPES.contains(&mt) {
+                    stack.push(read_json(&p)?);
+                    continue;
+                }
+                let plat = &m["platform"];
+                if plat.is_object()
+                    && !wanted(
+                        arch_name(
+                            plat["architecture"].as_str().unwrap_or(""),
+                            plat["variant"].as_str(),
+                        ),
+                        want,
+                    )
+                {
+                    continue;
+                }
+                let man = read_json(&p)?;
+                let config = read_json(&blob_path(
+                    &outer,
+                    man["config"]["digest"].as_str().unwrap_or(""),
+                )?)?;
+                let layers = man["layers"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|l| blob_path(&outer, l["digest"].as_str().unwrap_or("")))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let a = arch_name(
+                    config["architecture"].as_str().unwrap_or(""),
+                    config["variant"].as_str(),
+                );
+                if !wanted(a, want) || images.iter().any(|i: &Image| Some(i.arch.as_str()) == a) {
+                    continue;
+                }
+                images.push(image_from_layers(work, None, config, &layers)?);
+            }
+        }
+    } else {
+        let man = read_json(&outer.join("manifest.json"))?;
+        let first = man.get(0).ok_or("manifest.json lists no image")?;
+        let config = read_json(&outer.join(first["Config"].as_str().unwrap_or("")))?;
+        let layers: Vec<PathBuf> = first["Layers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|l| l.as_str())
+            .filter(|l| !l.split('/').any(|c| c == ".."))
+            .map(|l| outer.join(l))
+            .collect();
+        images.push(image_from_layers(work, None, config, &layers)?);
+    }
+    if images.is_empty() {
+        return Err("the file holds no image for the architectures asked for".into());
+    }
+    Ok(images)
+}
+
+fn from_registry(r: &str, work: &Path, want: &[String]) -> Result<Vec<Image>, String> {
+    let reference = Reference::parse(&registry_ref(r))?;
+    let tag = reference.tag.clone();
+    let mut c = Client::new(reference);
+    let blobs = work.join("blobs/sha256");
+    fs::create_dir_all(&blobs).map_err(err(&blobs))?;
+    let (kind, body) = c.manifest_any(&tag)?;
+    let top: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+    let mut manifests: Vec<(Option<&'static str>, Value)> = Vec::new();
+    if INDEX_TYPES.contains(&kind.as_str()) || top["manifests"].is_array() {
+        let mut entries: Vec<&Value> = top["manifests"].as_array().into_iter().flatten().collect();
+        // arm/v7 before arm/v6: the first build per architecture is kept.
+        entries.sort_by_key(|m| {
+            std::cmp::Reverse(m["platform"]["variant"].as_str().unwrap_or("").to_string())
+        });
+        for m in entries {
+            let p = &m["platform"];
+            if p["os"].as_str() != Some("linux") {
+                continue;
+            }
+            let a = arch_name(
+                p["architecture"].as_str().unwrap_or(""),
+                p["variant"].as_str(),
+            );
+            if !wanted(a, want) || manifests.iter().any(|(x, _)| *x == a) {
+                continue;
+            }
+            let (_, b) =
+                c.manifest_any(m["digest"].as_str().ok_or("index entry without digest")?)?;
+            manifests.push((a, serde_json::from_slice(&b).map_err(|e| e.to_string())?));
+        }
+    } else {
+        manifests.push((None, top));
+    }
+    let mut images = Vec::new();
+    for (hint, man) in manifests {
+        let cd = man["config"]["digest"]
+            .as_str()
+            .ok_or("manifest without config")?;
+        let cp = blob_path(work, cd)?;
+        c.blob_to(cd, &cp)?;
+        let config = read_json(&cp)?;
+        let mut layers = Vec::new();
+        for l in man["layers"].as_array().into_iter().flatten() {
+            let d = l["digest"].as_str().ok_or("layer without digest")?;
+            let p = blob_path(work, d)?;
+            if !p.exists() {
+                c.blob_to(d, &p)?;
+            }
+            layers.push(p);
+        }
+        let a = arch_name(
+            config["architecture"].as_str().unwrap_or(""),
+            config["variant"].as_str(),
+        )
+        .or(hint);
+        if !wanted(a, want) {
+            continue;
+        }
+        images.push(image_from_layers(work, a, config, &layers)?);
+    }
+    if images.is_empty() {
+        return Err(format!(
+            "{r}: no image for {}",
+            if want.is_empty() {
+                "a supported architecture".into()
+            } else {
+                want.join(",")
+            }
+        ));
+    }
+    Ok(images)
+}
+
+pub fn load(src: &str, work: &Path, want: &[String]) -> Result<Vec<Image>, String> {
+    if Path::new(src).is_file() {
+        from_save(Path::new(src), work, want)
+    } else {
+        from_registry(src, work, want)
+    }
+}
+
+// ---------------------------------------------------------------- ELF
+
+struct Elf<'a> {
+    d: &'a [u8],
+    wide: bool,
+}
+
+impl Elf<'_> {
+    fn u(&self, off: usize, n: usize) -> Option<u64> {
+        let b = self.d.get(off..off + n)?;
+        Some(b.iter().rev().fold(0u64, |a, &x| (a << 8) | x as u64))
+    }
+    fn word(&self, off: usize) -> Option<u64> {
+        self.u(off, if self.wide { 8 } else { 4 })
+    }
+    /// (type, offset, vaddr, filesz) of each program header.
+    fn phdrs(&self) -> Vec<(u32, u64, u64, u64)> {
+        let (phoff, phentsize, phnum) = if self.wide {
+            (self.u(32, 8), self.u(54, 2), self.u(56, 2))
+        } else {
+            (self.u(28, 4), self.u(42, 2), self.u(44, 2))
+        };
+        let (Some(phoff), Some(es), Some(n)) = (phoff, phentsize, phnum) else {
+            return Vec::new();
+        };
+        (0..n)
+            .filter_map(|i| {
+                let o = (phoff + i * es) as usize;
+                let t = self.u(o, 4)? as u32;
+                if self.wide {
+                    Some((t, self.u(o + 8, 8)?, self.u(o + 16, 8)?, self.u(o + 32, 8)?))
+                } else {
+                    Some((t, self.u(o + 4, 4)?, self.u(o + 8, 4)?, self.u(o + 16, 4)?))
+                }
+            })
+            .collect()
+    }
+    fn vaddr_to_off(&self, v: u64) -> Option<u64> {
+        self.phdrs()
+            .into_iter()
+            .find(|&(t, _, va, sz)| t == 1 && v >= va && v < va + sz)
+            .map(|(_, off, va, _)| v - va + off)
+    }
+    fn cstr(&self, off: usize) -> Option<String> {
+        let s = self.d.get(off..)?;
+        let end = s.iter().position(|&b| b == 0)?;
+        Some(String::from_utf8_lossy(&s[..end]).into_owned())
+    }
+    fn interp(&self) -> Option<String> {
+        let (_, off, _, sz) = self.phdrs().into_iter().find(|p| p.0 == 3)?;
+        let s = self.d.get(off as usize..(off + sz) as usize)?;
+        Some(
+            String::from_utf8_lossy(s)
+                .trim_end_matches('\0')
+                .to_string(),
+        )
+    }
+    fn needed(&self) -> Vec<String> {
+        let Some((_, off, _, sz)) = self.phdrs().into_iter().find(|p| p.0 == 2) else {
+            return Vec::new();
+        };
+        let step = if self.wide { 16 } else { 8 };
+        let mut entries = Vec::new();
+        let mut strtab = None;
+        let mut o = off as usize;
+        while o + step <= (off + sz) as usize {
+            let (Some(tag), Some(val)) = (self.word(o), self.word(o + step / 2)) else {
+                break;
+            };
+            match tag {
+                0 => break,
+                1 => entries.push(val),
+                5 => strtab = Some(val),
+                _ => {}
+            }
+            o += step;
+        }
+        let Some(base) = strtab.and_then(|v| self.vaddr_to_off(v)) else {
+            return Vec::new();
+        };
+        entries
+            .iter()
+            .filter_map(|&e| self.cstr((base + e) as usize))
+            .collect()
+    }
+}
+
+fn parse_elf(d: &[u8]) -> Option<Elf<'_>> {
+    (d.get(..4) == Some(b"\x7fELF") && d.get(5) == Some(&1)).then(|| Elf { d, wide: d[4] == 2 })
+}
+
+pub fn kind(path: &Path) -> Result<Kind, String> {
+    let d = fs::read(path).map_err(err(path))?;
+    if let Some(rest) = d.strip_prefix(b"#!") {
+        let line = rest.split(|&b| b == b'\n').next().unwrap_or(b"");
+        return Ok(Kind::Script(
+            String::from_utf8_lossy(line).trim().to_string(),
+        ));
+    }
+    let Some(e) = parse_elf(&d) else {
+        return Ok(Kind::Other);
+    };
+    Ok(match e.interp() {
+        None => Kind::Static,
+        Some(i) if i.contains("ld-musl") => Kind::Musl(i),
+        Some(i) => Kind::Glibc(i),
+    })
+}
+
+// ---------------------------------------------------------------- program
+
+/// The file `p` names inside `root`, following symlinks within the image.
+fn inside(root: &Path, p: &str) -> Option<(String, PathBuf)> {
+    let mut cur = p.to_string();
+    for _ in 0..40 {
+        let full = root.join(cur.trim_start_matches('/'));
+        match fs::read_link(&full) {
+            Ok(t) => {
+                let t = t.to_string_lossy().into_owned();
+                cur = if t.starts_with('/') {
+                    t
+                } else {
+                    let parent = Path::new(&cur).parent().unwrap_or(Path::new("/"));
+                    normalize(&parent.join(t).to_string_lossy())
+                };
+            }
+            Err(_) => return full.is_file().then_some((cur, full)),
+        }
+    }
+    None
+}
+
+fn normalize(p: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for c in p.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    format!("/{}", out.join("/"))
+}
+
+fn find(img: &Image, word: &str) -> Option<(String, PathBuf)> {
+    let c = &img.config["config"];
+    if word.contains('/') {
+        let p = if word.starts_with('/') {
+            word.to_string()
+        } else {
+            normalize(&format!(
+                "{}/{word}",
+                c["WorkingDir"].as_str().unwrap_or("/")
+            ))
+        };
+        return inside(&img.root, &p);
+    }
+    let path = env_of(img)
+        .get("PATH")
+        .cloned()
+        .unwrap_or_else(|| DEFAULT_PATH.into());
+    path.split(':')
+        .filter(|d| !d.is_empty())
+        .find_map(|d| inside(&img.root, &format!("{d}/{word}")))
+}
+
+fn env_of(img: &Image) -> BTreeMap<String, String> {
+    img.config["config"]["Env"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.as_str()?.split_once('='))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// Follows the command line to the program: (path in image, file, its
+/// arguments, notes).
+fn program(
+    img: &Image,
+    exec: Option<&str>,
+) -> Result<(String, PathBuf, Vec<String>, Vec<String>), String> {
+    let c = &img.config["config"];
+    let strs = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.as_str().map(String::from))
+            .collect()
+    };
+    let words: Vec<String> = strs(&c["Entrypoint"])
+        .into_iter()
+        .chain(strs(&c["Cmd"]))
+        .filter(|w| w != "--")
+        .collect();
+    let mut notes = Vec::new();
+    if let Some(e) = exec {
+        let (p, f) = find(img, e).ok_or(format!("--exec {e}: not in the image"))?;
+        let rest = words
+            .iter()
+            .skip_while(|w| find(img, w).map(|x| x.0) != Some(p.clone()))
+            .skip(1)
+            .cloned()
+            .collect();
+        return Ok((p, f, rest, notes));
+    }
+    let mut i = 0;
+    while i < words.len() {
+        let (p, f) = find(img, &words[i]).ok_or(format!("{}: not in the image", words[i]))?;
+        let base = p.rsplit('/').next().unwrap_or("").to_string();
+        if matches!(base.as_str(), "tini" | "dumb-init" | "docker-init") {
+            notes.push(format!(
+                "dropped {base} (edgeslotd reaps and restarts the plugin)"
+            ));
+            i += 1;
+            while i < words.len() && words[i].starts_with('-') {
+                i += 1;
+            }
+            continue;
+        }
+        if let Kind::Script(sb) = kind(&f)? {
+            let parts: Vec<&str> = sb.split_whitespace().collect();
+            let shell = match parts.as_slice() {
+                [env, s, ..] if env.ends_with("/env") => s.rsplit('/').next().unwrap_or(""),
+                [s, ..] => s.rsplit('/').next().unwrap_or(""),
+                [] => "",
+            };
+            if matches!(shell, "sh" | "bash" | "ash" | "dash") && i + 1 < words.len() {
+                notes.push(format!(
+                    "dropped the entrypoint script {p}: check what it sets up (env defaults, config files, chown) and add it to args/env"
+                ));
+                i += 1;
+                continue;
+            }
+            return Err(format!(
+                "{p} is a {shell} script, not a program: an interpreted image (D-068), or name the program with --exec"
+            ));
+        }
+        return Ok((p, f, words[i + 1..].to_vec(), notes));
+    }
+    Err("the image config has no command; name the program with --exec".into())
+}
+
+/// Shared libraries a musl program needs, from the image (recursively):
+/// soname -> file.
+fn musl_libs(img: &Image, prog: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
+    let mut out = BTreeMap::new();
+    let mut todo = vec![prog.to_path_buf()];
+    let mut seen = BTreeSet::new();
+    while let Some(f) = todo.pop() {
+        if !seen.insert(f.clone()) {
+            continue;
+        }
+        let d = fs::read(&f).map_err(err(&f))?;
+        let Some(e) = parse_elf(&d) else { continue };
+        for so in e.needed() {
+            if out.contains_key(&so) || so.starts_with("libc.musl-") {
+                continue; // the loader is libc
+            }
+            let found = LIB_DIRS
+                .iter()
+                .find_map(|dir| inside(&img.root, &format!("{dir}/{so}")));
+            let (_, file) = found.ok_or(format!(
+                "{so} (needed by {}) is not in the image",
+                f.display()
+            ))?;
+            todo.push(file.clone());
+            out.insert(so, file);
+        }
+    }
+    Ok(out)
+}
+
+fn copy_licenses(img: &Image, prog_path: &str, into: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut dirs = vec![PathBuf::from("/usr/share/licenses")];
+    if let Some(parent) = Path::new(prog_path).parent() {
+        dirs.push(parent.to_path_buf());
+    }
+    dirs.push(PathBuf::from("/"));
+    for d in dirs {
+        let full = img.root.join(d.strip_prefix("/").unwrap_or(&d));
+        let Ok(rd) = fs::read_dir(&full) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let upper = n.to_ascii_uppercase();
+            if !(upper.starts_with("LICENSE")
+                || upper.starts_with("COPYING")
+                || upper.starts_with("NOTICE"))
+            {
+                continue;
+            }
+            let p = e.path();
+            if p.is_file() {
+                let dst = into.join("licenses").join(&n);
+                if fs::create_dir_all(into.join("licenses")).is_ok() && fs::copy(&p, &dst).is_ok() {
+                    found.push(format!("{}/{n}", d.display()));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Files the arguments name inside the image (a config such as
+/// `/etc/nats/nats-server.conf`, also as `--flag=/path`) go into the
+/// package under `files/`, and the argument points there.
+fn carry_files(img: &Image, args: Vec<String>, pkg: &Path, notes: &mut Vec<String>) -> Vec<String> {
+    args.into_iter()
+        .map(|a| {
+            let (prefix, path) = match a.split_once('=') {
+                Some((f, p)) if f.starts_with('-') => (format!("{f}="), p.to_string()),
+                _ => (String::new(), a.clone()),
+            };
+            if !path.starts_with('/') || path.split('/').any(|c| c == "..") {
+                return a;
+            }
+            let Some((_, file)) = inside(&img.root, &path) else {
+                return a;
+            };
+            if fs::metadata(&file).map_or(true, |m| m.len() > 1 << 20) {
+                return a;
+            }
+            let rel = format!("files{}", normalize(&path));
+            let dst = pkg.join(&rel);
+            let ok = dst.parent().is_some_and(|d| fs::create_dir_all(d).is_ok())
+                && fs::copy(&file, &dst).is_ok();
+            if !ok {
+                return a;
+            }
+            notes.push(format!("{path} from the image is in the package as {rel}"));
+            format!("{prefix}${{SLOT_DIR}}/{rel}")
+        })
+        .collect()
+}
+
+fn toml_str(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_default()
+}
+
+fn default_name(src: &str) -> String {
+    let base = src.rsplit('/').next().unwrap_or(src);
+    let base = base.split([':', '@']).next().unwrap_or(base);
+    let base = base.trim_end_matches(".tar");
+    let n: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let n = n.trim_matches('-').to_string();
+    if n.starts_with(|c: char| c.is_ascii_lowercase()) {
+        n
+    } else {
+        format!("img-{n}")
+    }
+}
+
+fn default_version(src: &str, img: &Image) -> String {
+    let labels = &img.config["config"]["Labels"];
+    if let Some(v) = labels["org.opencontainers.image.version"]
+        .as_str()
+        .filter(|v| !v.is_empty())
+    {
+        return v.to_string();
+    }
+    match src.rsplit_once(':') {
+        Some((_, t)) if !t.contains('/') && !Path::new(src).is_file() => t.to_string(),
+        _ => "0.0.0".into(),
+    }
+}
+
+/// Converts `src` into a signed package at `out`.
+pub fn import(src: &str, out: &Path, signer: &Signer, o: &Options) -> Result<Imported, String> {
+    static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let work = std::env::temp_dir().join(format!("edgeslot-import-{}-{n}", std::process::id()));
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work).map_err(err(&work))?;
+    let res = import_in(src, out, signer, o, &work);
+    let _ = fs::remove_dir_all(&work);
+    res
+}
+
+fn import_in(
+    src: &str,
+    out: &Path,
+    signer: &Signer,
+    o: &Options,
+    work: &Path,
+) -> Result<Imported, String> {
+    let images = load(src, work, &o.arches)?;
+    let first = &images[0];
+    let name = o.name.clone().unwrap_or_else(|| default_name(src));
+    let version = o
+        .version
+        .clone()
+        .unwrap_or_else(|| default_version(src, first));
+    let pkg = work.join("pkg");
+    fs::create_dir_all(&pkg).map_err(err(&pkg))?;
+    let mut bins = Vec::new();
+    let mut notes = Vec::new();
+    let mut kinds = BTreeSet::new();
+    let mut prog_name = String::new();
+    let mut args_out = Vec::new();
+    for img in &images {
+        let (path, file, args, n) = program(img, o.exec.as_deref())?;
+        if notes.is_empty() {
+            notes = n;
+        }
+        let base = path.rsplit('/').next().unwrap_or("program").to_string();
+        match kind(&file)? {
+            Kind::Static => {
+                kinds.insert("static");
+                let dst = work.join(format!("bin-{}", img.arch));
+                fs::create_dir_all(&dst).map_err(err(&dst))?;
+                let b = dst.join(&base);
+                fs::copy(&file, &b).map_err(err(&b))?;
+                bins.push(b);
+                prog_name = base.clone();
+                args_out = carry_files(img, o.args.clone().unwrap_or(args), &pkg, &mut notes);
+            }
+            Kind::Musl(interp) => {
+                kinds.insert("musl");
+                let (_, loader) = inside(&img.root, &interp)
+                    .ok_or(format!("{interp} (musl loader) is not in the image"))?;
+                let lib = pkg.join("arch").join(&img.arch);
+                fs::create_dir_all(&lib).map_err(err(&lib))?;
+                for (so, f) in musl_libs(img, &file)? {
+                    fs::copy(&f, lib.join(&so)).map_err(err(&f))?;
+                }
+                fs::copy(&file, lib.join(&base)).map_err(err(&file))?;
+                let dst = work.join(format!("bin-{}", img.arch));
+                fs::create_dir_all(&dst).map_err(err(&dst))?;
+                let b = dst.join("ld-musl");
+                fs::copy(&loader, &b).map_err(err(&b))?;
+                bins.push(b);
+                prog_name = "ld-musl".into();
+                let mut a = vec![
+                    "--library-path".to_string(),
+                    "${SLOT_DIR}/arch/${ARCH}".into(),
+                    "--argv0".into(),
+                    base.clone(),
+                    format!("${{SLOT_DIR}}/arch/${{ARCH}}/{base}"),
+                ];
+                a.extend(carry_files(
+                    img,
+                    o.args.clone().unwrap_or(args),
+                    &pkg,
+                    &mut notes,
+                ));
+                args_out = a;
+            }
+            Kind::Glibc(i) => {
+                return Err(format!(
+                    "{path} ({}) is linked against glibc ({i}): not supported (D-068)",
+                    img.arch
+                ))
+            }
+            Kind::Script(s) => {
+                return Err(format!(
+                    "{path} is a script ({s}): an interpreted image (D-068)"
+                ))
+            }
+            Kind::Other => return Err(format!("{path}: not an ELF program")),
+        }
+    }
+    if kinds.len() > 1 {
+        return Err("the architectures of this image mix static and musl programs; import them one by one with --arch".into());
+    }
+    let mut seen = BTreeSet::new();
+    notes.retain(|n| seen.insert(n.clone()));
+    let licenses = copy_licenses(first, &program(first, o.exec.as_deref())?.0, &pkg);
+    if licenses.is_empty() {
+        notes.push(
+            "no license file found in the image: check the program's license before distributing"
+                .into(),
+        );
+    } else {
+        notes.push(format!(
+            "copied license files: {} (check the terms before distributing)",
+            licenses.join(", ")
+        ));
+    }
+
+    let c = &first.config["config"];
+    let mut env: BTreeMap<String, String> = env_of(first);
+    env.retain(|k, _| {
+        !matches!(k.as_str(), "PATH" | "HOME" | "TMPDIR" | "HOSTNAME")
+            && !k.starts_with("EDGESLOT_")
+    });
+    let ports: Vec<String> = c["ExposedPorts"]
+        .as_object()
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
+    let volumes: Vec<String> = c["Volumes"]
+        .as_object()
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
+    let mut t = String::new();
+    t += &format!("# Imported from {src} by `edgeslot import`; review before publishing.\n");
+    t += &format!(
+        "name = {}\nversion = {}\nexec = {}\n",
+        toml_str(&name),
+        toml_str(&version),
+        toml_str(&prog_name)
+    );
+    t += &format!(
+        "args = [{}]\n",
+        args_out
+            .iter()
+            .map(|a| toml_str(a))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let list = |v: &[String]| v.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", ");
+    if !ports.is_empty() || !o.read.is_empty() || !o.write.is_empty() {
+        t += "\n[needs]\n";
+        if !ports.is_empty() {
+            t += &format!("# image ports: {}\nnet = \"open\"\n", ports.join(", "));
+        }
+        if !o.read.is_empty() {
+            t += &format!("read = [{}]\n", list(&o.read));
+        }
+        if !o.write.is_empty() {
+            t += &format!("write = [{}]\n", list(&o.write));
+        }
+        if ports.iter().any(|p| {
+            p.split('/')
+                .next()
+                .and_then(|n| n.parse::<u32>().ok())
+                .is_some_and(|n| n < 1024)
+        }) {
+            notes.push("a port below 1024 is exposed: the runtime grants no capabilities, move it to a high port in args".into());
+        }
+    }
+    for v in &volumes {
+        t += &format!("# image volume {v}: point the program at a folder under $HOME, or add it to needs.write\n");
+    }
+    if !env.is_empty() {
+        t += "\n[env]\n";
+        for (k, v) in &env {
+            t += &format!("{k} = {}\n", toml_str(v));
+        }
+    }
+    fs::write(pkg.join("slot.toml"), &t).map_err(err(&pkg))?;
+    let p = package::pack(&pkg, &bins, out, Some(signer))?;
+    Ok(Imported {
+        name,
+        version,
+        arches: p.arches,
+        kind: kinds.into_iter().next().unwrap_or("?").to_string(),
+        manifest: t,
+        notes,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn docker_hub_names() {
+        assert_eq!(
+            registry_ref("nats:2"),
+            "registry-1.docker.io/library/nats:2"
+        );
+        assert_eq!(
+            registry_ref("prom/node-exporter"),
+            "registry-1.docker.io/prom/node-exporter"
+        );
+        assert_eq!(
+            registry_ref("docker.io/library/nats"),
+            "registry-1.docker.io/library/nats"
+        );
+        assert_eq!(registry_ref("ghcr.io/a/b:1"), "ghcr.io/a/b:1");
+        assert_eq!(registry_ref("localhost:5000/a"), "localhost:5000/a");
+    }
+
+    #[test]
+    fn names_and_paths() {
+        assert_eq!(default_name("prom/node-exporter:v1"), "node-exporter");
+        assert_eq!(
+            default_name("/tmp/Eclipse_Mosquitto.tar"),
+            "eclipse-mosquitto"
+        );
+        assert_eq!(normalize("/a/b/../c/./d"), "/a/c/d");
+        assert_eq!(arch_name("arm", Some("v7")), Some("armv7"));
+        assert_eq!(arch_name("arm", Some("v6")), Some("armv7"));
+        assert_eq!(arch_name("arm", Some("v5")), None);
+    }
+
+    #[test]
+    fn own_binary_is_an_elf_with_known_kind() {
+        let me = std::env::current_exe().unwrap();
+        let k = kind(&me).unwrap();
+        assert!(
+            matches!(k, Kind::Static | Kind::Glibc(_) | Kind::Musl(_)),
+            "{k:?}"
+        );
+        if let Kind::Glibc(_) = k {
+            let d = fs::read(&me).unwrap();
+            assert!(parse_elf(&d)
+                .unwrap()
+                .needed()
+                .iter()
+                .any(|n| n.starts_with("libc.so")));
+        }
+    }
+}

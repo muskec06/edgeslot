@@ -231,13 +231,19 @@ fn memory_limit_stops_plugin_and_spares_others() {
 
 #[test]
 fn clean_environment_own_workdir_and_log() {
+    // Only the runtime's variables and the manifest's [env] reach a plugin.
     if under_qemu("clean_environment_own_workdir_and_log") {
         return;
     }
     let d = tmp("env");
     // An fd the runtime inherited without close-on-exec must not reach plugins.
     let (leak_r, _leak_w) = rustix::pipe::pipe().unwrap();
-    let p = plugin(&d, "envy", &["env"], "");
+    let p = plugin(
+        &d,
+        "envy",
+        &["env", "${SLOT_DIR}", "${ARCH}"],
+        "[env]\nMQTT_HOST = \"broker=1\"\n",
+    );
     let (mut sup, _) = Supervisor::new(cfg(&d), vec![p]).unwrap();
     sup.start_all();
     let log_path = sup.log_path("envy");
@@ -263,11 +269,23 @@ fn clean_environment_own_workdir_and_log() {
             "EDGESLOT_CONTROL_FD",
             "EDGESLOT_PLUGIN",
             "HOME",
+            "MQTT_HOST",
             "PATH",
             "TMPDIR"
         ],
         "{log}"
     );
+    // ${SLOT_DIR} and ${ARCH} in args.
+    let want = format!(
+        "\nargs {} {}\n",
+        std::path::absolute(d.join("plugins/envy"))
+            .unwrap()
+            .display(),
+        edgeslotd::package::native_arch()
+    );
+    assert!(log.contains(&want), "{log}");
+    // The manifest's [env], value passed as is.
+    assert!(log.contains("\nenv MQTT_HOST=broker=1\n"), "{log}");
     // Only stdio and the control socket are inherited.
     let ctl = log
         .lines()

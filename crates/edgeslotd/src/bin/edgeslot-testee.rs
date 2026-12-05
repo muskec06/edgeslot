@@ -54,6 +54,8 @@ fn main() {
             forever();
         }
         "env" => {
+            let rest: Vec<String> = std::env::args().skip(2).collect();
+            println!("args {}", rest.join(" "));
             for (k, v) in std::env::vars() {
                 println!("env {k}={v}");
             }

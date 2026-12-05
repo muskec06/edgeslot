@@ -125,7 +125,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     r.map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn file_sha(path: &Path) -> io::Result<(String, u64)> {
+pub fn file_sha(path: &Path) -> io::Result<(String, u64)> {
     let mut f = fs::File::open(path)?;
     let mut h = sha256::Sha256::default();
     let mut buf = vec![0u8; 64 * 1024];

@@ -1,0 +1,84 @@
+{
+  "step": "faz-4/07-docker-import",
+  "machine": "x86_64 container (6.18.44-fc-v1252), docker 29.9.3; board: ölçülmedi",
+  "note": "start_ms: process start (edgeslotd run / docker run) until the port accepts; rss after 3 s",
+  "daemons_rss_kb": {
+    "dockerd": 130484,
+    "containerd": 61424
+  },
+  "cases": [
+    {
+      "name": "nats",
+      "image": "mirror.gcr.io/library/nats:2.10-alpine",
+      "import_seconds": 13.8,
+      "imported": "nats 2.10-alpine (static, aarch64,armv7,x86_64) -> /tmp/es-import-36o8uy05/nats.slot",
+      "package_bytes": 46541312,
+      "edgeslot": {
+        "start_ms": 13,
+        "restarts": 0,
+        "rss_kb": {
+          "service": 16376,
+          "edgeslotd": 2948
+        },
+        "disk_bytes": 16156175
+      },
+      "docker": {
+        "start_ms": 210,
+        "rss_kb": {
+          "service": 14032,
+          "containerd_shim": 11176
+        },
+        "disk_bytes": 38661527
+      }
+    },
+    {
+      "name": "node-exporter",
+      "image": "quay.io/prometheus/node-exporter:v1.8.2",
+      "import_seconds": 10.9,
+      "imported": "node-exporter v1.8.2 (static, aarch64,armv7,x86_64) -> /tmp/es-import-36o8uy05/node-exporter.slot",
+      "package_bytes": 59464704,
+      "edgeslot": {
+        "start_ms": 11,
+        "restarts": 0,
+        "rss_kb": {
+          "service": 15788,
+          "edgeslotd": 2908
+        },
+        "disk_bytes": 20501140
+      },
+      "docker": {
+        "start_ms": 193,
+        "rss_kb": {
+          "service": 13552,
+          "containerd_shim": 11240
+        },
+        "disk_bytes": 38180413
+      }
+    },
+    {
+      "name": "mosquitto",
+      "image": "mirror.gcr.io/library/eclipse-mosquitto:2",
+      "import_seconds": 27.6,
+      "imported": "eclipse-mosquitto 2.1.4 (musl, aarch64,armv7,x86_64) -> /tmp/es-import-36o8uy05/mosquitto.slot",
+      "package_bytes": 45515776,
+      "edgeslot": {
+        "start_ms": 11,
+        "restarts": 0,
+        "rss_kb": {
+          "service": 7708,
+          "edgeslotd": 2972
+        },
+        "disk_bytes": 15671741
+      },
+      "docker": {
+        "start_ms": 224,
+        "rss_kb": {
+          "service": 7564,
+          "containerd_shim": 11288
+        },
+        "disk_bytes": 41749867
+      }
+    }
+  ],
+  "passed": true
+}

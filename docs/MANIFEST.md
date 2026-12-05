@@ -50,7 +50,8 @@ edgeslotd check slots
 | `name` | string | required | 1–64 characters of `a-z`, `0-9`, `-`, starting with a letter. Unique among the plugins of one runtime. Names the log (`<state-dir>/<name>/plugin.log`) and the install slot. |
 | `version` | string | required | Free form, not empty. Installs keep versions side by side (`slots/<name>/<version>`). |
 | `exec` | string | required | The executable. A relative path is resolved against the manifest's folder. Any language: a binary, or a script with a `#!` line. |
-| `args` | list of strings | `[]` | Command-line arguments. |
+| `args` | list of strings | `[]` | Command-line arguments. `${SLOT_DIR}` is replaced by the plugin's folder (absolute) and `${ARCH}` by the architecture of its executable, so files the package ships can be named although the plugin starts in its work folder. |
+| `env` | table of strings | `{}` | Environment variables (`[env]`, `KEY = "value"`). Names are letters, digits and `_`; `PATH`, `HOME`, `TMPDIR` and `EDGESLOT_*` are set by the runtime and refused here. Nothing else from the runtime's environment reaches the plugin. |
 | `strict` | bool | `false` | When the kernel cannot enforce part of the sandbox (Landlock, seccomp), `false` starts the plugin with a warning, `true` refuses to start it. |
 
 ## `[limits]`

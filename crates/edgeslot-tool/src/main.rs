@@ -4,6 +4,7 @@ use std::process::exit;
 
 use edgeslot_tool::agent::{self, Agent};
 use edgeslot_tool::fetch::{self, Source};
+use edgeslot_tool::import;
 use edgeslot_tool::index::DEFAULT_CHANNEL;
 use edgeslot_tool::oci;
 use edgeslot_tool::repo;
@@ -18,6 +19,8 @@ const USAGE: &str = "usage:
   edgeslot install <name>[@version] --repo <url|folder> [--channel C] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
   edgeslot agent --repo <url|folder> [--channel C] [--every <s>|--once] [--want a,b] [--report <dir|url>] [--device <id>]
                  [--trust <dir>] [--cache <dir>] [--root <slots-folder>] [--runtime-root <dir>]
+  edgeslot import <image-ref|docker-save.tar> -o <file.slot> --sign <name.key> [--name N] [--version V]
+                  [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]...
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
@@ -46,6 +49,14 @@ struct Opts {
     runtime_root: Option<PathBuf>,
     reports: Option<PathBuf>,
     min_ok: usize,
+    out: Option<PathBuf>,
+    name: Option<String>,
+    version: Option<String>,
+    arch: Vec<String>,
+    exec: Option<String>,
+    args: Option<Vec<String>>,
+    read: Vec<String>,
+    write: Vec<String>,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -66,6 +77,14 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         runtime_root: None,
         reports: None,
         min_ok: 1,
+        out: None,
+        name: None,
+        version: None,
+        arch: Vec::new(),
+        exec: None,
+        args: None,
+        read: Vec::new(),
+        write: Vec::new(),
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -79,6 +98,20 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--channel" => o.channel = val()?,
             "--install" => o.install = true,
             "--once" => o.once = true,
+            "-o" | "--out" => o.out = Some(val()?.into()),
+            "--name" => o.name = Some(val()?),
+            "--version" => o.version = Some(val()?),
+            "--arch" => {
+                o.arch = val()?
+                    .split(',')
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                    .collect()
+            }
+            "--exec" => o.exec = Some(val()?),
+            "--arg" => o.args.get_or_insert_with(Vec::new).push(val()?),
+            "--read" => o.read.push(val()?),
+            "--write" => o.write.push(val()?),
             "--every" => o.every = val()?.parse().map_err(|_| "--every needs seconds")?,
             "--want" => {
                 o.want = val()?
@@ -236,6 +269,36 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(jitter(o.every)));
             }
+        }
+        ["import", ..] => {
+            let o = parse(&args[1..])?;
+            let [src] = &o.pos[..] else {
+                return Err(USAGE.into());
+            };
+            let out = o.out.clone().ok_or("-o <file.slot> is required")?;
+            let opts = import::Options {
+                name: o.name.clone(),
+                version: o.version.clone(),
+                arches: o.arch.clone(),
+                exec: o.exec.clone(),
+                args: o.args.clone(),
+                read: o.read.clone(),
+                write: o.write.clone(),
+            };
+            let r = import::import(src, &out, &signer(&o)?, &opts)?;
+            for n in &r.notes {
+                eprintln!("note: {n}");
+            }
+            eprint!("{}", r.manifest);
+            println!(
+                "{} {} ({}, {}) -> {}",
+                r.name,
+                r.version,
+                r.kind,
+                r.arches.join(","),
+                out.display()
+            );
+            Ok(())
         }
         ["push", ..] => {
             let o = parse(&args[1..])?;
