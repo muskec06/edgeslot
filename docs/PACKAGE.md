@@ -19,7 +19,7 @@ members, in this order:
 
 | Member | Content |
 | --- | --- |
-| `slot.toml` | the manifest; `exec` must be a plain file name |
+| `slot.toml` | the manifest; `exec` is a path inside the package, `${ARCH}` standing for the architecture installed (`bin/<arch>/<exec with ${ARCH} = arch>` holds the binary) |
 | `bin/<arch>/<exec>` | one per architecture: `aarch64`, `armv7`, `x86_64`, `i686`, or `any` (scripts) |
 | `data/<path>` | other files of the plugin folder, unpacked next to `slot.toml` |
 | `data/arch/<arch>/<path>` | files for one architecture (e.g. bundled libraries), unpacked only on that architecture |

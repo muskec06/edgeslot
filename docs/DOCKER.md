@@ -77,7 +77,15 @@ sees itself as `/proc/self/exe` and `argv[0]`, as in the container.
 Programs started by it inherit `LD_LIBRARY_PATH`; a packaged program
 started after a change of folder would not find the loader. When the new
 name does not fit the old interpreter field, the loader runs the program
-(`--library-path`, `--argv0`). glibc must be 2.33 or newer.
+(`--library-path`, `--argv0`). glibc must be 2.33 or newer. A program at
+`<prefix>/bin/<prog>` whose text names `<prefix>/lib/<prog>*` or
+`<prefix>/share/<prog>*` folders of the image (postgres finds its modules
+and shared files next to its own folder) keeps that layout under
+`arch/<arch>/`: `exec = "arch/${ARCH}/usr/local/bin/postgres"` (faz-7/05b;
+LLVM bitcode for JIT is left out). With the data folder initialised once
+by the image's initdb (the entrypoint's work, Unix socket in the data
+folder), the imported postgres 16 serves SQL on 5432
+(`results/2026-12-05-postgres-check.json`, x86_64).
 Libraries a glibc program opens at run time are not found by the scan:
 the NSS modules for files and DNS, libresolv and libgcc_s are bundled
 when the image has them, others with `--lib <file.so>` (repeatable; any
@@ -135,7 +143,7 @@ The other 9, by cause:
 | Home from the user database (`/nonexistent` for nobody) | influxdb | `[env]` or `--arg` for its data path |
 | Sandbox: reads /sys, /proc | node-exporter | `--read /sys --read /proc` |
 | Port the image does not declare | promtail | `--net open` |
-| Install tree under /usr/local (lib, share) and a first-start initdb | postgres (finds itself since faz-7/05a) | none yet (faz-7/05b) |
+| First-start init in the entrypoint (initdb, socket folder, password) | postgres (runs on a data folder initialised once: `scripts/postgres_check.py`, faz-7/05b) | initialise the data folder once (faz-7/05c) |
 | Waits for another service (secret store) | edgex-core-data | run its dependencies |
 | Default config leaves the port closed (runs) | fluent-bit | a config with the HTTP server on |
 

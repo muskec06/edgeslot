@@ -332,18 +332,30 @@ pub struct Package {
     pub signature: Option<String>,
 }
 
+/// A packaged plugin's exec: a path inside its folder, where `${ARCH}`
+/// stands for the architecture installed (faz-7/05b: a program that finds
+/// its install tree next to its own folder, under `arch/<arch>/`).
 fn exec_name(m: &Manifest) -> Result<&str, String> {
     let e = m.exec.as_str();
-    if e.is_empty() || e.contains('/') || e == "." || e == ".." {
+    let probe = e.replace(ARCH_VAR, "x86_64");
+    if e.starts_with('/') || check_path(&probe).is_err() || probe == "slot.toml" {
         return Err(format!(
-            "exec {e:?}: a packaged plugin's exec must be a plain file name"
+            "exec {e:?}: a packaged plugin's exec must be a path inside the package"
         ));
     }
     Ok(e)
 }
 
+/// The placeholder for the architecture in `exec` and `exec_files`.
+pub const ARCH_VAR: &str = "${ARCH}";
+
+/// The exec's path for `arch`.
+fn exec_for(m: &Manifest, arch: &str) -> Result<String, String> {
+    Ok(exec_name(m)?.replace(ARCH_VAR, arch))
+}
+
 /// Data files of a plugin folder: everything but slot.toml and the exec.
-fn data_files(dir: &Path, exec: &str) -> Result<Vec<PathBuf>, String> {
+fn data_files(dir: &Path, execs: &[String]) -> Result<Vec<PathBuf>, String> {
     let mut out = Vec::new();
     let mut stack = vec![PathBuf::new()];
     while let Some(rel) = stack.pop() {
@@ -356,7 +368,7 @@ fn data_files(dir: &Path, exec: &str) -> Result<Vec<PathBuf>, String> {
             if t.is_dir() {
                 stack.push(r);
             } else if t.is_file() {
-                if r != Path::new("slot.toml") && r != Path::new(exec) {
+                if r != Path::new("slot.toml") && !execs.iter().any(|x| r == Path::new(x)) {
                     out.push(r);
                 }
             } else {
@@ -385,6 +397,11 @@ pub fn pack(
     let m = manifest::parse(&mpath, &text).map_err(|d| d.to_string())?;
     let exec = exec_name(&m)?.to_string();
     let bins: Vec<PathBuf> = if bins.is_empty() {
+        if exec.contains(ARCH_VAR) {
+            return Err(format!(
+                "exec {exec:?} names the architecture: pass the binaries"
+            ));
+        }
         vec![dir.join(&exec)]
     } else {
         bins.to_vec()
@@ -411,10 +428,13 @@ pub fn pack(
         Ok(())
     };
     add(&mut w, "slot.toml".into(), text.as_bytes(), 0o644)?;
+    let mut execs = vec![exec.clone()];
     for (data, arch) in by_arch.values() {
-        add(&mut w, format!("bin/{arch}/{exec}"), data, 0o755)?;
+        let e = exec_for(&m, arch)?;
+        add(&mut w, format!("bin/{arch}/{e}"), data, 0o755)?;
+        execs.push(e);
     }
-    for rel in data_files(dir, &exec)? {
+    for rel in data_files(dir, &execs)? {
         let data = fs::read(dir.join(&rel)).map_err(|e| e.to_string())?;
         let name = format!("data/{}", rel.to_str().ok_or("non-UTF-8 file name")?);
         add(&mut w, name, &data, 0o644)?;
@@ -471,23 +491,23 @@ fn finish(
 ) -> Result<Package, String> {
     let text = text.ok_or("slot.toml missing")?;
     let m = manifest::parse(Path::new("slot.toml"), &text).map_err(|d| d.to_string())?;
-    let exec = exec_name(&m)?;
+    exec_name(&m)?;
+    let bin_of = |a: &str| format!("bin/{a}/{}", m.exec.replace(ARCH_VAR, a));
     let mut arches = Vec::new();
     for a in ARCHES {
-        if members.iter().any(|(n, _)| *n == format!("bin/{a}/{exec}")) {
+        if members.iter().any(|(n, _)| *n == bin_of(a)) {
             arches.push(a.to_string());
         }
     }
     for (n, _) in &members {
-        let ok = n == "slot.toml"
-            || n.starts_with("data/")
-            || ARCHES.iter().any(|a| *n == format!("bin/{a}/{exec}"));
+        let ok =
+            n == "slot.toml" || n.starts_with("data/") || ARCHES.iter().any(|a| *n == bin_of(a));
         if !ok {
             return Err(format!("{n}: unexpected member"));
         }
     }
     if arches.is_empty() {
-        return Err(format!("no binary for exec {exec:?}"));
+        return Err(format!("no binary for exec {:?}", m.exec));
     }
     Ok(Package {
         manifest: m,
@@ -536,7 +556,7 @@ pub fn extract(
 
 fn extract_into(path: &Path, dest: &Path, pkg: &Package, arch: &str) -> Result<(), String> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let exec = exec_name(&pkg.manifest)?.to_string();
+    let exec = exec_for(&pkg.manifest, arch)?;
     let bin = format!("bin/{arch}/{exec}");
     // Named in the signed manifest, so the mode is covered by the signature
     // (tar modes are not).

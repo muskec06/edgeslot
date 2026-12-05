@@ -10,8 +10,7 @@ arıyor; boş PGDATA'yı imajın giriş betiğindeki `initdb` dolduruyordu (impo
 - Göreli kurulum: postgres yolları `bin` klasörüne göre hesaplar; exec'i `.../bin/` altında,
   lib/share'i yanında tutan paket düzeni (ör. `arch/<arch>/usr/local/{bin,lib}` + `files/.../share`) ya da
   manifestte exec için `${ARCH}`; seçimi ölç.
-- İlk açılış: boş veri klasöründe bir kez çalışan komut (manifest `init`?) — ürün kararı mı, değerlendir.
 
-**Bitti sayılır:** postgres değişikliksiz başlıyor ve 5432'yi açıyor; karar DECISIONS'ta.
+**Bitti sayılır:** değişikliksiz paket, bir kez hazırlanmış veri klasörüyle 5432'de SQL'e cevap veriyor; karar DECISIONS'ta. (İlk açılışın kendisi: 05c.)
 
 **Kapsam dışı:** glibc < 2.33; giriş betiklerinin genel çevirisi.

@@ -615,3 +615,54 @@ fn a_patched_program_runs_under_the_runtime_and_sees_itself() {
         "{log}"
     );
 }
+
+#[test]
+fn a_program_that_finds_its_install_tree_keeps_its_layout() {
+    let d = scratch("tree");
+    let (signer, trust) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(&base, "lib/ld-musl-x86_64.so.1", &elf(None), true);
+    let mut prog = elf(Some("/lib/ld-musl-x86_64.so.1"));
+    prog.extend(b"\0/usr/local/lib/pgsql\0/usr/local/share/pgsql\0");
+    write(&base, "usr/local/bin/pg", &prog, true);
+    write(&base, "usr/local/lib/pgsql/plpgsql.so", &elf(None), false);
+    write(&base, "usr/local/lib/pgsql/bitcode/x.bc", b"bc", false);
+    write(
+        &base,
+        "usr/local/share/pgsql/timezonesets/Default",
+        b"UTC 0\n",
+        false,
+    );
+    // Not named by the program, or not its name: not carried.
+    write(&base, "usr/local/share/other/x", b"x", false);
+    fs::create_dir_all(&top).unwrap();
+    let img = save(&d, "tree", &config("null", r#"["pg"]"#), &base, &top);
+    let out = d.join("pg.slot");
+    let r = import(img.to_str().unwrap(), &out, &signer, &opts()).unwrap();
+    assert!(
+        r.manifest
+            .contains(r#"exec = "arch/${ARCH}/usr/local/bin/pg""#),
+        "{}",
+        r.manifest
+    );
+    let dest = d.join("x");
+    package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
+    let a = dest.join("arch/x86_64/usr/local");
+    assert!(a.join("bin/pg").is_file());
+    assert!(a.join("lib/pgsql/plpgsql.so").is_file());
+    assert!(a.join("share/pgsql/timezonesets/Default").is_file());
+    assert!(!a.join("lib/pgsql/bitcode").exists());
+    assert!(!a.join("share/other").exists());
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(a.join("bin/pg")).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
+    let file = dest.join("slot.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    let l = edgeslotd::manifest::Loaded {
+        manifest: edgeslotd::manifest::parse(&file, &text).unwrap(),
+        file,
+    };
+    if package::runnable_arches().contains(&"x86_64") {
+        assert_eq!(l.exec_path(), a.join("bin/pg"));
+    }
+}

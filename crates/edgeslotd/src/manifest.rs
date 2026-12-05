@@ -173,8 +173,19 @@ impl Loaded {
     }
 
     /// Absolute or manifest-relative executable path.
+    /// The executable; `${ARCH}` in `exec` is the architecture installed
+    /// (the first runnable one whose file is there).
     pub fn exec_path(&self) -> PathBuf {
-        self.dir().join(&self.manifest.exec)
+        let e = &self.manifest.exec;
+        if !e.contains(crate::package::ARCH_VAR) {
+            return self.dir().join(e);
+        }
+        let at = |a: &str| self.dir().join(e.replace(crate::package::ARCH_VAR, a));
+        crate::package::runnable_arches()
+            .into_iter()
+            .map(at)
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| at(crate::package::native_arch()))
     }
 }
 

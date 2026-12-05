@@ -493,6 +493,43 @@ pub fn load(src: &str, work: &Path, want: &[String]) -> Result<Vec<Image>, Strin
 
 // ---------------------------------------------------------------- ELF
 
+/// For a program at `<prefix>/bin/<prog>` (or `sbin`): the folders
+/// `<prefix>/lib/<prog>*` and `<prefix>/share/<prog>*` the image has and
+/// the program names in its text (its compiled-in install tree).
+/// (the program's folder, the trees)
+fn install_tree(img: &Image, path: &str, base: &str, text: &[u8]) -> (String, Vec<String>) {
+    let Some((dir, _)) = path.rsplit_once('/') else {
+        return (String::new(), Vec::new());
+    };
+    let Some(prefix) = dir
+        .strip_suffix("/bin")
+        .or_else(|| dir.strip_suffix("/sbin"))
+    else {
+        return (dir.to_string(), Vec::new());
+    };
+    let mut trees = Vec::new();
+    for top in ["lib", "share"] {
+        let parent = format!("{prefix}/{top}");
+        let Ok(rd) = fs::read_dir(img.root.join(parent.trim_start_matches('/'))) else {
+            continue;
+        };
+        let mut names: Vec<String> = rd
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(base))
+            .collect();
+        names.sort();
+        for n in names {
+            let t = format!("{parent}/{n}");
+            if text.windows(t.len()).any(|w| w == t.as_bytes()) {
+                trees.push(t);
+            }
+        }
+    }
+    (dir.to_string(), trees)
+}
+
 /// Rewrites the ELF interpreter (PT_INTERP) in place: `new` and NUL
 /// padding must fit the old segment (the file layout does not change).
 pub fn set_interp(d: &mut [u8], new: &str) -> Result<(), String> {
@@ -1326,6 +1363,30 @@ fn import_in(
                     bins.push(b);
                     prog_name = base.clone();
                     direct = true;
+                    // A program that finds lib/ and share/ next to its bin/
+                    // folder (postgres): the tree and the program keep their
+                    // layout under arch/<arch>/.
+                    let (bindir, trees) = install_tree(img, &path, &base, &patched);
+                    if !trees.is_empty() {
+                        let into = pkg.join("arch").join(&img.arch);
+                        for t in &trees {
+                            copy_tree(img, t, &into, 128 << 20)
+                                .map_err(|e| format!("{t}: {e}"))?;
+                            // LLVM bitcode for JIT inlining: needs the LLVM
+                            // libraries, which are not bundled (and its
+                            // paths exceed the package's name limit).
+                            let bc = into.join(t.trim_start_matches('/')).join("bitcode");
+                            if bc.is_dir() {
+                                fs::remove_dir_all(&bc).map_err(err(&bc))?;
+                                notes.push(format!("{t}/bitcode (LLVM JIT inlining) is left out"));
+                            }
+                        }
+                        prog_name = format!("arch/${{ARCH}}{bindir}/{base}");
+                        notes.push(format!(
+                            "{path} looks for {} next to its folder: they are in the package under arch/<arch>/ with the program",
+                            trees.join(", ")
+                        ));
+                    }
                     if glibc {
                         notes.push("glibc program: NSS (files, dns) and libgcc_s are bundled when present; other libraries it opens at run time (iconv, plugins) need --lib".into());
                     }
