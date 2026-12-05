@@ -1,0 +1,40 @@
+{
+ "step": "faz-8/05-arm-oykunme",
+ "init": "initdb -U postgres",
+ "mounts": true,
+ "image": "mirror.gcr.io/library/postgres:16-alpine",
+ "arch": "aarch64",
+ "machine": "GitHub arm64 runner, ubuntu-24.04-arm, native aarch64, kernel 7.0.0-1020-azure (cloud VM, kart değil); board: ölçülmedi",
+ "package_bytes": 75853312,
+ "notes": [
+  "dropped the entrypoint script /usr/local/bin/docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+  "/usr/local/lib/postgresql/bitcode (LLVM JIT inlining) is left out",
+  "/usr/local/bin/postgres looks for /usr/local/lib/postgresql, /usr/local/share/postgresql next to its folder: they are in the package under arch/<arch>/ with the program",
+  "no license file found in the image: check the program's license before distributing",
+  "arch/${ARCH}/usr/local/bin/postgres runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+  "/run/postgresql is a private tmpfs",
+  "[[mount]] needs a runtime running as root",
+  "ICU data /usr/share/icu/78.1 is in the package (ICU_DATA): libicudata in the image loads it at run time",
+  "[init] runs initdb -U postgres once before the first start"
+ ],
+ "port_open_s": 1.0,
+ "query": "42",
+ "run": {
+  "state": "running",
+  "restarts": 0,
+  "last_exit": "code 0",
+  "rss_kb": 27204
+ },
+ "log_tail": [
+  "2026-12-05 20:32:21.830 UTC [6625] LOG:  received smart shutdown request",
+  "2026-12-05 20:32:21.833 UTC [6625] LOG:  background worker \"logical replication launcher\" (PID 6633) exited with exit code 1",
+  "2026-12-05 20:32:21.833 UTC [6628] LOG:  shutting down",
+  "2026-12-05 20:32:21.834 UTC [6628] LOG:  checkpoint starting: shutdown immediate",
+  "WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.003 s; sync files=21, longest=0.001 s, average=0.001 s; distance=93 kB, estimate=93 kB; lsn=0/151FDC0, redo lsn=0/151FDC0",
+  "2026-12-05 20:32:21.841 UTC [6625] LOG:  database system is shut down"
+ ],
+ "passed": true,
+ "machine_as_written": "x86_64 container (7.0.0-1020-azure); board: ölçülmedi",
+ "workflow_run": "https://github.com/muskec06/edgeslot/actions/runs/47565654121",
+ "label_note": "machine corrected by hand: the script's label assumed x86_64 when not emulating (fixed after this run)"
+}

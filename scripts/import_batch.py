@@ -189,7 +189,7 @@ def main():
            "import_args": a.import_arg,
            "arch": a.arch,
            "machine": (f"qemu-user {a.arch} on x86_64 ({os.uname().release}): öykünme, kart değil; board: ölçülmedi"
-                       if emulated else f"x86_64 container ({os.uname().release}); board: ölçülmedi"),
+                       if emulated else f"{os.uname().machine} ({os.uname().release}), native; board: ölçülmedi"),
            "note": f"imported with --arch {a.arch} and no other option; run under edgeslotd as root "
                    "(plugins as nobody, sandboxed); 'works unchanged' = serves + runs",
            "counts": counts,

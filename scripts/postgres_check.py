@@ -73,7 +73,7 @@ def main():
     res = {"step": "faz-8/05-arm-oykunme" if emulated else ("faz-8/02-imaj-gorunumu" if a.mounts else "faz-7/05c-ilk-acilis"),
            "init": init, "mounts": a.mounts, "image": IMAGE, "arch": a.arch,
            "machine": (f"qemu-user {a.arch} on x86_64 ({os.uname().release}): öykünme, kart değil; board: ölçülmedi"
-                       if emulated else f"x86_64 container ({os.uname().release}); board: ölçülmedi")}
+                       if emulated else f"{os.uname().machine} ({os.uname().release}), native; board: ölçülmedi")}
     try:
         sh([es, "keygen", "k"], cwd=w, check=True)
         trust = os.path.join(w, "trust")

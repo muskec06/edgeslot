@@ -1,0 +1,114 @@
+{
+ "step": "faz-8/05-arm-oykunme",
+ "import_args": [
+  "--mounts"
+ ],
+ "arch": "aarch64",
+ "machine": "GitHub arm64 runner, ubuntu-24.04-arm, native aarch64, kernel 7.0.0-1020-azure (cloud VM, kart değil); board: ölçülmedi",
+ "note": "imported with --arch aarch64 and no other option; run under edgeslotd as root (plugins as nobody, sandboxed); 'works unchanged' = serves + runs",
+ "counts": {
+  "serves": 4
+ },
+ "works_unchanged": 4,
+ "images": [
+  {
+   "name": "nats",
+   "image": "mirror.gcr.io/library/nats:2.10-alpine",
+   "kind": "static",
+   "package_bytes": 15136256,
+   "port": 4222,
+   "notes": [
+    "dropped the entrypoint script /usr/local/bin/docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "/etc/nats/nats-server.conf from the image is in the package as files/etc/nats/nats-server.conf",
+    "no license file found in the image: check the program's license before distributing",
+    "/run is a private tmpfs",
+    "[[mount]] needs a runtime running as root"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 1124
+   },
+   "result": "serves"
+  },
+  {
+   "name": "mosquitto",
+   "image": "mirror.gcr.io/library/eclipse-mosquitto:2",
+   "kind": "musl",
+   "package_bytes": 16650240,
+   "port": 1883,
+   "notes": [
+    "dropped the entrypoint script /docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "/usr/sbin/mosquitto looks for /usr/share/mosquitto next to its folder: they are in the package under arch/<arch>/ with the program",
+    "/mosquitto/config/mosquitto.conf from the image is in the package as files/mosquitto/config/mosquitto.conf",
+    "no license file found in the image: check the program's license before distributing",
+    "arch/${ARCH}/usr/sbin/mosquitto runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+    "/usr/share/mosquitto/dashboard, named in a config file, is in the package as files/usr/share/mosquitto/dashboard",
+    "mosquitto.conf: paths rewritten to the work folder (vol/..., .slot/...)"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 892
+   },
+   "result": "serves"
+  },
+  {
+   "name": "redis",
+   "image": "mirror.gcr.io/library/redis:7-alpine",
+   "kind": "musl",
+   "package_bytes": 23242752,
+   "port": 6379,
+   "notes": [
+    "dropped the entrypoint script /usr/local/bin/docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "no license file found in the image: check the program's license before distributing",
+    "redis-server runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+    "/run is a private tmpfs",
+    "[[mount]] needs a runtime running as root"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 1268
+   },
+   "result": "serves"
+  },
+  {
+   "name": "nginx",
+   "image": "mirror.gcr.io/library/nginx:alpine",
+   "kind": "musl",
+   "package_bytes": 24965632,
+   "port": 80,
+   "notes": [
+    "dropped the entrypoint script /docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "/usr/sbin/nginx looks for /usr/lib/nginx next to its folder: they are in the package under arch/<arch>/ with the program",
+    "no license file found in the image: check the program's license before distributing",
+    "arch/${ARCH}/usr/sbin/nginx runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+    "/etc/nginx is the package's files/etc/nginx, mounted read-only",
+    "/run is a private tmpfs",
+    "/var/cache/nginx is the work folder's img/var/cache/nginx, mounted writable",
+    "/var/log/nginx is the work folder's img/var/log/nginx, mounted writable",
+    "[[mount]] needs a runtime running as root",
+    "/etc/nginx/nginx.conf, the program's default config, is at its own path",
+    "/usr/share/nginx/html, named in a config file, is in the package as files/usr/share/nginx/html",
+    "/404.html, /50x.html, /scripts named in a config file but not in the image: a data folder in the work folder",
+    "default.conf: paths rewritten to the work folder (vol/..., .slot/...)",
+    "a port below 1024 is exposed: bind_low_ports = true (CAP_NET_BIND_SERVICE only)"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 940
+   },
+   "result": "serves"
+  }
+ ],
+ "passed": true,
+ "machine_as_written": "x86_64 container (7.0.0-1020-azure); board: ölçülmedi",
+ "workflow_run": "https://github.com/muskec06/edgeslot/actions/runs/47565654121",
+ "label_note": "machine corrected by hand: the script's label assumed x86_64 when not emulating (fixed after this run)"
+}

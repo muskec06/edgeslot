@@ -17,14 +17,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Features of this kernel
-        run: cargo run -q --release -p edgeslotd -- features | tee features.json
       - name: Tests (native aarch64)
         run: cargo test --workspace
       - name: Isolation and sandbox tests as root
         run: sudo env "PATH=$PATH" "RUSTUP_HOME=$HOME/.rustup" "CARGO_HOME=$HOME/.cargo" cargo test -p edgeslotd --test devices --test sandbox
       - name: Build release binaries
         run: cargo build -q --release -p edgeslotd -p edgeslot-tool
+      - name: Features of this kernel
+        run: sudo target/release/edgeslotd features > features.json 2>&1; cat features.json
       - name: Imported images, native aarch64
         run: sudo python3 scripts/import_batch.py --bin-dir target/release --arch aarch64 --only nats,mosquitto,redis,nginx --import-arg=--mounts --out import-batch-aarch64-native.json
       - name: postgres with [init] and mounts, native aarch64
