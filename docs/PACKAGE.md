@@ -48,6 +48,11 @@ binary is written as `<dest>/<exec>` (mode 755), `data/x` as `<dest>/x`.
 - a member over 256 MiB, more than 1 GiB in total, more than 4096 members;
 - any member whose SHA-256 differs from `SHA256SUMS`, or a missing entry.
 
+Members are streamed and hashed as they are read, never held in memory
+whole (`SHA256SUMS` and `SIGNATURE` excepted, at most 1 MiB): installing a
+package with a 100 MB program needs no more memory than a small one
+(`scripts/agent_memory.py`).
+
 `unpack` creates the destination itself (it must not exist), opens every
 file with `O_CREAT|O_EXCL`, reads and verifies the archive again while
 writing, and removes the destination on any error.

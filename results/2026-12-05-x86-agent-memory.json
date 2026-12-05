@@ -1,0 +1,69 @@
+{
+  "step": "faz-5/04-ajan-bellek",
+  "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+  "member_mb": 64,
+  "runs": [
+    {
+      "bin_dir": "target/release",
+      "libc": "glibc dynamic",
+      "agent": {
+        "VmHWM": 3020,
+        "VmRSS": 3020
+      },
+      "edgeslotd": {
+        "VmHWM": 3056,
+        "VmRSS": 3056
+      },
+      "edgeslotd_before_agent": {
+        "VmHWM": 2748,
+        "VmRSS": 2748
+      }
+    },
+    {
+      "bin_dir": "target/x86_64-unknown-linux-musl/release",
+      "libc": "musl static",
+      "agent": {
+        "VmHWM": 1148,
+        "VmRSS": 1148
+      },
+      "edgeslotd": {
+        "VmHWM": 1052,
+        "VmRSS": 1052
+      },
+      "edgeslotd_before_agent": {
+        "VmHWM": 964,
+        "VmRSS": 964
+      }
+    }
+  ],
+  "criterion": "agent idle RSS <= edgeslotd + 256 KB (code pages of the larger binary); agent peak <= 2x edgeslotd (no package member held in memory)",
+  "passed": true,
+  "before": {
+    "commit": "0b065d5",
+    "note": "same script, previous commit (package members read whole into memory)",
+    "runs": [
+      {
+        "libc": "glibc dynamic",
+        "agent": {
+          "VmHWM": 69304,
+          "VmRSS": 3848
+        },
+        "edgeslotd": {
+          "VmHWM": 3060,
+          "VmRSS": 3060
+        }
+      },
+      {
+        "libc": "musl static",
+        "agent": {
+          "VmHWM": 66568,
+          "VmRSS": 1084
+        },
+        "edgeslotd": {
+          "VmHWM": 1068,
+          "VmRSS": 1068
+        }
+      }
+    ]
+  }
+}

@@ -203,12 +203,40 @@ impl<W: Write> TarWriter<W> {
     }
 }
 
-/// Reads every member, handing (name, data) to `f`; checks limits, unique
-/// names and that SHA256SUMS comes last and matches, optionally followed by
-/// one SIGNATURE member. Returns the sums text and the signature text.
-fn read_all(
-    r: &mut impl Read,
-    mut f: impl FnMut(&str, &[u8]) -> Result<(), String>,
+/// One member's bytes, hashed as they are read.
+struct MemberReader<'a, R> {
+    r: &'a mut R,
+    left: u64,
+    h: Sha256,
+}
+
+impl<R: Read> Read for MemberReader<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let k = buf.len().min(self.left.min(usize::MAX as u64) as usize);
+        if k == 0 {
+            return Ok(0);
+        }
+        let n = self.r.read(&mut buf[..k])?;
+        if n == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        self.h.update(&buf[..n]);
+        self.left -= n as u64;
+        Ok(n)
+    }
+}
+
+/// Largest SHA256SUMS or SIGNATURE member (4096 lines of a hash and a name).
+const MAX_TEXT: u64 = 1 << 20;
+
+/// Reads every member, streaming (name, size, data) to `f` (members are not
+/// held in memory: an imported program can be 100 MB, D-079); checks limits,
+/// unique names and that SHA256SUMS comes last and matches, optionally
+/// followed by one SIGNATURE member. Returns the sums text and the
+/// signature text.
+fn read_all<R: Read>(
+    r: &mut R,
+    mut f: impl FnMut(&str, u64, &mut dyn Read) -> Result<(), String>,
 ) -> Result<(String, Option<String>), String> {
     let mut sums: BTreeMap<String, String> = BTreeMap::new();
     let mut sums_text: Option<String> = None;
@@ -229,32 +257,42 @@ fn read_all(
         if total > MAX_TOTAL {
             return Err(format!("package exceeds {MAX_TOTAL} bytes"));
         }
-        let mut data = vec![0u8; m.size as usize];
-        r.read_exact(&mut data)
-            .map_err(|e| format!("{}: truncated: {e}", m.name))?;
-        let pad = (BLOCK - data.len() % BLOCK) % BLOCK;
-        r.read_exact(&mut block[..pad])
-            .map_err(|e| format!("truncated archive: {e}"))?;
-        if m.name == SIGNATURE {
-            if sums_text.is_none() {
-                return Err(format!("{SIGNATURE} before {SUMS}"));
+        let pad = ((BLOCK as u64 - m.size % BLOCK as u64) % BLOCK as u64) as usize;
+        if m.name == SIGNATURE || m.name == SUMS {
+            if m.size > MAX_TEXT {
+                return Err(format!("{}: {} bytes exceeds {MAX_TEXT}", m.name, m.size));
             }
-            sig_text = Some(String::from_utf8(data).map_err(|_| "SIGNATURE is not UTF-8")?);
+            let mut data = vec![0u8; m.size as usize];
+            r.read_exact(&mut data)
+                .map_err(|e| format!("{}: truncated: {e}", m.name))?;
+            r.read_exact(&mut block[..pad])
+                .map_err(|e| format!("truncated archive: {e}"))?;
+            if m.name == SIGNATURE {
+                if sums_text.is_none() {
+                    return Err(format!("{SIGNATURE} before {SUMS}"));
+                }
+                sig_text = Some(String::from_utf8(data).map_err(|_| "SIGNATURE is not UTF-8")?);
+            } else {
+                sums_text = Some(String::from_utf8(data).map_err(|_| "SHA256SUMS is not UTF-8")?);
+            }
             continue;
         }
-        if m.name == SUMS {
-            sums_text = Some(String::from_utf8(data).map_err(|_| "SHA256SUMS is not UTF-8")?);
-            continue;
-        }
-        let mut h = Sha256::default();
-        h.update(&data);
-        if sums
-            .insert(m.name.clone(), sha256::hex(&h.finish()))
-            .is_some()
-        {
+        if sums.contains_key(&m.name) {
             return Err(format!("{}: duplicate member", m.name));
         }
-        f(&m.name, &data)?;
+        let mut member = MemberReader {
+            r: &mut *r,
+            left: m.size,
+            h: Sha256::default(),
+        };
+        f(&m.name, m.size, &mut member)?;
+        // Whatever `f` did not read still counts for the hash.
+        io::copy(&mut member, &mut io::sink())
+            .map_err(|e| format!("{}: truncated: {e}", m.name))?;
+        let digest = sha256::hex(&member.h.finish());
+        r.read_exact(&mut block[..pad])
+            .map_err(|e| format!("truncated archive: {e}"))?;
+        sums.insert(m.name.clone(), digest);
     }
     let text = sums_text.ok_or(format!("{SUMS} missing"))?;
     let mut listed = BTreeMap::new();
@@ -411,11 +449,15 @@ pub fn inspect(path: &Path) -> Result<Package, String> {
         io::BufReader::new(File::open(path).map_err(|e| format!("{}: {e}", path.display()))?);
     let mut text = None;
     let mut members = Vec::new();
-    let (sums, signature) = read_all(&mut r, |name, data| {
+    let (sums, signature) = read_all(&mut r, |name, size, data| {
         if name == "slot.toml" {
-            text = Some(String::from_utf8(data.to_vec()).map_err(|_| "slot.toml is not UTF-8")?);
+            let mut t = String::new();
+            data.take(MAX_TEXT)
+                .read_to_string(&mut t)
+                .map_err(|_| "slot.toml is not UTF-8")?;
+            text = Some(t);
         }
-        members.push((name.to_string(), data.len() as u64));
+        members.push((name.to_string(), size));
         Ok(())
     })?;
     finish(text, members, sums, signature)
@@ -499,7 +541,7 @@ fn extract_into(path: &Path, dest: &Path, pkg: &Package, arch: &str) -> Result<(
     let mut r = io::BufReader::new(File::open(path).map_err(|e| e.to_string())?);
     // Second read: the file may have changed since `inspect`; read_all
     // verifies the sums again, and the result must equal the first read.
-    let read = read_all(&mut r, |name, data| {
+    let read = read_all(&mut r, |name, _, data| {
         let (rel, mode) = if name == "slot.toml" {
             (name.to_string(), 0o644)
         } else if name == bin {
@@ -527,7 +569,7 @@ fn extract_into(path: &Path, dest: &Path, pkg: &Package, arch: &str) -> Result<(
             .mode(mode)
             .open(&target)
             .map_err(|e| format!("{}: {e}", target.display()))?;
-        f.write_all(data).map_err(|e| e.to_string())?;
+        io::copy(data, &mut f).map_err(|e| format!("{}: {e}", target.display()))?;
         f.set_permissions(fs::Permissions::from_mode(mode))
             .map_err(|e| e.to_string())?;
         f.sync_all().map_err(|e| e.to_string())
@@ -746,8 +788,10 @@ mod tests {
     fn members_of(path: &Path) -> Vec<(String, Vec<u8>)> {
         let mut out = Vec::new();
         let mut r = io::BufReader::new(File::open(path).unwrap());
-        let (sums, sig) = read_all(&mut r, |n, d| {
-            out.push((n.to_string(), d.to_vec()));
+        let (sums, sig) = read_all(&mut r, |n, _, d| {
+            let mut v = Vec::new();
+            d.read_to_end(&mut v).unwrap();
+            out.push((n.to_string(), v));
             Ok(())
         })
         .unwrap();
