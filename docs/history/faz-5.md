@@ -1,5 +1,18 @@
 # Faz 5 devir notları (arşiv)
 
+## Faz 5 tablosu (kapandı 2026-12-05)
+
+**glibc/podman imajları, ajan belleği, gerçek init (D-077, D-078). Ana platform x86_64, ARM VM'leri kapıda (D-066). Kart yok (D-049).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-kapsam](steps/faz-5/01-kapsam.md) | tamam | bf62a22 |
+| [02-glibc-import](steps/faz-5/02-glibc-import.md) | tamam | cf618ee |
+| [03-podman-eklenti](steps/faz-5/03-podman-eklenti.md) | tamam | 6d5fd81 |
+| [04-ajan-bellek](steps/faz-5/04-ajan-bellek.md) | tamam | 623d8c9 |
+| [05-init-dogrulama](steps/faz-5/05-init-dogrulama.md) | tamam | 51f2180 |
+| [06-faz5-kapisi](steps/faz-5/06-faz5-kapisi.md) | tamam | e8d394a |
+
 ### faz-5/01-kapsam — tamam (bf62a22)
 - Ne var: D-077 (kapı: devam), D-078 (Faz 5 kapsamı); docs/steps/faz-5/ 02–06; Faz 4 tablosu docs/history/faz-4.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-5/02-glibc-import.md; import.rs `musl_libs`, `Kind::Glibc`
@@ -20,3 +33,11 @@
 - Ölçüm (x86 kapsayıcı, podman 4.9.3): node-red 1,1 s'de 1880'de; `podman kill` sonrası yalnız node-red yeniden başladı (nats pid aynı), 1,5 s; durdurunca konteyner silindi; container-run 2,3 MB + edgeslotd 3,0 MB, conmon 2,4 MB, podman servisi 59 MB, konteyner 60 MB (results/2026-12-05-x86-container-plugin.json). Kart: ölçülmedi
 - Karar: D-081
 - Açık/sorun: soket erişimi = motor erişimi (testte chmod 666; cihazda grup); konteyner host ağında; podman bulut kapsayıcısına apt ile kuruldu (check'te yok, testler sahte motorla)
+
+### faz-5/04-ajan-bellek — tamam (623d8c9)
+- Ne var: package.rs `read_all` akışlı (`MemberReader`: okurken SHA-256, üye bellekte tutulmaz; SUMS/SIGNATURE ≤1 MiB); scripts/agent_memory.py; check.sh araç + container-run'ı her hedefe derler, boyutları basar
+- Sonraki adımın kullanacağı: install.sh `--repo` ile ajan servisi (05 gerçek init altında dener)
+- Çalıştır: `python3 scripts/agent_memory.py --out results/<ad>.json`
+- Ölçüm (x86 kapsayıcı, 64 MB üyeli paket kurulduktan sonra): ajan tepe 69,3 MB → 3,0 MB (glibc), 66,6 MB → 1,1 MB (musl); boşta ajan 3,0 / edgeslotd 3,1 MB (glibc), 1,15 / 1,05 MB (musl); aarch64 boyut: edgeslotd 934 KB, edgeslot 1022 KB, container-run 433 KB (results/2026-12-05-x86-agent-memory.json). Kart: ölçülmedi
+- Karar: D-082 (akışlı okuma; ajan bütçesi)
+- Açık/sorun: Faz 4'teki "ajan 3,8 MB" glibc'nin kurulumdan sonra tuttuğu yığındı; musl'da fark yalnız kod sayfaları
