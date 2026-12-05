@@ -26,7 +26,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-5/01-kapsam.md) | tamam |  |
+| [01-kapsam](steps/faz-5/01-kapsam.md) | tamam | bf62a22 |
 | [02-glibc-import](steps/faz-5/02-glibc-import.md) | bekliyor |  |
 | [03-podman-eklenti](steps/faz-5/03-podman-eklenti.md) | bekliyor |  |
 | [04-ajan-bellek](steps/faz-5/04-ajan-bellek.md) | bekliyor |  |
@@ -59,7 +59,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: 5/5 koşu geçti; daemon boşta x86 2,9 MB, armv7 VM 964 KB, aarch64 VM 936 KB; ajan 3,8 MB / 988 / 1004 KB (results/2026-12-05-gate-faz4.json). Kart: ölçülmedi
 - Açık/sorun: aarch64 VM'de ağ yoktu (arm64 çekirdeğinde virtio/virtio_ring modül); vm_fleet.sh mevcut modülleri yükler
 
-### faz-5/01-kapsam — tamam (HASH)
+### faz-5/01-kapsam — tamam (bf62a22)
 - Ne var: D-077 (kapı: devam), D-078 (Faz 5 kapsamı); docs/steps/faz-5/ 02–06; Faz 4 tablosu docs/history/faz-4.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-5/02-glibc-import.md; import.rs `musl_libs`, `Kind::Glibc`
 - Karar: filo paneli yine ertelendi (ürün kararı kullanıcıda)
