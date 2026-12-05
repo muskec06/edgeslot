@@ -1,0 +1,149 @@
+{
+ "bench": "gate-faz6",
+ "host": "x86_64 6.18.44-fc-v1252 (development container)",
+ "board": "not measured (D-049)",
+ "note": "x86 numbers are not board numbers; byte counts do not depend on the machine",
+ "passed": true,
+ "runs": {
+  "delta": {
+   "passed": true,
+   "seconds": 161,
+   "nats": {
+    "new_sent": 14831677,
+    "saved_percent": -0.1
+   },
+   "node-exporter": {
+    "new_sent": 20518487,
+    "saved_percent": -0.1
+   },
+   "fluent-bit": {
+    "new_sent": 42569051,
+    "saved_percent": 39.7
+   },
+   "mosquitto": {
+    "new_sent": 6429044,
+    "saved_percent": -0.1
+   },
+   "config-only": {
+    "new_sent": 154515,
+    "saved_percent": 99.0
+   }
+  },
+  "oci": {
+   "passed": true,
+   "seconds": 41,
+   "phases": {
+    "first_install": {
+     "seconds_after_last_start": 0.1
+    },
+    "good_update": {
+     "canary_seconds": 4.31,
+     "spread_after_promote_seconds": 4.52,
+     "bytes": 0,
+     "requests": 0,
+     "bytes_after_promote": 0
+    },
+    "bad_update": {
+     "rollback_seen_seconds": 2.81
+    },
+    "runtime_update": {
+     "canary_seconds": 4.01,
+     "spread_after_promote_seconds": 3.61
+    },
+    "flaky_update": {
+     "restarts_seen_seconds": 10.24,
+     "report_bytes_max": 1013,
+     "report_bytes_median": 964
+    }
+   },
+   "rss_kb": {
+    "agent_median": 3048,
+    "agent_max": 3056,
+    "edgeslotd_median": 2992,
+    "edgeslotd_max": 3160
+   },
+   "failed_checks": []
+  },
+  "status": {
+   "passed": true,
+   "seconds": 41,
+   "phases": {
+    "first_install": {
+     "seconds_after_last_start": 0.1
+    },
+    "good_update": {
+     "canary_seconds": 4.01,
+     "spread_after_promote_seconds": 3.62,
+     "bytes": 17806668,
+     "requests": 346,
+     "bytes_after_promote": 14220660
+    },
+    "bad_update": {
+     "rollback_seen_seconds": 2.81
+    },
+    "runtime_update": {
+     "canary_seconds": 5.01,
+     "spread_after_promote_seconds": 5.03
+    },
+    "flaky_update": {
+     "restarts_seen_seconds": 9.94,
+     "report_bytes_max": 1013,
+     "report_bytes_median": 964
+    }
+   },
+   "rss_kb": {
+    "agent_median": 3104,
+    "agent_max": 3148,
+    "edgeslotd_median": 2984,
+    "edgeslotd_max": 3180
+   },
+   "failed_checks": []
+  },
+  "import": {
+   "passed": true,
+   "seconds": 500,
+   "counts": {
+    "serves": 5,
+    "crashes": 13,
+    "port-closed": 2
+   },
+   "works_unchanged": 5
+  },
+  "glibc": {
+   "passed": true,
+   "seconds": 77,
+   "fluent-bit": {
+    "start_ms": 22,
+    "docker_start_ms": 309
+   },
+   "promtail": {
+    "start_ms": 42,
+    "docker_start_ms": 441
+   }
+  },
+  "agent": {
+   "passed": true,
+   "seconds": 29,
+   "glibc dynamic": {
+    "agent": {
+     "VmHWM": 3056,
+     "VmRSS": 3056
+    },
+    "edgeslotd": {
+     "VmHWM": 3060,
+     "VmRSS": 3060
+    }
+   },
+   "musl static": {
+    "agent": {
+     "VmHWM": 1364,
+     "VmRSS": 1200
+    },
+    "edgeslotd": {
+     "VmHWM": 1044,
+     "VmRSS": 1044
+    }
+   }
+  }
+ }
+}

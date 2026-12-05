@@ -19,3 +19,32 @@
 - Çalıştır: `python3 scripts/delta_measure.py --split --out results/<ad>.json` (~15 dk)
 - Ölçüm (x86_64 cihaz, bayt makineden bağımsız): fark + kendi mimarisi: nats 42,8→14,8 MB, fluent-bit 126→42,6 MB, mosquitto 18,1→6,4 MB (results/2026-12-05-delta-split.json)
 - Karar: D-086
+
+## Faz 6
+
+**Fark güncellemesi, OCI kaynaklı ajan, durum raporu, import eksikleri (D-084). Ana platform x86_64 (D-066). Kart yok (D-049).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-kapsam](steps/faz-6/01-kapsam.md) | tamam | 2bf483b |
+| [02-delta-guncelleme](steps/faz-6/02-delta-guncelleme.md) | tamam | a22412e |
+| [02b-mimari-basina-paket](steps/faz-6/02b-mimari-basina-paket.md) | tamam | e3ccd06 |
+| [03-ajan-oci](steps/faz-6/03-ajan-oci.md) | tamam | 3509b8a |
+| [04-durum-raporu](steps/faz-6/04-durum-raporu.md) | tamam | c2b28b3 |
+| [05-import-eksikleri](steps/faz-6/05-import-eksikleri.md) | tamam | b09d0b0 |
+| [06-faz6-kapisi](steps/faz-6/06-faz6-kapisi.md) | tamam | (kapı commit'i) |
+
+### faz-6/03-ajan-oci — tamam (3509b8a)
+- Ne var: fetch.rs `Source::Oci`, `oci_namespace`, `oci_client`; oci.rs `push_index`/`read_index`/`retag`/`blob_raw`; repo.rs `Store` (`add_to`, `promote_in`, `load_from`, `save_to`, kanal etiketi); fleet_sim.py `--oci` (registry:2); ara rapor faz-6-ara-1
+- Sonraki adımın kullanacağı: `--repo oci://host/ns` / `oci+http://`; dizin `<ns>/edgeslot-index:latest`
+- Çalıştır: `python3 scripts/fleet_sim.py --oci --devices 5 --canary 2 --out results/<ad>.json` (docker gerekir)
+- Ölçüm (x86): 5 cihaz 9/9; canary 3,3 s, terfiden sonra yayılma 3,5 s, geri alma 2,8 s (results/2026-12-05-fleet-oci.json). Kart: ölçülmedi
+- Karar: D-087
+- Açık/sorun: OCI'den fark/devam indirmesi yok
+
+### faz-6/04-durum-raporu — tamam (c2b28b3)
+- Ne var: supervisor.rs `write_run_files` (+`rss_kb`, `restarts_at_load`), install.rs `RUN_FILE`/`write_run`; ajan raporunda `run`; agent.rs `check_reports_with` + CLI `--max-restarts`; fleet_sim 5. aşama (deneme süresini geçip çöken 1.3.0); REPO.md "Report format"
+- Sonraki adımın kullanacağı: `<slot>/run.json` alanları (REPO.md)
+- Çalıştır: `python3 scripts/fleet_sim.py --out results/<ad>.json` (20 cihaz, ~1,5 dk)
+- Ölçüm (x86): 20 cihaz 12/12; çökmeler 10,8 s'de raporda; rapor en çok 1013 B; edgeslotd medyan 2,96 MB (results/2026-12-05-fleet-restarts.json). Kart: ölçülmedi
+- Karar: D-088

@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-6/06-faz6-kapisi
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-05-faz-6-ara-1.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım)
+**Sıradaki adım:** faz-7/01-kapsam (kullanıcının kapı kararıyla)
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-05-faz-6-faz-sonu.md
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2)
 
 ## Fazlar
 
@@ -19,21 +19,21 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 3 | Yayın | 6 | tamam (sanal; yayın yapılmadı, D-062) |
 | 4 | Depo, sanal kart v2, Docker içe aktarma | 9 | tamam (sanal; kart ölçülmedi) |
 | 5 | glibc/podman imajları, ajan belleği, gerçek init | 6 | tamam (sanal; kart ölçülmedi) |
-| 6 | Fark güncellemesi, OCI ajanı, durum raporu, import eksikleri | 6 | aktif (D-084) |
+| 6 | Fark güncellemesi, OCI ajanı, durum raporu, import eksikleri | 7 | tamam (sanal; kart ölçülmedi) |
+| 7 | İmaj düzeni, düşük port, OCI farkı | 6 | taslak (kapı kararı bekleniyor) |
 
-## Faz 6
+## Faz 7
 
-**Fark güncellemesi, OCI kaynaklı ajan, durum raporu, import eksikleri (D-084). Ana platform x86_64 (D-066). Kart yok (D-049).**
+**Taslak (kapı kararı bekleniyor): imaj dosya düzeni, düşük port, OCI farkı, kendini bulan programlar. Ana platform x86_64 (D-066). Kart yok (D-049).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-6/01-kapsam.md) | tamam | 2bf483b |
-| [02-delta-guncelleme](steps/faz-6/02-delta-guncelleme.md) | tamam | a22412e |
-| [02b-mimari-basina-paket](steps/faz-6/02b-mimari-basina-paket.md) | tamam | e3ccd06 |
-| [03-ajan-oci](steps/faz-6/03-ajan-oci.md) | tamam | 3509b8a |
-| [04-durum-raporu](steps/faz-6/04-durum-raporu.md) | tamam | c2b28b3 |
-| [05-import-eksikleri](steps/faz-6/05-import-eksikleri.md) | tamam | b09d0b0 |
-| [06-faz6-kapisi](steps/faz-6/06-faz6-kapisi.md) | bekliyor |  |
+| [01-kapsam](steps/faz-7/01-kapsam.md) | bekliyor |  |
+| [02-imaj-duzeni](steps/faz-7/02-imaj-duzeni.md) | bekliyor |  |
+| [03-dusuk-port](steps/faz-7/03-dusuk-port.md) | bekliyor |  |
+| [04-oci-fark](steps/faz-7/04-oci-fark.md) | bekliyor |  |
+| [05-postgres-yukleyici](steps/faz-7/05-postgres-yukleyici.md) | bekliyor |  |
+| [06-faz7-kapisi](steps/faz-7/06-faz7-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -46,21 +46,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-6/03-ajan-oci — tamam (3509b8a)
-- Ne var: fetch.rs `Source::Oci`, `oci_namespace`, `oci_client`; oci.rs `push_index`/`read_index`/`retag`/`blob_raw`; repo.rs `Store` (`add_to`, `promote_in`, `load_from`, `save_to`, kanal etiketi); fleet_sim.py `--oci` (registry:2); ara rapor faz-6-ara-1
-- Sonraki adımın kullanacağı: `--repo oci://host/ns` / `oci+http://`; dizin `<ns>/edgeslot-index:latest`
-- Çalıştır: `python3 scripts/fleet_sim.py --oci --devices 5 --canary 2 --out results/<ad>.json` (docker gerekir)
-- Ölçüm (x86): 5 cihaz 9/9; canary 3,3 s, terfiden sonra yayılma 3,5 s, geri alma 2,8 s (results/2026-12-05-fleet-oci.json). Kart: ölçülmedi
-- Karar: D-087
-- Açık/sorun: OCI'den fark/devam indirmesi yok
-
-### faz-6/04-durum-raporu — tamam (c2b28b3)
-- Ne var: supervisor.rs `write_run_files` (+`rss_kb`, `restarts_at_load`), install.rs `RUN_FILE`/`write_run`; ajan raporunda `run`; agent.rs `check_reports_with` + CLI `--max-restarts`; fleet_sim 5. aşama (deneme süresini geçip çöken 1.3.0); REPO.md "Report format"
-- Sonraki adımın kullanacağı: `<slot>/run.json` alanları (REPO.md)
-- Çalıştır: `python3 scripts/fleet_sim.py --out results/<ad>.json` (20 cihaz, ~1,5 dk)
-- Ölçüm (x86): 20 cihaz 12/12; çökmeler 10,8 s'de raporda; rapor en çok 1013 B; edgeslotd medyan 2,96 MB (results/2026-12-05-fleet-restarts.json). Kart: ölçülmedi
-- Karar: D-088
-
 ### faz-6/05-import-eksikleri — tamam (b09d0b0)
 - Ne var: supervisor `[env]` içinde `${SLOT_DIR}`/`${ARCH}`; import.rs Env dosya yolunu `files/`'a taşır, `GLIBC_RUNTIME_LIBS`, `--lib`; scripts/import_batch.py (20 imaj, değişikliksiz)
 - Sonraki adımın kullanacağı: `python3 scripts/import_batch.py` (kapı için)
@@ -68,3 +53,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): 20 imajdan 5'i değişikliksiz çalışıyor; nedenler DOCKER.md tablosunda (results/2026-12-05-import-batch.json). Kart: ölçülmedi
 - Karar: D-089 (1024 altı port için yetki yok)
 - Açık/sorun: postgres musl yükleyiciyle /proc/self/exe'den kendini bulamıyor; imaj volume/config yolları otomatik değil
+
+### faz-6/06-faz6-kapisi — tamam (kapı commit'i)
+- Ne var: scripts/gate_faz6.py (delta --split, fleet_sim --oci 5 cihaz, fleet_sim 20 cihaz + çöken sürüm, import_batch, import_compare glibc, agent_memory); faz raporu; docs/steps/faz-7/ taslağı
+- Sonraki adımın kullanacağı: docs/steps/faz-7/01-kapsam.md (kullanıcı kararıyla güncellenir)
+- Çalıştır: `python3 scripts/gate_faz6.py --out results/<ad>.json` (~15 dk; docker gerekir)
+- Ölçüm: 6/6 geçti (results/2026-12-05-gate-faz6.json). Kart: ölçülmedi
+- Açık/sorun: kapı kararı kullanıcıda
