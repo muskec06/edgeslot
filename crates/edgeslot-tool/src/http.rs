@@ -408,6 +408,7 @@ fn curl(
         _ => None,
     };
     let mut out = BufReader::new(child.stdout.take().expect("piped stdout"));
+    let mut in_body = false;
     let result = (|| {
         // Heads of 1xx replies and of followed redirects come first.
         let (status, headers) = loop {
@@ -421,6 +422,7 @@ fn curl(
                 break (status, headers);
             }
         };
+        in_body = true;
         let written = if (200..300).contains(&status) && method != "HEAD" {
             io::copy(&mut out, sink)?
         } else {
@@ -433,10 +435,10 @@ fn curl(
             written,
         })
     })();
-    // An error while curl still runs is ours (the sink refused more, or
-    // the reply was bad): stop the transfer and report it. One after curl
-    // exited is reported with curl's message.
-    let ours = result.is_err() && matches!(child.try_wait(), Ok(None));
+    // An error in the body while curl still runs is ours (the sink refused
+    // more): stop the transfer and report it. Otherwise (no head: curl
+    // failed to connect, or it already exited) curl's message says more.
+    let ours = result.is_err() && in_body && matches!(child.try_wait(), Ok(None));
     if ours {
         let _ = child.kill();
     }

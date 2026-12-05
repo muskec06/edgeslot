@@ -50,6 +50,22 @@ pub struct Manifest {
     pub subscribe: Vec<Topic>,
     #[serde(default)]
     pub health: Health,
+    /// A command run once before the first start (faz-7/05c).
+    #[serde(default)]
+    pub init: Option<Init>,
+}
+
+/// `[init]`: what an image's entrypoint did on the first start (an empty
+/// data folder initialised). Run in the plugin's sandbox, as its user, in
+/// its work folder, with its env, until it exits 0 once; then the plugin
+/// starts. Done is recorded in the runtime's state folder.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Init {
+    /// As `exec`: a path in the plugin's folder (`${ARCH}` allowed).
+    pub exec: String,
+    #[serde(default)]
+    pub args: Vec<String>,
 }
 
 /// When a newly installed version counts as healthy (faz-2/04); if it
@@ -176,7 +192,11 @@ impl Loaded {
     /// The executable; `${ARCH}` in `exec` is the architecture installed
     /// (the first runnable one whose file is there).
     pub fn exec_path(&self) -> PathBuf {
-        let e = &self.manifest.exec;
+        self.path_of(&self.manifest.exec)
+    }
+
+    /// A path in the plugin's folder as `exec` names one.
+    pub fn path_of(&self, e: &str) -> PathBuf {
         if !e.contains(crate::package::ARCH_VAR) {
             return self.dir().join(e);
         }
@@ -325,6 +345,11 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
                 format!("exec_files[{i}]"),
                 format!("{f:?} must be a relative path in the package (letters, digits, '.', '_', '-', '+', ${{ARCH}})"),
             ));
+        }
+    }
+    if let Some(i) = &m.init {
+        if i.exec.trim().is_empty() {
+            out.push(diag(file, "init.exec", "must not be empty"));
         }
     }
     if m.health.ready_seconds > 3600 || m.health.stable_seconds > 3600 {

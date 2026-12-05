@@ -22,6 +22,7 @@ const USAGE: &str = "usage:
   edgeslot import <image-ref|docker-save.tar> -o <file.slot> --sign <name.key> [--name N] [--version V]
                   [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
                   [--container <container-run binary>]... [--engine-socket <path>] [--split] [--lib <file.so>]...
+                  [--init <command-in-the-image>]
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
@@ -64,6 +65,7 @@ struct Opts {
     engine_socket: Option<String>,
     split: bool,
     libs: Vec<String>,
+    init: Option<Vec<String>>,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -98,6 +100,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         engine_socket: None,
         split: false,
         libs: Vec::new(),
+        init: None,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -130,6 +133,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--engine-socket" => o.engine_socket = Some(val()?),
             "--split" => o.split = true,
             "--lib" => o.libs.push(val()?),
+            "--init" => o.init = Some(val()?.split_whitespace().map(String::from).collect()),
             "--every" => o.every = val()?.parse().map_err(|_| "--every needs seconds")?,
             "--want" => {
                 o.want = val()?
@@ -325,6 +329,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 engine_socket: o.engine_socket.clone(),
                 split: o.split,
                 libs: o.libs.clone(),
+                init: o.init.clone(),
             };
             let r = import::import(src, &out, &signer(&o)?, &opts)?;
             for n in &r.notes {

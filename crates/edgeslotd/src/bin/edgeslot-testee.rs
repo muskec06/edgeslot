@@ -208,6 +208,18 @@ fn main() {
             );
             forever();
         }
+        // init-write <file>: appends a line (counts runs) and exits 0;
+        // with a second argument "fail", exits 1 instead.
+        "init-write" => {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(arg(1))
+                .unwrap();
+            writeln!(f, "init").unwrap();
+            std::process::exit(if arg(2) == "fail" { 1 } else { 0 });
+        }
         "low-port-probe" => {
             // Binds the given port below 1024; reports the effective
             // capability mask too (it must hold at most CAP_NET_BIND_SERVICE).

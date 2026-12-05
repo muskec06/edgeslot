@@ -99,6 +99,13 @@ command line does not reach it, `--arg` replaces the arguments,
 `--read`/`--write` add sandbox paths, `--net` sets the network (default
 `open` when the image exposes a port). Older glibc and interpreted images
 are refused, naming the reason. Package members may be 256 MiB (D-079).
+`--init "<command in the image>"` packages that command's program next to
+its place in the image (`arch/<arch>/<path>`) and writes `[init]`: the
+runtime runs it once before the first start, as the image's entrypoint
+did for an empty data folder (faz-7/05c). Its arguments follow the
+image's volumes into the work folder like the program's own. When a
+bundled library is ICU's data stub (`libicudata`), the image's
+`/usr/share/icu/<version>` is carried and named by `ICU_DATA`.
 
 The sandbox applies to imported programs as to any plugin: node-exporter
 stops with "permission denied" on `/sys` until `--read /sys --read /proc`
@@ -143,7 +150,7 @@ The other 9, by cause:
 | Home from the user database (`/nonexistent` for nobody) | influxdb | `[env]` or `--arg` for its data path |
 | Sandbox: reads /sys, /proc | node-exporter | `--read /sys --read /proc` |
 | Port the image does not declare | promtail | `--net open` |
-| First-start init in the entrypoint (initdb, socket folder, password) | postgres (runs on a data folder initialised once: `scripts/postgres_check.py`, faz-7/05b) | initialise the data folder once (faz-7/05c) |
+| First-start init in the entrypoint (initdb) | postgres | `--init "initdb -U postgres -c unix_socket_directories=."` (faz-7/05c: serves SQL from an empty data folder, `results/2026-12-05-postgres-init.json`) |
 | Waits for another service (secret store) | edgex-core-data | run its dependencies |
 | Default config leaves the port closed (runs) | fluent-bit | a config with the HTTP server on |
 

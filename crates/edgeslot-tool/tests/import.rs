@@ -118,6 +118,7 @@ fn opts() -> Options {
         engine_socket: None,
         split: false,
         libs: vec![],
+        init: None,
     }
 }
 
@@ -665,4 +666,60 @@ fn a_program_that_finds_its_install_tree_keeps_its_layout() {
     if package::runnable_arches().contains(&"x86_64") {
         assert_eq!(l.exec_path(), a.join("bin/pg"));
     }
+}
+
+#[test]
+fn an_init_command_is_packaged_next_to_its_place_in_the_image() {
+    let d = scratch("init");
+    let (signer, trust) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(&base, "lib/ld-musl-x86_64.so.1", &elf(None), true);
+    write(
+        &base,
+        "usr/local/bin/db",
+        &elf(Some("/lib/ld-musl-x86_64.so.1")),
+        true,
+    );
+    write(
+        &base,
+        "usr/local/bin/db-init",
+        &elf(Some("/lib/ld-musl-x86_64.so.1")),
+        true,
+    );
+    fs::create_dir_all(&top).unwrap();
+    let img = save(&d, "init", &config("null", r#"["db"]"#), &base, &top);
+    let mut o = opts();
+    o.init = Some(vec!["db-init".into(), "-D".into(), "/data".into()]);
+    let out = d.join("db.slot");
+    let r = import(img.to_str().unwrap(), &out, &signer, &o).unwrap();
+    // The image volume /data is in the work folder; init's argument follows.
+    assert!(
+        r.manifest.contains(
+            "[init]\nexec = \"arch/${ARCH}/usr/local/bin/db-init\"\nargs = [\"-D\", \"vol/data\"]\n"
+        ),
+        "{}",
+        r.manifest
+    );
+    assert!(
+        r.manifest
+            .contains(r#"exec_files = ["arch/${ARCH}/ld", "arch/${ARCH}/usr/local/bin/db-init"]"#),
+        "{}",
+        r.manifest
+    );
+    let dest = d.join("x");
+    package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
+    let f = dest.join("arch/x86_64/usr/local/bin/db-init");
+    let data = fs::read(&f).unwrap();
+    assert!(data.windows(21).any(|w| w == b".slot/arch/x86_64/ld\0"));
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        fs::metadata(&f).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+
+    o.init = Some(vec!["nope".into()]);
+    let e = import(img.to_str().unwrap(), &d.join("e.slot"), &signer, &o)
+        .err()
+        .unwrap();
+    assert!(e.contains("--init nope"), "{e}");
 }

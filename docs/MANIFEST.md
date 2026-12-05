@@ -105,3 +105,22 @@ Used when a new version is installed under a running runtime (see
 
 A version that fails either check is replaced by the previous one, and
 the reason is written to `slots/<name>/update.json`.
+
+## `[init]`: once, before the first start
+
+What an image's entrypoint did for an empty data folder (`initdb`):
+
+```toml
+[init]
+exec = "arch/${ARCH}/usr/local/bin/initdb"   # as `exec`: a path in the plugin's folder
+args = ["-U", "postgres"]                      # `${SLOT_DIR}`/`${ARCH}` replaced as in `args`
+```
+
+The runtime runs it in the plugin's sandbox, as its user, in its work
+folder and with its `[env]`, before the plugin's first start. When it
+exits 0 the runtime writes `<state-dir>/<name>/init.done` and starts the
+plugin; when it fails it is retried with the plugin's restart backoff and
+the plugin does not start. Later starts and new versions skip it while
+`init.done` exists (delete it, with the data, to start over). In a
+package, `exec` must be listed in `exec_files`. `edgeslot import --init
+"<command in the image>"` writes this table.

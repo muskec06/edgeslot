@@ -85,6 +85,9 @@ pub struct Options {
     /// One package per architecture (`<out stem>-<arch>.slot`) instead of
     /// one carrying all: a device downloads only its own (faz-6/02b).
     pub split: bool,
+    /// A command of the image run once before the first start (`[init]`),
+    /// what its entrypoint did for an empty data folder (faz-7/05c).
+    pub init: Option<Vec<String>>,
 }
 
 /// One architecture of the image, unpacked.
@@ -1430,6 +1433,42 @@ fn import_in(
             Kind::Other => return Err(format!("{path}: not an ELF program")),
         }
     }
+    // The init command's program, from each image, next to its place there.
+    let mut init_exec = None;
+    if let Some(words) = &o.init {
+        let w = words.first().ok_or("--init: empty command")?;
+        for img in &images {
+            let (p, f) =
+                find(img, w).ok_or(format!("--init {w}: not in the image ({})", img.arch))?;
+            let lib = pkg.join("arch").join(&img.arch);
+            let mut data = fs::read(&f).map_err(err(&f))?;
+            match kind(&f)? {
+                Kind::Static => {}
+                Kind::Musl(interp) | Kind::Glibc(interp) => {
+                    fs::create_dir_all(&lib).map_err(err(&lib))?;
+                    for (so, file) in needed_libs(img, &f)? {
+                        let to = lib.join(&so);
+                        if !to.exists() {
+                            fs::copy(&file, &to).map_err(err(&file))?;
+                        }
+                    }
+                    if !lib.join("ld").exists() {
+                        let (_, loader) = inside(&img.root, &interp)
+                            .ok_or(format!("{interp} (loader) is not in the image"))?;
+                        fs::copy(&loader, lib.join("ld")).map_err(err(&loader))?;
+                    }
+                    set_interp(&mut data, &format!(".slot/arch/{}/ld", img.arch))
+                        .map_err(|e| format!("--init {p}: {e}"))?;
+                    direct = true;
+                }
+                _ => return Err(format!("--init {p}: not an ELF program")),
+            }
+            let to = lib.join(p.trim_start_matches('/'));
+            fs::create_dir_all(to.parent().unwrap_or(&lib)).map_err(err(&to))?;
+            fs::write(&to, &data).map_err(err(&to))?;
+            init_exec = Some(format!("arch/${{ARCH}}{p}"));
+        }
+    }
     if kinds.len() > 1 {
         return Err("the architectures of this image mix static and dynamic programs; import them one by one with --arch".into());
     }
@@ -1510,7 +1549,45 @@ fn import_in(
             map.push((v.to_string(), rel));
         }
     }
-    for a in args_out.iter_mut().chain(env.values_mut()) {
+    // ICU's libicudata can be a stub that loads its data from
+    // /usr/share/icu/<version>/icudt*.dat (Alpine): carry it, name it.
+    let bundled_icu = images.iter().any(|img| {
+        fs::read_dir(pkg.join("arch").join(&img.arch)).is_ok_and(|rd| {
+            rd.flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("libicudata.so"))
+        })
+    });
+    if bundled_icu && !env.contains_key("ICU_DATA") {
+        let icu = first.root.join("usr/share/icu");
+        let ver = fs::read_dir(&icu).ok().and_then(|rd| {
+            rd.flatten()
+                .filter(|e| {
+                    fs::read_dir(e.path()).is_ok_and(|f| {
+                        f.flatten().any(|x| {
+                            let n = x.file_name().to_string_lossy().into_owned();
+                            n.starts_with("icudt") && n.ends_with(".dat")
+                        })
+                    })
+                })
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .max()
+        });
+        if let Some(v) = ver {
+            let dir = format!("/usr/share/icu/{v}");
+            copy_tree(first, &dir, &pkg.join("files"), 128 << 20)
+                .map_err(|e| format!("{dir}: {e}"))?;
+            env.insert("ICU_DATA".into(), format!("${{SLOT_DIR}}/files{dir}"));
+            notes.push(format!(
+                "ICU data {dir} is in the package (ICU_DATA): libicudata in the image loads it at run time"
+            ));
+        }
+    }
+    let mut init_args: Vec<String> = o.init.iter().flatten().skip(1).cloned().collect();
+    for a in args_out
+        .iter_mut()
+        .chain(env.values_mut())
+        .chain(init_args.iter_mut())
+    {
         *a = relocate(a, &map);
     }
     for c in &carry {
@@ -1547,8 +1624,16 @@ fn import_in(
             .join(", ")
     );
     let list = |v: &[String]| v.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", ");
+    let mut exec_files = Vec::new();
     if direct {
-        t += "# the program's interpreter (patched to .slot/arch/<arch>/ld)\nexec_files = [\"arch/${ARCH}/ld\"]\n";
+        t += "# the program's interpreter (patched to .slot/arch/<arch>/ld)\n";
+        exec_files.push("arch/${ARCH}/ld".to_string());
+    }
+    if let Some(e) = &init_exec {
+        exec_files.push(e.clone());
+    }
+    if !exec_files.is_empty() {
+        t += &format!("exec_files = [{}]\n", list(&exec_files));
     }
     if !work_dirs.is_empty() {
         t += &format!(
@@ -1596,6 +1681,22 @@ fn import_in(
         for (k, v) in &env {
             t += &format!("{k} = {}\n", toml_str(v));
         }
+    }
+    if let Some(e) = &init_exec {
+        t += &format!(
+            "\n# run once before the first start (the image's entrypoint did it)\n[init]\nexec = {}\nargs = [{}]\n",
+            toml_str(e),
+            list(&init_args)
+        );
+        notes.push(format!(
+            "[init] runs {} once before the first start",
+            o.init
+                .iter()
+                .flatten()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ")
+        ));
     }
     fs::write(pkg.join("slot.toml"), &t).map_err(err(&pkg))?;
     let (arches, files) = pack_out(&pkg, &bins, out, signer, o.split, work)?;

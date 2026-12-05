@@ -155,7 +155,12 @@ struct Slot {
     restarts_at_load: u32,
     /// What the run file last said (state key) and when it was written.
     run_written: Option<(String, Instant)>,
+    /// The running process is the manifest's `[init]` command.
+    initializing: bool,
 }
+
+/// In `<state-dir>/<name>/`: the `[init]` command has succeeded.
+pub const INIT_DONE: &str = "init.done";
 
 /// The run file is rewritten when the state changes, else at most this
 /// often (for RSS).
@@ -339,6 +344,7 @@ impl Supervisor {
             trial: None,
             restarts_at_load: 0,
             run_written: None,
+            initializing: false,
         })
     }
 
@@ -588,15 +594,17 @@ impl Supervisor {
     }
 
     fn spawn(&mut self, i: usize) {
+        let init_done = self.init_done_path(i);
         let slot = &mut self.slots[i];
         slot.ready = Arc::default();
+        slot.initializing = slot.loaded.manifest.init.is_some() && !init_done.exists();
         let env = SpawnEnv {
             cfg: &self.cfg,
             bus: &self.bus,
             devices: self.devices.as_ref(),
             isolation: self.isolation,
         };
-        match spawn_plugin(&env, slot) {
+        match spawn_plugin(&env, slot, slot.initializing) {
             Ok(pid) => {
                 slot.pid = Some(pid);
                 slot.started = Instant::now();
@@ -610,6 +618,13 @@ impl Supervisor {
                 slot.state = State::Failed(format!("cannot start: {e}"));
             }
         }
+    }
+
+    fn init_done_path(&self, i: usize) -> PathBuf {
+        self.cfg
+            .state_dir
+            .join(&self.slots[i].loaded.manifest.name)
+            .join(INIT_DONE)
     }
 
     /// Reaps exited processes and restarts due plugins. Call periodically.
@@ -643,6 +658,17 @@ impl Supervisor {
         let _ = rustix::process::kill_process_group(pid, Signal::KILL);
         slot.dead_groups.push(pid);
         slot.last_exit = Some(exit);
+        if std::mem::take(&mut slot.initializing) && !exit.is_failure() {
+            // Initialised: record it, then start the plugin itself.
+            let done = self.init_done_path(i);
+            if let Err(e) = fs::write(&done, b"") {
+                self.slots[i].state =
+                    State::Failed(format!("cannot record init: {}: {e}", done.display()));
+                return;
+            }
+            self.spawn(i);
+            return;
+        }
         if !exit.is_failure() {
             slot.state = State::Done;
             return;
@@ -876,7 +902,9 @@ struct SpawnEnv<'a> {
     isolation: Isolation,
 }
 
-fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
+/// Starts the plugin, or with `init` its `[init]` command (same sandbox,
+/// user, env and work folder).
+fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> {
     let (cfg, bus) = (env.cfg, env.bus);
     let m = &slot.loaded.manifest;
     // Devices first: if one is missing the plugin does not start.
@@ -902,12 +930,16 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
 
     // Absolute: the child changes into its work dir before exec, where a
     // manifest-relative path would no longer resolve.
-    let exec = std::path::absolute(slot.loaded.exec_path())?;
+    let (exec, args) = match (&m.init, init) {
+        (Some(i), true) => (slot.loaded.path_of(&i.exec), &i.args),
+        _ => (slot.loaded.exec_path(), &m.args),
+    };
+    let exec = std::path::absolute(exec)?;
     let env_values: Vec<String> = m.env.values().cloned().collect();
-    let mut both = m.args.clone();
+    let mut both = args.clone();
     both.extend(env_values);
     let mut both = expand_args(&both, slot.loaded.dir(), &exec)?;
-    let env_values = both.split_off(m.args.len());
+    let env_values = both.split_off(args.len());
     let args = both;
     let mut cmd = Command::new(exec);
     cmd.args(&args)

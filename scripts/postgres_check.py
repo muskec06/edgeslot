@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""postgres imported as is, run on a data folder initialised once (faz-7/05b).
+"""postgres imported with its first-start init, on an empty data folder (faz-7/05b, 05c).
 
-`edgeslot import postgres:16-alpine` with no option, install, then the
-data folder the image's entrypoint would create on first start is made
-once with the image's own initdb (in docker, as uid 65534, the plugin's
-user; the Unix socket in the data folder instead of /run/postgresql) and put into the plugin's work folder (`vol/var/lib/postgresql/
-data`, the image volume). `edgeslotd run` must then keep postgres running
-and port 5432 must accept connections. The first-start init itself (the
-entrypoint) is not converted: that is a separate step.
+`edgeslot import postgres:16-alpine --init "<initdb ...>"`: the package
+carries the image's initdb as `[init]`, which the runtime runs once, in
+the plugin's sandbox, before postgres's first start. `edgeslotd run` must
+then keep postgres running, port 5432 must accept connections and a query
+(with the image's psql, in docker) must work.
 
 Usage: python3 scripts/postgres_check.py [--out results/<file>.json] [--bin-dir target/release]
 Needs: root (plugins run as nobody), docker. x86_64; board: not measured.
@@ -24,6 +22,11 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMAGE = "mirror.gcr.io/library/postgres:16-alpine"
+# The entrypoint's first-start work: initdb into $PGDATA (the image volume,
+# relocated to the work folder), superuser postgres, local connections
+# trusted (initdb's default; no remote entry in pg_hba.conf), the Unix
+# socket in the data folder (the compiled-in /run/postgresql is the host's).
+INIT = "initdb -U postgres -c unix_socket_directories=."
 
 
 def sh(cmd, **kw):
@@ -52,7 +55,7 @@ def main():
     es, tool = os.path.join(bins, "edgeslotd"), os.path.join(bins, "edgeslot")
     w = tempfile.mkdtemp(prefix="es-pg-")
     os.chmod(w, 0o755)
-    res = {"step": "faz-7/05b-postgres-agaci", "image": IMAGE,
+    res = {"step": "faz-7/05c-ilk-acilis", "init": INIT, "image": IMAGE,
            "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi"}
     try:
         sh([es, "keygen", "k"], cwd=w, check=True)
@@ -61,22 +64,11 @@ def main():
         shutil.copy(os.path.join(w, "k.pub"), trust)
         pkg = os.path.join(w, "postgres.slot")
         imp = sh([tool, "import", IMAGE, "-o", pkg, "--sign", os.path.join(w, "k.key"), "--name", "postgres",
-                  "--arch", "x86_64"], check=True)
+                  "--arch", "x86_64", "--init", INIT], check=True)
         res["package_bytes"] = os.path.getsize(pkg)
         res["notes"] = [l[6:] for l in imp.stderr.splitlines() if l.startswith("note: ")]
         root, state = os.path.join(w, "slots"), os.path.join(w, "state")
         sh([es, "install", pkg, "--root", root, "--trust", trust], check=True)
-        # The image's first-start work, done once: initdb as the plugin's user.
-        data = os.path.join(state, "postgres", "work", "vol", "var", "lib", "postgresql", "data")
-        os.makedirs(data)
-        for d in [os.path.join(state, "postgres", "work")] + [data]:
-            os.chown(d, 65534, 65534)
-        p = sh(["docker", "run", "--rm", "--user", "65534:65534", "-v", f"{data}:/data", "--entrypoint", "initdb",
-                IMAGE, "-D", "/data", "--auth=trust", "-U", "postgres",
-                # The socket in the data folder: the compiled-in /run/postgresql
-                # is the host's (the image's entrypoint world had its own /run).
-                "-c", "unix_socket_directories=."])
-        res["initdb"] = "ok" if p.returncode == 0 else p.stderr.strip()[-300:]
         log = os.path.join(w, "daemon.log")
         d = subprocess.Popen([es, "run", root, "--state-dir", state], stdout=open(log, "w"),
                              stderr=subprocess.STDOUT)

@@ -323,3 +323,56 @@ fn exec_files_stay_inside_the_package() {
         );
     }
 }
+
+#[test]
+fn init_runs_once_before_the_first_start() {
+    let d = tmp("init");
+    let p = plugin(
+        &d,
+        "db",
+        &["fs-probe", "vol/data/initialised", "vol/data"],
+        &format!(
+            "work_dirs = [\"vol/data\"]\n[init]\nexec = {TESTEE:?}\nargs = [\"init-write\", \"vol/data/initialised\"]\n"
+        ),
+    );
+    let (mut sup, lines) = probe(&d, vec![p.clone()]);
+    // The plugin found what init wrote.
+    assert_eq!(field(&lines[0], "read"), "ok", "{}", lines[0]);
+    sup.shutdown();
+    let marker = d.join("state/db/work/vol/data/initialised");
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "init\n");
+    assert!(d.join("state/db/init.done").exists());
+    // A second start does not run it again.
+    let (mut sup, _) = probe(&d, vec![p]);
+    sup.shutdown();
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "init\n");
+
+    // A failing init is retried with backoff; the plugin never starts.
+    let d = tmp("init-fail");
+    let p = plugin(
+        &d,
+        "db",
+        &["sleep"],
+        &format!("[init]\nexec = {TESTEE:?}\nargs = [\"init-write\", \"runs\", \"fail\"]\n"),
+    );
+    let cfg = Config {
+        state_dir: d.join("state"),
+        cgroup: false,
+        run_as: RunAs::Same,
+        backoff_initial: Duration::from_millis(10),
+        max_failures: 3,
+        ..Config::default()
+    };
+    let (mut sup, _) = Supervisor::new(cfg, vec![p]).unwrap();
+    sup.start_all();
+    let end = Instant::now() + Duration::from_secs(10);
+    while !format!("{:?}", sup.status()).contains("consecutive failures") {
+        assert!(Instant::now() < end, "{:?}", sup.status());
+        sup.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    sup.shutdown();
+    let runs = fs::read_to_string(d.join("state/db/work/runs")).unwrap();
+    assert_eq!(runs.lines().count(), 3);
+    assert!(!d.join("state/db/init.done").exists());
+}

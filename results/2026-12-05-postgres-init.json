@@ -1,0 +1,33 @@
+{
+ "step": "faz-7/05c-ilk-acilis",
+ "init": "initdb -U postgres -c unix_socket_directories=.",
+ "image": "mirror.gcr.io/library/postgres:16-alpine",
+ "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+ "package_bytes": 72156672,
+ "notes": [
+  "dropped the entrypoint script /usr/local/bin/docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+  "/usr/local/lib/postgresql/bitcode (LLVM JIT inlining) is left out",
+  "/usr/local/bin/postgres looks for /usr/local/lib/postgresql, /usr/local/share/postgresql next to its folder: they are in the package under arch/<arch>/ with the program",
+  "no license file found in the image: check the program's license before distributing",
+  "arch/${ARCH}/usr/local/bin/postgres runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+  "ICU data /usr/share/icu/78.1 is in the package (ICU_DATA): libicudata in the image loads it at run time",
+  "[init] runs initdb -U postgres -c unix_socket_directories=. once before the first start"
+ ],
+ "port_open_s": 1.0,
+ "query": "42",
+ "run": {
+  "state": "running",
+  "restarts": 0,
+  "last_exit": "code 0",
+  "rss_kb": 27552
+ },
+ "log_tail": [
+  "2026-12-05 13:29:43.582 UTC [2470] LOG:  received smart shutdown request",
+  "2026-12-05 13:29:43.585 UTC [2470] LOG:  background worker \"logical replication launcher\" (PID 2478) exited with exit code 1",
+  "2026-12-05 13:29:43.586 UTC [2473] LOG:  shutting down",
+  "2026-12-05 13:29:43.587 UTC [2473] LOG:  checkpoint starting: shutdown immediate",
+  "WAL file(s) added, 0 removed, 0 recycled; write=0.002 s, sync=0.004 s, total=0.008 s; sync files=21, longest=0.001 s, average=0.001 s; distance=93 kB, estimate=93 kB; lsn=0/151FA90, redo lsn=0/151FA90",
+  "2026-12-05 13:29:43.597 UTC [2470] LOG:  database system is shut down"
+ ],
+ "passed": true
+}
