@@ -1,0 +1,44 @@
+{
+  "step": "faz-5/05-init-dogrulama",
+  "distro": "Alpine 3.20 (OpenRC, supervise-daemon)",
+  "machine": "qemu-system-x86_64 TCG (emulated, no KVM) on an x86_64 container; board: ölçülmedi",
+  "kernel": "6.6.142-0-virt",
+  "seconds": {
+    "to_first_boot_script": 71.1,
+    "total": 180.3
+  },
+  "install_ms": 3720,
+  "update_after_publish_ms": 2170,
+  "restart_ms": 3450,
+  "rss_kb": {
+    "edgeslotd": "988",
+    "agent": "936"
+  },
+  "checks": {
+    "pid1_is_the_init": true,
+    "install_ok": true,
+    "services_active_after_reboot": true,
+    "meter_running_after_reboot": true,
+    "agent_installed_update": true,
+    "runtime_restarted_by_init": true,
+    "uninstall_purge_clean": true,
+    "done": true
+  },
+  "passed": true,
+  "console": [
+    "@@ boot1 pid1=init kernel=6.6.142-0-virt",
+    "@@ install rc=0 ms=3720",
+    "@@ boot2 uptime=74.69",
+    "@@ service edgeslotd active enabled",
+    "@@ service edgeslot-agent active enabled",
+    "@@ meter 1.0.0 running=yes",
+    "@@ rss edgeslotd=988",
+    "@@ rss agent=936",
+    "@@ READY2",
+    "@@ update 1.1.0 ms=2170 running=yes",
+    "@@ restart old=1812 new=2087 active meter=yes ms=3450",
+    "@@ uninstall rc=0",
+    "@@ after inactive inactive lib=gone unit=gone bin=gone plugins=gone",
+    "@@ DONE"
+  ]
+}

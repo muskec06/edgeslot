@@ -173,7 +173,10 @@ The `edgeslot` repository tool goes to `/usr/local/bin`; with `--repo` the
 installer runs one update round (installs the `--want` packages) and sets
 up the update agent as a second service (`edgeslot-agent`), which keeps
 the packages and the runtime on the newest version of the channel
-([docs/REPO.md](docs/REPO.md#pull-updates)).
+([docs/REPO.md](docs/REPO.md#pull-updates)). Both services were checked
+under a real init in VMs (Debian 12 with systemd, Alpine 3.20 with OpenRC):
+running after a reboot, restarted after a crash, removed by `--uninstall
+--purge` (`scripts/vm_init.py`).
 
 ## Releases
 

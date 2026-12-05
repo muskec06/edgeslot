@@ -1,0 +1,44 @@
+{
+  "step": "faz-5/05-init-dogrulama",
+  "distro": "Debian 12 (systemd)",
+  "machine": "qemu-system-x86_64 TCG (emulated, no KVM) on an x86_64 container; board: ölçülmedi",
+  "kernel": "6.1.0-50-amd64",
+  "seconds": {
+    "to_first_boot_script": 21.9,
+    "total": 149.2
+  },
+  "install_ms": 10120,
+  "update_after_publish_ms": 1220,
+  "restart_ms": 7910,
+  "rss_kb": {
+    "edgeslotd": "964",
+    "agent": "1000"
+  },
+  "checks": {
+    "pid1_is_the_init": true,
+    "install_ok": true,
+    "services_active_after_reboot": true,
+    "meter_running_after_reboot": true,
+    "agent_installed_update": true,
+    "runtime_restarted_by_init": true,
+    "uninstall_purge_clean": true,
+    "done": true
+  },
+  "passed": true,
+  "console": [
+    "@@ boot1 pid1=systemd kernel=6.1.0-50-amd64",
+    "@@ install rc=0 ms=10120",
+    "@@ boot2 uptime=85.49",
+    "@@ service edgeslotd active enabled",
+    "@@ service edgeslot-agent active enabled",
+    "@@ meter 1.0.0 running=yes",
+    "@@ rss edgeslotd=964",
+    "@@ rss agent=1000",
+    "@@ READY2",
+    "@@ update 1.1.0 ms=1220 running=yes",
+    "@@ restart old=255 new=538 active meter=yes ms=7910",
+    "@@ uninstall rc=0",
+    "@@ after inactive inactive lib=gone unit=gone bin=gone plugins=gone",
+    "@@ DONE"
+  ]
+}
