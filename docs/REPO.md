@@ -35,7 +35,12 @@ edgeslot install meter --repo http://127.0.0.1:8931/ --trust trusted --cache cac
 ```
 
 `repo add` refuses unsigned packages and a version that is already listed
-with other content: a published version never changes. `repo promote
+with other content: a published version never changes. A version may be
+published as several packages with disjoint architectures
+(`edgeslot import --split`, or `edgeslotd pack` with one binary each): the
+first keeps `pkgs/<name>-<version>.slot`, the others get their
+architectures in the file name (`...-aarch64+armv7.slot`), and a device
+downloads only the package for its own architecture. `repo promote
 <folder> <name> <version> <channel>` moves a version between channels.
 Every change rewrites the index with a higher `serial` and signs it.
 
@@ -143,8 +148,19 @@ architectures):
 
 A recompiled Go program differs almost everywhere (addresses shift), so
 its chunks do not match; shared libraries, data files and manifest-only
-changes do. A package carries every architecture, so a device downloads
-the others too.
+changes do.
+
+With one package per architecture (`--split`, measured with
+`delta_measure.py --split`, raw data `results/2026-12-05-delta-split.json`)
+an x86_64 device downloads:
+
+| Pair | Three architectures, delta | Own architecture, delta |
+| --- | --- | --- |
+| nats 2.10.21 → 2.10.22 | 42.8 MB | 14.8 MB |
+| node-exporter 1.8.1 → 1.8.2 | 59.5 MB | 20.5 MB |
+| mosquitto 2.0.18 → 2.0.20 | 18.1 MB | 6.4 MB |
+| fluent-bit 3.1.9 → 3.1.10 | 126.0 MB | 42.6 MB |
+| nats 2.10.22, new version number only | 0.19 MB | 0.15 MB |
 
 ## Transport
 
@@ -188,5 +204,8 @@ meter 1.2.0 stable aarch64,armv7,x86_64 48128 <sha256> pkgs/meter-1.2.0.slot
 ```
 
 Fields: name, version, channel, architectures, size, SHA-256, path inside
-the repository (relative, no `..`). Versions compare by their `.`/`-`/`+`
+the repository (relative, no `..`). An index where a version is listed
+more than once (disjoint architectures, one channel) starts
+`edgeslot-index 2`; tools older than that refuse it instead of picking a
+package at random, and every other index stays `edgeslot-index 1`. Versions compare by their `.`/`-`/`+`
 parts, numbers numerically.

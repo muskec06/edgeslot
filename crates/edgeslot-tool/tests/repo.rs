@@ -554,3 +554,77 @@ fn a_new_version_downloads_only_its_changed_chunks() {
     let (f3, e3) = get("1.2.0");
     assert!(!f3.delta && f3.transferred == e3.size, "{f3:?}");
 }
+
+/// A package whose binary is a bare ELF header for `machine`
+/// (0x3E x86_64, 183 aarch64, 40 armv7).
+fn arch_pkg(dir: &Path, tag: &str, machines: &[u16], signer: &Signer) -> PathBuf {
+    let src = dir.join(format!("src-{tag}"));
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("slot.toml"),
+        "name = \"meter\"\nversion = \"2.0.0\"\nexec = \"meter\"\n",
+    )
+    .unwrap();
+    let mut bins = Vec::new();
+    for m in machines {
+        let mut h = vec![0u8; 128];
+        h[..4].copy_from_slice(b"\x7fELF");
+        h[4] = if *m == 40 { 1 } else { 2 };
+        h[5] = 1;
+        h[6] = 1;
+        h[16] = 2;
+        h[18..20].copy_from_slice(&m.to_le_bytes());
+        h[100] = tag.len() as u8; // different content per tag
+        let b = src.join(format!("bin-{m}"));
+        fs::write(&b, h).unwrap();
+        bins.push(b);
+    }
+    let out = dir.join(format!("{tag}.slot"));
+    package::pack(&src, &bins, &out, Some(signer)).unwrap();
+    out
+}
+
+#[test]
+fn a_version_split_by_architecture_serves_each_machine_its_own() {
+    let d = scratch("split");
+    let k = keys(&d, "rel");
+    let repo_dir = d.join("repo");
+    let x86 = arch_pkg(&d, "x", &[0x3E], &k.signer);
+    let arm = arch_pkg(&d, "arm", &[183, 40], &k.signer);
+    repo::add(&repo_dir, &[&x86, &arm], "canary", &k.signer).unwrap();
+    let index = fs::read_to_string(repo_dir.join("index")).unwrap();
+    assert!(index.starts_with("edgeslot-index 2\n"), "{index}");
+    assert!(repo_dir.join("pkgs/meter-2.0.0.slot").exists());
+    assert!(repo_dir
+        .join("pkgs/meter-2.0.0-aarch64+armv7.slot")
+        .exists());
+    assert!(repo_dir
+        .join("pkgs/meter-2.0.0-aarch64+armv7.slot.chunks")
+        .exists());
+
+    let src = Source::Dir(repo_dir.clone());
+    let t = trust(&k);
+    let idx = fetch::read_index(&src, &t, None).unwrap();
+    let e = idx
+        .resolve("meter", None, "canary", &["armv7", "any"])
+        .unwrap();
+    assert_eq!(e.arches, ["aarch64", "armv7"]);
+    let e = idx
+        .resolve("meter", None, "canary", &["x86_64", "i686", "any"])
+        .unwrap();
+    assert_eq!(e.arches, ["x86_64"]);
+    let f = fetch::fetch(&src, e, &d.join("cache"), &t).unwrap();
+    assert_eq!(package::inspect(&f.path).unwrap().arches, ["x86_64"]);
+
+    // The same file again changes nothing; other content for an
+    // architecture already listed is refused.
+    repo::add(&repo_dir, &[&x86], "canary", &k.signer).unwrap();
+    let other = arch_pkg(&d, "other", &[183], &k.signer);
+    let err = repo::add(&repo_dir, &[&other], "canary", &k.signer).unwrap_err();
+    assert!(err.contains("other content"), "{err}");
+    // Promotion moves every package of the version.
+    repo::promote(&repo_dir, "meter", "2.0.0", "stable", &k.signer).unwrap();
+    let idx = fetch::read_index(&src, &t, None).unwrap();
+    assert_eq!(idx.entries.len(), 2);
+    assert!(idx.entries.iter().all(|e| e.channel == "stable"));
+}

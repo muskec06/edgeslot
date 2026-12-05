@@ -70,6 +70,9 @@ pub struct Options {
     pub container: Vec<PathBuf>,
     /// The engine's API socket for `container`; default podman's.
     pub engine_socket: Option<String>,
+    /// One package per architecture (`<out stem>-<arch>.slot`) instead of
+    /// one carrying all: a device downloads only its own (faz-6/02b).
+    pub split: bool,
 }
 
 /// One architecture of the image, unpacked.
@@ -95,6 +98,62 @@ pub struct Imported {
     pub kind: String,
     pub manifest: String,
     pub notes: Vec<String>,
+    /// The files written: `out`, or one per architecture with `split`.
+    pub files: Vec<PathBuf>,
+}
+
+/// `out` with the architecture before the extension: meter.slot ->
+/// meter-armv7.slot.
+pub fn split_path(out: &Path, arch: &str) -> PathBuf {
+    let stem = out
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    out.with_file_name(format!("{stem}-{arch}.slot"))
+}
+
+/// Packs `pkg` with `bins`, as one package or (`split`) one per
+/// architecture; per-architecture data (`arch/<arch>/`) goes only into its
+/// own package. Returns the architectures and the files written.
+fn pack_out(
+    pkg: &Path,
+    bins: &[PathBuf],
+    out: &Path,
+    signer: &Signer,
+    split: bool,
+    work: &Path,
+) -> Result<(Vec<String>, Vec<PathBuf>), String> {
+    if !split {
+        let p = package::pack(pkg, bins, out, Some(signer))?;
+        return Ok((p.arches, vec![out.to_path_buf()]));
+    }
+    let hold = work.join("split-hold");
+    fs::create_dir_all(&hold).map_err(err(&hold))?;
+    let (mut arches, mut files) = (Vec::new(), Vec::new());
+    for b in bins {
+        let head = fs::read(b).map_err(err(b))?;
+        let arch = package::detect_arch(&head).map_err(|e| format!("{}: {e}", b.display()))?;
+        let others: Vec<String> = fs::read_dir(pkg.join("arch"))
+            .map(|rd| {
+                rd.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .filter(|n| n != arch)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for n in &others {
+            fs::rename(pkg.join("arch").join(n), hold.join(n)).map_err(err(&hold))?;
+        }
+        let file = split_path(out, arch);
+        let r = package::pack(pkg, std::slice::from_ref(b), &file, Some(signer));
+        for n in &others {
+            fs::rename(hold.join(n), pkg.join("arch").join(n)).map_err(err(&hold))?;
+        }
+        r?;
+        arches.push(arch.to_string());
+        files.push(file);
+    }
+    Ok((arches, files))
 }
 
 fn err<E: std::fmt::Display>(p: &Path) -> impl Fn(E) -> String + '_ {
@@ -907,11 +966,12 @@ fn container_package(
     let pkg = work.join("pkg");
     fs::create_dir_all(&pkg).map_err(err(&pkg))?;
     fs::write(pkg.join("slot.toml"), &t).map_err(err(&pkg))?;
-    let p = package::pack(&pkg, &bins, out, Some(signer))?;
+    let (arches, files) = pack_out(&pkg, &bins, out, signer, o.split, work)?;
     Ok(Imported {
         name,
         version,
-        arches: p.arches,
+        arches,
+        files,
         kind: "container".into(),
         manifest: t,
         notes: vec![
@@ -1112,11 +1172,12 @@ fn import_in(
         }
     }
     fs::write(pkg.join("slot.toml"), &t).map_err(err(&pkg))?;
-    let p = package::pack(&pkg, &bins, out, Some(signer))?;
+    let (arches, files) = pack_out(&pkg, &bins, out, signer, o.split, work)?;
     Ok(Imported {
         name,
         version,
-        arches: p.arches,
+        arches,
+        files,
         kind: kinds.into_iter().next().unwrap_or("?").to_string(),
         manifest: t,
         notes,

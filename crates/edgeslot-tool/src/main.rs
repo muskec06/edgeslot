@@ -21,7 +21,7 @@ const USAGE: &str = "usage:
                  [--trust <dir>] [--cache <dir>] [--root <slots-folder>] [--runtime-root <dir>]
   edgeslot import <image-ref|docker-save.tar> -o <file.slot> --sign <name.key> [--name N] [--version V]
                   [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
-                  [--container <container-run binary>]... [--engine-socket <path>]
+                  [--container <container-run binary>]... [--engine-socket <path>] [--split]
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
@@ -61,6 +61,7 @@ struct Opts {
     net: Option<String>,
     container: Vec<PathBuf>,
     engine_socket: Option<String>,
+    split: bool,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -92,6 +93,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         net: None,
         container: Vec::new(),
         engine_socket: None,
+        split: false,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -122,6 +124,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--net" => o.net = Some(val()?),
             "--container" => o.container.push(PathBuf::from(val()?)),
             "--engine-socket" => o.engine_socket = Some(val()?),
+            "--split" => o.split = true,
             "--every" => o.every = val()?.parse().map_err(|_| "--every needs seconds")?,
             "--want" => {
                 o.want = val()?
@@ -297,6 +300,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 net: o.net.clone(),
                 container: o.container.clone(),
                 engine_socket: o.engine_socket.clone(),
+                split: o.split,
             };
             let r = import::import(src, &out, &signer(&o)?, &opts)?;
             for n in &r.notes {
@@ -309,7 +313,11 @@ fn run(args: &[String]) -> Result<(), String> {
                 r.version,
                 r.kind,
                 r.arches.join(","),
-                out.display()
+                r.files
+                    .iter()
+                    .map(|f| f.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(" ")
             );
             Ok(())
         }

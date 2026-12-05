@@ -1,0 +1,94 @@
+{
+  "step": "faz-6/02b-mimari-basina-paket",
+  "machine": "x86_64 container (6.18.44-fc-v1252); bytes do not depend on the machine",
+  "note": "new_sent: bytes served for the new version (chunk list + ranges; index excluded), one package per architecture; new_size: the x86_64 package; all_arch_size: the three packages of each version together",
+  "pairs": [
+    {
+      "name": "nats",
+      "old": "mirror.gcr.io/library/nats:2.10.21-alpine",
+      "new": "mirror.gcr.io/library/nats:2.10.22-alpine",
+      "all_arch_size": [
+        42713088,
+        42803712
+      ],
+      "versions": [
+        "2.10.21-alpine",
+        "2.10.22-alpine"
+      ],
+      "new_size": 14823424,
+      "new_sent": 14831677,
+      "first_sent": 14800384,
+      "saved_percent": -0.1
+    },
+    {
+      "name": "node-exporter",
+      "old": "quay.io/prometheus/node-exporter:v1.8.1",
+      "new": "quay.io/prometheus/node-exporter:v1.8.2",
+      "all_arch_size": [
+        59466240,
+        59472896
+      ],
+      "versions": [
+        "v1.8.1",
+        "v1.8.2"
+      ],
+      "new_size": 20505600,
+      "new_sent": 20518487,
+      "first_sent": 20499456,
+      "saved_percent": -0.1
+    },
+    {
+      "name": "fluent-bit",
+      "old": "fluent/fluent-bit:3.1.9",
+      "new": "fluent/fluent-bit:3.1.10",
+      "all_arch_size": [
+        199085568,
+        199088128
+      ],
+      "versions": [
+        "3.1.9",
+        "3.1.10"
+      ],
+      "new_size": 70367744,
+      "new_sent": 42631981,
+      "first_sent": 70366720,
+      "saved_percent": 39.4
+    },
+    {
+      "name": "mosquitto",
+      "old": "mirror.gcr.io/library/eclipse-mosquitto:2.0.18",
+      "new": "mirror.gcr.io/library/eclipse-mosquitto:2.0.20",
+      "all_arch_size": [
+        9680384,
+        18185728
+      ],
+      "versions": [
+        "2.0.18",
+        "2.0.20"
+      ],
+      "new_size": 6425088,
+      "new_sent": 6429044,
+      "first_sent": 3234816,
+      "saved_percent": -0.1
+    },
+    {
+      "name": "config-only",
+      "old": "mirror.gcr.io/library/nats:2.10.22-alpine",
+      "new": "mirror.gcr.io/library/nats:2.10.22-alpine",
+      "all_arch_size": [
+        42803712,
+        42803712
+      ],
+      "versions": [
+        "1.0.0",
+        "1.0.1"
+      ],
+      "new_size": 14823424,
+      "new_sent": 154515,
+      "first_sent": 14823424,
+      "saved_percent": 99.0
+    }
+  ],
+  "criterion": "every pair imports; no pair costs more than 1 % over a whole download; the config-only pair saves at least 90 %",
+  "passed": true
+}

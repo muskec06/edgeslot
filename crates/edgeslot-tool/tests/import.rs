@@ -116,6 +116,7 @@ fn opts() -> Options {
         net: None,
         container: vec![],
         engine_socket: None,
+        split: false,
     }
 }
 
@@ -338,4 +339,31 @@ fn interpreted_image_as_a_container_package() {
     assert!(dest.join("container-run").exists());
     // A docker save file cannot be handed to the engine.
     assert!(import(out.to_str().unwrap(), &d.join("y.slot"), &signer, &o).is_err());
+}
+
+#[test]
+fn split_writes_one_package_per_architecture() {
+    let d = scratch("split");
+    let (signer, trust) = keys(&d);
+    write(&d, "x64/container-run", &elf(None), true);
+    let mut arm = elf(None);
+    arm[18..20].copy_from_slice(&183u16.to_le_bytes()); // EM_AARCH64
+    write(&d, "a64/container-run", &arm, true);
+    let mut o = opts();
+    o.container = vec![d.join("x64/container-run"), d.join("a64/container-run")];
+    o.split = true;
+    let out = d.join("nr.slot");
+    let r = import("nodered/node-red:4.0.5", &out, &signer, &o).unwrap();
+    assert_eq!(r.arches, ["x86_64", "aarch64"]);
+    assert_eq!(
+        r.files,
+        [d.join("nr-x86_64.slot"), d.join("nr-aarch64.slot")]
+    );
+    assert!(!out.exists());
+    for (f, a) in r.files.iter().zip(&r.arches) {
+        let p = package::inspect(f).unwrap();
+        assert_eq!(p.arches, std::slice::from_ref(a));
+        assert_eq!(p.manifest.name, "node-red");
+    }
+    package::extract(&r.files[0], &d.join("x"), Some("x86_64"), &trust).unwrap();
 }

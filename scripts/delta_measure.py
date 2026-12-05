@@ -9,7 +9,11 @@ server sent for the new version (chunk list + ranges) against its size.
 The `config-only` pair is one image imported twice with another version
 number (a manifest change: the best case).
 
-Usage: python3 scripts/delta_measure.py [--out results/<file>.json] [--bin-dir target/release]
+With --split each version is imported as one package per architecture
+(`edgeslot import --split`, faz-6/02b) and the device (x86_64) downloads
+only its own; new_size is then the size of the x86_64 package.
+
+Usage: python3 scripts/delta_measure.py [--split] [--out results/<file>.json] [--bin-dir target/release]
 Needs: network to the registries. x86 numbers; the bytes do not depend on the machine.
 """
 import argparse
@@ -74,6 +78,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
+    ap.add_argument("--split", action="store_true")
     a = ap.parse_args()
     if not a.bin_dir:
         sh(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"], cwd=ROOT, check=True)
@@ -93,12 +98,16 @@ def main():
                 pkg = os.path.join(w, f"{name}-{i}.slot")
                 args = [x.replace("{v}", f"1.0.{i}") for x in extra]
                 p = sh([tool, "import", ref, "-o", pkg, "--sign", os.path.join(w, "k.key"), "--name", name,
-                        "--arch", "x86_64,aarch64,armv7", *args])
+                        "--arch", "x86_64,aarch64,armv7", *args] + (["--split"] if a.split else []))
                 if p.returncode != 0:
                     row["error"] = p.stderr.strip().splitlines()[-1]
                     break
                 versions.append(p.stdout.strip().splitlines()[-1].split()[1])
-                sh([tool, "repo", "add", repo, pkg, "--sign", os.path.join(w, "k.key")], check=True)
+                files = p.stdout.strip().splitlines()[-1].split(" -> ")[1].split()
+                sh([tool, "repo", "add", repo, *files, "--sign", os.path.join(w, "k.key")], check=True)
+                if a.split:
+                    row.setdefault("all_arch_size", []).append(sum(os.path.getsize(f) for f in files))
+                    size_new = os.path.getsize(os.path.join(w, f"{name}-{i}-x86_64.slot"))
             if "error" in row:
                 print(f"{name}: {row['error']}", file=sys.stderr)
                 rows.append(row)
@@ -114,7 +123,10 @@ def main():
                     "--cache", cache], check=True)
                 sent.append(RangeHandler.sent)
             srv.shutdown()
-            size = os.path.getsize(os.path.join(repo, "pkgs", f"{name}-{versions[1]}.slot"))
+            if a.split:
+                size = size_new
+            else:
+                size = os.path.getsize(os.path.join(repo, "pkgs", f"{name}-{versions[1]}.slot"))
             index_bytes = sum(os.path.getsize(os.path.join(repo, f)) for f in ("index", "index.sig"))
             row.update({"versions": versions, "new_size": size,
                         "new_sent": sent[1] - index_bytes, "first_sent": sent[0] - index_bytes,
@@ -123,10 +135,12 @@ def main():
             rows.append(row)
     finally:
         shutil.rmtree(w, ignore_errors=True)
-    res = {"step": "faz-6/02-delta-guncelleme",
+    res = {"step": "faz-6/02b-mimari-basina-paket" if a.split else "faz-6/02-delta-guncelleme",
            "machine": f"x86_64 container ({os.uname().release}); bytes do not depend on the machine",
            "note": "new_sent: bytes served for the new version (chunk list + ranges; index excluded), "
-                   "packages carry x86_64, aarch64 and armv7",
+                   + ("one package per architecture; new_size: the x86_64 package; "
+                      "all_arch_size: the three packages of each version together" if a.split
+                      else "packages carry x86_64, aarch64 and armv7"),
            "pairs": rows,
            "criterion": "every pair imports; no pair costs more than 1 % over a whole download; "
                         "the config-only pair saves at least 90 %",

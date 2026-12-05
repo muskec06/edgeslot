@@ -7,7 +7,10 @@
 //! ```
 //!
 //! One entry per line: name, version, channel, architectures, size in
-//! bytes, SHA-256 of the file, path relative to the repository. `serial`
+//! bytes, SHA-256 of the file, path relative to the repository. A version
+//! may come as several packages with disjoint architectures (one per
+//! architecture: a device downloads only its own); such an index starts
+//! `edgeslot-index 2`, so older clients refuse it plainly. `serial`
 //! grows with every change, so a client that has seen serial 7 refuses an
 //! older index (a replayed old index would hide newer versions). The
 //! signature (`index.sig`) covers the exact text.
@@ -15,6 +18,8 @@
 use std::cmp::Ordering;
 
 pub const HEADER: &str = "edgeslot-index 1";
+/// The header when a version is split into packages per architecture.
+pub const HEADER_SPLIT: &str = "edgeslot-index 2";
 pub const INDEX: &str = "index";
 pub const SIGNATURE: &str = "index.sig";
 pub const DEFAULT_CHANNEL: &str = "stable";
@@ -94,11 +99,15 @@ impl Entry {
 impl Index {
     pub fn parse(text: &str) -> Result<Index, String> {
         let mut lines = text.lines();
-        if lines.next() != Some(HEADER) {
-            return Err(format!(
-                "not an edgeslot index (first line must be {HEADER:?})"
-            ));
-        }
+        let split = match lines.next() {
+            Some(HEADER) => false,
+            Some(HEADER_SPLIT) => true,
+            _ => {
+                return Err(format!(
+                    "not an edgeslot index (first line must be {HEADER:?} or {HEADER_SPLIT:?})"
+                ))
+            }
+        };
         let serial = lines
             .next()
             .and_then(|l| l.strip_prefix("serial "))
@@ -123,11 +132,19 @@ impl Index {
             };
             e.check()
                 .map_err(|m| format!("index line {}: {m}", i + 3))?;
-            if entries
+            for x in entries
                 .iter()
-                .any(|x: &Entry| x.name == e.name && x.version == e.version)
+                .filter(|x: &&Entry| x.name == e.name && x.version == e.version)
             {
-                return Err(format!("index: {} {} listed twice", e.name, e.version));
+                if !split || x.arches.iter().any(|a| e.arches.contains(a)) {
+                    return Err(format!("index: {} {} listed twice", e.name, e.version));
+                }
+                if x.channel != e.channel {
+                    return Err(format!(
+                        "index: {} {} is in two channels",
+                        e.name, e.version
+                    ));
+                }
             }
             entries.push(e);
         }
@@ -142,7 +159,11 @@ impl Index {
                 .cmp(&b.name)
                 .then_with(|| version_cmp(&a.version, &b.version))
         });
-        let mut s = format!("{HEADER}\nserial {}\n", self.serial);
+        let split = entries
+            .windows(2)
+            .any(|w| w[0].name == w[1].name && w[0].version == w[1].version);
+        let header = if split { HEADER_SPLIT } else { HEADER };
+        let mut s = format!("{header}\nserial {}\n", self.serial);
         for e in &entries {
             s += &format!(
                 "{} {} {} {} {} {} {}\n",
@@ -172,33 +193,51 @@ impl Index {
         if of_name.is_empty() {
             return Err(format!("{name}: not in the repository"));
         }
-        let fits = |e: &&Entry| {
-            (e.channel == channel || e.channel == DEFAULT_CHANNEL)
-                && e.arches.iter().any(|a| runnable.contains(&a.as_str()))
-        };
-        if let Some(v) = version {
-            let e = of_name
+        let runs = |e: &&Entry| e.arches.iter().any(|a| runnable.contains(&a.as_str()));
+        let fits = |e: &&Entry| (e.channel == channel || e.channel == DEFAULT_CHANNEL) && runs(e);
+        let version = match version {
+            Some(v) => {
+                if !of_name.iter().any(|e| e.version == v) {
+                    return Err(format!("{name} {v}: not in the repository"));
+                }
+                if !of_name.iter().any(|e| e.version == v && runs(e)) {
+                    let arches: Vec<&str> = of_name
+                        .iter()
+                        .filter(|e| e.version == v)
+                        .flat_map(|e| e.arches.iter().map(String::as_str))
+                        .collect();
+                    return Err(format!(
+                        "{name} {v}: no binary for this machine ({})",
+                        arches.join(",")
+                    ));
+                }
+                v.to_string()
+            }
+            None => of_name
                 .iter()
-                .find(|e| e.version == v)
-                .ok_or(format!("{name} {v}: not in the repository"))?;
-            return if e.arches.iter().any(|a| runnable.contains(&a.as_str())) {
-                Ok(e)
-            } else {
-                Err(format!(
-                    "{name} {v}: no binary for this machine ({})",
-                    e.arches.join(",")
-                ))
-            };
-        }
-        of_name
+                .filter(|e| fits(e))
+                .max_by(|a, b| version_cmp(&a.version, &b.version))
+                .map(|e| e.version.clone())
+                .ok_or(format!(
+                    "{name}: no version for channel {channel} and this machine ({})",
+                    runnable.join(",")
+                ))?,
+        };
+        // Of the packages of that version: the one for the most preferred
+        // architecture this machine runs, the narrowest (fewest bytes of
+        // other architectures).
+        let rank = |e: &&&Entry| {
+            let best = runnable
+                .iter()
+                .position(|r| e.arches.iter().any(|a| a == r))
+                .unwrap_or(usize::MAX);
+            (best, e.arches.len())
+        };
+        Ok(of_name
             .iter()
-            .copied()
-            .filter(fits)
-            .max_by(|a, b| version_cmp(&a.version, &b.version))
-            .ok_or(format!(
-                "{name}: no version for channel {channel} and this machine ({})",
-                runnable.join(",")
-            ))
+            .filter(|e| e.version == version && runs(e))
+            .min_by_key(|e| rank(e))
+            .expect("checked above"))
     }
 }
 
@@ -281,7 +320,7 @@ mod tests {
             ok.replace("meter 1", "Meter 1"),
             ok.replace(&"ab".repeat(32), "zz"),
             format!("{ok}{}", ok.lines().nth(2).unwrap()),
-            ok.replace(HEADER, "edgeslot-index 2"),
+            ok.replace(HEADER, "edgeslot-index 3"),
         ] {
             assert!(Index::parse(&bad).is_err(), "{bad}");
         }
@@ -314,5 +353,58 @@ mod tests {
         );
         assert!(idx.resolve("meter", Some("1.1.0"), "stable", &x86).is_err());
         assert!(idx.resolve("nope", None, "stable", &x86).is_err());
+    }
+
+    #[test]
+    fn a_version_split_by_architecture() {
+        let mut a = entry("meter", "1.0.0", "stable", "x86_64");
+        let mut b = entry("meter", "1.0.0", "stable", "aarch64,armv7");
+        b.path = "pkgs/meter-1.0.0-aarch64+armv7.slot".into();
+        b.sha256 = "cd".repeat(32);
+        let idx = Index {
+            serial: 3,
+            entries: vec![a.clone(), b.clone()],
+        };
+        let text = idx.render();
+        assert!(text.starts_with("edgeslot-index 2\n"), "{text}");
+        assert_eq!(Index::parse(&text).unwrap().entries.len(), 2);
+        // Old header: a version listed twice is refused, as before.
+        assert!(Index::parse(&text.replacen("index 2", "index 1", 1)).is_err());
+        // An index without a split keeps the old header (old agents read it).
+        let one = Index {
+            serial: 1,
+            entries: vec![a.clone()],
+        };
+        assert!(one.render().starts_with("edgeslot-index 1\n"));
+        // Each machine gets the package of its architecture.
+        assert_eq!(
+            idx.resolve("meter", None, "stable", &["x86_64", "i686", "any"])
+                .unwrap()
+                .path,
+            a.path
+        );
+        assert_eq!(
+            idx.resolve("meter", Some("1.0.0"), "stable", &["armv7", "any"])
+                .unwrap()
+                .path,
+            b.path
+        );
+        assert!(idx
+            .resolve("meter", None, "stable", &["riscv64", "any"])
+            .is_err());
+        // Overlapping architectures, or two channels, are refused.
+        a.arches = vec!["x86_64".into(), "armv7".into()];
+        let bad = Index {
+            serial: 4,
+            entries: vec![a.clone(), b.clone()],
+        };
+        assert!(Index::parse(&bad.render()).is_err());
+        a.arches = vec!["x86_64".into()];
+        a.channel = "canary".into();
+        let bad = Index {
+            serial: 5,
+            entries: vec![a, b],
+        };
+        assert!(Index::parse(&bad.render()).is_err());
     }
 }

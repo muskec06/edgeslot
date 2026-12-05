@@ -60,8 +60,20 @@ pub fn add(
         let data = fs::read(pkg).map_err(|e| format!("{}: {e}", pkg.display()))?;
         let sha = edgeslotd::sha256::hex(&edgeslotd::sha256::digest(&data));
         let (name, version) = (p.manifest.name.clone(), p.manifest.version.clone());
+        let same: Vec<&Entry> = idx
+            .entries
+            .iter()
+            .filter(|x| x.name == name && x.version == version)
+            .collect();
+        // A second package of a version (other architectures) gets their
+        // names in its file name.
+        let path = if same.is_empty() {
+            format!("pkgs/{name}-{version}.slot")
+        } else {
+            format!("pkgs/{name}-{version}-{}.slot", p.arches.join("+"))
+        };
         let e = Entry {
-            path: format!("pkgs/{name}-{version}.slot"),
+            path,
             name,
             version,
             channel: channel.to_string(),
@@ -69,27 +81,38 @@ pub fn add(
             size: data.len() as u64,
             sha256: sha,
         };
-        match idx
-            .entries
-            .iter_mut()
-            .find(|x| x.name == e.name && x.version == e.version)
+        if let Some(x) = same
+            .iter()
+            .find(|x| x.arches.iter().any(|a| e.arches.contains(a)))
         {
-            Some(x) if x.sha256 != e.sha256 => {
+            if x.sha256 != e.sha256 {
                 return Err(format!(
-                    "{} {} is already in the repository with other content; publish a new version",
-                    e.name, e.version
-                ))
+                    "{} {} is already in the repository with other content for {}; publish a new version",
+                    e.name,
+                    e.version,
+                    x.arches.join(",")
+                ));
             }
-            Some(x) => x.channel = e.channel.clone(),
-            None => {
-                write_atomic(&dir.join(&e.path), &data)?;
-                // The chunk list agents use for delta downloads (crate::delta).
-                let list = crate::delta::render(
-                    &crate::delta::chunks(&data[..]).map_err(|err| err.to_string())?,
-                );
-                write_atomic(&dir.join(format!("{}.chunks", e.path)), list.as_bytes())?;
-                idx.entries.push(e.clone());
+        }
+        if same.iter().any(|x| x.sha256 == e.sha256) {
+            for x in idx.entries.iter_mut() {
+                if x.name == e.name && x.version == e.version {
+                    x.channel = e.channel.clone();
+                }
             }
+        } else {
+            write_atomic(&dir.join(&e.path), &data)?;
+            // The chunk list agents use for delta downloads (crate::delta).
+            let list = crate::delta::render(
+                &crate::delta::chunks(&data[..]).map_err(|err| err.to_string())?,
+            );
+            write_atomic(&dir.join(format!("{}.chunks", e.path)), list.as_bytes())?;
+            for x in idx.entries.iter_mut() {
+                if x.name == e.name && x.version == e.version {
+                    x.channel = e.channel.clone(); // one channel per version
+                }
+            }
+            idx.entries.push(e.clone());
         }
         added.push(e);
     }
@@ -108,12 +131,18 @@ pub fn promote(
     signer: &Signer,
 ) -> Result<(), String> {
     let mut idx = load(dir, signer)?;
-    let e = idx
+    let mut found = false;
+    for e in idx
         .entries
         .iter_mut()
-        .find(|x| x.name == name && x.version == version)
-        .ok_or(format!("{name} {version}: not in the repository"))?;
-    e.channel = channel.to_string();
+        .filter(|x| x.name == name && x.version == version)
+    {
+        e.channel = channel.to_string();
+        found = true;
+    }
+    if !found {
+        return Err(format!("{name} {version}: not in the repository"));
+    }
     Index::parse(&idx.render())?;
     save(dir, &mut idx, signer)
 }
