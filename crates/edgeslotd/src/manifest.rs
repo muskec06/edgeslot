@@ -31,6 +31,11 @@ pub struct Manifest {
     /// folder) before each start, e.g. an image's volumes (faz-7/02).
     #[serde(default)]
     pub work_dirs: Vec<String>,
+    /// Package files (relative to the plugin's folder, `${ARCH}` allowed)
+    /// installed executable besides `exec`, e.g. a bundled loader a
+    /// program names as its interpreter (faz-7/05).
+    #[serde(default)]
+    pub exec_files: Vec<String>,
     /// Refuse to start when the kernel cannot enforce the sandbox
     /// (Landlock, seccomp) instead of running with a warning.
     #[serde(default)]
@@ -291,6 +296,25 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
     }
     if m.needs.bind_low_ports && m.needs.net != Net::Open {
         out.push(diag(file, "needs.bind_low_ports", "needs net = \"open\""));
+    }
+    for (i, f) in m.exec_files.iter().enumerate() {
+        let x = f.replace("${ARCH}", "x86_64");
+        let ok = !x.is_empty()
+            && !x.starts_with('/')
+            && x.split('/').all(|c| {
+                !c.is_empty()
+                    && c != "."
+                    && c != ".."
+                    && c.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))
+            });
+        if !ok {
+            out.push(diag(
+                file,
+                format!("exec_files[{i}]"),
+                format!("{f:?} must be a relative path in the package (letters, digits, '.', '_', '-', '+', ${{ARCH}})"),
+            ));
+        }
     }
     if m.health.ready_seconds > 3600 || m.health.stable_seconds > 3600 {
         out.push(diag(file, "health", "seconds must be <= 3600"));

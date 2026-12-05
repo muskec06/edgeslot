@@ -538,6 +538,14 @@ fn extract_into(path: &Path, dest: &Path, pkg: &Package, arch: &str) -> Result<(
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let exec = exec_name(&pkg.manifest)?.to_string();
     let bin = format!("bin/{arch}/{exec}");
+    // Named in the signed manifest, so the mode is covered by the signature
+    // (tar modes are not).
+    let executable: Vec<String> = pkg
+        .manifest
+        .exec_files
+        .iter()
+        .map(|f| f.replace("${ARCH}", arch))
+        .collect();
     let mut r = io::BufReader::new(File::open(path).map_err(|e| e.to_string())?);
     // Second read: the file may have changed since `inspect`; read_all
     // verifies the sums again, and the result must equal the first read.
@@ -553,7 +561,12 @@ fn extract_into(path: &Path, dest: &Path, pkg: &Package, arch: &str) -> Result<(
             if for_arch.is_some_and(|a| a != arch && ARCHES.contains(&a)) {
                 return Ok(());
             }
-            (d.to_string(), 0o644)
+            let mode = if executable.iter().any(|x| x == d) {
+                0o755
+            } else {
+                0o644
+            };
+            (d.to_string(), mode)
         } else {
             return Ok(()); // another architecture
         };

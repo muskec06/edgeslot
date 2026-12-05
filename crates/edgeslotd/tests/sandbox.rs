@@ -306,3 +306,20 @@ fn low_ports_need_an_open_network() {
         "{diags:?}"
     );
 }
+
+#[test]
+fn exec_files_stay_inside_the_package() {
+    let d = tmp("exec-files");
+    let ok = plugin(&d, "a", &["sleep"], "exec_files = [\"arch/${ARCH}/ld\"]\n");
+    assert!(manifest::validate(&ok.file, &ok.manifest).is_empty());
+    for bad in ["/lib/ld", "../ld", "arch/../../x", ""] {
+        let p = plugin(&d, "b", &["sleep"], &format!("exec_files = [{bad:?}]\n"));
+        let diags = manifest::validate(&p.file, &p.manifest);
+        assert!(
+            diags
+                .iter()
+                .any(|x| format!("{x:?}").contains("exec_files")),
+            "{bad}: {diags:?}"
+        );
+    }
+}

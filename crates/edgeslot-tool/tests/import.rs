@@ -198,7 +198,7 @@ fn static_program_behind_tini_and_an_entrypoint_script() {
 }
 
 #[test]
-fn musl_program_runs_through_the_bundled_loader() {
+fn musl_program_runs_with_its_interpreter_patched_to_the_bundled_loader() {
     let d = scratch("musl");
     let (signer, trust) = keys(&d);
     let (base, top) = (d.join("base"), d.join("top"));
@@ -222,19 +222,54 @@ fn musl_program_runs_through_the_bundled_loader() {
     o.name = Some("mosq".into());
     let r = import(img.to_str().unwrap(), &out, &signer, &o).unwrap();
     assert_eq!(r.kind, "musl");
+    assert!(r.manifest.contains(r#"exec = "mosq""#), "{}", r.manifest);
+    assert!(r.manifest.contains(r#"args = ["-v"]"#), "{}", r.manifest);
+    assert!(
+        r.manifest
+            .contains(r#"LD_LIBRARY_PATH = "${SLOT_DIR}/arch/${ARCH}""#),
+        "{}",
+        r.manifest
+    );
+    assert!(
+        r.manifest.contains(r#"exec_files = ["arch/${ARCH}/ld"]"#),
+        "{}",
+        r.manifest
+    );
+    let dest = d.join("x");
+    package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
+    // The program itself, now asking for the loader through the work
+    // folder's `.slot` link; the loader is installed executable.
+    let prog = fs::read(dest.join("mosq")).unwrap();
+    assert!(prog.windows(21).any(|w| w == b".slot/arch/x86_64/ld\0"));
+    assert_eq!(prog.len(), elf(Some("/lib/ld-musl-x86_64.so.1")).len());
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &str| fs::metadata(dest.join(p)).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode("mosq"), mode("arch/x86_64/ld")), (0o755, 0o755));
+
+    // An interpreter field too short for the new name: run by the loader.
+    let (base2, top2) = (d.join("base2"), d.join("top2"));
+    write(&base2, "ld-musl.so", &elf(None), true);
+    write(&base2, "usr/sbin/mosq", &elf(Some("/ld-musl.so")), true);
+    fs::create_dir_all(&top2).unwrap();
+    let img2 = save(
+        &d,
+        "musl2",
+        &config("null", r#"["/usr/sbin/mosq","-v"]"#),
+        &base2,
+        &top2,
+    );
+    let r = import(img2.to_str().unwrap(), &d.join("m2.slot"), &signer, &o).unwrap();
     assert!(r.manifest.contains(r#"exec = "ld-musl""#), "{}", r.manifest);
     assert!(
         r.manifest.contains(r#"args = ["--library-path", "${SLOT_DIR}/arch/${ARCH}", "--argv0", "mosq", "${SLOT_DIR}/arch/${ARCH}/mosq", "-v"]"#),
         "{}",
         r.manifest
     );
-    let dest = d.join("x");
-    package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
-    assert!(dest.join("ld-musl").exists() && dest.join("arch/x86_64/mosq").exists());
+    assert!(!r.manifest.contains("exec_files"), "{}", r.manifest);
 }
 
 #[test]
-fn glibc_program_runs_through_the_bundled_loader() {
+fn glibc_program_runs_with_its_interpreter_patched_to_the_bundled_loader() {
     let d = scratch("glibc");
     let (signer, trust) = keys(&d);
     let (base, top) = (d.join("base"), d.join("top"));
@@ -298,19 +333,19 @@ fn glibc_program_runs_through_the_bundled_loader() {
     assert!(r.manifest.contains("net = \"open\""), "{}", r.manifest);
     assert_eq!(r.kind, "glibc");
     assert!(
-        r.manifest.contains(r#"exec = "ld-linux""#),
+        r.manifest.contains(r#"exec = "fluent-bit""#),
         "{}",
         r.manifest
     );
     assert!(
-        r.manifest.contains(r#"args = ["--library-path", "${SLOT_DIR}/arch/${ARCH}", "--argv0", "fluent-bit", "${SLOT_DIR}/arch/${ARCH}/fluent-bit", "-i", "cpu"]"#),
+        r.manifest.contains(r#"args = ["-i", "cpu"]"#),
         "{}",
         r.manifest
     );
     assert!(r.notes.iter().any(|n| n.contains("NSS")), "{:?}", r.notes);
     let dest = d.join("x");
     package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
-    assert!(dest.join("ld-linux").exists() && dest.join("arch/x86_64/fluent-bit").exists());
+    assert!(dest.join("fluent-bit").exists() && dest.join("arch/x86_64/ld").exists());
     assert!(dest.join("arch/x86_64/libnss_dns.so.2").exists());
     assert!(dest.join("arch/x86_64/libplug.so").exists());
     assert!(dest.join("files/etc/ssl/ca.crt").exists());
@@ -504,5 +539,79 @@ fn a_port_below_1024_asks_for_low_ports_only() {
         r.notes.iter().any(|n| n.contains("bind_low_ports")),
         "{:?}",
         r.notes
+    );
+}
+
+/// The host's own dynamic `readlink`, its interpreter patched to a loader
+/// in the plugin folder, under the runtime: the kernel finds the loader
+/// through the work folder's `.slot` link, and the program sees itself
+/// (not the loader) as /proc/self/exe.
+#[test]
+fn a_patched_program_runs_under_the_runtime_and_sees_itself() {
+    use edgeslot_tool::import::{kind, set_interp, Kind};
+    use edgeslotd::manifest::{self, Loaded};
+    use edgeslotd::supervisor::{Config, RunAs, Supervisor};
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+    let host = Path::new("/usr/bin/readlink");
+    let (Ok(Kind::Glibc(interp)) | Ok(Kind::Musl(interp))) = kind(host) else {
+        eprintln!("note: no dynamic /usr/bin/readlink; skipped");
+        return;
+    };
+    let arch = package::native_arch();
+    let d = scratch("patched-run");
+    fs::set_permissions(&d, fs::Permissions::from_mode(0o755)).unwrap();
+    let pdir = d.join("plugins/self");
+    fs::create_dir_all(pdir.join(format!("arch/{arch}"))).unwrap();
+    let mut prog = fs::read(host).unwrap();
+    set_interp(&mut prog, &format!(".slot/arch/{arch}/ld")).unwrap();
+    let exe = pdir.join("readlink");
+    fs::write(&exe, &prog).unwrap();
+    let ld = pdir.join(format!("arch/{arch}/ld"));
+    fs::copy(fs::canonicalize(&interp).unwrap(), &ld).unwrap();
+    for p in [&exe, &ld] {
+        fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let text =
+        "name = \"self\"\nversion = \"1\"\nexec = \"readlink\"\nargs = [\"/proc/self/exe\"]\n";
+    let file = pdir.join("slot.toml");
+    fs::write(&file, text).unwrap();
+    let p = Loaded {
+        manifest: manifest::parse(&file, text).unwrap(),
+        file,
+    };
+    let root = std::os::unix::fs::MetadataExt::uid(&fs::metadata("/proc/self").unwrap()) == 0;
+    let cfg = Config {
+        state_dir: d.join("state"),
+        stop_grace: Duration::from_millis(200),
+        cgroup: false,
+        run_as: if root {
+            RunAs::User {
+                uid: 65534,
+                gid: 65534,
+            }
+        } else {
+            RunAs::Same
+        },
+        ..Config::default()
+    };
+    let (mut sup, _) = Supervisor::new(cfg, vec![p]).unwrap();
+    sup.start_all();
+    let end = Instant::now() + Duration::from_secs(10);
+    let log = loop {
+        sup.tick();
+        let log = fs::read_to_string(sup.log_path("self")).unwrap_or_default();
+        if log.contains('/') {
+            break log;
+        }
+        assert!(Instant::now() < end, "{log}\n{:?}", sup.status());
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    sup.shutdown();
+    let want = std::path::absolute(&exe).unwrap();
+    assert!(
+        log.lines()
+            .any(|l| l.trim().ends_with(want.to_str().unwrap())),
+        "{log}"
     );
 }

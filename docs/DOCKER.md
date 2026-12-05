@@ -41,7 +41,7 @@ builds; a package gets one binary per architecture, as now.
 | `ExposedPorts` | 24 | `net = "open"` (servers listen on their own sockets; `connect` is outbound only). Ports below 1024 (nginx 80, caddy 80/443, traefik 80, coredns 53) add `bind_low_ports = true`: the plugin keeps CAP_NET_BIND_SERVICE only (faz-7/03). |
 | `Volumes`, `WorkingDir` | 7 declare data volumes | the plugin's `$HOME` is writable; the data path goes into the args (`--dir`, `--data-dir`, config file) or into `write = [...]`. Absolute image paths such as `/mosquitto/data` do not exist on the device. |
 | image files besides the program (configs, CA bundles, `/usr/share/...`) | most | copied into the package and reached through relative paths or `read`; the importer copies the program's own folder tree only on request. |
-| musl / glibc shared libraries | 5 / 2 | bundled next to the program with the image's loader (`ld-musl-*.so.1`, `ld-linux-*.so.*`); `exec` runs the loader with `--library-path` and `--argv0`. |
+| musl / glibc shared libraries | 5 / 2 | bundled with the image's loader (`ld-musl-*.so.1`, `ld-linux-*.so.*`) under `arch/<arch>/`; the program's interpreter is patched to that loader (faz-7/05a). |
 | licenses | all | the image's license files (`/usr/share/licenses`, `LICENSE*` near the program) go into the package; the importer warns. |
 
 ## Scope for 07 (`edgeslot import`)
@@ -67,9 +67,17 @@ It takes every architecture of a multi-architecture image that Edgeslot
 runs on (`--arch` to choose; armv6 builds stand in for armv7 when there is
 no v7), applies the layers with the system `tar`, follows the command line
 to the program and writes the package: a static program as the
-executable; a musl or glibc program as `arch/<arch>/` (program and
-libraries) with the image's loader as the executable (`ld-musl` or
-`ld-linux`). glibc must be 2.33 or newer (its loader's `--argv0`).
+executable; a musl or glibc program as the executable with its
+interpreter (PT_INTERP) rewritten to `.slot/arch/<arch>/ld`, the image's
+loader, bundled with the libraries in `arch/<arch>/` (`exec_files` makes
+the loader executable, `LD_LIBRARY_PATH` names the libraries). The kernel
+resolves a relative interpreter against the current folder, the work
+folder, where the runtime keeps the `.slot` link (faz-7/05a): the program
+sees itself as `/proc/self/exe` and `argv[0]`, as in the container.
+Programs started by it inherit `LD_LIBRARY_PATH`; a packaged program
+started after a change of folder would not find the loader. When the new
+name does not fit the old interpreter field, the loader runs the program
+(`--library-path`, `--argv0`). glibc must be 2.33 or newer.
 Libraries a glibc program opens at run time are not found by the scan:
 the NSS modules for files and DNS, libresolv and libgcc_s are bundled
 when the image has them, others with `--lib <file.so>` (repeatable; any
@@ -127,7 +135,7 @@ The other 9, by cause:
 | Home from the user database (`/nonexistent` for nobody) | influxdb | `[env]` or `--arg` for its data path |
 | Sandbox: reads /sys, /proc | node-exporter | `--read /sys --read /proc` |
 | Port the image does not declare | promtail | `--net open` |
-| Finds itself through /proc/self/exe (the loader) | postgres | none yet |
+| Install tree under /usr/local (lib, share) and a first-start initdb | postgres (finds itself since faz-7/05a) | none yet (faz-7/05b) |
 | Waits for another service (secret store) | edgex-core-data | run its dependencies |
 | Default config leaves the port closed (runs) | fluent-bit | a config with the HTTP server on |
 

@@ -493,6 +493,27 @@ pub fn load(src: &str, work: &Path, want: &[String]) -> Result<Vec<Image>, Strin
 
 // ---------------------------------------------------------------- ELF
 
+/// Rewrites the ELF interpreter (PT_INTERP) in place: `new` and NUL
+/// padding must fit the old segment (the file layout does not change).
+pub fn set_interp(d: &mut [u8], new: &str) -> Result<(), String> {
+    let e = parse_elf(d).ok_or("not an ELF file")?;
+    let (_, off, _, sz) = e
+        .phdrs()
+        .into_iter()
+        .find(|p| p.0 == 3)
+        .ok_or("no interpreter")?;
+    let (off, sz) = (off as usize, sz as usize);
+    if new.len() + 1 > sz || off + sz > d.len() {
+        return Err(format!(
+            "interpreter {new:?} does not fit the {sz} bytes of the old one"
+        ));
+    }
+    let seg = &mut d[off..off + sz];
+    seg.fill(0);
+    seg[..new.len()].copy_from_slice(new.as_bytes());
+    Ok(())
+}
+
 struct Elf<'a> {
     d: &'a [u8],
     wide: bool,
@@ -1235,6 +1256,8 @@ fn import_in(
     let mut kinds = BTreeSet::new();
     let mut prog_name = String::new();
     let mut args_out = Vec::new();
+    // Dynamic programs run directly with a patched interpreter (faz-7/05).
+    let mut direct = false;
     for img in &images {
         let (path, file, args, n) = program(img, o.exec.as_deref())?;
         if notes.is_empty() {
@@ -1285,6 +1308,33 @@ fn import_in(
                 for (so, f) in libs {
                     fs::copy(&f, lib.join(&so)).map_err(err(&f))?;
                 }
+                let mut patched = fs::read(&file).map_err(err(&file))?;
+                // Exec the program itself, its interpreter patched to the
+                // bundled loader named relative to the work folder (the
+                // kernel resolves a relative interpreter against the current
+                // folder, where the runtime keeps the `.slot` link): run by
+                // the loader, /proc/self/exe and a bare argv[0] would not
+                // lead a program to itself (postgres). The loader run is the
+                // fallback when the new name does not fit.
+                let interp_new = format!(".slot/arch/{}/ld", img.arch);
+                if set_interp(&mut patched, &interp_new).is_ok() {
+                    fs::copy(&loader, lib.join("ld")).map_err(err(&loader))?;
+                    let dst = work.join(format!("bin-{}", img.arch));
+                    fs::create_dir_all(&dst).map_err(err(&dst))?;
+                    let b = dst.join(&base);
+                    fs::write(&b, &patched).map_err(err(&b))?;
+                    bins.push(b);
+                    prog_name = base.clone();
+                    direct = true;
+                    if glibc {
+                        notes.push("glibc program: NSS (files, dns) and libgcc_s are bundled when present; other libraries it opens at run time (iconv, plugins) need --lib".into());
+                    }
+                    args_out = carry_files(img, o.args.clone().unwrap_or(args), &pkg, &mut notes);
+                    continue;
+                }
+                notes.push(format!(
+                    "{interp_new} does not fit the program's interpreter field: it is run by the loader (/proc/self/exe names the loader)"
+                ));
                 fs::copy(&file, lib.join(&base)).map_err(err(&file))?;
                 let dst = work.join(format!("bin-{}", img.arch));
                 fs::create_dir_all(&dst).map_err(err(&dst))?;
@@ -1349,6 +1399,15 @@ fn import_in(
         if let Some(n) = carry_files(first, vec![v.clone()], &pkg, &mut notes).pop() {
             *v = n;
         }
+    }
+    if direct {
+        if env.contains_key("LD_LIBRARY_PATH") {
+            notes.push("the image's LD_LIBRARY_PATH is replaced by the bundled libraries".into());
+        }
+        env.insert("LD_LIBRARY_PATH".into(), "${SLOT_DIR}/arch/${ARCH}".into());
+        notes.push(format!(
+            "{prog_name} runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)"
+        ));
     }
     let ports: Vec<String> = c["ExposedPorts"]
         .as_object()
@@ -1427,6 +1486,9 @@ fn import_in(
             .join(", ")
     );
     let list = |v: &[String]| v.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", ");
+    if direct {
+        t += "# the program's interpreter (patched to .slot/arch/<arch>/ld)\nexec_files = [\"arch/${ARCH}/ld\"]\n";
+    }
     if !work_dirs.is_empty() {
         t += &format!(
             "# image volumes {}: folders in the work folder (vol/...)\nwork_dirs = [{}]\n",

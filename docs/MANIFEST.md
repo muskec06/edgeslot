@@ -53,6 +53,7 @@ edgeslotd check slots
 | `args` | list of strings | `[]` | Command-line arguments. `${SLOT_DIR}` is replaced by the plugin's folder (absolute) and `${ARCH}` by the architecture of its executable, so files the package ships can be named although the plugin starts in its work folder. |
 | `env` | table of strings | `{}` | Environment variables (`[env]`, `KEY = "value"`); `${SLOT_DIR}` and `${ARCH}` are replaced as in `args`. Names are letters, digits and `_`; `PATH`, `HOME`, `TMPDIR` and `EDGESLOT_*` are set by the runtime and refused here. Nothing else from the runtime's environment reaches the plugin. |
 | `work_dirs` | list of strings | `[]` | Folders created in the plugin's work folder (its `$HOME` and current folder) before each start, owned by the plugin's user: relative paths of letters, digits, `.`, `_`, `-`. `edgeslot import` lists an image's volumes here. |
+| `exec_files` | list of strings | `[]` | Package files (paths in the plugin's folder, `${ARCH}` replaced by the installed architecture) installed executable, besides `exec`: data files are otherwise installed read-only (0644), and the tar modes are not signed. `edgeslot import` lists the bundled loader a patched program names as its interpreter. |
 | `strict` | bool | `false` | When the kernel cannot enforce part of the sandbox (Landlock, seccomp), `false` starts the plugin with a warning, `true` refuses to start it. |
 
 ## `[limits]`

@@ -1,4 +1,4 @@
-# 05 — Kendini /proc/self/exe ile bulan programlar
+# 05a — Kendini /proc/self/exe ile bulan programlar
 
 **Amaç:** postgres musl yükleyiciyle çalışınca `/proc/self/exe` yükleyiciyi gösteriyor, kendini bulamıyor.
 Aynı sorun yolunu buradan çıkaran her dinamik programda var.
@@ -11,6 +11,6 @@ Aynı sorun yolunu buradan çıkaran her dinamik programda var.
   `LD_LIBRARY_PATH` ile; hangisinin sandbox ve imza ilkelerine uyduğunu ölç.
 - postgres ve en az bir glibc programıyla doğrula.
 
-**Bitti sayılır:** postgres değişikliksiz başlıyor ve 5432'yi açıyor; karar DECISIONS'ta.
+**Bitti sayılır:** postgres kendini buluyor ("could not locate my own executable path" yok); musl/glibc imajları gerilemiyor; karar DECISIONS'ta. (5432 için kurulum ağacı ve initdb: 05b.)
 
 **Kapsam dışı:** glibc < 2.33.
