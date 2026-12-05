@@ -7,7 +7,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use edgeslot_tool::agent::{check_reports, Agent};
+use edgeslot_tool::agent::{check_reports, check_reports_with, Agent};
 use edgeslot_tool::fetch::Source;
 use edgeslot_tool::repo;
 use edgeslotd::install;
@@ -186,4 +186,30 @@ fn reports_can_be_uploaded_with_http_put() {
     let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(v["device"], "dev-7");
     assert_eq!(v["slots"][0]["running"], "1.0.0");
+}
+
+#[test]
+fn promotion_is_refused_when_a_version_keeps_restarting() {
+    let d = scratch("restarts");
+    let report = |dev: &str, version: &str, restarts: u64| {
+        let v = serde_json::json!({
+            "device": dev,
+            "slots": [{
+                "name": "meter", "running": version, "previous": "1.0.0",
+                "status": {"event": "ok", "tried": version},
+                "run": {"version": version, "state": "running", "restarts": restarts},
+            }],
+            "failed": [],
+        });
+        fs::write(d.join(format!("{dev}.json")), v.to_string()).unwrap();
+    };
+    report("a", "1.3.0", 0);
+    report("b", "1.3.0", 4);
+    assert_eq!(check_reports(&d, "meter", "1.3.0", 2), Ok(2));
+    let err = check_reports_with(&d, "meter", "1.3.0", 1, Some(3)).unwrap_err();
+    assert!(err.contains("b (4)"), "{err}");
+    assert_eq!(check_reports_with(&d, "meter", "1.3.0", 2, Some(4)), Ok(2));
+    // Restarts of another version do not count.
+    report("b", "1.2.0", 9);
+    assert_eq!(check_reports_with(&d, "meter", "1.3.0", 1, Some(0)), Ok(1));
 }

@@ -111,8 +111,38 @@ edgeslot repo promote repo meter 1.3.0 stable --sign release.key --reports /mnt/
 
 `promote --reports` refuses when any device rolled the version back, or
 when fewer than `--min-ok` devices (default 1) run it healthy (probation
-passed). `scripts/fleet_sim.py` plays this with 20 devices (`--vm armv7`
+passed). With `--max-restarts N` it also refuses when a device reports
+more than N restarts of that version: one that passed probation and then
+keeps crashing. `scripts/fleet_sim.py` plays this with 20 devices (`--vm armv7`
 adds a device in an ARM VM that reports over HTTP).
+
+### Report format
+
+`<device>.json` (about 1 KB with two slots):
+
+```json
+{
+  "device": "dev03", "channel": "canary", "unix_time": 1764950000,
+  "slots": [{
+    "name": "meter", "running": "1.3.0", "previous": "1.1.0",
+    "status": {"event": "ok", "tried": "1.3.0", "running": "1.3.0", "reason": "", "unix_time": 1764949990},
+    "run": {"version": "1.3.0", "state": "running", "detail": "", "pid": 4242,
+            "restarts": 2, "restarts_total": 5, "last_exit": "code 3",
+            "rss_kb": 1180, "started_unix": 1764949998, "unix_time": 1764950000}
+  }],
+  "failed": [["meter", "1.2.0"]], "installed": [], "errors": []
+}
+```
+
+`status` is the slot's last update event (`update.json`, written by
+`edgeslotd run` when it keeps or rolls back a version). `run` is
+`run.json`, which `edgeslotd run` writes into each installed slot:
+`state` (running, backoff, done, failed, stopped; `detail` says why it
+failed), `restarts` of the running version since it was loaded,
+`restarts_total` since edgeslotd started, `last_exit` (`code N`,
+`signal N`, `oom`), the main process's resident memory and start time.
+It is rewritten when any of these but memory changes, otherwise once a
+minute, without fsync (flash wear). Either is `null` when absent.
 
 On a new device, `install.sh --repo <url> --want meter` installs the
 runtime and the tool, runs one round and sets up the agent as a service

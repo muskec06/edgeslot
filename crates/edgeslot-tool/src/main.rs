@@ -13,7 +13,7 @@ use edgeslotd::{install, package};
 
 const USAGE: &str = "usage:
   edgeslot repo add <repo-folder|oci://registry/ns> <file.slot>... --sign <name.key> [--channel stable]
-  edgeslot repo promote <repo-folder|oci://registry/ns> <name> <version> <channel> --sign <name.key> [--reports <dir> [--min-ok N]]
+  edgeslot repo promote <repo-folder|oci://registry/ns> <name> <version> <channel> --sign <name.key> [--reports <dir> [--min-ok N] [--max-restarts N]]
   edgeslot list --repo <url|folder|oci://registry/ns> [--trust <dir>]
   edgeslot fetch <name>[@version] --repo <url|folder|oci://registry/ns> [--channel C] [--trust <dir>] [--cache <dir>]
   edgeslot install <name>[@version] --repo <url|folder|oci://registry/ns> [--channel C] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
@@ -50,6 +50,7 @@ struct Opts {
     runtime_root: Option<PathBuf>,
     reports: Option<PathBuf>,
     min_ok: usize,
+    max_restarts: Option<u64>,
     out: Option<PathBuf>,
     name: Option<String>,
     version: Option<String>,
@@ -82,6 +83,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         runtime_root: None,
         reports: None,
         min_ok: 1,
+        max_restarts: None,
         out: None,
         name: None,
         version: None,
@@ -138,6 +140,13 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--runtime-root" => o.runtime_root = Some(val()?.into()),
             "--reports" => o.reports = Some(val()?.into()),
             "--min-ok" => o.min_ok = val()?.parse().map_err(|_| "--min-ok needs a number")?,
+            "--max-restarts" => {
+                o.max_restarts = Some(
+                    val()?
+                        .parse()
+                        .map_err(|_| "--max-restarts needs a number")?,
+                )
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 exit(0)
@@ -197,7 +206,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 return Err(USAGE.into());
             };
             if let Some(reports) = &o.reports {
-                let ok = agent::check_reports(reports, name, version, o.min_ok)?;
+                let ok =
+                    agent::check_reports_with(reports, name, version, o.min_ok, o.max_restarts)?;
                 eprintln!("{name} {version}: healthy on {ok} device(s), none rolled back");
             }
             repo::promote_in(

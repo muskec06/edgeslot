@@ -12,6 +12,9 @@ first --canary devices are on the canary channel.
   3. meter 1.2.0 (crashes) on canary -> rolled back on canary devices,
      not installed again, promote refused, stable devices never see it
   4. runtime update through the same path (canary, then promoted)
+  5. meter 1.3.0 passes probation but crashes every 4 s (canary) -> the
+     restarts reach the reports through edgeslotd's run.json, promote
+     --max-restarts 1 refuses it (faz-6/04); report size measured
 
 With --vm armv7|aarch64 one more canary device runs in a full-system ARM VM
 (scripts/vm_fleet.sh): it reaches the repository over qemu's user network
@@ -180,12 +183,12 @@ def main():
             b = ["--bin", os.path.join(bins, name)]
             return b + ["--bin", os.path.join(vm_bins, name)] if vm_target else b
 
-        def meter(version, good=True):
+        def meter(version, good=True, args=None):
             # The plugin is the runtime's test binary (sandboxed plugins see
             # no /bin/sh); the bad version crashes 200 ms after start.
             src = os.path.join(w, f"meter-{version}")
             os.makedirs(src)
-            args = '["sleep"]' if good else '["crash", "200"]'
+            args = args or ('["sleep"]' if good else '["crash", "200"]')
             with open(os.path.join(src, "slot.toml"), "w") as f:
                 f.write(f'name = "meter"\nversion = "{version}"\nexec = "meter"\nargs = {args}\n\n'
                         '[health]\nstable_seconds = 2\n')
@@ -221,10 +224,10 @@ def main():
         def publish(pkg, channel):
             run([tool, "repo", "add", repo, pkg, "--sign", key, "--channel", channel])
 
-        def promote(name, version, min_ok):
+        def promote(name, version, min_ok, *extra):
             return subprocess.run(
                 [tool, "repo", "promote", repo, name, version, "stable", "--sign", key,
-                 "--reports", reports, "--min-ok", str(min_ok)],
+                 "--reports", reports, "--min-ok", str(min_ok), *extra],
                 capture_output=True, text=True)
 
         rt0 = runtime("1.0.0")
@@ -368,6 +371,23 @@ def main():
         phases["runtime_update"] = {"canary_seconds": round(t_rc, 2), "spread_after_promote_seconds": round(t_rs, 2)}
         time.sleep(2)
 
+        # 5. a version that passes probation, then keeps crashing
+        publish(meter("1.3.0", args='["crash", "4000"]'), "canary")
+
+        def restarts(x, v):
+            runs = [s.get("run") or {} for s in report(x).get("slots", []) if s["name"] == "meter"]
+            return max([r.get("restarts", 0) for r in runs if r.get("version") == v] or [-1])
+
+        t_f = wait(lambda: all(restarts(x, "1.3.0") >= 2 for x in canary), max(60, slow),
+                   "restarts of meter 1.3.0 on canary")
+        checks["flaky_passed_probation"] = all(meter_at(x, "1.3.0", True) for x in canary)
+        p = promote("meter", "1.3.0", len(canary), "--max-restarts", "1")
+        checks["flaky_promotion_refused_by_restarts"] = p.returncode != 0 and "restarted more than" in p.stderr
+        checks["stable_never_saw_flaky"] = all(meter_at(x, "1.1.0", True) for x in stable)
+        sizes = [os.path.getsize(os.path.join(reports, f)) for f in os.listdir(reports) if f.endswith(".json")]
+        phases["flaky_update"] = {"restarts_seen_seconds": round(t_f, 2),
+                                  "report_bytes_max": max(sizes), "report_bytes_median": sorted(sizes)[len(sizes) // 2]}
+
         agent_rss = sorted(rss_kb(x["agent"].pid) for x in devs)
         daemon_rss = sorted(rss_kb(x["daemon"].pid) for x in devs)
         bend = counter.snap()
@@ -381,7 +401,7 @@ def main():
                          "last_rss_kb": rss[-1][7:] if rss else None,
                          "machine": f"qemu-system {a.vm}, 256 MB, emulated (not a board)"}
         result = {
-            "step": "faz-6/03-ajan-oci" if a.oci else "faz-4/05b-ajan-kurulum" if a.vm else "faz-4/05a-cekme-guncelleme",
+            "step": "faz-4/05b-ajan-kurulum" if a.vm else "faz-6/04-durum-raporu" + (" (--oci, faz-6/03)" if a.oci else ""),
             "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi",
             "devices": a.devices, "canary": len(canary), "poll_seconds": a.every,
             "repository": "oci (registry:2)" if a.oci else "http",

@@ -1,0 +1,62 @@
+{
+  "step": "faz-6/04-durum-raporu",
+  "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+  "devices": 20,
+  "canary": 4,
+  "poll_seconds": 1,
+  "repository": "http",
+  "phases": {
+    "first_install": {
+      "seconds_after_last_start": 0.1
+    },
+    "good_update": {
+      "canary_seconds": 4.11,
+      "spread_after_promote_seconds": 3.82,
+      "bytes": 17806668,
+      "requests": 346,
+      "bytes_after_promote": 14216488
+    },
+    "bad_update": {
+      "rollback_seen_seconds": 2.71
+    },
+    "runtime_update": {
+      "canary_seconds": 5.01,
+      "spread_after_promote_seconds": 4.92
+    },
+    "flaky_update": {
+      "restarts_seen_seconds": 10.84,
+      "report_bytes_max": 1013,
+      "report_bytes_median": 964
+    }
+  },
+  "traffic_total": {
+    "bytes": 53431344,
+    "requests": 1710
+  },
+  "package_bytes": {
+    "meter": 442880,
+    "runtime": 957440
+  },
+  "rss_kb": {
+    "agent_median": 3084,
+    "agent_max": 3140,
+    "edgeslotd_median": 2960,
+    "edgeslotd_max": 3176
+  },
+  "vm_device": null,
+  "checks": {
+    "started_empty_then_provisioned": true,
+    "stable_waits_for_promotion": true,
+    "good_promotion_accepted": true,
+    "bad_promotion_refused": true,
+    "canary_back_on_good": true,
+    "bad_installed_once_per_canary": true,
+    "stable_never_saw_bad": true,
+    "runtime_update_same_pid": true,
+    "plugins_back_after_runtime_update": true,
+    "flaky_passed_probation": true,
+    "flaky_promotion_refused_by_restarts": true,
+    "stable_never_saw_flaky": true
+  },
+  "passed": true
+}

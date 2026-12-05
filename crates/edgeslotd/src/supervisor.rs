@@ -150,6 +150,27 @@ struct Slot {
     ready: Arc<AtomicBool>,
     /// A newly installed version on probation (faz-2/04).
     trial: Option<Trial>,
+    /// `restarts` when this version was loaded: the run file reports
+    /// restarts of the version, not of the slot.
+    restarts_at_load: u32,
+    /// What the run file last said (state key) and when it was written.
+    run_written: Option<(String, Instant)>,
+}
+
+/// The run file is rewritten when the state changes, else at most this
+/// often (for RSS).
+pub const RUN_REFRESH: Duration = Duration::from_secs(60);
+
+/// Resident memory of `pid` in KiB (VmRSS), if it is still there.
+fn rss_kb(pid: u32) -> Option<u64> {
+    let s = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    s.lines()
+        .find_map(|l| l.strip_prefix("VmRSS:"))?
+        .trim()
+        .trim_end_matches("kB")
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// Probation of a new version: if it is not healthy by its manifest's
@@ -316,6 +337,8 @@ impl Supervisor {
             dead_groups: Vec::new(),
             ready: Arc::default(),
             trial: None,
+            restarts_at_load: 0,
+            run_written: None,
         })
     }
 
@@ -372,6 +395,7 @@ impl Supervisor {
         s.failures = 0;
         s.last_exit = None;
         s.trial = None;
+        s.restarts_at_load = s.restarts;
         self.spawn(i);
         Ok(())
     }
@@ -635,6 +659,64 @@ impl Supervisor {
         let delay = (cfg.backoff_initial * (1u32 << shift)).min(cfg.backoff_max);
         slot.restart_at = Some(Instant::now() + delay);
         slot.state = State::Backoff;
+    }
+
+    /// Writes [`crate::install::RUN_FILE`] into the slot folder of each
+    /// installed plugin (one with a `current` link): state, restarts of this
+    /// version, last exit, RSS of the main process, start time. Written when
+    /// any of these but RSS changed, else every [`RUN_REFRESH`].
+    pub fn write_run_files(&mut self) {
+        let now = Instant::now();
+        let unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        for s in &mut self.slots {
+            let Some(slot_dir) = s.loaded.file.parent().and_then(Path::parent) else {
+                continue;
+            };
+            if crate::install::current_dir(slot_dir).is_none() {
+                continue;
+            }
+            let restarts = s.restarts - s.restarts_at_load;
+            let key = format!(
+                "{:?} {restarts} {:?} {}",
+                s.state, s.last_exit, s.loaded.manifest.version
+            );
+            if s.run_written
+                .as_ref()
+                .is_some_and(|(k, t)| *k == key && now - *t < RUN_REFRESH)
+            {
+                continue;
+            }
+            let (state, detail) = match &s.state {
+                State::Running { .. } => ("running", String::new()),
+                State::Backoff => ("backoff", String::new()),
+                State::Done => ("done", String::new()),
+                State::Failed(why) => ("failed", why.clone()),
+                State::Stopped => ("stopped", String::new()),
+            };
+            let pid = s.pid.map(|p| p.as_raw_nonzero().get() as u32);
+            let opt = |v: Option<String>| v.unwrap_or_else(|| "null".into());
+            let last_exit = s.last_exit.map(|e| match e {
+                Exit::Code(c) => format!("\"code {c}\""),
+                Exit::Signal(n) => format!("\"signal {n}\""),
+                Exit::OutOfMemory => "\"oom\"".into(),
+            });
+            let up = s.pid.map(|_| (now - s.started).as_secs());
+            let text = format!(
+                "{{\"version\": {}, \"state\": \"{state}\", \"detail\": {}, \"pid\": {}, \"restarts\": {restarts}, \"restarts_total\": {}, \"last_exit\": {}, \"rss_kb\": {}, \"started_unix\": {}, \"unix_time\": {unix}}}\n",
+                crate::install::json_str(&s.loaded.manifest.version),
+                crate::install::json_str(&detail),
+                opt(pid.map(|p| p.to_string())),
+                s.restarts,
+                opt(last_exit),
+                opt(pid.and_then(rss_kb).map(|k| k.to_string())),
+                opt(up.map(|u| (unix - u).to_string())),
+            );
+            if crate::install::write_run(slot_dir, &text).is_ok() {
+                s.run_written = Some((key, now));
+            }
+        }
     }
 
     pub fn status(&self) -> Vec<Status> {

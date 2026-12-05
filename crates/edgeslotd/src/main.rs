@@ -121,6 +121,7 @@ fn run(args: RunArgs) -> ExitCode {
             for msg in sup.sync_installed(dir) {
                 eprintln!("edgeslotd: {msg}");
             }
+            sup.write_run_files();
             if let Some(rt) = runtime.as_mut() {
                 let action = rt.poll(&mut msgs);
                 for m in msgs.drain(..) {

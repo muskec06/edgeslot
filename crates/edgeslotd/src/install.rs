@@ -290,8 +290,20 @@ pub fn rollback(slot: &Path, version: &str) -> Result<(), String> {
 
 /// Status file of a slot: the last update event, as one JSON object.
 pub const STATUS_FILE: &str = "update.json";
+/// What the running plugin is doing, written by `edgeslotd run` into each
+/// installed slot (faz-6/04): one JSON object, see [`write_run`].
+pub const RUN_FILE: &str = "run.json";
 
-fn json_str(s: &str) -> String {
+/// Writes `text` (one JSON object) as the slot's run file, atomically but
+/// without fsync: it is rewritten often and losing it in a power cut
+/// costs nothing (flash wear matters more).
+pub fn write_run(slot: &Path, text: &str) -> Result<(), String> {
+    let tmp = slot.join(format!("{RUN_FILE}{NEW_SUFFIX}"));
+    fs::write(&tmp, text).map_err(|e| err(&tmp, e))?;
+    fs::rename(&tmp, slot.join(RUN_FILE)).map_err(|e| err(&tmp, e))
+}
+
+pub(crate) fn json_str(s: &str) -> String {
     let mut o = String::from("\"");
     for c in s.chars() {
         match c {

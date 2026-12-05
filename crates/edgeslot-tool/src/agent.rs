@@ -70,7 +70,11 @@ fn slots(root: &Path) -> Vec<(String, PathBuf)> {
 }
 
 fn status(slot: &Path) -> Value {
-    fs::read(slot.join(install::STATUS_FILE))
+    read_json(&slot.join(install::STATUS_FILE))
+}
+
+fn read_json(path: &Path) -> Value {
+    fs::read(path)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or(Value::Null)
@@ -231,6 +235,8 @@ impl Agent {
                     "running": version_of(&slot),
                     "previous": fs::read_link(slot.join("previous")).ok().map(|p| p.to_string_lossy().into_owned()),
                     "status": status(&slot),
+                    // edgeslotd's view: state, restarts of this version, last exit, RSS.
+                    "run": read_json(&slot.join(install::RUN_FILE)),
                 })
             })
             .collect();
@@ -279,8 +285,22 @@ pub fn check_reports(
     version: &str,
     min_ok: usize,
 ) -> Result<usize, String> {
+    check_reports_with(dir, name, version, min_ok, None)
+}
+
+/// [`check_reports`], and with `max_restarts` also refuses when a device
+/// reports more restarts of the version than that (a version that passed
+/// probation but keeps crashing).
+pub fn check_reports_with(
+    dir: &Path,
+    name: &str,
+    version: &str,
+    min_ok: usize,
+    max_restarts: Option<u64>,
+) -> Result<usize, String> {
     let mut ok = 0;
     let mut failed = Vec::new();
+    let mut crashing = Vec::new();
     let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for e in entries.flatten() {
         let p = e.path();
@@ -313,9 +333,31 @@ pub fn check_reports(
                     st => st["event"] == "ok" && st["tried"] == version,
                 }
         });
+        let restarts = v["slots"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s["name"] == name && s["run"]["version"] == version)
+            .filter_map(|s| s["run"]["restarts"].as_u64())
+            .max();
+        if let (Some(n), Some(max)) = (restarts, max_restarts) {
+            if n > max {
+                crashing.push(format!("{device} ({n})"));
+                continue;
+            }
+        }
         if healthy {
             ok += 1;
         }
+    }
+    if !crashing.is_empty() {
+        crashing.sort();
+        return Err(format!(
+            "{name} {version} restarted more than {} times on {} device(s): {}",
+            max_restarts.unwrap_or(0),
+            crashing.len(),
+            crashing.join(", ")
+        ));
     }
     if !failed.is_empty() {
         failed.sort();

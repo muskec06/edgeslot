@@ -157,3 +157,84 @@ fn bad_versions_roll_back_good_one_stays() {
     assert!(status(&slot).contains("\"not_applied\""));
     let _ = fs::remove_dir_all(&d);
 }
+
+/// The run file (faz-6/04): restarts of the running version, its last
+/// exit and memory, rewritten as they change; counted afresh per version.
+#[test]
+fn run_file_counts_restarts_of_the_running_version() {
+    let d = tmp("run");
+    let root = d.join("slots");
+    let slot = root.join("meter");
+    let open = Trust::AllowUnsigned;
+    // Passes its health check, then crashes every 1.5 s.
+    install::install(
+        &package(&d, "1.0", "[\"crash\", \"1500\"]", "stable_seconds = 1"),
+        &root,
+        &open,
+    )
+    .unwrap();
+    let log = d.join("daemon.log");
+    let mut daemon = Daemon {
+        child: Command::new(EDGESLOTD)
+            .args([
+                "run",
+                root.to_str().unwrap(),
+                "--state-dir",
+                d.join("state").to_str().unwrap(),
+            ])
+            .stdout(Stdio::null())
+            .stderr(fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap(),
+        log,
+    };
+    let run = |slot: &Path| -> String {
+        fs::read_to_string(slot.join(install::RUN_FILE)).unwrap_or_default()
+    };
+    let end = Instant::now() + Duration::from_secs(20);
+    while !run(&slot).contains("\"restarts\": 2,") {
+        assert!(Instant::now() < end, "{}", run(&slot));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let r = run(&slot);
+    assert!(r.contains("\"version\": \"1.0\""), "{r}");
+    assert!(!r.contains("\"last_exit\": null"), "{r}");
+    // While running: a pid, its memory and start time.
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        let r = run(&slot);
+        if r.contains("\"state\": \"running\"") {
+            assert!(
+                !r.contains("\"rss_kb\": null") && !r.contains("\"started_unix\": null"),
+                "{r}"
+            );
+            break;
+        }
+        assert!(Instant::now() < end, "{r}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // A new version starts from zero restarts.
+    install::install(
+        &package(
+            &d,
+            "2.0",
+            "[\"ready\"]",
+            "ready_seconds = 10\nstable_seconds = 1",
+        ),
+        &root,
+        &open,
+    )
+    .unwrap();
+    daemon.wait_log("meter: 2.0 healthy, kept", 30);
+    let end = Instant::now() + Duration::from_secs(5);
+    while !run(&slot).contains("\"version\": \"2.0\"") {
+        assert!(Instant::now() < end, "{}", run(&slot));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let r = run(&slot);
+    assert!(
+        r.contains("\"restarts\": 0,") && r.contains("\"state\": \"running\""),
+        "{r}"
+    );
+    let _ = fs::remove_dir_all(&d);
+}
