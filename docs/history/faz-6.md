@@ -48,3 +48,11 @@
 - Çalıştır: `python3 scripts/fleet_sim.py --out results/<ad>.json` (20 cihaz, ~1,5 dk)
 - Ölçüm (x86): 20 cihaz 12/12; çökmeler 10,8 s'de raporda; rapor en çok 1013 B; edgeslotd medyan 2,96 MB (results/2026-12-05-fleet-restarts.json). Kart: ölçülmedi
 - Karar: D-088
+
+### faz-6/05-import-eksikleri — tamam (b09d0b0)
+- Ne var: supervisor `[env]` içinde `${SLOT_DIR}`/`${ARCH}`; import.rs Env dosya yolunu `files/`'a taşır, `GLIBC_RUNTIME_LIBS`, `--lib`; scripts/import_batch.py (20 imaj, değişikliksiz)
+- Sonraki adımın kullanacağı: `python3 scripts/import_batch.py` (kapı için)
+- Çalıştır: `python3 scripts/import_batch.py --out results/<ad>.json` (~10 dk, imaj indirir)
+- Ölçüm (x86): 20 imajdan 5'i değişikliksiz çalışıyor; nedenler DOCKER.md tablosunda (results/2026-12-05-import-batch.json). Kart: ölçülmedi
+- Karar: D-089 (1024 altı port için yetki yok)
+- Açık/sorun: postgres musl yükleyiciyle /proc/self/exe'den kendini bulamıyor; imaj volume/config yolları otomatik değil
