@@ -108,7 +108,7 @@ impl Mapping {
         // which changes byte values seen through the slice but cannot make
         // the access leave the mapping. Same trust boundary as `read`.
         let slice = unsafe { std::slice::from_raw_parts(self.ptr.add(off), len) };
-        f(slice)
+        lend(slice, f)
     }
 
     /// Copies `src` into the mapping (writable mappings only).
@@ -130,6 +130,16 @@ impl Mapping {
         let slice = unsafe { std::slice::from_raw_parts_mut(self.ptr.add(off), len) };
         f(slice)
     }
+}
+
+/// Calls `f` with `slice` as a function argument. A slice argument carries
+/// `noalias` / `readonly` facts the optimiser loses when the closure is
+/// inlined next to the raw-pointer construction; without this boundary a
+/// byte loop over a lent record ran clearly slower than the same loop over
+/// a private copy (Serveslot faz-1/03 measurement).
+#[inline(never)]
+fn lend<R>(slice: &[u8], f: impl FnOnce(&[u8]) -> R) -> R {
+    f(slice)
 }
 
 impl Drop for Mapping {
