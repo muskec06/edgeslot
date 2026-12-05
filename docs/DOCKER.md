@@ -17,12 +17,13 @@ program that actually runs, then reads its ELF header.
 | interpreted | 6 | rabbitmq (Erlang), hivemq (Java), node-red, zigbee2mqtt (Node.js); nanomq and grafana (see below) |
 
 18 of 26 (69 %) run a native static or musl program: those convert
-(D-068). nanomq and grafana start through a shell script with no
+(D-068; glibc added later, D-080). nanomq and grafana start through a shell script with no
 argument, so the survey stops there; the program inside is native (C with
 musl, Go), so they convert with a hand-written `exec`. The other four
 interpreted images need their runtime (Erlang, JVM, Node.js) and stay on
-the podman-plugin path (D-060). The two glibc programs would need the
-image's glibc and loader bundled; left out for now.
+the podman-plugin path (D-060). The two glibc programs convert with the
+image's glibc and loader bundled (faz-5/02, D-080) when the glibc is 2.33
+or newer: fluent-bit 3.1 and promtail 3.4.2 do, promtail 3.0.0 does not.
 
 Architectures: 16 of the 19 images whose registry listing could be read
 offer armv7 or armv6 (the other 7 listings failed under Docker Hub's
@@ -40,7 +41,7 @@ builds; a package gets one binary per architecture, as now.
 | `ExposedPorts` | 24 | `net = "open"` (servers listen on their own sockets; `connect` is outbound only). Ports below 1024 (nginx 80, caddy 80/443, traefik 80, coredns 53) need the args changed to a high port; the runtime grants no capabilities. |
 | `Volumes`, `WorkingDir` | 7 declare data volumes | the plugin's `$HOME` is writable; the data path goes into the args (`--dir`, `--data-dir`, config file) or into `write = [...]`. Absolute image paths such as `/mosquitto/data` do not exist on the device. |
 | image files besides the program (configs, CA bundles, `/usr/share/...`) | most | copied into the package and reached through relative paths or `read`; the importer copies the program's own folder tree only on request. |
-| musl shared libraries | 5 | bundled next to the program with the image's `ld-musl-*.so.1`; `exec` runs the loader with `--library-path`. |
+| musl / glibc shared libraries | 5 / 2 | bundled next to the program with the image's loader (`ld-musl-*.so.1`, `ld-linux-*.so.*`); `exec` runs the loader with `--library-path` and `--argv0`. |
 | licenses | all | the image's license files (`/usr/share/licenses`, `LICENSE*` near the program) go into the package; the importer warns. |
 
 ## Scope for 07 (`edgeslot import`)
@@ -66,14 +67,18 @@ It takes every architecture of a multi-architecture image that Edgeslot
 runs on (`--arch` to choose; armv6 builds stand in for armv7 when there is
 no v7), applies the layers with the system `tar`, follows the command line
 to the program and writes the package: a static program as the
-executable; a musl program as `arch/<arch>/` (program and libraries)
-with the image's loader as the executable. Files the arguments name in
+executable; a musl or glibc program as `arch/<arch>/` (program and
+libraries) with the image's loader as the executable (`ld-musl` or
+`ld-linux`). glibc must be 2.33 or newer (its loader's `--argv0`);
+libraries a glibc program opens at run time (NSS, iconv, plugins) are not
+found by the scan. Files the arguments name in
 the image (a config file) are carried into `files/`; license files into
 `licenses/`. It prints notes on what it dropped (entrypoint scripts,
 `tini`) and the slot.toml it wrote. `--exec` names the program when the
 command line does not reach it, `--arg` replaces the arguments,
-`--read`/`--write` add sandbox paths. glibc and interpreted images are
-refused, naming the class.
+`--read`/`--write` add sandbox paths, `--net` sets the network (default
+`open` when the image exposes a port). Older glibc and interpreted images
+are refused, naming the reason. Package members may be 256 MiB (D-079).
 
 The sandbox applies to imported programs as to any plugin: node-exporter
 stops with "permission denied" on `/sys` until `--read /sys --read /proc`
@@ -84,19 +89,23 @@ config then.
 ### Against Docker (x86_64 container, not a board)
 
 `python3 scripts/import_compare.py` (raw data:
-`results/2026-12-04-x86-import-vs-docker.json`). Start: process start to
+`results/2026-12-05-x86-import-vs-docker.json`). Start: process start to
 an open TCP port (`edgeslotd run` / `docker run --network host`).
 Memory after 3 s, MB: service + edgeslotd / service + containerd-shim.
 Disk, MB: installed version folder / image size.
 
 | Image | Kind | Start ms (edgeslot / docker) | Memory MB | Disk MB |
 | --- | --- | --- | --- | --- |
-| nats | static | 13 / 210 | 16.0 + 2.9 / 13.7 + 10.9 | 16.2 / 38.7 |
-| node-exporter | static | 11 / 193 | 15.4 + 2.8 / 13.2 + 11.0 | 20.5 / 38.2 |
-| mosquitto | musl | 11 / 224 | 7.5 + 2.9 / 7.4 + 11.0 | 15.7 / 41.7 |
+| nats | static | 13 / 232 | 16.0 + 2.9 / 13.7 + 11.0 | 16.2 / 38.7 |
+| node-exporter | static | 11 / 196 | 15.4 + 2.9 / 13.4 + 11.1 | 20.5 / 38.2 |
+| mosquitto | musl | 22 / 232 | 7.5 + 2.9 / 7.4 + 10.9 | 15.7 / 41.7 |
+| fluent-bit | glibc | 22 / 329 | 17.1 + 2.9 / 13.6 + 11.2 | 70.3 / 131.6 |
+| promtail | glibc | 53 / 477 | 113.1 + 2.9 / 74.3 + 11.0 | 111.8 / 276.5 |
 
-Not counted on the Docker side: dockerd (127 MB) and containerd
-(60 MB) here. The service itself uses about the same memory
+Not counted on the Docker side: dockerd (126 MB) and containerd
+(54 MB) here. promtail scrapes `/var/log/*log`: empty in its container,
+the machine's logs under edgeslotd here (Landlock is not available in this
+container), which likely explains its larger memory. The service itself uses about the same memory
 either way (Go programs a little more under edgeslotd); the difference is
 the per-container shim and the daemons, and disk: the package carries the
 program and its libraries, not the base image. Board: not measured.

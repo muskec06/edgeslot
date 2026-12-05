@@ -1,6 +1,6 @@
 //! `edgeslot import` from `docker save` files built here (classic layout,
-//! two layers with a whiteout): static and musl programs convert, glibc
-//! and interpreted images are refused with their class named. The real
+//! two layers with a whiteout): static, musl and glibc (>= 2.33) programs
+//! convert; older glibc and interpreted images are refused, naming why. The real
 //! images are measured by scripts/import_compare.py.
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -113,6 +113,7 @@ fn opts() -> Options {
         args: None,
         read: vec![],
         write: vec![],
+        net: None,
     }
 }
 
@@ -229,7 +230,53 @@ fn musl_program_runs_through_the_bundled_loader() {
 }
 
 #[test]
-fn glibc_and_interpreted_images_are_refused_by_class() {
+fn glibc_program_runs_through_the_bundled_loader() {
+    let d = scratch("glibc");
+    let (signer, trust) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(&base, "lib64/ld-linux-x86-64.so.2", &elf(None), true);
+    // libc.so.6 announces the releases it implements as version nodes.
+    let mut libc = elf(None);
+    libc.extend(b"GLIBC_2.2.5\0GLIBC_2.34\0GLIBC_PRIVATE\0");
+    write(&base, "lib/x86_64-linux-gnu/libc.so.6", &libc, false);
+    write(
+        &base,
+        "fluent-bit/bin/fluent-bit",
+        &elf(Some("/lib64/ld-linux-x86-64.so.2")),
+        true,
+    );
+    fs::create_dir_all(&top).unwrap();
+    let img = save(
+        &d,
+        "glibc",
+        &config("null", r#"["/fluent-bit/bin/fluent-bit","-i","cpu"]"#),
+        &base,
+        &top,
+    );
+    let out = d.join("g.slot");
+    let mut o = opts();
+    o.net = Some("open".into()); // no port in the image, but it serves one
+    let r = import(img.to_str().unwrap(), &out, &signer, &o).unwrap();
+    assert!(r.manifest.contains("net = \"open\""), "{}", r.manifest);
+    assert_eq!(r.kind, "glibc");
+    assert!(
+        r.manifest.contains(r#"exec = "ld-linux""#),
+        "{}",
+        r.manifest
+    );
+    assert!(
+        r.manifest.contains(r#"args = ["--library-path", "${SLOT_DIR}/arch/${ARCH}", "--argv0", "fluent-bit", "${SLOT_DIR}/arch/${ARCH}/fluent-bit", "-i", "cpu"]"#),
+        "{}",
+        r.manifest
+    );
+    assert!(r.notes.iter().any(|n| n.contains("NSS")), "{:?}", r.notes);
+    let dest = d.join("x");
+    package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
+    assert!(dest.join("ld-linux").exists() && dest.join("arch/x86_64/fluent-bit").exists());
+}
+
+#[test]
+fn old_glibc_and_interpreted_images_are_refused_by_class() {
     let d = scratch("refuse");
     let (signer, _) = keys(&d);
     let (base, top) = (d.join("base"), d.join("top"));
@@ -239,13 +286,17 @@ fn glibc_and_interpreted_images_are_refused_by_class() {
         &elf(Some("/lib64/ld-linux-x86-64.so.2")),
         true,
     );
+    write(&base, "lib64/ld-linux-x86-64.so.2", &elf(None), true);
+    let mut libc = elf(None);
+    libc.extend(b"GLIBC_2.2.5\0GLIBC_2.31\0");
+    write(&base, "lib64/libc.so.6", &libc, false);
     write(&base, "app/run.js", b"#!/usr/bin/env node\n", true);
     fs::create_dir_all(&top).unwrap();
     let glibc = save(&d, "glibc", &config("null", r#"["svc"]"#), &base, &top);
     let e = import(glibc.to_str().unwrap(), &d.join("a.slot"), &signer, &opts())
         .err()
         .unwrap();
-    assert!(e.contains("glibc") && e.contains("D-068"), "{e}");
+    assert!(e.contains("glibc older than 2.33"), "{e}");
     let node = save(
         &d,
         "node",

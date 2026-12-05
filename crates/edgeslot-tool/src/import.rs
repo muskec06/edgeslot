@@ -1,6 +1,6 @@
 //! `edgeslot import`: a container image (a registry reference or a
 //! `docker save` file) to a signed `.slot` package, for images whose
-//! program is a static or musl-dynamic ELF (D-068, docs/DOCKER.md).
+//! program is a static, musl or glibc (>= 2.33) ELF (D-080, docs/DOCKER.md).
 //!
 //! The image's layers are applied in order (whiteouts included) with the
 //! system `tar` (D-076). The command line is followed past `tini` and
@@ -27,7 +27,26 @@ const INDEX_TYPES: [&str; 2] = [
     "application/vnd.docker.distribution.manifest.list.v2+json",
 ];
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-const LIB_DIRS: [&str; 4] = ["/lib", "/usr/lib", "/usr/local/lib", "/lib64"];
+const LIB_DIRS: [&str; 14] = [
+    "/lib",
+    "/usr/lib",
+    "/usr/local/lib",
+    "/lib64",
+    "/usr/lib64",
+    // Debian/Ubuntu multiarch folders (glibc images).
+    "/lib/x86_64-linux-gnu",
+    "/usr/lib/x86_64-linux-gnu",
+    "/lib/aarch64-linux-gnu",
+    "/usr/lib/aarch64-linux-gnu",
+    "/lib/arm-linux-gnueabihf",
+    "/usr/lib/arm-linux-gnueabihf",
+    "/lib/i386-linux-gnu",
+    "/usr/lib/i386-linux-gnu",
+    "/usr/local/lib64",
+];
+
+/// The oldest glibc whose loader takes `--argv0`: 2.33.
+const GLIBC_ARGV0_MINOR: u32 = 33;
 
 pub struct Options {
     pub name: Option<String>,
@@ -44,6 +63,8 @@ pub struct Options {
     /// e.g. /sys for an exporter.
     pub read: Vec<String>,
     pub write: Vec<String>,
+    /// `net` for the manifest; default `open` when the image exposes ports.
+    pub net: Option<String>,
 }
 
 /// One architecture of the image, unpacked.
@@ -631,7 +652,7 @@ fn program(
                 continue;
             }
             return Err(format!(
-                "{p} is a {shell} script, not a program: an interpreted image (D-068), or name the program with --exec"
+                "{p} is a {shell} script, not a program: an interpreted image (D-080), or name the program with --exec"
             ));
         }
         return Ok((p, f, words[i + 1..].to_vec(), notes));
@@ -639,9 +660,10 @@ fn program(
     Err("the image config has no command; name the program with --exec".into())
 }
 
-/// Shared libraries a musl program needs, from the image (recursively):
-/// soname -> file.
-fn musl_libs(img: &Image, prog: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
+/// Shared libraries a dynamic program needs, from the image (recursively):
+/// soname -> file. musl's libc is its loader and is left out; glibc's
+/// libc.so.6 is an ordinary library and comes along.
+fn needed_libs(img: &Image, prog: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
     let mut out = BTreeMap::new();
     let mut todo = vec![prog.to_path_buf()];
     let mut seen = BTreeSet::new();
@@ -652,12 +674,10 @@ fn musl_libs(img: &Image, prog: &Path) -> Result<BTreeMap<String, PathBuf>, Stri
         let d = fs::read(&f).map_err(err(&f))?;
         let Some(e) = parse_elf(&d) else { continue };
         for so in e.needed() {
-            if out.contains_key(&so) || so.starts_with("libc.musl-") {
-                continue; // the loader is libc
+            if out.contains_key(&so) || so.starts_with("libc.musl-") || so.starts_with("ld-linux") {
+                continue; // the loader itself
             }
-            let found = LIB_DIRS
-                .iter()
-                .find_map(|dir| inside(&img.root, &format!("{dir}/{so}")));
+            let found = find_lib(img, &so);
             let (_, file) = found.ok_or(format!(
                 "{so} (needed by {}) is not in the image",
                 f.display()
@@ -667,6 +687,23 @@ fn musl_libs(img: &Image, prog: &Path) -> Result<BTreeMap<String, PathBuf>, Stri
         }
     }
     Ok(out)
+}
+
+fn find_lib(img: &Image, so: &str) -> Option<(String, PathBuf)> {
+    LIB_DIRS
+        .iter()
+        .find_map(|dir| inside(&img.root, &format!("{dir}/{so}")))
+}
+
+/// glibc's libc.so.6 defines a version node (`GLIBC_2.NN`) per release
+/// it implements; the loader takes `--argv0` from 2.33 on.
+fn glibc_has_argv0(img: &Image) -> Result<bool, String> {
+    let (_, f) = find_lib(img, "libc.so.6").ok_or("libc.so.6 is not in the image")?;
+    let d = fs::read(&f).map_err(err(&f))?;
+    Ok((GLIBC_ARGV0_MINOR..100).any(|m| {
+        let v = format!("GLIBC_2.{m}\0");
+        d.windows(v.len()).any(|w| w == v.as_bytes())
+    }))
 }
 
 fn copy_licenses(img: &Image, prog_path: &str, into: &Path) -> Vec<String> {
@@ -760,17 +797,30 @@ fn default_name(src: &str) -> String {
     }
 }
 
+/// The image's version label when it agrees with the tag (`3.1` and
+/// `3.1.10`); otherwise the tag: a base image's label (`24.04` from Ubuntu)
+/// would name the wrong thing.
 fn default_version(src: &str, img: &Image) -> String {
-    let labels = &img.config["config"]["Labels"];
-    if let Some(v) = labels["org.opencontainers.image.version"]
+    let label = img.config["config"]["Labels"]["org.opencontainers.image.version"]
         .as_str()
-        .filter(|v| !v.is_empty())
-    {
-        return v.to_string();
-    }
-    match src.rsplit_once(':') {
-        Some((_, t)) if !t.contains('/') && !Path::new(src).is_file() => t.to_string(),
-        _ => "0.0.0".into(),
+        .filter(|v| !v.is_empty());
+    let tag = match src.rsplit_once(':') {
+        Some((_, t)) if !t.contains('/') && !Path::new(src).is_file() => Some(t),
+        _ => None,
+    };
+    let numeric = |t: &str| -> String {
+        let t = t.strip_prefix('v').unwrap_or(t);
+        t.chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect()
+    };
+    match (label, tag) {
+        (Some(l), Some(t)) if !numeric(t).is_empty() && !numeric(l).starts_with(&numeric(t)) => {
+            t.strip_prefix('v').unwrap_or(t).to_string()
+        }
+        (Some(l), _) => l.to_string(),
+        (None, Some(t)) => t.to_string(),
+        (None, None) => "0.0.0".into(),
     }
 }
 
@@ -824,22 +874,33 @@ fn import_in(
                 prog_name = base.clone();
                 args_out = carry_files(img, o.args.clone().unwrap_or(args), &pkg, &mut notes);
             }
-            Kind::Musl(interp) => {
-                kinds.insert("musl");
+            Kind::Musl(interp) | Kind::Glibc(interp) => {
+                let glibc = !interp.contains("ld-musl");
+                kinds.insert(if glibc { "glibc" } else { "musl" });
+                if glibc && !glibc_has_argv0(img)? {
+                    return Err(format!(
+                        "{path} ({}) is linked against a glibc older than 2.33, whose loader cannot run it under its own name; not supported",
+                        img.arch
+                    ));
+                }
                 let (_, loader) = inside(&img.root, &interp)
-                    .ok_or(format!("{interp} (musl loader) is not in the image"))?;
+                    .ok_or(format!("{interp} (loader) is not in the image"))?;
                 let lib = pkg.join("arch").join(&img.arch);
                 fs::create_dir_all(&lib).map_err(err(&lib))?;
-                for (so, f) in musl_libs(img, &file)? {
+                for (so, f) in needed_libs(img, &file)? {
                     fs::copy(&f, lib.join(&so)).map_err(err(&f))?;
                 }
                 fs::copy(&file, lib.join(&base)).map_err(err(&file))?;
                 let dst = work.join(format!("bin-{}", img.arch));
                 fs::create_dir_all(&dst).map_err(err(&dst))?;
-                let b = dst.join("ld-musl");
+                let exe = if glibc { "ld-linux" } else { "ld-musl" };
+                let b = dst.join(exe);
                 fs::copy(&loader, &b).map_err(err(&b))?;
                 bins.push(b);
-                prog_name = "ld-musl".into();
+                prog_name = exe.into();
+                if glibc {
+                    notes.push("glibc program: libraries it opens at run time (NSS, iconv, plugins) are not found by this scan; add them to arch/<arch>/ if it fails".into());
+                }
                 let mut a = vec![
                     "--library-path".to_string(),
                     "${SLOT_DIR}/arch/${ARCH}".into(),
@@ -855,22 +916,16 @@ fn import_in(
                 ));
                 args_out = a;
             }
-            Kind::Glibc(i) => {
-                return Err(format!(
-                    "{path} ({}) is linked against glibc ({i}): not supported (D-068)",
-                    img.arch
-                ))
-            }
             Kind::Script(s) => {
                 return Err(format!(
-                    "{path} is a script ({s}): an interpreted image (D-068)"
+                    "{path} is a script ({s}): an interpreted image (D-080)"
                 ))
             }
             Kind::Other => return Err(format!("{path}: not an ELF program")),
         }
     }
     if kinds.len() > 1 {
-        return Err("the architectures of this image mix static and musl programs; import them one by one with --arch".into());
+        return Err("the architectures of this image mix static and dynamic programs; import them one by one with --arch".into());
     }
     let mut seen = BTreeSet::new();
     notes.retain(|n| seen.insert(n.clone()));
@@ -918,10 +973,19 @@ fn import_in(
             .join(", ")
     );
     let list = |v: &[String]| v.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", ");
-    if !ports.is_empty() || !o.read.is_empty() || !o.write.is_empty() {
+    let net = match o.net.as_deref() {
+        Some(n @ ("none" | "local" | "open")) => Some(n),
+        Some(n) => return Err(format!("--net {n}: expected none, local or open")),
+        None if !ports.is_empty() => Some("open"),
+        None => None,
+    };
+    if net.is_some() || !o.read.is_empty() || !o.write.is_empty() {
         t += "\n[needs]\n";
         if !ports.is_empty() {
-            t += &format!("# image ports: {}\nnet = \"open\"\n", ports.join(", "));
+            t += &format!("# image ports: {}\n", ports.join(", "));
+        }
+        if let Some(n) = net {
+            t += &format!("net = {}\n", toml_str(n));
         }
         if !o.read.is_empty() {
             t += &format!("read = [{}]\n", list(&o.read));
@@ -992,6 +1056,26 @@ mod tests {
         assert_eq!(arch_name("arm", Some("v7")), Some("armv7"));
         assert_eq!(arch_name("arm", Some("v6")), Some("armv7"));
         assert_eq!(arch_name("arm", Some("v5")), None);
+    }
+
+    #[test]
+    fn version_from_label_only_when_it_matches_the_tag() {
+        let img = |label: &str| Image {
+            arch: "x86_64".into(),
+            root: PathBuf::from("/nonexistent"),
+            config: serde_json::json!({"config": {"Labels": {"org.opencontainers.image.version": label}}}),
+        };
+        assert_eq!(
+            default_version("fluent/fluent-bit:3.1", &img("3.1.10")),
+            "3.1.10"
+        );
+        assert_eq!(
+            default_version("grafana/promtail:3.4.2", &img("24.04")),
+            "3.4.2"
+        );
+        assert_eq!(default_version("prom/x:v1.8.2", &img("")), "v1.8.2");
+        assert_eq!(default_version("prom/x:v1.8.2", &img("2.0")), "1.8.2");
+        assert_eq!(default_version("nats:latest", &img("2.10.22")), "2.10.22");
     }
 
     #[test]

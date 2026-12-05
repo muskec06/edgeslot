@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Imported images under edgeslotd vs the same images in Docker (faz-4/07).
+"""Imported images under edgeslotd vs the same images in Docker (faz-4/07, faz-5/02).
 
 For each case: `edgeslot import` the image, install the package, start
 `edgeslotd run` and time until the service accepts TCP connections; then
@@ -9,7 +9,7 @@ Measured: start time to an open port, resident memory after a few seconds
 (installed version folder; image size as Docker reports it). Images come
 from mirror.gcr.io / quay.io (no Docker Hub rate limit).
 
-Usage: python3 scripts/import_compare.py [--out results/<file>.json] [--bin-dir target/release]
+Usage: python3 scripts/import_compare.py [--out results/<file>.json] [--bin-dir target/release] [--only a,b]
 Needs: docker (daemon running), tar.
 """
 import argparse
@@ -35,6 +35,15 @@ CASES = [
     # broker with its built-in defaults on the port instead.
     {"name": "mosquitto", "image": "mirror.gcr.io/library/eclipse-mosquitto:2", "port": 1883,
      "import_args": ["--arg", "-p", "--arg", "1883"], "docker_cmd": ["mosquitto", "-p", "1883"]},
+    # glibc programs (faz-5/02): the image's loader and libraries come along.
+    # fluent-bit: CPU input, null output, its HTTP server on 2020.
+    {"name": "fluent-bit", "image": "fluent/fluent-bit:3.1", "port": 2020,
+     "import_args": [a for x in ["-i", "cpu", "-o", "null", "-H", "-P", "2020"] for a in ("--arg", x)],
+     "docker_cmd": ["-i", "cpu", "-o", "null", "-H", "-P", "2020"]},
+    # promtail: the image's config (port 9080, no Loki reachable: it keeps
+    # retrying). The image declares no port, so the sandbox is told: --net open.
+    {"name": "promtail", "image": "grafana/promtail:3.4.2", "port": 9080,
+     "import_args": ["--net", "open"], "docker_cmd": []},
 ]
 
 
@@ -84,6 +93,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
+    ap.add_argument("--only", help="comma-separated case names")
     a = ap.parse_args()
     if not a.bin_dir:
         sh(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"], cwd=ROOT, check=True)
@@ -96,7 +106,7 @@ def main():
         sh([es, "keygen", "k"], cwd=w, check=True)
         os.makedirs(os.path.join(w, "trust"))
         shutil.copy(os.path.join(w, "k.pub"), os.path.join(w, "trust"))
-        for c in CASES:
+        for c in [c for c in CASES if not a.only or c["name"] in a.only.split(",")]:
             r = {"name": c["name"], "image": c["image"]}
             pkg = os.path.join(w, c["name"] + ".slot")
             t0 = time.monotonic()
@@ -151,7 +161,7 @@ def main():
         shutil.rmtree(w, ignore_errors=True)
     dockerd = sh(["pgrep", "-x", "dockerd"]).stdout.split()
     containerd = sh(["pgrep", "-x", "containerd"]).stdout.split()
-    res = {"step": "faz-4/07-docker-import",
+    res = {"step": "faz-4/07-docker-import, faz-5/02-glibc-import",
            "machine": f"x86_64 container ({os.uname().release}), docker {sh(['docker', 'version', '-f', '{{.Server.Version}}']).stdout.strip()}; board: ölçülmedi",
            "note": "start_ms: process start (edgeslotd run / docker run) until the port accepts; rss after 3 s",
            "daemons_rss_kb": {"dockerd": rss_kb(int(dockerd[0])) if dockerd else 0,

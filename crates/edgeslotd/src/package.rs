@@ -17,10 +17,11 @@ use crate::sha256::{self, Sha256};
 use crate::sign::{self, Signer, Trust, SIGNATURE};
 
 pub const SUMS: &str = "SHA256SUMS";
-/// Largest member accepted (a plugin binary or data file).
-pub const MAX_MEMBER: u64 = 64 << 20;
+/// Largest member accepted (a plugin binary or data file); Go programs
+/// imported from images reach 100 MB (promtail), D-079.
+pub const MAX_MEMBER: u64 = 256 << 20;
 /// Largest package accepted, all members together.
-pub const MAX_TOTAL: u64 = 256 << 20;
+pub const MAX_TOTAL: u64 = 1 << 30;
 pub const MAX_MEMBERS: usize = 4096;
 const MAX_NAME: usize = 100;
 const BLOCK: usize = 512;

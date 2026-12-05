@@ -45,7 +45,7 @@ binary is written as `<dest>/<exec>` (mode 755), `data/x` as `<dest>/x`.
   UTF-8, are longer than 100 bytes, or use the ustar prefix field;
 - duplicate names, members after `SHA256SUMS` other than one `SIGNATURE`,
   members outside the layout;
-- a member over 64 MiB, more than 256 MiB in total, more than 4096 members;
+- a member over 256 MiB, more than 1 GiB in total, more than 4096 members;
 - any member whose SHA-256 differs from `SHA256SUMS`, or a missing entry.
 
 `unpack` creates the destination itself (it must not exist), opens every

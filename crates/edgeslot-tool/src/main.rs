@@ -20,7 +20,7 @@ const USAGE: &str = "usage:
   edgeslot agent --repo <url|folder> [--channel C] [--every <s>|--once] [--want a,b] [--report <dir|url>] [--device <id>]
                  [--trust <dir>] [--cache <dir>] [--root <slots-folder>] [--runtime-root <dir>]
   edgeslot import <image-ref|docker-save.tar> -o <file.slot> --sign <name.key> [--name N] [--version V]
-                  [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]...
+                  [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
@@ -57,6 +57,7 @@ struct Opts {
     args: Option<Vec<String>>,
     read: Vec<String>,
     write: Vec<String>,
+    net: Option<String>,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -85,6 +86,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         args: None,
         read: Vec::new(),
         write: Vec::new(),
+        net: None,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -112,6 +114,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--arg" => o.args.get_or_insert_with(Vec::new).push(val()?),
             "--read" => o.read.push(val()?),
             "--write" => o.write.push(val()?),
+            "--net" => o.net = Some(val()?),
             "--every" => o.every = val()?.parse().map_err(|_| "--every needs seconds")?,
             "--want" => {
                 o.want = val()?
@@ -284,6 +287,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 args: o.args.clone(),
                 read: o.read.clone(),
                 write: o.write.clone(),
+                net: o.net.clone(),
             };
             let r = import::import(src, &out, &signer(&o)?, &opts)?;
             for n in &r.notes {
