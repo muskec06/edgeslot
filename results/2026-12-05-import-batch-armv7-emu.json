@@ -1,0 +1,427 @@
+{
+ "step": "faz-8/05-arm-oykunme",
+ "import_args": [
+  "--mounts"
+ ],
+ "arch": "armv7",
+ "machine": "qemu-user armv7 on x86_64 (6.18.44-fc-v1252): öykünme, kart değil; board: ölçülmedi",
+ "note": "imported with --arch armv7 and no other option; run under edgeslotd as root (plugins as nobody, sandboxed); 'works unchanged' = serves + runs",
+ "counts": {
+  "serves": 13,
+  "import": 3,
+  "runs": 2,
+  "crashes": 1,
+  "port-closed": 1
+ },
+ "works_unchanged": 15,
+ "images": [
+  {
+   "name": "nats",
+   "image": "mirror.gcr.io/library/nats:2.10-alpine",
+   "kind": "static",
+   "package_bytes": 15255040,
+   "port": 4222,
+   "notes": [
+    "dropped the entrypoint script /usr/local/bin/docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "/etc/nats/nats-server.conf from the image is in the package as files/etc/nats/nats-server.conf",
+    "no license file found in the image: check the program's license before distributing",
+    "/run is a private tmpfs",
+    "[[mount]] needs a runtime running as root"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 11068
+   },
+   "result": "serves"
+  },
+  {
+   "name": "telegraf",
+   "image": "mirror.gcr.io/library/telegraf:1.32-alpine",
+   "result": "import",
+   "detail": "edgeslot: mirror.gcr.io/library/telegraf:1.32-alpine: no image for armv7"
+  },
+  {
+   "name": "vector",
+   "image": "timberio/vector:0.42.0-alpine",
+   "kind": "static",
+   "package_bytes": 103869440,
+   "port": null,
+   "notes": [
+    "no license file found in the image: check the program's license before distributing",
+    "/etc/vector is the package's files/etc/vector, mounted read-only",
+    "/run is a private tmpfs",
+    "/run/bind is a private tmpfs",
+    "/run/nscd is a private tmpfs",
+    "/run/secrets is a private tmpfs",
+    "[[mount]] needs a runtime running as root",
+    "/etc/vector/vector.yaml, the program's default config, is at its own path"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 27856
+   },
+   "result": "runs"
+  },
+  {
+   "name": "node-exporter",
+   "image": "quay.io/prometheus/node-exporter:v1.8.2",
+   "kind": "static",
+   "package_bytes": 19288064,
+   "port": 9100,
+   "notes": [
+    "no license file found in the image: check the program's license before distributing",
+    "/run/dbus is a private tmpfs",
+    "/run/systemd is a private tmpfs",
+    "[[mount]] needs a runtime running as root"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 11380
+   },
+   "result": "serves"
+  },
+  {
+   "name": "blackbox-exporter",
+   "image": "quay.io/prometheus/blackbox-exporter:v0.25.0",
+   "kind": "static",
+   "package_bytes": 20163584,
+   "port": 9115,
+   "notes": [
+    "/etc/blackbox_exporter/config.yml from the image is in the package as files/etc/blackbox_exporter/config.yml",
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 11920
+   },
+   "result": "serves"
+  },
+  {
+   "name": "pushgateway",
+   "image": "quay.io/prometheus/pushgateway:v1.10.0",
+   "kind": "static",
+   "package_bytes": 19159552,
+   "port": 9091,
+   "notes": [
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 11332
+   },
+   "result": "serves"
+  },
+  {
+   "name": "victoria-metrics",
+   "image": "victoriametrics/victoria-metrics:v1.106.1",
+   "kind": "static",
+   "package_bytes": 22476288,
+   "port": 8428,
+   "notes": [
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 11732
+   },
+   "result": "serves"
+  },
+  {
+   "name": "influxdb",
+   "image": "mirror.gcr.io/library/influxdb:2.7-alpine",
+   "result": "import",
+   "detail": "edgeslot: mirror.gcr.io/library/influxdb:2.7-alpine: no image for armv7"
+  },
+  {
+   "name": "prometheus",
+   "image": "quay.io/prometheus/prometheus:v2.55.1",
+   "kind": "static",
+   "package_bytes": 136051712,
+   "port": 9090,
+   "notes": [
+    "/etc/prometheus/prometheus.yml from the image is in the package as files/etc/prometheus/prometheus.yml",
+    "copied license files: //NOTICE, //LICENSE (check the terms before distributing)",
+    "/var/lib/dbus is the work folder's img/var/lib/dbus, mounted writable",
+    "[[mount]] needs a runtime running as root",
+    "/metrics named in a config file but not in the image: a data folder in the work folder",
+    "prometheus.yml: paths rewritten to the work folder (vol/..., .slot/...)"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 22556
+   },
+   "result": "serves"
+  },
+  {
+   "name": "loki",
+   "image": "grafana/loki:3.2.1",
+   "kind": "static",
+   "package_bytes": 94135296,
+   "port": 3100,
+   "notes": [
+    "/etc/loki/local-config.yaml from the image is in the package as files/etc/loki/local-config.yaml",
+    "no license file found in the image: check the program's license before distributing",
+    "/etc/ssl/certs/ca-certificates.crt from the image is in the package as files/etc/ssl/certs/ca-certificates.crt",
+    "/run/systemd is a private tmpfs",
+    "/var/lib/dbus is the work folder's img/var/lib/dbus, mounted writable",
+    "[[mount]] needs a runtime running as root",
+    "/loki named in a config file but not in the image: a data folder in the work folder",
+    "local-config.yaml: paths rewritten to the work folder (vol/..., .slot/...)"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 16972
+   },
+   "result": "serves"
+  },
+  {
+   "name": "caddy",
+   "image": "mirror.gcr.io/library/caddy:2-alpine",
+   "kind": "static",
+   "package_bytes": 47998976,
+   "port": 2019,
+   "notes": [
+    "/etc/caddy/Caddyfile from the image is in the package as files/etc/caddy/Caddyfile",
+    "no license file found in the image: check the program's license before distributing",
+    "/var/lib/dbus is the work folder's img/var/lib/dbus, mounted writable",
+    "[[mount]] needs a runtime running as root",
+    "/usr/share/caddy, named in a config file, is in the package as files/usr/share/caddy",
+    "Caddyfile: paths rewritten to the work folder (vol/..., .slot/...)",
+    "a port below 1024 is exposed: bind_low_ports = true (CAP_NET_BIND_SERVICE only)"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 13468
+   },
+   "result": "serves"
+  },
+  {
+   "name": "traefik",
+   "image": "mirror.gcr.io/library/traefik:v3.2",
+   "kind": "static",
+   "package_bytes": 169088000,
+   "port": 80,
+   "notes": [
+    "dropped the entrypoint script /entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "no license file found in the image: check the program's license before distributing",
+    "/var/lib/dbus is the work folder's img/var/lib/dbus, mounted writable",
+    "[[mount]] needs a runtime running as root",
+    "a port below 1024 is exposed: bind_low_ports = true (CAP_NET_BIND_SERVICE only)"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 23124
+   },
+   "result": "serves"
+  },
+  {
+   "name": "coredns",
+   "image": "coredns/coredns:1.11.3",
+   "kind": "static",
+   "package_bytes": 56776704,
+   "port": 53,
+   "notes": [
+    "no license file found in the image: check the program's license before distributing",
+    "/etc/ssl/certs/ca-certificates.crt from the image is in the package as files/etc/ssl/certs/ca-certificates.crt",
+    "/run/secrets is a private tmpfs",
+    "[[mount]] needs a runtime running as root",
+    "a port below 1024 is exposed: bind_low_ports = true (CAP_NET_BIND_SERVICE only)"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 13416
+   },
+   "result": "serves"
+  },
+  {
+   "name": "mosquitto",
+   "image": "mirror.gcr.io/library/eclipse-mosquitto:2",
+   "kind": "musl",
+   "package_bytes": 15113728,
+   "port": 1883,
+   "notes": [
+    "dropped the entrypoint script /docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "/usr/sbin/mosquitto looks for /usr/share/mosquitto next to its folder: they are in the package under arch/<arch>/ with the program",
+    "/mosquitto/config/mosquitto.conf from the image is in the package as files/mosquitto/config/mosquitto.conf",
+    "no license file found in the image: check the program's license before distributing",
+    "arch/${ARCH}/usr/sbin/mosquitto runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+    "/usr/share/mosquitto/dashboard, named in a config file, is in the package as files/usr/share/mosquitto/dashboard",
+    "mosquitto.conf: paths rewritten to the work folder (vol/..., .slot/...)"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 10840
+   },
+   "result": "serves"
+  },
+  {
+   "name": "redis",
+   "image": "mirror.gcr.io/library/redis:7-alpine",
+   "kind": "musl",
+   "package_bytes": 19557888,
+   "port": 6379,
+   "notes": [
+    "dropped the entrypoint script /usr/local/bin/docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "no license file found in the image: check the program's license before distributing",
+    "redis-server runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+    "/run is a private tmpfs",
+    "[[mount]] needs a runtime running as root"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 11152
+   },
+   "result": "serves"
+  },
+  {
+   "name": "edgex-core-data",
+   "image": "edgexfoundry/core-data:3.1.1",
+   "result": "import",
+   "detail": "edgeslot: edgexfoundry/core-data:3.1.1: no image for armv7"
+  },
+  {
+   "name": "postgres",
+   "image": "mirror.gcr.io/library/postgres:16-alpine",
+   "kind": "musl",
+   "package_bytes": 61388800,
+   "port": 5432,
+   "notes": [
+    "dropped the entrypoint script /usr/local/bin/docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "/usr/local/lib/postgresql/bitcode (LLVM JIT inlining) is left out",
+    "/usr/local/bin/postgres looks for /usr/local/lib/postgresql, /usr/local/share/postgresql next to its folder: they are in the package under arch/<arch>/ with the program",
+    "no license file found in the image: check the program's license before distributing",
+    "arch/${ARCH}/usr/local/bin/postgres runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+    "/run/postgresql is a private tmpfs",
+    "[[mount]] needs a runtime running as root",
+    "ICU data /usr/share/icu/78.1 is in the package (ICU_DATA): libicudata in the image loads it at run time"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 2",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "postgres: could not access the server configuration file \"/tmp/es-batch-3xmezn1y/st-postgres/postgres/work/vol/var/lib/postgresql/data/postgresql.conf\": No such file or directory",
+    "postgres: could not access the server configuration file \"/tmp/es-batch-3xmezn1y/st-postgres/postgres/work/vol/var/lib/postgresql/data/postgresql.conf\": No such file or directory",
+    "postgres: could not access the server configuration file \"/tmp/es-batch-3xmezn1y/st-postgres/postgres/work/vol/var/lib/postgresql/data/postgresql.conf\": No such file or directory",
+    "postgres: could not access the server configuration file \"/tmp/es-batch-3xmezn1y/st-postgres/postgres/work/vol/var/lib/postgresql/data/postgresql.conf\": No such file or directory"
+   ]
+  },
+  {
+   "name": "nginx",
+   "image": "mirror.gcr.io/library/nginx:alpine",
+   "kind": "musl",
+   "package_bytes": 16294400,
+   "port": 80,
+   "notes": [
+    "dropped the entrypoint script /docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "/usr/sbin/nginx looks for /usr/lib/nginx next to its folder: they are in the package under arch/<arch>/ with the program",
+    "no license file found in the image: check the program's license before distributing",
+    "arch/${ARCH}/usr/sbin/nginx runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+    "/etc/nginx is the package's files/etc/nginx, mounted read-only",
+    "/run is a private tmpfs",
+    "/var/cache/nginx is the work folder's img/var/cache/nginx, mounted writable",
+    "/var/log/nginx is the work folder's img/var/log/nginx, mounted writable",
+    "[[mount]] needs a runtime running as root",
+    "/etc/nginx/nginx.conf, the program's default config, is at its own path",
+    "/usr/share/nginx/html, named in a config file, is in the package as files/usr/share/nginx/html",
+    "/404.html, /50x.html, /scripts named in a config file but not in the image: a data folder in the work folder",
+    "default.conf: paths rewritten to the work folder (vol/..., .slot/...)",
+    "a port below 1024 is exposed: bind_low_ports = true (CAP_NET_BIND_SERVICE only)"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 11268
+   },
+   "result": "serves"
+  },
+  {
+   "name": "fluent-bit",
+   "image": "fluent/fluent-bit:3.1",
+   "kind": "glibc",
+   "package_bytes": 59107328,
+   "port": 2020,
+   "notes": [
+    "glibc program: NSS (files, dns) and libgcc_s are bundled when present; other libraries it opens at run time (iconv, plugins) need --lib",
+    "/fluent-bit/etc/fluent-bit.conf from the image is in the package as files/fluent-bit/etc/fluent-bit.conf",
+    "no license file found in the image: check the program's license before distributing",
+    "/etc/ssl/certs/ca-certificates.crt from the image is in the package as files/etc/ssl/certs/ca-certificates.crt",
+    "fluent-bit runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+    "/run is a private tmpfs",
+    "/run/secrets is a private tmpfs",
+    "/var/lib/containers is the work folder's img/var/lib/containers, mounted writable",
+    "/var/lib/dbus is the work folder's img/var/lib/dbus, mounted writable",
+    "/var/lib/docker is the work folder's img/var/lib/docker, mounted writable",
+    "[[mount]] needs a runtime running as root",
+    "/api named in a config file but not in the image: a data folder in the work folder",
+    "fluent-bit.conf: paths rewritten to the work folder (vol/..., .slot/...)"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 21364
+   },
+   "result": "port-closed",
+   "log_tail": [
+    "[2026/12/05 18:08:08] [ info] [engine] service has stopped (0 pending tasks)",
+    "[2026/12/05 18:08:08] [ info] [input] pausing cpu.0",
+    "[2026/12/05 18:08:08] [ info] [output:stdout:stdout.0] thread worker #0 stopping...",
+    "[2026/12/05 18:08:08] [ info] [output:stdout:stdout.0] thread worker #0 stopped"
+   ]
+  },
+  {
+   "name": "promtail",
+   "image": "grafana/promtail:3.4.2",
+   "kind": "glibc",
+   "package_bytes": 105116160,
+   "port": null,
+   "notes": [
+    "glibc program: NSS (files, dns) and libgcc_s are bundled when present; other libraries it opens at run time (iconv, plugins) need --lib",
+    "/etc/promtail/config.yml from the image is in the package as files/etc/promtail/config.yml",
+    "no license file found in the image: check the program's license before distributing",
+    "promtail runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+    "/var/log, named in a config file, is in the package as files/var/log",
+    "config.yml: paths rewritten to the work folder (vol/..., .slot/...)"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 9472
+   },
+   "result": "runs"
+  }
+ ],
+ "passed": true
+}

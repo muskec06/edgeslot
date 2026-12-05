@@ -7,7 +7,7 @@ the plugin's sandbox, before postgres's first start. `edgeslotd run` must
 then keep postgres running, port 5432 must accept connections and a query
 (with the image's psql, in docker) must work.
 
-Usage: python3 scripts/postgres_check.py [--out results/<file>.json] [--bin-dir target/release] [--mounts]
+Usage: python3 scripts/postgres_check.py [--out results/<file>.json] [--bin-dir target/release] [--mounts] [--arch armv7|aarch64]
 Needs: root (plugins run as nobody), docker. x86_64; board: not measured.
 """
 import argparse
@@ -52,17 +52,28 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
     ap.add_argument("--mounts", action="store_true", help="import with --mounts (faz-8/02)")
+    ap.add_argument("--arch", default="x86_64", choices=["x86_64", "armv7", "aarch64"],
+                    help="ARM: run under qemu-user, as import_batch.py --arch (faz-8/05)")
     a = ap.parse_args()
     init = INIT_MOUNTS if a.mounts else INIT
     if not a.bin_dir:
         sh(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"], cwd=ROOT, check=True)
     bins = os.path.abspath(a.bin_dir or os.path.join(ROOT, "target", "release"))
     es, tool = os.path.join(bins, "edgeslotd"), os.path.join(bins, "edgeslot")
+    emulated = a.arch != os.uname().machine
+    if emulated:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import import_batch
+        triple = import_batch.TRIPLES[a.arch]
+        import_batch.binfmt()
+        sh(["cargo", "build", "-q", "--release", "--target", triple, "-p", "edgeslotd"], cwd=ROOT, check=True)
+        es = os.path.join(ROOT, "target", triple, "release", "edgeslotd")
     w = tempfile.mkdtemp(prefix="es-pg-")
     os.chmod(w, 0o755)
-    res = {"step": "faz-8/02-imaj-gorunumu" if a.mounts else "faz-7/05c-ilk-acilis",
-           "init": init, "mounts": a.mounts, "image": IMAGE,
-           "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi"}
+    res = {"step": "faz-8/05-arm-oykunme" if emulated else ("faz-8/02-imaj-gorunumu" if a.mounts else "faz-7/05c-ilk-acilis"),
+           "init": init, "mounts": a.mounts, "image": IMAGE, "arch": a.arch,
+           "machine": (f"qemu-user {a.arch} on x86_64 ({os.uname().release}): öykünme, kart değil; board: ölçülmedi"
+                       if emulated else f"x86_64 container ({os.uname().release}); board: ölçülmedi")}
     try:
         sh([es, "keygen", "k"], cwd=w, check=True)
         trust = os.path.join(w, "trust")
@@ -70,7 +81,7 @@ def main():
         shutil.copy(os.path.join(w, "k.pub"), trust)
         pkg = os.path.join(w, "postgres.slot")
         imp = sh([tool, "import", IMAGE, "-o", pkg, "--sign", os.path.join(w, "k.key"), "--name", "postgres",
-                  "--arch", "x86_64", "--init", init, *(["--mounts"] if a.mounts else [])], check=True)
+                  "--arch", a.arch, "--init", init, *(["--mounts"] if a.mounts else [])], check=True)
         res["package_bytes"] = os.path.getsize(pkg)
         res["notes"] = [l[6:] for l in imp.stderr.splitlines() if l.startswith("note: ")]
         root, state = os.path.join(w, "slots"), os.path.join(w, "state")
@@ -79,7 +90,7 @@ def main():
         d = subprocess.Popen([es, "run", root, "--state-dir", state], stdout=open(log, "w"),
                              stderr=subprocess.STDOUT)
         try:
-            res["port_open_s"] = port_open(5432, 30)
+            res["port_open_s"] = port_open(5432, 300 if emulated else 30)
             # A query over TCP with the image's own client.
             q = sh(["docker", "run", "--rm", "--network", "host", "--entrypoint", "psql", IMAGE,
                     "-h", "127.0.0.1", "-U", "postgres", "-tAc",

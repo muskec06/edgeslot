@@ -17,7 +17,13 @@ the rest from Docker Hub (7 anonymous pulls).
 
 Usage: python3 scripts/import_batch.py [--out results/<file>.json] [--bin-dir target/release] [--only a,b]
        [--import-arg=--mounts]   (faz-8/02: image folders as [[mount]]s)
-x86_64 only; board: not measured.
+With --arch armv7|aarch64 (faz-8/05) the image's ARM variant is imported
+and run by the ARM build of edgeslotd (target/<triple>/release) under
+qemu-user through binfmt_misc (registered here if missing): an emulation
+check, not a board measurement. qemu-user has no Landlock or seccomp, so
+the sandbox is reduced there (mount and net namespaces remain).
+
+Board: not measured.
 """
 import argparse
 import json
@@ -60,6 +66,20 @@ IMAGES = [
 
 RUN_SECONDS = 8
 
+TRIPLES = {"armv7": "armv7-unknown-linux-musleabihf", "aarch64": "aarch64-unknown-linux-musl"}
+
+
+def binfmt():
+    """qemu-user for ARM programs, as scripts/emu_gate.sh registers it."""
+    bf = "/proc/sys/fs/binfmt_misc"
+    if not os.path.exists(bf + "/register"):
+        subprocess.run(["mount", "-t", "binfmt_misc", "binfmt_misc", bf], check=True)
+    for q in ("arm", "aarch64"):
+        if not os.path.exists(f"{bf}/qemu-{q}"):
+            conf = f"/usr/lib/binfmt.d/qemu-{q}.conf"
+            lines = [l for l in open(conf) if not l.startswith("#") and l.strip()]
+            open(bf + "/register", "w").write(lines[0])
+
 
 def sh(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
@@ -89,6 +109,7 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
     ap.add_argument("--only")
+    ap.add_argument("--arch", default="x86_64", choices=["x86_64", "armv7", "aarch64"])
     ap.add_argument("--import-arg", action="append", default=[],
                     help="extra option for every `edgeslot import` (e.g. --mounts)")
     a = ap.parse_args()
@@ -96,6 +117,12 @@ def main():
         sh(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"], cwd=ROOT, check=True)
     bins = os.path.abspath(a.bin_dir or os.path.join(ROOT, "target", "release"))
     es, tool = os.path.join(bins, "edgeslotd"), os.path.join(bins, "edgeslot")
+    emulated = a.arch != os.uname().machine
+    if emulated:
+        triple = TRIPLES[a.arch]
+        binfmt()
+        sh(["cargo", "build", "-q", "--release", "--target", triple, "-p", "edgeslotd"], cwd=ROOT, check=True)
+        es = os.path.join(ROOT, "target", triple, "release", "edgeslotd")
     w = tempfile.mkdtemp(prefix="es-batch-")
     os.chmod(w, 0o755)  # plugins run as another user
     rows = []
@@ -111,7 +138,7 @@ def main():
             rows.append(r)
             pkg = os.path.join(w, name + ".slot")
             imp = sh([tool, "import", ref, "-o", pkg, "--sign", os.path.join(w, "k.key"), "--name", name,
-                      "--arch", "x86_64", *a.import_arg])
+                      "--arch", a.arch, *a.import_arg])
             if imp.returncode != 0:
                 r.update(result="import", detail=(imp.stderr.strip().splitlines() or ["?"])[-1])
                 print(f"{name:18} import  {r['detail']}", file=sys.stderr)
@@ -127,8 +154,8 @@ def main():
             d = subprocess.Popen([es, "run", root, "--state-dir", state],
                                  stdout=open(log, "w"), stderr=subprocess.STDOUT)
             try:
-                serving = port_open(r["port"], 20) if r["port"] else None
-                time.sleep(RUN_SECONDS if not r["port"] else 2)
+                serving = port_open(r["port"], 90 if emulated else 20) if r["port"] else None
+                time.sleep((RUN_SECONDS if not r["port"] else 2) * (4 if emulated else 1))
                 try:
                     run = json.load(open(os.path.join(root, name, "run.json")))
                 except (OSError, ValueError):
@@ -158,10 +185,12 @@ def main():
     counts = {}
     for r in rows:
         counts[r["result"]] = counts.get(r["result"], 0) + 1
-    res = {"step": "faz-6/05-import-eksikleri" if not a.import_arg else "faz-8/02-imaj-gorunumu",
+    res = {"step": "faz-8/05-arm-oykunme" if emulated else ("faz-6/05-import-eksikleri" if not a.import_arg else "faz-8/02-imaj-gorunumu"),
            "import_args": a.import_arg,
-           "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi",
-           "note": "imported with --arch x86_64 and no other option; run under edgeslotd as root "
+           "arch": a.arch,
+           "machine": (f"qemu-user {a.arch} on x86_64 ({os.uname().release}): öykünme, kart değil; board: ölçülmedi"
+                       if emulated else f"x86_64 container ({os.uname().release}); board: ölçülmedi"),
+           "note": f"imported with --arch {a.arch} and no other option; run under edgeslotd as root "
                    "(plugins as nobody, sandboxed); 'works unchanged' = serves + runs",
            "counts": counts,
            "works_unchanged": counts.get("serves", 0) + counts.get("runs", 0),

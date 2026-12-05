@@ -227,3 +227,21 @@ again in 1.5 s; stopping edgeslotd removes the container. Memory:
 container-run 2.3 MB + edgeslotd 3.0 MB; on the engine side conmon 2.4 MB
 per container and the podman API service 59 MB; the container itself
 60 MB. Board: not measured.
+
+### ARM under emulation (qemu-user, not a board)
+
+`python3 scripts/import_batch.py --arch armv7 --import-arg=--mounts`
+imports each image's ARM variant and runs it under the ARM build of
+edgeslotd, both through qemu-user via binfmt_misc (faz-8/05,
+`results/2026-12-05-import-batch-armv7-emu.json`): 15 of 20 work
+unchanged, 3 have no armv7 image (telegraf, influxdb, edgex-core-data),
+postgres needs `--init` (with it: `postgres_check.py --arch armv7 --mounts`
+serves SQL, `results/2026-12-05-postgres-armv7-emu.json`), fluent-bit keeps
+its port closed as on x86. The patched PT_INTERP, `exec_files`, `${ARCH}`
+exec, `[init]` and `[[mount]]` work there as on x86. qemu-user implements
+neither Landlock nor seccomp, so the sandbox is reduced under emulation:
+node-exporter (/sys) and promtail (sockets) pass only for that reason.
+aarch64 (nats, mosquitto, nginx serve) fails redis: its ARM64 copy-on-write
+kernel check misfires under qemu. Memory under emulation is qemu's, not
+the program's. A native aarch64 run is `.github/workflows/arm-native.yml`
+(started by hand; GitHub's free arm64 runners serve public repositories).

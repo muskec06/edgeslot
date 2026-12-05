@@ -1,0 +1,39 @@
+# Native aarch64 run (faz-8/05): the test suite and the imported images on
+# GitHub's arm64 runner instead of qemu-user. Started by hand only
+# (Actions -> arm-native -> Run workflow): the free arm64 runners serve
+# public repositories. armv7 still needs emulation there (no AArch32 on
+# the runner's cores). Results are uploaded as the `arm-native` artifact;
+# they are a cloud VM's, not a board's.
+name: arm-native
+
+on:
+  workflow_dispatch:
+
+jobs:
+  aarch64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Features of this kernel
+        run: cargo run -q --release -p edgeslotd -- features | tee features.json
+      - name: Tests (native aarch64)
+        run: cargo test --workspace
+      - name: Isolation and sandbox tests as root
+        run: sudo env "PATH=$PATH" "RUSTUP_HOME=$HOME/.rustup" "CARGO_HOME=$HOME/.cargo" cargo test -p edgeslotd --test devices --test sandbox
+      - name: Build release binaries
+        run: cargo build -q --release -p edgeslotd -p edgeslot-tool
+      - name: Imported images, native aarch64
+        run: sudo python3 scripts/import_batch.py --bin-dir target/release --arch aarch64 --only nats,mosquitto,redis,nginx --import-arg=--mounts --out import-batch-aarch64-native.json
+      - name: postgres with [init] and mounts, native aarch64
+        run: sudo python3 scripts/postgres_check.py --bin-dir target/release --mounts --arch aarch64 --out postgres-aarch64-native.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm-native
+          path: |
+            features.json
+            import-batch-aarch64-native.json
+            postgres-aarch64-native.json
