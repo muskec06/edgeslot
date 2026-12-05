@@ -5,6 +5,7 @@
 //!
 //! ```text
 //! <sha256>.slot          verified package (the file name is its hash)
+//! <sha256>.chunks        its chunk list (delta downloads, crate::delta)
 //! <sha256>.part          interrupted download, resumed with a byte range
 //! repos/<id>/serial      highest index serial seen for that repository
 //! ```
@@ -147,6 +148,8 @@ pub struct Fetched {
     /// Bytes transferred by this call (0: it was in the cache).
     pub transferred: u64,
     pub resumed: bool,
+    /// Assembled from cached chunks plus byte ranges.
+    pub delta: bool,
 }
 
 /// Downloads `e` into `cache` (or reuses it), checks size and hash against
@@ -158,6 +161,7 @@ pub fn fetch(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fet
         path: done.clone(),
         transferred: 0,
         resumed: false,
+        delta: false,
     };
     let ok = |p: &Path| file_sha(p).is_ok_and(|(h, n)| h == e.sha256 && n == e.size);
     let part = cache.join(format!("{}.part", e.sha256));
@@ -169,46 +173,121 @@ pub fn fetch(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fet
                 res.transferred = e.size;
             }
             Source::Http(u) => {
-                let url = u.join(&e.path)?;
-                let mut have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-                let mut f = fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&part)
-                    .map_err(|err| format!("{}: {err}", part.display()))?;
-                if have >= e.size {
-                    // Full length but wrong content: start over.
-                    f.set_len(0).map_err(|err| err.to_string())?;
-                    have = 0;
-                }
-                let from = (have > 0).then_some(have);
-                let r = match http::get(&url, from, &mut f) {
-                    Ok(r) => r,
-                    Err(err) => {
-                        return Err(format!(
-                            "{}{}: {err} (the partial download is kept and resumed next time)",
-                            u.host, url.path
-                        ))
+                // A fresh download: try the delta first (an interrupted one resumes).
+                if !part.exists() {
+                    if let Some(n) = try_delta(u, e, cache, &part) {
+                        res.transferred = n;
+                        res.delta = true;
                     }
-                };
-                if from.is_some() && r.status == 200 {
-                    // The server ignored the range: the body is the whole file.
-                    drop(f);
-                    let mut all = fs::File::open(&part).map_err(|err| err.to_string())?;
-                    all.seek(io::SeekFrom::Start(have))
-                        .map_err(|err| err.to_string())?;
-                    let mut rest = Vec::new();
-                    all.read_to_end(&mut rest).map_err(|err| err.to_string())?;
-                    fs::write(&part, rest).map_err(|err| err.to_string())?;
-                } else {
-                    res.resumed = from.is_some() && r.status == 206;
                 }
-                res.transferred = r.written;
+                if !res.delta {
+                    let (n, resumed) = download(u, e, &part)?;
+                    res.transferred = n;
+                    res.resumed = resumed;
+                }
             }
         }
     }
-    commit(&part, &done, e, trust, "the index")?;
+    if let Err(err) = commit(&part, &done, e, trust, "the index") {
+        if !res.delta {
+            return Err(err);
+        }
+        // A wrong chunk list or a changed cache: download the whole file.
+        let _ = fs::remove_file(&part);
+        let _ = fs::remove_file(done.with_extension("chunks"));
+        return fetch_whole(src, e, cache, trust);
+    }
+    // Keep the chunk list of every cached package for the next delta.
+    let list = done.with_extension("chunks");
+    if !list.exists() {
+        let _ = crate::delta::write_list_for(&done, &list);
+    }
     Ok(res)
+}
+
+/// Downloads `e` into `part`, resuming what is there. (bytes, resumed)
+fn download(u: &Url, e: &Entry, part: &Path) -> Result<(u64, bool), String> {
+    let url = u.join(&e.path)?;
+    let mut have = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+    let mut f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(part)
+        .map_err(|err| format!("{}: {err}", part.display()))?;
+    if have >= e.size {
+        // Full length but wrong content: start over.
+        f.set_len(0).map_err(|err| err.to_string())?;
+        have = 0;
+    }
+    let from = (have > 0).then_some(have);
+    let r = http::get(&url, from, &mut f).map_err(|err| {
+        format!(
+            "{}{}: {err} (the partial download is kept and resumed next time)",
+            u.host, url.path
+        )
+    })?;
+    if from.is_some() && r.status == 200 {
+        // The server ignored the range: the body is the whole file.
+        drop(f);
+        let mut all = fs::File::open(part).map_err(|err| err.to_string())?;
+        all.seek(io::SeekFrom::Start(have))
+            .map_err(|err| err.to_string())?;
+        let tmp = part.with_extension("whole");
+        let mut out = fs::File::create(&tmp).map_err(|err| err.to_string())?;
+        io::copy(&mut all, &mut out).map_err(|err| err.to_string())?;
+        fs::rename(&tmp, part).map_err(|err| err.to_string())?;
+        return Ok((r.written, false));
+    }
+    Ok((r.written, from.is_some() && r.status == 206))
+}
+
+/// [`fetch`] without the delta path (its fallback).
+fn fetch_whole(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fetched, String> {
+    let Source::Http(u) = src else {
+        return fetch(src, e, cache, trust);
+    };
+    let part = cache.join(format!("{}.part", e.sha256));
+    let (n, _) = download(u, e, &part)?;
+    let done = cache.join(format!("{}.slot", e.sha256));
+    commit(&part, &done, e, trust, "the index")?;
+    let _ = crate::delta::write_list_for(&done, &done.with_extension("chunks"));
+    Ok(Fetched {
+        path: done,
+        transferred: n,
+        resumed: false,
+        delta: false,
+    })
+}
+
+/// Assembles `e` into `part` from cached chunks plus byte ranges, if the
+/// repository has a chunk list and enough of it is cached. The bytes
+/// fetched, or None (then the caller downloads the whole file).
+fn try_delta(u: &Url, e: &Entry, cache: &Path, part: &Path) -> Option<u64> {
+    let have = crate::delta::local_chunks(cache);
+    if have.is_empty() {
+        return None;
+    }
+    let mut text = Vec::new();
+    http::get(
+        &u.join(&format!("{}.chunks", e.path)).ok()?,
+        None,
+        &mut text,
+    )
+    .ok()?;
+    let list = crate::delta::parse(std::str::from_utf8(&text).ok()?, e.size).ok()?;
+    let (pieces, _) = crate::delta::plan(&list, &have)?;
+    let url = u.join(&e.path).ok()?;
+    let mut out = fs::File::create(part).ok()?;
+    let res = crate::delta::assemble(&pieces, &mut out, &mut |s, end, w| {
+        http::get_range(&url, s, end, w)
+    });
+    match res {
+        Ok(n) => Some(n + text.len() as u64),
+        Err(_) => {
+            let _ = fs::remove_file(part);
+            None
+        }
+    }
 }
 
 /// Moves a finished download (`part`) to its cache name (`done`) once its

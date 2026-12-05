@@ -66,6 +66,8 @@ struct Served {
     cut_once: Option<(String, usize)>,
     ranges: usize,
     bytes: u64,
+    /// Answer every request with the whole file (a server without ranges).
+    no_ranges: bool,
 }
 
 /// A static file server for `root` on 127.0.0.1; returns the base URL.
@@ -78,7 +80,7 @@ fn serve(root: PathBuf, state: Arc<Mutex<Served>>) -> String {
             let mut r = BufReader::new(s.try_clone().unwrap());
             let mut first = String::new();
             r.read_line(&mut first).unwrap();
-            let mut range = None;
+            let mut range: Option<(usize, Option<usize>)> = None;
             loop {
                 let mut h = String::new();
                 r.read_line(&mut h).unwrap();
@@ -86,7 +88,8 @@ fn serve(root: PathBuf, state: Arc<Mutex<Served>>) -> String {
                     break;
                 }
                 if let Some(v) = h.to_ascii_lowercase().strip_prefix("range: bytes=") {
-                    range = v.trim().trim_end_matches('-').parse::<usize>().ok();
+                    let (a, b) = v.trim().split_once('-').unwrap();
+                    range = Some((a.parse().unwrap(), b.parse().ok()));
                 }
             }
             let path = first.split(' ').nth(1).unwrap_or("/").to_string();
@@ -97,15 +100,16 @@ fn serve(root: PathBuf, state: Arc<Mutex<Served>>) -> String {
             };
             let mut st = state.lock().unwrap();
             let (status, body) = match range {
-                Some(n) if n < data.len() => {
+                Some((n, last)) if n < data.len() && !st.no_ranges => {
                     st.ranges += 1;
+                    let end = last.map_or(data.len(), |l| (l + 1).min(data.len()));
                     (
                         format!(
                             "206 Partial Content\r\nContent-Range: bytes {n}-{}/{}",
-                            data.len() - 1,
+                            end - 1,
                             data.len()
                         ),
-                        &data[n..],
+                        &data[n..end],
                     )
                 }
                 _ => ("200 OK".to_string(), &data[..]),
@@ -465,4 +469,88 @@ fn command_line_round_trip() {
         .read_to_string(&mut buf)
         .unwrap();
     assert!(buf.contains("2.0.0"));
+}
+
+/// A package whose large file is the same in every version (an imported
+/// program's libraries, say); only slot.toml and a small file change.
+fn big_pkg(dir: &Path, version: &str, shared: &[u8], signer: &Signer) -> PathBuf {
+    let src = dir.join(format!("src-big-{version}"));
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("slot.toml"),
+        format!("name = \"meter\"\nversion = \"{version}\"\nexec = \"run.sh\"\n"),
+    )
+    .unwrap();
+    fs::write(
+        src.join("run.sh"),
+        format!("#!/bin/sh\n# {version}\nexec sleep 3600\n"),
+    )
+    .unwrap();
+    fs::write(src.join("lib.bin"), shared).unwrap();
+    let out = dir.join(format!("big-{version}.slot"));
+    package::pack(&src, &[], &out, Some(signer)).unwrap();
+    out
+}
+
+#[test]
+fn a_new_version_downloads_only_its_changed_chunks() {
+    let d = scratch("delta");
+    let k = keys(&d, "rel");
+    let repo_dir = d.join("repo");
+    let mut x: u32 = 7;
+    let shared: Vec<u8> = (0..3_000_000)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x as u8
+        })
+        .collect();
+    let v1 = big_pkg(&d, "1.0.0", &shared, &k.signer);
+    repo::add(&repo_dir, &[&v1], "stable", &k.signer).unwrap();
+    assert!(repo_dir.join("pkgs/meter-1.0.0.slot.chunks").exists());
+    let state: Arc<Mutex<Served>> = Arc::default();
+    let src = Source::parse(&serve(repo_dir.clone(), Arc::clone(&state))).unwrap();
+    let t = trust(&k);
+    let cache = d.join("cache");
+    let get = |v: &str| {
+        let idx = fetch::read_index(&src, &t, Some(&cache)).unwrap();
+        let e = idx
+            .resolve("meter", Some(v), "stable", &package::runnable_arches())
+            .unwrap()
+            .clone();
+        (fetch::fetch(&src, &e, &cache, &t).unwrap(), e)
+    };
+    let (f1, e1) = get("1.0.0");
+    assert!(!f1.delta && f1.transferred == e1.size);
+    assert!(cache.join(format!("{}.chunks", e1.sha256)).exists());
+
+    repo::add(
+        &repo_dir,
+        &[&big_pkg(&d, "1.1.0", &shared, &k.signer)],
+        "stable",
+        &k.signer,
+    )
+    .unwrap();
+    let (f2, e2) = get("1.1.0");
+    assert!(f2.delta, "{f2:?}");
+    assert!(
+        f2.transferred * 10 < e2.size,
+        "{} of {}",
+        f2.transferred,
+        e2.size
+    );
+    install::install(&f2.path, &d.join("slots"), &t).unwrap();
+
+    // A server that ignores ranges: the whole file, still verified.
+    state.lock().unwrap().no_ranges = true;
+    repo::add(
+        &repo_dir,
+        &[&big_pkg(&d, "1.2.0", &shared, &k.signer)],
+        "stable",
+        &k.signer,
+    )
+    .unwrap();
+    let (f3, e3) = get("1.2.0");
+    assert!(!f3.delta && f3.transferred == e3.size, "{f3:?}");
 }

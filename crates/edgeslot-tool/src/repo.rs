@@ -83,6 +83,11 @@ pub fn add(
             Some(x) => x.channel = e.channel.clone(),
             None => {
                 write_atomic(&dir.join(&e.path), &data)?;
+                // The chunk list agents use for delta downloads (crate::delta).
+                let list = crate::delta::render(
+                    &crate::delta::chunks(&data[..]).map_err(|err| err.to_string())?,
+                );
+                write_atomic(&dir.join(format!("{}.chunks", e.path)), list.as_bytes())?;
                 idx.entries.push(e.clone());
             }
         }

@@ -132,6 +132,15 @@ fn canary_first_bad_versions_stop_there_and_are_not_retried() {
     repo::add(&repo_dir, &[&pkg(&d, "1.2.1", &signer)], "canary", &signer).unwrap();
     assert_eq!(canary.round().installed.len(), 1);
     assert_eq!(running(&canary), "1.2.1");
+    // The cache keeps the running and the previous version only (1.2.1 and
+    // 1.1.0), each with its chunk list; 1.0.0 and the bad 1.2.0 are gone.
+    let r = canary.round();
+    let cached: Vec<_> = fs::read_dir(&canary.cache)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "slot"))
+        .collect();
+    assert_eq!(cached.len(), 2, "{cached:?} (pruned {} bytes)", r.pruned);
 }
 
 #[test]

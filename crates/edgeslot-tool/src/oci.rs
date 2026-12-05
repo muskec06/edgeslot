@@ -453,6 +453,7 @@ impl Client {
                 path: PathBuf::from(&done),
                 transferred,
                 resumed: false,
+                delta: false,
             },
         ))
     }

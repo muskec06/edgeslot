@@ -170,6 +170,52 @@ pub fn request(
     Err(bad(format!("more than {MAX_REDIRECTS} redirects")))
 }
 
+/// GETs bytes `start..end` of `url` into `sink`. Only a 206 reply for that
+/// range is accepted (a server that ignores ranges is an error: the caller
+/// downloads the whole file instead). Returns the bytes written.
+pub fn get_range(url: &Url, start: u64, end: u64, sink: &mut dyn Write) -> io::Result<u64> {
+    let headers = vec![("Range".to_string(), format!("bytes={start}-{}", end - 1))];
+    // At most the range in memory: a server that ignores ranges and sends
+    // the whole file is cut off at once.
+    struct Limited {
+        buf: Vec<u8>,
+        max: usize,
+    }
+    impl Write for Limited {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            if self.buf.len() + b.len() > self.max {
+                return Err(io::Error::other("reply longer than the range asked for"));
+            }
+            self.buf.extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut lim = Limited {
+        buf: Vec::new(),
+        max: (end - start) as usize,
+    };
+    let r = request("GET", url, &headers, None, &mut lim)?;
+    let body = lim.buf;
+    let first = r
+        .header("content-range")
+        .and_then(|v| v.strip_prefix("bytes "))
+        .and_then(|v| v.split('-').next())
+        .and_then(|v| v.parse::<u64>().ok());
+    if r.status != 206 || first != Some(start) || body.len() as u64 != end - start {
+        return Err(io::Error::other(format!(
+            "range {start}-{end} of {}: http {} ({} bytes)",
+            url.path,
+            r.status,
+            body.len()
+        )));
+    }
+    sink.write_all(&body)?;
+    Ok(body.len() as u64)
+}
+
 /// GETs `url` into `sink`. With `from`, asks for the bytes from that
 /// offset on; the caller must check `status` (206: appended from `from`,
 /// 200: the whole body). Any other final status is an error.

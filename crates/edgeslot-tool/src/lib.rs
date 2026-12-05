@@ -5,6 +5,7 @@
 //! makes the package list and its hashes trustworthy over plain HTTP.
 
 pub mod agent;
+pub mod delta;
 pub mod fetch;
 pub mod http;
 pub mod import;

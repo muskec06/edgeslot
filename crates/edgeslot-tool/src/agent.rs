@@ -43,6 +43,8 @@ pub struct Round {
     pub installed: Vec<(String, String)>,
     pub errors: Vec<String>,
     pub report: Value,
+    /// Bytes of cached packages removed (versions no longer installed).
+    pub pruned: u64,
 }
 
 fn version_of(slot: &Path) -> Option<String> {
@@ -117,7 +119,10 @@ impl Agent {
         }
 
         match fetch::read_index(&self.source, &self.trust, Some(&self.cache)) {
-            Ok(idx) => self.update(&idx, &skip, &mut r),
+            Ok(idx) => {
+                self.update(&idx, &skip, &mut r);
+                r.pruned = self.prune(&idx);
+            }
             Err(e) => r.errors.push(format!("index: {e}")),
         }
 
@@ -132,6 +137,48 @@ impl Agent {
             }
         }
         r
+    }
+
+    /// Removes cached packages (and their chunk lists) of versions that are
+    /// neither running nor kept as `previous`: the cache holds what a
+    /// rollback or the next delta download needs, not every download.
+    /// Returns the bytes freed.
+    fn prune(&self, idx: &Index) -> u64 {
+        let mut keep = BTreeSet::new();
+        for root in &self.roots {
+            for (name, slot) in slots(root) {
+                let prev = fs::read_link(slot.join("previous"))
+                    .ok()
+                    .map(|p| p.to_string_lossy().into_owned());
+                for v in [version_of(&slot), prev].into_iter().flatten() {
+                    keep.extend(
+                        idx.entries
+                            .iter()
+                            .filter(|e| e.name == name && e.version == v)
+                            .map(|e| e.sha256.clone()),
+                    );
+                }
+            }
+        }
+        let mut freed = 0;
+        let Ok(rd) = fs::read_dir(&self.cache) else {
+            return 0;
+        };
+        for ent in rd.flatten() {
+            let p = ent.path();
+            let (Some(stem), Some(ext)) = (
+                p.file_stem().and_then(|s| s.to_str()),
+                p.extension().and_then(|s| s.to_str()),
+            ) else {
+                continue;
+            };
+            let is_hash = stem.len() == 64 && stem.bytes().all(|b| b.is_ascii_hexdigit());
+            if is_hash && matches!(ext, "slot" | "chunks") && !keep.contains(stem) {
+                freed += ent.metadata().map_or(0, |m| m.len());
+                let _ = fs::remove_file(&p);
+            }
+        }
+        freed
     }
 
     fn update(&self, idx: &Index, skip: &BTreeSet<(String, String)>, r: &mut Round) {

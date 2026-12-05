@@ -115,6 +115,37 @@ runtime and the tool, runs one round and sets up the agent as a service
 `edgeslotd run` starts with an empty slots folder and picks up what the
 agent installs.
 
+## Delta downloads
+
+`repo add` also writes `pkgs/<file>.chunks`: the package cut into
+content-defined chunks (a rolling hash, about 64 KiB each, so a change
+moves only the chunks around it), one SHA-256 and length per line. The
+cache keeps a list for each package it holds. A new version is assembled
+from the chunks the cache already has plus HTTP byte ranges for the rest,
+then checked like any download (size and SHA-256 from the signed index,
+the package signature); the lists themselves are not signed, a wrong one
+only costs a whole download. When more than 70 % of the bytes are missing,
+when the server ignores ranges or when the result does not verify, the
+agent downloads the whole file. After each round the agent removes cached
+packages of versions that are neither running nor `previous`.
+
+Measured with `scripts/delta_measure.py` (raw data:
+`results/2026-12-05-delta-download.json`; packages carry three
+architectures):
+
+| Pair | New package | Sent | Saved |
+| --- | --- | --- | --- |
+| nats 2.10.21 → 2.10.22 (Go, static) | 42.8 MB | 42.8 MB | 0 % (+28 KB list) |
+| node-exporter 1.8.1 → 1.8.2 (Go, static) | 59.5 MB | 59.5 MB | 0 % |
+| mosquitto 2.0.18 → 2.0.20 (musl) | 18.1 MB | 18.1 MB | 0 % |
+| fluent-bit 3.1.9 → 3.1.10 (glibc) | 199.1 MB | 126.0 MB | 37 % |
+| nats 2.10.22, new version number only | 42.8 MB | 0.19 MB | 99.6 % |
+
+A recompiled Go program differs almost everywhere (addresses shift), so
+its chunks do not match; shared libraries, data files and manifest-only
+changes do. A package carries every architecture, so a device downloads
+the others too.
+
 ## Transport
 
 `http://` is spoken by the tool itself; `https://` is handed to the
