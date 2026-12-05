@@ -39,7 +39,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Kullanıcıdan beklenen
-- İsteğe bağlı: `arm-native` iş akışı (yerel aarch64) için depoyu geçici public yapma kararı (D-100).
+- Depo şu an public (yalnız ARM CI için, D-101); işiniz bitince Settings → General → Danger Zone → Change visibility ile private yapın. Lisans: tüm hakları saklı.
 - Marka/alan adı araması. Hostslot ayrı repo ve bağımsız (D-065).
 - Yayın şimdilik yok (D-062); ad/marka çakışma araması kullanıcıda.
 - Kart elde olursa (isteğe bağlı ek kanıt): `bash scripts/board_run.sh faz0|sandbox|soak|docker-karsilastirma`.
@@ -69,3 +69,4 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (öykünme, kart değil): armv7 15/20 (3'ünün armv7 imajı yok), postgres `--init` ile sorgu 42; aarch64 nats/mosquitto/nginx çalışıyor, redis qemu altında ARM64-COW denetimine takılıyor (results/2026-12-05-*-emu.json)
 - Karar: D-100
 - Açık/sorun: qemu-user Landlock/seccomp yok → node-exporter/promtail öykünmede yalnız bu yüzden geçti
+- Ek (yerel aarch64, GitHub arm64 koşucusu, bulut VM): tüm testler + root sandbox/mount testleri yeşil; nats/mosquitto/redis/nginx çalışıyor, postgres 1,0 s; Landlock ABI 8 + seccomp etkin (results/2026-12-05-*-aarch64-native*.json); lisans tescilliye çevrildi (D-101)

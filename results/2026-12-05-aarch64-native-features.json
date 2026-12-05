@@ -1,0 +1,18 @@
+{
+ "step": "faz-8/05-arm-oykunme",
+ "machine": "GitHub arm64 runner, ubuntu-24.04-arm (cloud VM, kart değil)",
+ "command": "sudo edgeslotd features",
+ "workflow_run": "https://github.com/muskec06/edgeslot/actions/runs/47566360106",
+ "features": {
+  "kernel": "7.0.0-1020-azure",
+  "arch": "aarch64",
+  "root": true,
+  "landlock_abi": 8,
+  "seccomp": true,
+  "mount_namespace": true,
+  "net_namespace": true,
+  "cgroup_v2_memory": false,
+  "cgroup_note": "/sys/fs/cgroup/system.slice/hosted-compute-agent.service/cgroup.subtree_control: Device or resource busy (os error 16)"
+ },
+ "note": "the sandbox (Landlock, seccomp) is enforced natively here, unlike under qemu-user; the run's tests and imports passed"
+}

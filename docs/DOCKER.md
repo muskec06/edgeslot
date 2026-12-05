@@ -245,3 +245,7 @@ aarch64 (nats, mosquitto, nginx serve) fails redis: its ARM64 copy-on-write
 kernel check misfires under qemu. Memory under emulation is qemu's, not
 the program's. A native aarch64 run is `.github/workflows/arm-native.yml`
 (started by hand; GitHub's free arm64 runners serve public repositories).
+On that runner (cloud VM, not a board; `results/2026-12-05-*-aarch64-native.json`)
+the whole test suite passes, the root sandbox and mount tests included;
+nats, mosquitto, redis and nginx serve (redis's check passes natively) and
+postgres with `--init` and `--mounts` answers SQL in 1.0 s.
