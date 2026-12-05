@@ -245,6 +245,14 @@ fn low_ports_only_when_declared_and_no_other_capability() {
         &["low-port-probe", &port2],
         "[needs]\nnet = \"open\"\nbind_low_ports = true\n",
     );
+    // The plugins run as nobody, which may not reach the build folder (a
+    // home folder with mode 0750 on CI runners): run a copy from `d`.
+    let exe = d.join("edgeslot-testee");
+    fs::copy(TESTEE, &exe).unwrap();
+    let (mut plain, mut low) = (plain, low);
+    for p in [&mut plain, &mut low] {
+        p.manifest.exec = exe.display().to_string();
+    }
     let names = ["plain", "low"];
     let cfg = Config {
         state_dir: d.join("state"),
