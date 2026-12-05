@@ -1,0 +1,484 @@
+{
+ "step": "faz-6/05-import-eksikleri",
+ "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+ "note": "imported with --arch x86_64 and no other option; run under edgeslotd as root (plugins as nobody, sandboxed); 'works unchanged' = serves + runs",
+ "counts": {
+  "serves": 5,
+  "crashes": 13,
+  "port-closed": 2
+ },
+ "works_unchanged": 5,
+ "images": [
+  {
+   "name": "nats",
+   "image": "mirror.gcr.io/library/nats:2.10-alpine",
+   "kind": "static",
+   "package_bytes": 16161280,
+   "port": 4222,
+   "notes": [
+    "dropped the entrypoint script /usr/local/bin/docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "/etc/nats/nats-server.conf from the image is in the package as files/etc/nats/nats-server.conf",
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 912
+   },
+   "result": "serves"
+  },
+  {
+   "name": "telegraf",
+   "image": "mirror.gcr.io/library/telegraf:1.32-alpine",
+   "kind": "static",
+   "package_bytes": 256431104,
+   "port": 8094,
+   "notes": [
+    "dropped the entrypoint script /entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 1",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "le specified, and could not find one in $TELEGRAF_CONFIG_PATH, /tmp/es-batch-84f10hit/st-telegraf/telegraf/work/.telegraf/telegraf.conf, /etc/telegraf/telegraf.conf, or /etc/telegraf/telegraf.d/*.conf",
+    "le specified, and could not find one in $TELEGRAF_CONFIG_PATH, /tmp/es-batch-84f10hit/st-telegraf/telegraf/work/.telegraf/telegraf.conf, /etc/telegraf/telegraf.conf, or /etc/telegraf/telegraf.d/*.conf",
+    "le specified, and could not find one in $TELEGRAF_CONFIG_PATH, /tmp/es-batch-84f10hit/st-telegraf/telegraf/work/.telegraf/telegraf.conf, /etc/telegraf/telegraf.conf, or /etc/telegraf/telegraf.d/*.conf",
+    "le specified, and could not find one in $TELEGRAF_CONFIG_PATH, /tmp/es-batch-84f10hit/st-telegraf/telegraf/work/.telegraf/telegraf.conf, /etc/telegraf/telegraf.conf, or /etc/telegraf/telegraf.d/*.conf"
+   ],
+   "cause": "config in /etc, not named on the command line"
+  },
+  {
+   "name": "vector",
+   "image": "timberio/vector:0.42.0-alpine",
+   "kind": "static",
+   "package_bytes": 121705472,
+   "port": null,
+   "notes": [
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 78",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "2026-12-05T09:29:50.773564Z  INFO vector::app: Log level is enabled. level=\"info\"",
+    "2026-12-05T09:29:50.774160Z ERROR vector::config::loading: Config file not found in path. path=\"/etc/vector/vector.yaml\"",
+    "2026-12-05T09:29:51.628117Z  INFO vector::app: Log level is enabled. level=\"info\"",
+    "2026-12-05T09:29:51.628713Z ERROR vector::config::loading: Config file not found in path. path=\"/etc/vector/vector.yaml\""
+   ],
+   "cause": "config in /etc, not named on the command line"
+  },
+  {
+   "name": "node-exporter",
+   "image": "quay.io/prometheus/node-exporter:v1.8.2",
+   "kind": "static",
+   "package_bytes": 20505600,
+   "port": 9100,
+   "notes": [
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 2",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "main.newHandler(0x1, 0x28, {0xcef880, 0xc00029c100})",
+    "\t/app/node_exporter.go:69 +0x2ab",
+    "main.main()",
+    "\t/app/node_exporter.go:201 +0x128d"
+   ],
+   "cause": "sandbox: needs --read /sys --read /proc"
+  },
+  {
+   "name": "blackbox-exporter",
+   "image": "quay.io/prometheus/blackbox-exporter:v0.25.0",
+   "kind": "static",
+   "package_bytes": 21613056,
+   "port": 9115,
+   "notes": [
+    "/etc/blackbox_exporter/config.yml from the image is in the package as files/etc/blackbox_exporter/config.yml",
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 1136
+   },
+   "result": "serves"
+  },
+  {
+   "name": "pushgateway",
+   "image": "quay.io/prometheus/pushgateway:v1.10.0",
+   "kind": "static",
+   "package_bytes": 20273664,
+   "port": 9091,
+   "notes": [
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 12
+   },
+   "result": "serves"
+  },
+  {
+   "name": "victoria-metrics",
+   "image": "victoriametrics/victoria-metrics:v1.106.1",
+   "kind": "static",
+   "package_bytes": 24056832,
+   "port": 8428,
+   "notes": [
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 1516
+   },
+   "result": "serves"
+  },
+  {
+   "name": "influxdb",
+   "image": "mirror.gcr.io/library/influxdb:2.7-alpine",
+   "kind": "static",
+   "package_bytes": 120457728,
+   "port": 8086,
+   "notes": [
+    "dropped the entrypoint script /entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 1",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "ts=2026-12-05T09:31:03.278919Z lvl=info msg=\"Welcome to InfluxDB\" log_id=16yOXKwW000 version=v2.7.12 commit=ec9dcde5d6 build_date=2025-05-20T22:48:39Z log_level=info",
+    "ts=2026-12-05T09:31:03.279117Z lvl=error msg=\"Failed opening bolt\" log_id=16yOXKwW000 error=\"unable to create directory /nonexistent/.influxdbv2/influxd.bolt: mkdir /nonexistent: permission denied\"",
+    "Error: unable to create directory /nonexistent/.influxdbv2/influxd.bolt: mkdir /nonexistent: permission denied",
+    "See 'influxd -h' for help"
+   ],
+   "cause": "home folder from the user database (/nonexistent for nobody)"
+  },
+  {
+   "name": "prometheus",
+   "image": "quay.io/prometheus/prometheus:v2.55.1",
+   "kind": "static",
+   "package_bytes": 147641344,
+   "port": 9090,
+   "notes": [
+    "/etc/prometheus/prometheus.yml from the image is in the package as files/etc/prometheus/prometheus.yml",
+    "copied license files: //NOTICE, //LICENSE (check the terms before distributing)"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 2",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "github.com/prometheus/prometheus/promql.NewActiveQueryTracker({0x7fff55227e66, 0xb}, 0x14, {0x462a900, 0xc00098cc80})",
+    "\t/app/promql/query_logger.go:146 +0x411",
+    "main.main()",
+    "\t/app/cmd/prometheus/main.go:803 +0x8b6f"
+   ],
+   "cause": "writable data folder (image volume /prometheus)"
+  },
+  {
+   "name": "loki",
+   "image": "grafana/loki:3.2.1",
+   "kind": "static",
+   "package_bytes": 99693056,
+   "port": 3100,
+   "notes": [
+    "/etc/loki/local-config.yaml from the image is in the package as files/etc/loki/local-config.yaml",
+    "no license file found in the image: check the program's license before distributing",
+    "/etc/ssl/certs/ca-certificates.crt from the image is in the package as files/etc/ssl/certs/ca-certificates.crt"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 1",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "\t/usr/local/go/src/runtime/asm_amd64.s:1695",
+    "level=info ts=2026-12-05T09:32:17.718058852Z caller=main.go:126 msg=\"Starting Loki\" version=\"(version=3.2.1, branch=HEAD, revision=3c386cc5d1)\"",
+    "level=info ts=2026-12-05T09:32:17.718119891Z caller=main.go:127 msg=\"Loading configuration file\" filename=/tmp/es-batch-84f10hit/slots-loki/loki/3.2.1/files/etc/loki/local-config.yaml",
+    "Run\\n\\t/src/loki/pkg/loki/loki.go:490\\nmain.main\\n\\t/src/loki/cmd/loki/main.go:129\\nruntime.main\\n\\t/usr/local/go/src/runtime/proc.go:271\\nruntime.goexit\\n\\t/usr/local/go/src/runtime/asm_amd64.s:1695\""
+   ],
+   "cause": "writable data folder (image volume /loki)"
+  },
+  {
+   "name": "caddy",
+   "image": "mirror.gcr.io/library/caddy:2-alpine",
+   "kind": "static",
+   "package_bytes": 50899456,
+   "port": 2019,
+   "notes": [
+    "/etc/caddy/Caddyfile from the image is in the package as files/etc/caddy/Caddyfile",
+    "no license file found in the image: check the program's license before distributing",
+    "a port below 1024 is exposed: the runtime grants no capabilities, move it to a high port in args"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 1",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "{\"level\":\"info\",\"ts\":1796463167.6356843,\"logger\":\"http\",\"msg\":\"servers shutting down with eternal grace period\"}",
+    "{\"level\":\"info\",\"ts\":1796463167.6358035,\"logger\":\"tls.cache.maintenance\",\"msg\":\"started background certificate maintenance\",\"cache\":\"0x2907e080f980\"}",
+    "{\"level\":\"info\",\"ts\":1796463167.635857,\"logger\":\"tls.cache.maintenance\",\"msg\":\"stopped background certificate maintenance\",\"cache\":\"0x2907e080f980\"}",
+    "{\"level\":\"error\",\"ts\":1796463167.6358693,\"msg\":\"loading initial config: loading new config: http app module: start: listening on :80: listen tcp :80: bind: permission denied\"}"
+   ],
+   "cause": "port 80 (no capabilities)"
+  },
+  {
+   "name": "traefik",
+   "image": "mirror.gcr.io/library/traefik:v3.2",
+   "kind": "static",
+   "package_bytes": 180929536,
+   "port": 80,
+   "notes": [
+    "dropped the entrypoint script /entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "no license file found in the image: check the program's license before distributing",
+    "a port below 1024 is exposed: the runtime grants no capabilities, move it to a high port in args"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 1",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "nd /tmp/es-batch-84f10hit/slots-traefik/traefik/v3.2.5/traefik error: error while building entryPoint http: error preparing server: error opening listener: listen tcp :80: bind: permission denied\"\u001b[0m",
+    "nd /tmp/es-batch-84f10hit/slots-traefik/traefik/v3.2.5/traefik error: error while building entryPoint http: error preparing server: error opening listener: listen tcp :80: bind: permission denied\"\u001b[0m",
+    "nd /tmp/es-batch-84f10hit/slots-traefik/traefik/v3.2.5/traefik error: error while building entryPoint http: error preparing server: error opening listener: listen tcp :80: bind: permission denied\"\u001b[0m",
+    "nd /tmp/es-batch-84f10hit/slots-traefik/traefik/v3.2.5/traefik error: error while building entryPoint http: error preparing server: error opening listener: listen tcp :80: bind: permission denied\"\u001b[0m"
+   ],
+   "cause": "port 80 (no capabilities)"
+  },
+  {
+   "name": "coredns",
+   "image": "coredns/coredns:1.11.3",
+   "kind": "static",
+   "package_bytes": 59254784,
+   "port": 53,
+   "notes": [
+    "no license file found in the image: check the program's license before distributing",
+    "/etc/ssl/certs/ca-certificates.crt from the image is in the package as files/etc/ssl/certs/ca-certificates.crt",
+    "a port below 1024 is exposed: the runtime grants no capabilities, move it to a high port in args"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 1",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "Listen: listen tcp :53: bind: permission denied",
+    "Listen: listen tcp :53: bind: permission denied",
+    "Listen: listen tcp :53: bind: permission denied",
+    "Listen: listen tcp :53: bind: permission denied"
+   ],
+   "cause": "port 53 (no capabilities)"
+  },
+  {
+   "name": "mosquitto",
+   "image": "mirror.gcr.io/library/eclipse-mosquitto:2",
+   "kind": "musl",
+   "package_bytes": 15687680,
+   "port": 1883,
+   "notes": [
+    "dropped the entrypoint script /docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "/mosquitto/config/mosquitto.conf from the image is in the package as files/mosquitto/config/mosquitto.conf",
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 3",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "1796463261: Error found at /tmp/es-batch-84f10hit/slots-mosquitto/mosquitto/2.1.4/files/mosquitto/config/mosquitto.conf:9.",
+    "1796463261: mosquitto version 2.1.4 terminating",
+    "1796463262: Error found at /tmp/es-batch-84f10hit/slots-mosquitto/mosquitto/2.1.4/files/mosquitto/config/mosquitto.conf:9.",
+    "1796463262: mosquitto version 2.1.4 terminating"
+   ],
+   "cause": "copied config names /mosquitto/data and log folders"
+  },
+  {
+   "name": "redis",
+   "image": "mirror.gcr.io/library/redis:7-alpine",
+   "kind": "musl",
+   "package_bytes": 23569408,
+   "port": 6379,
+   "notes": [
+    "dropped the entrypoint script /usr/local/bin/docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 1440
+   },
+   "result": "serves"
+  },
+  {
+   "name": "edgex-core-data",
+   "image": "edgexfoundry/core-data:3.1.1",
+   "kind": "musl",
+   "package_bytes": 14523392,
+   "port": 59880,
+   "notes": [
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 688
+   },
+   "result": "port-closed",
+   "log_tail": [
+    "s=2026-12-05T09:35:24.026862552Z app=core-data source=secret.go:132 msg=\"Retryable failure while creating SecretClient: open /tmp/edgex/secrets/core-data/secrets-token.json: no such file or directory\"",
+    "level=INFO ts=2026-12-05T09:35:25.027118028Z app=core-data source=secret.go:79 msg=\"Reading secret store configuration and authentication token\"",
+    "level=INFO ts=2026-12-05T09:35:25.027274196Z app=core-data source=secret.go:216 msg=\"load token from file\"",
+    "s=2026-12-05T09:35:25.027309528Z app=core-data source=secret.go:132 msg=\"Retryable failure while creating SecretClient: open /tmp/edgex/secrets/core-data/secrets-token.json: no such file or directory\""
+   ],
+   "cause": "waits for the EdgeX secret store (another service)"
+  },
+  {
+   "name": "postgres",
+   "image": "mirror.gcr.io/library/postgres:16-alpine",
+   "kind": "musl",
+   "package_bytes": 29165056,
+   "port": 5432,
+   "notes": [
+    "dropped the entrypoint script /usr/local/bin/docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 1",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "FATAL:  postgres: could not locate my own executable path",
+    "LOG:  could not find a \"postgres\" to execute",
+    "LOG:  could not find a \"postgres\" to execute",
+    "FATAL:  postgres: could not locate my own executable path"
+   ],
+   "cause": "finds itself through /proc/self/exe, which is the bundled musl loader"
+  },
+  {
+   "name": "nginx",
+   "image": "mirror.gcr.io/library/nginx:alpine",
+   "kind": "musl",
+   "package_bytes": 8798208,
+   "port": 80,
+   "notes": [
+    "dropped the entrypoint script /docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+    "no license file found in the image: check the program's license before distributing",
+    "a port below 1024 is exposed: the runtime grants no capabilities, move it to a high port in args"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 1",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "nginx: [alert] could not open error log file: open() \"/var/log/nginx/error.log\" failed (2: No such file or directory)",
+    "2026/12/05 09:36:14 [emerg] 14042#14042: open() \"/etc/nginx/nginx.conf\" failed (2: No such file or directory)",
+    "nginx: [alert] could not open error log file: open() \"/var/log/nginx/error.log\" failed (2: No such file or directory)",
+    "2026/12/05 09:36:15 [emerg] 14045#14045: open() \"/etc/nginx/nginx.conf\" failed (2: No such file or directory)"
+   ],
+   "cause": "config in /etc not named on the command line; port 80"
+  },
+  {
+   "name": "fluent-bit",
+   "image": "fluent/fluent-bit:3.1",
+   "kind": "glibc",
+   "package_bytes": 70612992,
+   "port": 2020,
+   "notes": [
+    "glibc program: NSS (files, dns) and libgcc_s are bundled when present; other libraries it opens at run time (iconv, plugins) need --lib",
+    "/fluent-bit/etc/fluent-bit.conf from the image is in the package as files/fluent-bit/etc/fluent-bit.conf",
+    "no license file found in the image: check the program's license before distributing",
+    "/etc/ssl/certs/ca-certificates.crt from the image is in the package as files/etc/ssl/certs/ca-certificates.crt"
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 196
+   },
+   "result": "port-closed",
+   "log_tail": [
+    "[2026/12/05 09:37:12] [ info] [engine] service has stopped (0 pending tasks)",
+    "[2026/12/05 09:37:12] [ info] [input] pausing cpu.0",
+    "[2026/12/05 09:37:12] [ info] [output:stdout:stdout.0] thread worker #0 stopping...",
+    "[2026/12/05 09:37:12] [ info] [output:stdout:stdout.0] thread worker #0 stopped"
+   ],
+   "cause": "default config does not enable its HTTP port (runs)"
+  },
+  {
+   "name": "promtail",
+   "image": "grafana/promtail:3.4.2",
+   "kind": "glibc",
+   "package_bytes": 112116736,
+   "port": null,
+   "notes": [
+    "glibc program: NSS (files, dns) and libgcc_s are bundled when present; other libraries it opens at run time (iconv, plugins) need --lib",
+    "/etc/promtail/config.yml from the image is in the package as files/etc/promtail/config.yml",
+    "no license file found in the image: check the program's license before distributing"
+   ],
+   "run": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 1",
+    "rss_kb": null
+   },
+   "result": "crashes",
+   "log_tail": [
+    "level=info ts=2026-12-05T09:37:25.197686213Z caller=promtail.go:135 msg=\"Reloading configuration file\" sha3sum=44bfc3610fd2ee38bb1c309e929266365bbda0514aa6840a021bc975d12cbe27",
+    "level=error ts=2026-12-05T09:37:25.198619378Z caller=main.go:169 msg=\"error creating promtail\" error=\"error creating loki server: listen tcp :9080: socket: operation not permitted\"",
+    "level=info ts=2026-12-05T09:37:26.104794446Z caller=promtail.go:135 msg=\"Reloading configuration file\" sha3sum=44bfc3610fd2ee38bb1c309e929266365bbda0514aa6840a021bc975d12cbe27",
+    "level=error ts=2026-12-05T09:37:26.106116164Z caller=main.go:169 msg=\"error creating promtail\" error=\"error creating loki server: listen tcp :9080: socket: operation not permitted\""
+   ],
+   "cause": "serves a port the image does not declare: needs --net open"
+  }
+ ],
+ "passed": true
+}

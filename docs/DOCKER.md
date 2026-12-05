@@ -90,6 +90,33 @@ is given. A copied config may name other files of the image (mosquitto's
 default config points at a dashboard folder); give your own arguments or
 config then.
 
+### The 20 convertible images, imported as is
+
+`scripts/import_batch.py` imports each of the 20 with `--arch x86_64` and
+no other option, runs it under `edgeslotd` (as root, so plugins run as
+`nobody` in the sandbox) and reads the slot's `run.json` (2026-12-05,
+x86_64 container; raw data `results/2026-12-05-import-batch.json`):
+**5 of 20 work unchanged** (nats, blackbox-exporter, pushgateway,
+victoria-metrics, redis serve their port). The others, by cause:
+
+| Cause | Images | Fix today |
+| --- | --- | --- |
+| Port below 1024, no capabilities | caddy, traefik, coredns (nginx) | `--arg` with a high port |
+| Config under /etc that no argument names | telegraf, vector, nginx | ship a config, `--arg` to it |
+| Writable data folder (image volume) | prometheus, loki, mosquitto | `--arg` a folder under `$HOME` |
+| Home from the user database (`/nonexistent` for nobody) | influxdb | `[env]` or `--arg` for its data path |
+| Sandbox: reads /sys, /proc | node-exporter | `--read /sys --read /proc` |
+| Port the image does not declare | promtail | `--net open` |
+| Finds itself through /proc/self/exe (the loader) | postgres | none yet |
+| Waits for another service (secret store) | edgex-core-data | run its dependencies |
+| Default config leaves the port closed (runs) | fluent-bit | a config with the HTTP server on |
+
+Most failures are the image's file layout (configs, volumes) and the
+sandbox doing its job, not the conversion: every program starts and
+reaches its own error message; only postgres fails because of the
+conversion itself. `import_compare.py` runs nats, node-exporter, mosquitto,
+fluent-bit and promtail with those options.
+
 ### Against Docker (x86_64 container, not a board)
 
 `python3 scripts/import_compare.py` (raw data:
