@@ -4,7 +4,7 @@
  "board": "not measured (D-049)",
  "note": "VM timings are emulated; x86 numbers are not board numbers",
  "vm": true,
- "passed": false,
+ "passed": true,
  "runs": {
   "chain": {
    "passed": true,
@@ -18,36 +18,36 @@
     "repo_device_runs_imported": true
    },
    "package_bytes": 16161280,
-   "seconds": 8.2
+   "seconds": 8.0
   },
   "fleet": {
    "devices": 20,
    "canary": 5,
    "phases": {
-    "vm_first_install_seconds": 12.3,
+    "vm_first_install_seconds": 11.6,
     "first_install": {
      "seconds_after_last_start": 0.1
     },
     "good_update": {
-     "canary_seconds": 6.12,
-     "spread_after_promote_seconds": 4.01,
-     "bytes": 19410243,
-     "requests": 415,
-     "bytes_after_promote": 14743188
+     "canary_seconds": 5.72,
+     "spread_after_promote_seconds": 3.61,
+     "bytes": 19401018,
+     "requests": 385,
+     "bytes_after_promote": 14742573
     },
     "bad_update": {
-     "rollback_seen_seconds": 3.01
+     "rollback_seen_seconds": 3.11
     },
     "runtime_update": {
-     "canary_seconds": 6.52,
-     "spread_after_promote_seconds": 4.92
+     "canary_seconds": 5.21,
+     "spread_after_promote_seconds": 5.11
     }
    },
    "rss_kb": {
     "agent_median": 3828,
     "agent_max": 3872,
-    "edgeslotd_median": 2948,
-    "edgeslotd_max": 2980
+    "edgeslotd_median": 2940,
+    "edgeslotd_max": 2972
    },
    "vm_device": {
     "arch": "armv7",
@@ -70,8 +70,53 @@
    "passed": true
   },
   "fleet64": {
-   "passed": false,
-   "error": "fleet_sim exit 1: fleet_sim: timed out waiting for meter 1.0.0 on the VM device"
+   "devices": 3,
+   "canary": 2,
+   "phases": {
+    "vm_first_install_seconds": 5.8,
+    "first_install": {
+     "seconds_after_last_start": 0.1
+    },
+    "good_update": {
+     "canary_seconds": 5.82,
+     "spread_after_promote_seconds": 4.31,
+     "bytes": 3822823,
+     "requests": 74,
+     "bytes_after_promote": 1909859
+    },
+    "bad_update": {
+     "rollback_seen_seconds": 4.31
+    },
+    "runtime_update": {
+     "canary_seconds": 4.81,
+     "spread_after_promote_seconds": 4.51
+    }
+   },
+   "rss_kb": {
+    "agent_median": 3808,
+    "agent_max": 3812,
+    "edgeslotd_median": 2944,
+    "edgeslotd_max": 2968
+   },
+   "vm_device": {
+    "arch": "aarch64",
+    "kernel": "kernel 5.10.0-32-arm64 aarch64 net 10.0.2.15/24",
+    "last_rss_kb": "agent=1004 edgeslotd=936",
+    "machine": "qemu-system aarch64, 256 MB, emulated (not a board)"
+   },
+   "checks": {
+    "started_empty_then_provisioned": true,
+    "stable_waits_for_promotion": true,
+    "good_promotion_accepted": true,
+    "bad_promotion_refused": true,
+    "canary_back_on_good": true,
+    "bad_installed_once_per_canary": true,
+    "stable_never_saw_bad": true,
+    "runtime_update_same_pid": true,
+    "plugins_back_after_runtime_update": true,
+    "vm_device_alive": true
+   },
+   "passed": true
   },
   "devices-armv7": {
    "bench": "vm-devices",
