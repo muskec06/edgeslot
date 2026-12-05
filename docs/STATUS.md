@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-6/04-durum-raporu
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-6/05-import-eksikleri
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-05-faz-6-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım)
 
@@ -31,7 +31,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-delta-guncelleme](steps/faz-6/02-delta-guncelleme.md) | tamam | a22412e |
 | [02b-mimari-basina-paket](steps/faz-6/02b-mimari-basina-paket.md) | tamam | e3ccd06 |
 | [03-ajan-oci](steps/faz-6/03-ajan-oci.md) | tamam | 3509b8a |
-| [04-durum-raporu](steps/faz-6/04-durum-raporu.md) | bekliyor |  |
+| [04-durum-raporu](steps/faz-6/04-durum-raporu.md) | tamam | c2b28b3 |
 | [05-import-eksikleri](steps/faz-6/05-import-eksikleri.md) | bekliyor |  |
 | [06-faz6-kapisi](steps/faz-6/06-faz6-kapisi.md) | bekliyor |  |
 
@@ -45,14 +45,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-6/02-delta-guncelleme — tamam (a22412e)
-- Ne var: crates/edgeslot-tool/src/delta.rs (gear CDC `chunks`, `plan`, `assemble`), http.rs `get_range` (fazla gelen yanıtı keser), fetch.rs `try_delta` + bütün indirmeye düşüş, repo add `.chunks`, ajan `prune` (current/previous dışı önbellek silinir); scripts/delta_measure.py
-- Sonraki adımın kullanacağı: `delta::chunks/render/parse`; `Fetched.delta`; önbellekte `<sha>.chunks`
-- Çalıştır: `python3 scripts/delta_measure.py --out results/<ad>.json` (~15 dk, imaj indirir)
-- Ölçüm: yalnız sürüm numarası değişince %99,6 tasarruf; fluent-bit (glibc kütüphaneleri) %37; Go statik (nats, node-exporter) ve mosquitto %0 (+28 KB liste) (results/2026-12-05-delta-download.json)
-- Karar: D-085; 02b eklendi (paket her mimariyi taşıyor, cihaz ~3 kat indiriyor)
-- Açık/sorun: https (curl) yolunda aralık yanıtı önce dosyaya iner; fleet_sim sunucusu aralık desteklemiyor (bütün indirmeye düşer)
 
 ### faz-6/02b-mimari-basina-paket — tamam (e3ccd06)
 - Ne var: index.rs (`HEADER_SPLIT` "edgeslot-index 2", kesişmeyen mimarili yinelenen sürüm, `resolve` en dar paket), repo.rs `add` (ek paket yolu `pkgs/<ad>-<sürüm>-<arch+arch>.slot`) ve `promote` (tüm paketler), import.rs `split`/`pack_out`/`split_path`, CLI `--split`; delta_measure.py `--split`
@@ -68,3 +60,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): 5 cihaz 9/9; canary 3,3 s, terfiden sonra yayılma 3,5 s, geri alma 2,8 s (results/2026-12-05-fleet-oci.json). Kart: ölçülmedi
 - Karar: D-087
 - Açık/sorun: OCI'den fark/devam indirmesi yok
+
+### faz-6/04-durum-raporu — tamam (c2b28b3)
+- Ne var: supervisor.rs `write_run_files` (+`rss_kb`, `restarts_at_load`), install.rs `RUN_FILE`/`write_run`; ajan raporunda `run`; agent.rs `check_reports_with` + CLI `--max-restarts`; fleet_sim 5. aşama (deneme süresini geçip çöken 1.3.0); REPO.md "Report format"
+- Sonraki adımın kullanacağı: `<slot>/run.json` alanları (REPO.md)
+- Çalıştır: `python3 scripts/fleet_sim.py --out results/<ad>.json` (20 cihaz, ~1,5 dk)
+- Ölçüm (x86): 20 cihaz 12/12; çökmeler 10,8 s'de raporda; rapor en çok 1013 B; edgeslotd medyan 2,96 MB (results/2026-12-05-fleet-restarts.json). Kart: ölçülmedi
+- Karar: D-088
