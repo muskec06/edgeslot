@@ -335,7 +335,15 @@ impl Supervisor {
         }
         for t in l.manifest.publish.iter().chain(&l.manifest.subscribe) {
             match self.bus.get(&t.topic) {
-                Some(have) if have.record_size == t.record_size => {}
+                Some(have)
+                    if have.record_size == t.record_size
+                        && (t.capacity.is_none() || t.capacity == Some(have.capacity)) => {}
+                Some(have) if have.record_size == t.record_size => {
+                    return Err(format!(
+                        "topic {} has capacity {} here, {:?} in the new version; restart edgeslotd to apply",
+                        t.topic, have.capacity, t.capacity
+                    ))
+                }
                 Some(have) => {
                     return Err(format!(
                         "topic {} has record_size {} here, {} in the new version; restart edgeslotd to apply",

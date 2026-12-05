@@ -83,9 +83,13 @@ Two plugins cannot claim the same serial port, I2C address or GPIO line.
 
 ## `[[publish]]` and `[[subscribe]]`: topics
 
-Each entry is `{ topic, record_size }`. A topic name is up to 128
-characters of `a-z`, `0-9`, `-`, `_`, `/`; `record_size` is 1–65536 bytes
-and must match between the publisher and every subscriber. Each topic has
+Each entry is `{ topic, record_size }`, and a publisher may add
+`capacity`. A topic name is up to 128 characters of `a-z`, `0-9`, `-`,
+`_`, `/`; `record_size` is 1 byte to 64 MiB and must match between the
+publisher and every subscriber. `capacity` is the number of ring slots, a
+power of two from 2 to 1024 (default: about 256 KiB of slots, at least 8);
+`record_size × capacity` may not exceed 1 GiB. Large records, e.g. 6 MiB
+video frames, usually want a small capacity (4–8). Each topic has
 exactly one publisher. A subscriber whose topic no plugin publishes is a
 warning (the publisher may be installed later), a size mismatch an error.
 A plugin may only open the topics listed here.

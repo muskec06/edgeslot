@@ -12,7 +12,12 @@ use std::path::{Path, PathBuf};
 /// File name of a plugin manifest.
 pub const MANIFEST_FILE: &str = "slot.toml";
 /// Largest record a topic may carry (bytes).
-pub const MAX_RECORD_SIZE: u32 = 64 * 1024;
+pub const MAX_RECORD_SIZE: u32 = 64 * 1024 * 1024;
+/// Largest ring (record_size x capacity) one topic may allocate.
+pub const MAX_RING_BYTES: u64 = 1 << 30;
+/// Slot count bounds for an explicit `capacity`.
+pub const MIN_CAPACITY: u32 = 2;
+pub const MAX_CAPACITY: u32 = 1024;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -144,6 +149,18 @@ pub enum Net {
 pub struct Topic {
     pub topic: String,
     pub record_size: u32,
+    /// Ring slots (a power of two, 2..=1024); only the publisher sets it.
+    /// Default: [`edgeslot_proto::layout::default_capacity`].
+    #[serde(default)]
+    pub capacity: Option<u32>,
+}
+
+impl Topic {
+    /// Slot count of the ring this entry asks for.
+    pub fn ring_capacity(&self) -> u32 {
+        self.capacity
+            .unwrap_or_else(|| edgeslot_proto::layout::default_capacity(self.record_size))
+    }
 }
 
 /// A manifest together with the file it came from.
@@ -359,6 +376,33 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
                     file,
                     format!("{f}.record_size"),
                     format!("must be 1..={MAX_RECORD_SIZE}"),
+                ));
+            }
+            if let Some(c) = t.capacity {
+                if kind == "subscribe" {
+                    out.push(diag(
+                        file,
+                        format!("{f}.capacity"),
+                        "only the publisher sets capacity",
+                    ));
+                } else if !c.is_power_of_two() || !(MIN_CAPACITY..=MAX_CAPACITY).contains(&c) {
+                    out.push(diag(
+                        file,
+                        format!("{f}.capacity"),
+                        format!("must be a power of two in {MIN_CAPACITY}..={MAX_CAPACITY}"),
+                    ));
+                }
+            }
+            if u64::from(t.record_size) * u64::from(t.ring_capacity()) > MAX_RING_BYTES {
+                out.push(diag(
+                    file,
+                    format!("{f}.record_size"),
+                    format!(
+                        "ring of {} x {} bytes exceeds {} MiB; set a smaller capacity",
+                        t.ring_capacity(),
+                        t.record_size,
+                        MAX_RING_BYTES >> 20
+                    ),
                 ));
             }
             if names.contains(&&t.topic) {
@@ -648,6 +692,38 @@ record_size = 64
             file: file.into(),
             manifest: parse(Path::new(file), text).unwrap(),
         }
+    }
+
+    fn topics(publish: &str, subscribe: &str) -> Vec<String> {
+        let text = format!(
+            "name = \"t\"\nversion = \"1\"\nexec = \"x\"\npublish = [{publish}]\nsubscribe = [{subscribe}]\n"
+        );
+        validate(p(), &parse(p(), &text).unwrap())
+            .iter()
+            .map(|d| d.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn large_records_and_capacity() {
+        // 6 MiB frames with 4 slots: allowed (E-1, Serveslot).
+        assert!(topics("{ topic = \"v\", record_size = 6291456, capacity = 4 }", "").is_empty());
+        // Default capacity (8) for a large record.
+        assert!(topics("{ topic = \"v\", record_size = 1048576 }", "").is_empty());
+        let e = topics("{ topic = \"v\", record_size = 67108865 }", "");
+        assert!(e.iter().any(|d| d.contains("record_size")), "{e:?}");
+        let e = topics("{ topic = \"v\", record_size = 64, capacity = 3 }", "");
+        assert!(e.iter().any(|d| d.contains("power of two")), "{e:?}");
+        let e = topics("{ topic = \"v\", record_size = 64, capacity = 2048 }", "");
+        assert!(e.iter().any(|d| d.contains("capacity")), "{e:?}");
+        let e = topics("", "{ topic = \"v\", record_size = 64, capacity = 8 }");
+        assert!(e.iter().any(|d| d.contains("only the publisher")), "{e:?}");
+        // 64 MiB x 32 slots = 2 GiB: over the ring limit.
+        let e = topics(
+            "{ topic = \"v\", record_size = 67108864, capacity = 32 }",
+            "",
+        );
+        assert!(e.iter().any(|d| d.contains("exceeds")), "{e:?}");
     }
 
     #[test]

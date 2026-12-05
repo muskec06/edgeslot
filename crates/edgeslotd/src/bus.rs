@@ -40,8 +40,10 @@ fn sealed_memfd(name: &str, len: u64) -> io::Result<OwnedFd> {
 }
 
 impl Topic {
-    pub fn create(name: &str, record_size: u32) -> io::Result<Self> {
-        let capacity = layout::default_capacity(record_size);
+    /// `capacity`: ring slots (the publisher's manifest), default
+    /// [`layout::default_capacity`].
+    pub fn create(name: &str, record_size: u32, capacity: Option<u32>) -> io::Result<Self> {
+        let capacity = capacity.unwrap_or_else(|| layout::default_capacity(record_size));
         let ring_len = round_to_page(layout::ring_len(record_size, capacity));
         let signal_len = round_to_page(SIGNAL_LEN);
         let ring = sealed_memfd(name, ring_len)?;
@@ -125,10 +127,18 @@ impl Bus {
     /// Creates a ring for every topic any manifest publishes or subscribes.
     pub fn from_manifests(plugins: &[Loaded]) -> io::Result<Self> {
         let mut bus = Self::default();
+        // The publisher's entry decides the ring's capacity.
+        let capacity = |name: &str| {
+            plugins
+                .iter()
+                .flat_map(|l| &l.manifest.publish)
+                .find(|t| t.topic == name)
+                .and_then(|t| t.capacity)
+        };
         for l in plugins {
             for t in l.manifest.publish.iter().chain(&l.manifest.subscribe) {
                 if !bus.topics.contains_key(&t.topic) {
-                    let topic = Topic::create(&t.topic, t.record_size)?;
+                    let topic = Topic::create(&t.topic, t.record_size, capacity(&t.topic))?;
                     bus.topics.insert(t.topic.clone(), topic);
                 }
             }
@@ -155,7 +165,7 @@ mod tests {
 
     #[test]
     fn readonly_fd_cannot_be_mapped_writable() {
-        let t = Topic::create("x", 64).unwrap();
+        let t = Topic::create("x", 64, None).unwrap();
         assert!(
             edgeslot_sdk::map::Mapping::new(t.ring_ro_fd(), t.ring_len as usize, true).is_err()
         );
@@ -166,5 +176,30 @@ mod tests {
             rustix::fs::ftruncate(t.ring_fd(), 1).is_err(),
             "ring must be sealed"
         );
+    }
+
+    #[test]
+    fn publisher_capacity_sizes_the_ring() {
+        let m = |name: &str, kind: &str, extra: &str| {
+            crate::manifest::Loaded {
+            file: format!("{name}/slot.toml").into(),
+            manifest: crate::manifest::parse(
+                std::path::Path::new("x"),
+                &format!(
+                    "name = \"{name}\"\nversion = \"1\"\nexec = \"x\"\n{kind} = [{{ topic = \"v\", record_size = 1048576{extra} }}]\n"
+                ),
+            )
+            .unwrap(),
+        }
+        };
+        // The subscriber is listed first; the publisher's capacity still wins.
+        let bus = Bus::from_manifests(&[
+            m("sub", "subscribe", ""),
+            m("pub", "publish", ", capacity = 4"),
+        ])
+        .unwrap();
+        let t = bus.get("v").unwrap();
+        assert_eq!(t.capacity, 4);
+        assert!(t.ring_len as usize >= layout::ring_len(1 << 20, 4));
     }
 }
