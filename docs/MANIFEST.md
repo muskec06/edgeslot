@@ -52,6 +52,7 @@ edgeslotd check slots
 | `exec` | string | required | The executable. A relative path is resolved against the manifest's folder. Any language: a binary, or a script with a `#!` line. |
 | `args` | list of strings | `[]` | Command-line arguments. `${SLOT_DIR}` is replaced by the plugin's folder (absolute) and `${ARCH}` by the architecture of its executable, so files the package ships can be named although the plugin starts in its work folder. |
 | `env` | table of strings | `{}` | Environment variables (`[env]`, `KEY = "value"`); `${SLOT_DIR}` and `${ARCH}` are replaced as in `args`. Names are letters, digits and `_`; `PATH`, `HOME`, `TMPDIR` and `EDGESLOT_*` are set by the runtime and refused here. Nothing else from the runtime's environment reaches the plugin. |
+| `work_dirs` | list of strings | `[]` | Folders created in the plugin's work folder (its `$HOME` and current folder) before each start, owned by the plugin's user: relative paths of letters, digits, `.`, `_`, `-`. `edgeslot import` lists an image's volumes here. |
 | `strict` | bool | `false` | When the kernel cannot enforce part of the sandbox (Landlock, seccomp), `false` starts the plugin with a warning, `true` refuses to start it. |
 
 ## `[limits]`

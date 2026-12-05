@@ -178,3 +178,47 @@ fn sandbox_can_be_switched_off() {
     assert!(log.contains("read=ok"), "{log}");
     sup.shutdown();
 }
+
+/// faz-7/02: `work_dirs` are created in the work folder and `.slot` names
+/// the plugin's folder; a symlink the plugin left in its work folder is
+/// not followed (nothing is created outside it).
+#[test]
+fn work_dirs_and_slot_link_stay_inside_the_work_folder() {
+    let d = tmp("workdirs");
+    let p = plugin(
+        &d,
+        "files",
+        &["fs-probe", ".slot/slot.toml", "vol/data"],
+        "work_dirs = [\"vol/data\"]\n",
+    );
+    let (mut sup, lines) = probe(&d, vec![p]);
+    assert_eq!(field(&lines[0], "read"), "ok", "{}", lines[0]);
+    assert_eq!(field(&lines[0], "write"), "ok", "{}", lines[0]);
+    sup.shutdown();
+    assert!(d.join("state/files/work/vol/data/probe.txt").exists());
+
+    // A plugin that replaced `vol` with a link to elsewhere is not started.
+    let outside = d.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let work = d.join("state/files/work");
+    fs::remove_dir_all(work.join("vol")).unwrap();
+    std::os::unix::fs::symlink(&outside, work.join("vol")).unwrap();
+    let p = plugin(
+        &d,
+        "files",
+        &["fs-probe", ".slot/slot.toml", "vol/data"],
+        "work_dirs = [\"vol/data\"]\n",
+    );
+    let cfg = Config {
+        state_dir: d.join("state"),
+        cgroup: false,
+        run_as: RunAs::Same,
+        ..Config::default()
+    };
+    let (mut sup, _) = Supervisor::new(cfg, vec![p]).unwrap();
+    sup.start_all();
+    let st = format!("{:?}", sup.status());
+    assert!(st.contains("cannot start"), "{st}");
+    assert!(!outside.join("data").exists());
+    sup.shutdown();
+}

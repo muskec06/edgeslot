@@ -27,6 +27,10 @@ pub struct Manifest {
     /// EDGESLOT_* are the runtime's and cannot be set here.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// Folders created in the plugin's work folder (its `$HOME` and current
+    /// folder) before each start, e.g. an image's volumes (faz-7/02).
+    #[serde(default)]
+    pub work_dirs: Vec<String>,
     /// Refuse to start when the kernel cannot enforce the sandbox
     /// (Landlock, seccomp) instead of running with a warning.
     #[serde(default)]
@@ -261,6 +265,24 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
         }
         if v.contains('\0') {
             out.push(diag(file, format!("env.{k}"), "value must not contain NUL"));
+        }
+    }
+    for (i, d) in m.work_dirs.iter().enumerate() {
+        let ok = !d.is_empty()
+            && !d.starts_with('/')
+            && d.split('/').all(|c| {
+                !c.is_empty()
+                    && c != "."
+                    && c != ".."
+                    && c.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            });
+        if !ok {
+            out.push(diag(
+                file,
+                format!("work_dirs[{i}]"),
+                format!("{d:?} must be a relative path of letters, digits, '.', '_', '-'"),
+            ));
         }
     }
     if m.health.ready_seconds > 3600 || m.health.stable_seconds > 3600 {

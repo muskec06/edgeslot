@@ -847,6 +847,212 @@ fn carry_files(img: &Image, args: Vec<String>, pkg: &Path, notes: &mut Vec<Strin
         .collect()
 }
 
+/// Same rule as the runtime's `work_dirs` check.
+fn manifest_dir_ok(d: &str) -> bool {
+    d.split('/').all(|c| {
+        !c.is_empty()
+            && c != "."
+            && c != ".."
+            && c.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    })
+}
+
+/// `s` with each path prefix of `map` (at a path boundary) replaced by
+/// its value, longest prefix first.
+fn relocate(s: &str, map: &[(String, String)]) -> String {
+    let mut map: Vec<&(String, String)> = map.iter().collect();
+    map.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
+    let bytes = s.as_bytes();
+    let mut out = String::new();
+    let mut i = 0;
+    'outer: while i < s.len() {
+        if bytes[i] == b'/' && (i == 0 || PATH_BEFORE.contains(&bytes[i - 1])) {
+            for (k, v) in &map {
+                let end = i + k.len();
+                if s[i..].starts_with(k.as_str())
+                    && (end == s.len() || PATH_AFTER.contains(&bytes[end]))
+                {
+                    out.push_str(v);
+                    i = end;
+                    continue 'outer;
+                }
+            }
+        }
+        let ch = s[i..].chars().next().expect("in bounds");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Never carried or relocated: the host's.
+const SYSTEM_TOPS: [&str; 5] = ["dev", "proc", "sys", "tmp", "run"];
+/// Standard top folders: missing from the image still means the host's.
+const FHS_TOPS: [&str; 11] = [
+    "etc", "usr", "var", "bin", "sbin", "lib", "home", "root", "opt", "srv", "mnt",
+];
+
+/// A folder (tree) with no regular file in it: a place for data.
+fn no_files(p: &Path) -> bool {
+    match fs::symlink_metadata(p) {
+        Ok(m) if m.is_dir() => fs::read_dir(p)
+            .map(|rd| rd.flatten().all(|e| no_files(&e.path())))
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
+fn is_empty_dir(p: &Path) -> bool {
+    fs::read_dir(p).is_ok_and(|mut rd| rd.next().is_none())
+}
+
+const PATH_BEFORE: &[u8] = b" =:\"'\t,(";
+const PATH_AFTER: &[u8] = b"/ \"'\t\n\r,;)";
+
+/// Absolute paths named in the text files under `dir`: (top folders the
+/// image does not have, paths the image has), skipping system folders and
+/// volumes.
+fn config_paths(img: &Image, dir: &Path, volumes: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut texts = Vec::new();
+    collect_texts(dir, &mut texts);
+    let (mut data, mut carry) = (BTreeSet::new(), BTreeSet::new());
+    for t in &texts {
+        let b = t.as_bytes();
+        for (i, _) in t.match_indices('/') {
+            if i > 0 && !PATH_BEFORE.contains(&b[i - 1]) {
+                continue;
+            }
+            let end = t[i..]
+                .find(|c: char| !(c.is_ascii_alphanumeric() || "._-/".contains(c)))
+                .map_or(t.len(), |n| i + n);
+            let raw = &t[i..end];
+            if raw.contains("//") {
+                continue; // a URL or a comment
+            }
+            let p = normalize(raw);
+            let top = p.split('/').nth(1).unwrap_or("");
+            if top.is_empty()
+                || SYSTEM_TOPS.contains(&top)
+                || volumes
+                    .iter()
+                    .any(|v| p.starts_with(v.trim_end_matches('/')))
+            {
+                continue;
+            }
+            let full = img.root.join(p.trim_start_matches('/'));
+            let top_dir = img.root.join(top);
+            if !top_dir.exists() || no_files(&top_dir) {
+                // Not in the image, or folders without files: data the program
+                // creates, unless it is a standard folder (then it means the
+                // host's, e.g. /var/log).
+                if !FHS_TOPS.contains(&top) {
+                    data.insert(format!("/{top}"));
+                }
+            } else if p.matches('/').count() >= 2
+                && !is_empty_dir(&full)
+                && fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir() || m.is_file())
+            {
+                carry.insert(p);
+            }
+        }
+    }
+    // A carried path inside another carried folder comes with it.
+    let all: Vec<String> = carry.iter().cloned().collect();
+    carry.retain(|p| {
+        !all.iter()
+            .any(|q| q != p && p.starts_with(&format!("{q}/")))
+    });
+    (data.into_iter().collect(), carry.into_iter().collect())
+}
+
+fn collect_texts(dir: &Path, out: &mut Vec<String>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            collect_texts(&p, out);
+        } else if let Ok(t) = fs::read_to_string(&p) {
+            out.push(t);
+        }
+    }
+}
+
+/// Copies `path` of the image (a file, or a folder of regular files) to
+/// `into/<path>`, at most `limit` bytes; symlinks inside are skipped.
+fn copy_tree(img: &Image, path: &str, into: &Path, limit: u64) -> Result<(), String> {
+    let src = img.root.join(path.trim_start_matches('/'));
+    let dst = into.join(path.trim_start_matches('/'));
+    let mut total = 0;
+    fn walk(s: &Path, d: &Path, total: &mut u64, limit: u64) -> Result<(), String> {
+        let m = fs::symlink_metadata(s).map_err(err(s))?;
+        if m.is_file() {
+            *total += m.len();
+            if *total > limit {
+                return Err("too large".into());
+            }
+            fs::create_dir_all(d.parent().unwrap_or(d)).map_err(err(d))?;
+            fs::copy(s, d).map_err(err(s))?;
+        } else if m.is_dir() {
+            fs::create_dir_all(d).map_err(err(d))?;
+            for e in fs::read_dir(s).map_err(err(s))?.flatten() {
+                walk(&e.path(), &d.join(e.file_name()), total, limit)?;
+            }
+        }
+        Ok(())
+    }
+    let r = walk(&src, &dst, &mut total, limit);
+    if r.is_err() {
+        let _ = fs::remove_dir_all(&dst);
+        let _ = fs::remove_file(&dst);
+    }
+    r
+}
+
+/// Rewrites paths inside carried text files (configs) by `map`.
+fn relocate_files(dir: &Path, map: &[(String, String)], notes: &mut Vec<String>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            relocate_files(&p, map, notes);
+        } else if let Ok(text) = fs::read_to_string(&p) {
+            let new = relocate(&text, map);
+            if new != text && fs::write(&p, &new).is_ok() {
+                notes.push(format!(
+                    "{}: paths rewritten to the work folder (vol/..., .slot/...)",
+                    p.strip_prefix(dir).unwrap_or(&p).display()
+                ));
+            }
+        }
+    }
+}
+
+/// `/etc/<program>/<config>` when the image has one, and the flag to pass
+/// it when the program's own text shows `--config`.
+fn default_config(
+    img: &Image,
+    prog_path: &str,
+    prog: &Path,
+) -> Option<(String, Option<&'static str>)> {
+    let base = prog_path.rsplit('/').next()?;
+    let cfg = ["conf", "yaml", "yml", "toml"]
+        .iter()
+        .map(|x| format!("/etc/{base}/{base}.{x}"))
+        .chain(["yaml", "yml", "toml"].map(|x| format!("/etc/{base}/config.{x}")))
+        .find(|p| inside(&img.root, p).is_some())?;
+    let bin = fs::read(prog).ok()?;
+    // `--config` as a word in its help text (not `--config-dir`).
+    let flag = bin
+        .windows(9)
+        .any(|w| {
+            &w[..8] == b"--config"
+                && !(w[8].is_ascii_alphanumeric() || w[8] == b'-' || w[8] == b'.')
+        })
+        .then_some("--config");
+    Some((cfg, flag))
+}
+
 fn toml_str(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_default()
 }
@@ -1152,6 +1358,58 @@ fn import_in(
         .as_object()
         .map(|m| m.keys().cloned().collect())
         .unwrap_or_default();
+    // A program that reads its config from /etc/<program>/ by default, when
+    // nothing on the command line names one: carry it and name it.
+    if o.args.is_none() && !args_out.iter().any(|a| a.contains("/etc/")) {
+        let (ppath, pfile, _, _) = program(first, o.exec.as_deref())?;
+        if let Some((cfg, flag)) = default_config(first, &ppath, &pfile) {
+            let carried = carry_files(first, vec![cfg.clone()], &pkg, &mut notes);
+            match (flag, carried.first()) {
+                (Some(f), Some(c)) if c.starts_with("${SLOT_DIR}") => {
+                    notes.push(format!("{cfg} is the program's default config: passed with {f}"));
+                    args_out.push(f.to_string());
+                    args_out.push(c.clone());
+                }
+                _ => notes.push(format!(
+                    "{cfg} looks like the program's default config: it is not passed; add --arg for it"
+                )),
+            }
+        }
+    }
+    // Paths in carried config files: a top folder the image lacks is data
+    // the program creates (like a volume); a folder or file the image has
+    // is carried and named through the work folder's `.slot` link.
+    let (data_dirs, carry) = config_paths(first, &pkg.join("files"), &volumes);
+    let mut map: Vec<(String, String)> = Vec::new();
+    let mut work_dirs = Vec::new();
+    for v in volumes.iter().chain(&data_dirs) {
+        let v = v.trim_end_matches('/');
+        let rel = format!("vol{v}");
+        if v.len() > 1 && manifest_dir_ok(&rel) && !work_dirs.contains(&rel) {
+            work_dirs.push(rel.clone());
+            map.push((v.to_string(), rel));
+        }
+    }
+    for a in args_out.iter_mut().chain(env.values_mut()) {
+        *a = relocate(a, &map);
+    }
+    for c in &carry {
+        if copy_tree(first, c, &pkg.join("files"), 8 << 20).is_ok() {
+            notes.push(format!(
+                "{c}, named in a config file, is in the package as files{c}"
+            ));
+            map.push((c.clone(), format!(".slot/files{c}")));
+        }
+    }
+    if !data_dirs.is_empty() {
+        notes.push(format!(
+            "{} named in a config file but not in the image: a data folder in the work folder",
+            data_dirs.join(", ")
+        ));
+    }
+    if !map.is_empty() {
+        relocate_files(&pkg.join("files"), &map, &mut notes);
+    }
     let mut t = String::new();
     t += &format!("# Imported from {src} by `edgeslot import`; review before publishing.\n");
     t += &format!(
@@ -1169,6 +1427,13 @@ fn import_in(
             .join(", ")
     );
     let list = |v: &[String]| v.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", ");
+    if !work_dirs.is_empty() {
+        t += &format!(
+            "# image volumes {}: folders in the work folder (vol/...)\nwork_dirs = [{}]\n",
+            volumes.join(", "),
+            list(&work_dirs)
+        );
+    }
     let net = match o.net.as_deref() {
         Some(n @ ("none" | "local" | "open")) => Some(n),
         Some(n) => return Err(format!("--net {n}: expected none, local or open")),
@@ -1197,9 +1462,6 @@ fn import_in(
         }) {
             notes.push("a port below 1024 is exposed: the runtime grants no capabilities, move it to a high port in args".into());
         }
-    }
-    for v in &volumes {
-        t += &format!("# image volume {v}: point the program at a folder under $HOME, or add it to needs.write\n");
     }
     if !env.is_empty() {
         t += "\n[env]\n";

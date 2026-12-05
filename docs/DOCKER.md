@@ -94,28 +94,42 @@ config then.
 
 `scripts/import_batch.py` imports each of the 20 with `--arch x86_64` and
 no other option, runs it under `edgeslotd` (as root, so plugins run as
-`nobody` in the sandbox) and reads the slot's `run.json` (2026-12-05,
-x86_64 container; raw data `results/2026-12-05-import-batch.json`):
-**5 of 20 work unchanged** (nats, blackbox-exporter, pushgateway,
-victoria-metrics, redis serve their port). The others, by cause:
+`nobody` in the sandbox) and reads the slot's `run.json` (x86_64
+container). **8 of 20 work unchanged** (2026-12-05 after faz-7/02, raw
+data `results/2026-12-05-import-batch-layout.json`; 5 before it,
+`results/2026-12-05-import-batch.json`): nats, blackbox-exporter,
+pushgateway, victoria-metrics, prometheus, loki, mosquitto and redis serve
+their port.
+
+What import does with the image's file layout (faz-7/02):
+
+- Image volumes, and top folders a carried config names that the image
+  lacks or holds only empty folders in (loki's `/loki`), become folders in
+  the plugin's work folder: `work_dirs = ["vol/<path>"]` in slot.toml, and
+  references in args, env and carried configs are rewritten to the
+  relative `vol/<path>` (the plugin starts in its work folder).
+- Other folders or files a carried config names that the image has
+  (mosquitto's dashboard) are carried into `files/` and named
+  `.slot/files/<path>`: the runtime keeps a `.slot` link to the plugin's
+  folder in the work folder, for files where `${SLOT_DIR}` is not expanded.
+  Standard folders the image lacks (`/var/log`) and /dev, /proc, /sys,
+  /tmp, /run stay the host's.
+- A default config at `/etc/<program>/<program>.{conf,yaml,yml,toml}` (or
+  `config.*`) when no argument names one: carried, and passed with
+  `--config` when the program's text shows that flag.
+
+The other 12, by cause:
 
 | Cause | Images | Fix today |
 | --- | --- | --- |
 | Port below 1024, no capabilities | caddy, traefik, coredns (nginx) | `--arg` with a high port |
-| Config under /etc that no argument names | telegraf, vector, nginx | ship a config, `--arg` to it |
-| Writable data folder (image volume) | prometheus, loki, mosquitto | `--arg` a folder under `$HOME` |
+| Default config not taken | vector (flag not seen), nginx (`-c`), telegraf (image config has no output) | `--arg` to the carried config |
 | Home from the user database (`/nonexistent` for nobody) | influxdb | `[env]` or `--arg` for its data path |
 | Sandbox: reads /sys, /proc | node-exporter | `--read /sys --read /proc` |
 | Port the image does not declare | promtail | `--net open` |
 | Finds itself through /proc/self/exe (the loader) | postgres | none yet |
 | Waits for another service (secret store) | edgex-core-data | run its dependencies |
 | Default config leaves the port closed (runs) | fluent-bit | a config with the HTTP server on |
-
-Most failures are the image's file layout (configs, volumes) and the
-sandbox doing its job, not the conversion: every program starts and
-reaches its own error message; only postgres fails because of the
-conversion itself. `import_compare.py` runs nats, node-exporter, mosquitto,
-fluent-bit and promtail with those options.
 
 ### Against Docker (x86_64 container, not a board)
 

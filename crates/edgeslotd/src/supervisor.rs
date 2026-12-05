@@ -890,6 +890,12 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
     // Control socket. Both ends stay close-on-exec in the runtime; only the
     // forked child clears the flag on its end (see `ChildSetup::run`), so a
     // concurrent spawn elsewhere can never inherit it.
+    make_work_dirs(
+        &work,
+        &m.work_dirs,
+        env.isolation.uid.map(|u| (u, run_as_gid(cfg.run_as))),
+    )?;
+    link_slot(&work, &std::path::absolute(slot.loaded.dir())?)?;
     let sandbox = sandbox_for(env, slot, &work)?;
     let (rt_end, plugin_end) = edgeslot_proto::wire::pair()?;
     let control_fd = std::os::fd::AsRawFd::as_raw_fd(&plugin_end).to_string();
@@ -1107,6 +1113,54 @@ fn private_dev() -> io::Result<()> {
     ] {
         rustix::fs::symlink(target, link)?;
     }
+    Ok(())
+}
+
+/// Creates the manifest's `work_dirs` under `work`, owned by the plugin's
+/// user. The work folder belongs to the plugin, which may have put
+/// symlinks there: every component is opened with O_NOFOLLOW relative to
+/// its parent, so nothing outside the work folder is created or chowned.
+fn make_work_dirs(work: &Path, dirs: &[String], owner: Option<(u32, u32)>) -> io::Result<()> {
+    use rustix::fs::{fchown, mkdirat, openat, Gid, Mode, OFlags, Uid};
+    let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY;
+    for d in dirs {
+        let mut cur = openat(rustix::fs::CWD, work, flags, Mode::empty())?;
+        for c in d.split('/') {
+            match mkdirat(&cur, c, Mode::from_raw_mode(0o755)) {
+                Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+                Err(e) => return Err(e.into()),
+            }
+            let next = openat(&cur, c, flags, Mode::empty())
+                .map_err(|e| io::Error::other(format!("work_dirs {d}: {c}: {e}")))?;
+            if let Some((uid, gid)) = owner {
+                fchown(&next, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid)))?;
+            }
+            cur = next;
+        }
+    }
+    Ok(())
+}
+
+/// The plugin's own folder as `.slot` in its work folder, so files a
+/// package ships can be named by a relative path where `${SLOT_DIR}` is not
+/// expanded (inside config files, faz-7/02). Replaced at every start (the
+/// slot moves with each version); the name is removed without following.
+pub const SLOT_LINK: &str = ".slot";
+
+fn link_slot(work: &Path, slot_dir: &Path) -> io::Result<()> {
+    use rustix::fs::{openat, symlinkat, unlinkat, AtFlags, Mode, OFlags};
+    let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY;
+    let w = openat(rustix::fs::CWD, work, flags, Mode::empty())?;
+    match unlinkat(&w, SLOT_LINK, AtFlags::empty()) {
+        Ok(()) | Err(rustix::io::Errno::NOENT) => {}
+        Err(e) => {
+            return Err(io::Error::other(format!(
+                "{}/{SLOT_LINK}: {e}",
+                work.display()
+            )))
+        }
+    }
+    symlinkat(slot_dir, &w, SLOT_LINK)?;
     Ok(())
 }
 

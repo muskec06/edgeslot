@@ -405,3 +405,71 @@ fn split_writes_one_package_per_architecture() {
     }
     package::extract(&r.files[0], &d.join("x"), Some("x86_64"), &trust).unwrap();
 }
+
+#[test]
+fn image_layout_volumes_data_folders_and_config_paths() {
+    let d = scratch("layout");
+    let (signer, trust) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(&base, "bin/app", &elf(None), true);
+    write(
+        &base,
+        "app/app.conf",
+        b"store /data/x\nui /usr/share/app/ui\nstate /appdata/db\nlog /var/log/app.log\nurl http://h:1/appdata\n",
+        false,
+    );
+    write(&base, "usr/share/app/ui/index.html", b"<html>", false);
+    write(&base, "var/log/.keep", b"", false);
+    // A program whose help text shows --config, with a default config.
+    let mut agent = elf(None);
+    agent.extend(b"usage: agent --config <file>\0");
+    write(&base, "bin/agent", &agent, true);
+    write(
+        &base,
+        "etc/agent/agent.conf",
+        b"dir = \"/agentdata/q\"\n",
+        false,
+    );
+    fs::create_dir_all(&top).unwrap();
+
+    let img = save(
+        &d,
+        "layout",
+        &config("null", r#"["/bin/app","-c","/app/app.conf"]"#),
+        &base,
+        &top,
+    );
+    let out = d.join("a.slot");
+    let r = import(img.to_str().unwrap(), &out, &signer, &opts()).unwrap();
+    assert!(
+        r.manifest
+            .contains(r#"work_dirs = ["vol/data", "vol/appdata"]"#),
+        "{}",
+        r.manifest
+    );
+    let dest = d.join("x");
+    package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
+    let conf = fs::read_to_string(dest.join("files/app/app.conf")).unwrap();
+    assert_eq!(
+        conf,
+        "store vol/data/x\nui .slot/files/usr/share/app/ui\nstate vol/appdata/db\nlog /var/log/app.log\nurl http://h:1/appdata\n"
+    );
+    assert!(dest.join("files/usr/share/app/ui/index.html").exists());
+
+    let img = save(
+        &d,
+        "agent",
+        &config("null", r#"["/bin/agent"]"#),
+        &base,
+        &top,
+    );
+    let out = d.join("b.slot");
+    let r = import(img.to_str().unwrap(), &out, &signer, &opts()).unwrap();
+    assert!(
+        r.manifest
+            .contains(r#"args = ["--config", "${SLOT_DIR}/files/etc/agent/agent.conf"]"#),
+        "{}",
+        r.manifest
+    );
+    assert!(r.manifest.contains(r#""vol/agentdata""#), "{}", r.manifest);
+}
