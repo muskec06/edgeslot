@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-7/03-dusuk-port
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-7/04-oci-fark
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-05-faz-6-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2)
 
@@ -30,7 +30,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsam](steps/faz-7/01-kapsam.md) | tamam | 02d5c7f |
 | [02-imaj-duzeni](steps/faz-7/02-imaj-duzeni.md) | tamam | d596eeb |
-| [03-dusuk-port](steps/faz-7/03-dusuk-port.md) | bekliyor |  |
+| [03-dusuk-port](steps/faz-7/03-dusuk-port.md) | tamam | 3e8837d |
 | [04-oci-fark](steps/faz-7/04-oci-fark.md) | bekliyor |  |
 | [05-postgres-yukleyici](steps/faz-7/05-postgres-yukleyici.md) | bekliyor |  |
 | [06-faz7-kapisi](steps/faz-7/06-faz7-kapisi.md) | bekliyor |  |
@@ -46,13 +46,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-6/06-faz6-kapisi — tamam (e0b3734)
-- Ne var: scripts/gate_faz6.py (delta --split, fleet_sim --oci 5 cihaz, fleet_sim 20 cihaz + çöken sürüm, import_batch, import_compare glibc, agent_memory); faz raporu; docs/steps/faz-7/ taslağı
-- Sonraki adımın kullanacağı: docs/steps/faz-7/01-kapsam.md (kullanıcı kararıyla güncellenir)
-- Çalıştır: `python3 scripts/gate_faz6.py --out results/<ad>.json` (~15 dk; docker gerekir)
-- Ölçüm: 6/6 geçti (results/2026-12-05-gate-faz6.json). Kart: ölçülmedi
-- Açık/sorun: kapı kararı kullanıcıda
-
 ### faz-7/01-kapsam — tamam (02d5c7f)
 - Ne var: D-090 (kapı: devam, kapsam taslaktaki gibi); Faz 6 tablosu ve eski notlar docs/history/faz-6.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-7/02-imaj-duzeni.md; import.rs; results/2026-12-05-import-batch.json
@@ -65,3 +58,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): değişikliksiz çalışan 5→8/20 (prometheus, loki, mosquitto eklendi) (results/2026-12-05-import-batch-layout.json). Kart: ölçülmedi
 - Karar: D-091
 - Açık/sorun: vector bayrağı metinde görünmüyor; telegraf imaj yapılandırmasında çıkış yok; 4 imaj düşük port (03)
+
+### faz-7/03-dusuk-port — tamam (3e8837d)
+- Ne var: manifest `needs.bind_low_ports` (yalnız net open); supervisor.rs `ChildSetup.bind_low` (keep-caps → setuid → capset → ambient); import 1024 altı portta yazar; testee `low-port-probe`
+- Sonraki adımın kullanacağı: değişmedi; import_batch sonuçları results/2026-12-05-import-batch-lowport.json
+- Çalıştır: `cargo test -p edgeslotd --test sandbox low_ports` (root gerekir)
+- Ölçüm (x86): değişikliksiz çalışan 8→11/20 (caddy, traefik, coredns). Kart: ölçülmedi
+- Karar: D-092 (D-089'un port kısmı değişti)
+- Açık/sorun: nginx derlenmiş `/etc/nginx/nginx.conf` yolunu arıyor (`-c` gerekir)
