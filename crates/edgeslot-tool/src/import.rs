@@ -88,6 +88,10 @@ pub struct Options {
     /// A command of the image run once before the first start (`[init]`),
     /// what its entrypoint did for an empty data folder (faz-7/05c).
     pub init: Option<Vec<String>>,
+    /// Folders the program was built to use (/etc/<prog>, /var/log/<prog>,
+    /// /run, ...) become `[[mount]]`s instead of rewritten paths; the
+    /// plugin then needs a root runtime (faz-8/02).
+    pub mounts: bool,
 }
 
 /// One architecture of the image, unpacked.
@@ -964,6 +968,18 @@ fn no_files(p: &Path) -> bool {
     }
 }
 
+/// A regular file anywhere under `p` (symlinks, like nginx's log links
+/// to /dev/stdout, do not count).
+fn has_regular_files(p: &Path) -> bool {
+    match fs::symlink_metadata(p) {
+        Ok(m) if m.is_dir() => fs::read_dir(p)
+            .map(|rd| rd.flatten().any(|e| has_regular_files(&e.path())))
+            .unwrap_or(false),
+        Ok(m) => m.is_file(),
+        Err(_) => false,
+    }
+}
+
 fn is_empty_dir(p: &Path) -> bool {
     fs::read_dir(p).is_ok_and(|mut rd| rd.next().is_none())
 }
@@ -1068,6 +1084,97 @@ fn copy_tree(img: &Image, path: &str, into: &Path, limit: u64) -> Result<(), Str
         let _ = fs::remove_file(&dst);
     }
     r
+}
+
+/// One `[[mount]]` an import writes.
+#[derive(Debug, Clone, PartialEq)]
+enum ImgMount {
+    /// The image's folder, in the package, read-only.
+    Package(String),
+    /// A folder in the work folder, writable.
+    Work(String),
+    /// A private tmpfs (pid, lock, socket files).
+    Tmpfs,
+}
+
+/// Image folders under /etc that the host's own must stay in place of.
+const ETC_KEEP: [&str; 8] = [
+    "ssl",
+    "ca-certificates",
+    "pki",
+    "alternatives",
+    "apk",
+    "terminfo",
+    "ld.so.conf.d",
+    "profile.d",
+];
+
+/// Folders the program's text names under /etc, /var/{log,cache,lib} and
+/// /run, as mounts (target, what): config folders the image has come from
+/// the package; log, cache and state folders from the work folder; /run
+/// entries are tmpfs. Folders inside or holding a volume are left out, as
+/// are /var folders with files of their own (they would be hidden).
+fn image_mounts(img: &Image, text: &[u8], volumes: &[String]) -> Vec<(String, ImgMount)> {
+    let mut out: BTreeMap<String, ImgMount> = BTreeMap::new();
+    let t = String::from_utf8_lossy(text);
+    let b = t.as_bytes();
+    for (i, _) in t.match_indices('/') {
+        if i > 0 && (b[i - 1].is_ascii_alphanumeric() || b"._-/".contains(&b[i - 1])) {
+            continue;
+        }
+        let end = t[i..]
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "._-/".contains(c)))
+            .map_or(t.len(), |n| i + n);
+        let raw = &t[i..end];
+        if raw.contains("//") || raw.contains("/../") || raw.contains("/./") {
+            continue;
+        }
+        let raw = raw
+            .strip_prefix("/var/run/")
+            .map_or(raw.to_string(), |r| format!("/run/{r}"));
+        let parts: Vec<&str> = raw.split('/').skip(1).collect();
+        let (dir, what) = match parts.as_slice() {
+            ["etc", x, _, ..] if !ETC_KEEP.contains(x) => {
+                let d = format!("/etc/{x}");
+                let full = img.root.join(d.trim_start_matches('/'));
+                if !fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir()) || no_files(&full) {
+                    continue;
+                }
+                (d.clone(), ImgMount::Package(format!("files{d}")))
+            }
+            ["var", "log" | "cache" | "lib", x, _, ..] => {
+                let d = format!("/var/{}/{x}", parts[1]);
+                let full = img.root.join(d.trim_start_matches('/'));
+                if fs::symlink_metadata(&full).is_ok_and(|m| !m.is_dir())
+                    || has_regular_files(&full)
+                {
+                    continue;
+                }
+                (d.clone(), ImgMount::Work(format!("img{d}")))
+            }
+            ["run", x, ..] if !x.is_empty() => {
+                let d = format!("/run/{x}");
+                let full = img.root.join(d.trim_start_matches('/'));
+                if parts.len() > 2 || fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir()) {
+                    (d, ImgMount::Tmpfs)
+                } else if x.contains('.') {
+                    // A file straight in /run (nginx.pid): the whole folder.
+                    ("/run".to_string(), ImgMount::Tmpfs)
+                } else {
+                    continue;
+                }
+            }
+            _ => continue,
+        };
+        let vol = volumes.iter().any(|v| {
+            let v = v.trim_end_matches('/');
+            v == dir || v.starts_with(&format!("{dir}/")) || dir.starts_with(&format!("{v}/"))
+        });
+        if !vol {
+            out.insert(dir, what);
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// Rewrites paths inside carried text files (configs) by `map`.
@@ -1517,11 +1624,47 @@ fn import_in(
         .as_object()
         .map(|m| m.keys().cloned().collect())
         .unwrap_or_default();
+    // With --mounts: the folders the program was built to use, at their
+    // own paths in the plugin's mount namespace.
+    let mounts = if o.mounts {
+        let (_, pfile, _, _) = program(first, o.exec.as_deref())?;
+        let text = fs::read(&pfile).map_err(err(&pfile))?;
+        let mut list = image_mounts(first, &text, &volumes);
+        list.retain(|(target, what)| match what {
+            ImgMount::Package(_) => copy_tree(first, target, &pkg.join("files"), 8 << 20).is_ok(),
+            _ => true,
+        });
+        for (target, what) in &list {
+            notes.push(match what {
+                ImgMount::Package(s) => format!("{target} is the package's {s}, mounted read-only"),
+                ImgMount::Work(w) => format!("{target} is the work folder's {w}, mounted writable"),
+                ImgMount::Tmpfs => format!("{target} is a private tmpfs"),
+            });
+        }
+        if !list.is_empty() {
+            notes.push("[[mount]] needs a runtime running as root".into());
+        }
+        list
+    } else {
+        Vec::new()
+    };
+    let mounted = |p: &str| {
+        mounts
+            .iter()
+            .any(|(t, _)| p == t || p.starts_with(&format!("{t}/")))
+    };
     // A program that reads its config from /etc/<program>/ by default, when
     // nothing on the command line names one: carry it and name it.
     if o.args.is_none() && !args_out.iter().any(|a| a.contains("/etc/")) {
         let (ppath, pfile, _, _) = program(first, o.exec.as_deref())?;
-        if let Some((cfg, flag)) = default_config(first, &ppath, &pfile) {
+        if let Some((cfg, flag)) = default_config(first, &ppath, &pfile).filter(|(c, _)| {
+            if mounted(c) {
+                notes.push(format!(
+                    "{c}, the program's default config, is at its own path"
+                ));
+            }
+            !mounted(c)
+        }) {
             let carried = carry_files(first, vec![cfg.clone()], &pkg, &mut notes);
             match (flag, carried.first()) {
                 (Some(f), Some(c)) if c.starts_with("${SLOT_DIR}") => {
@@ -1538,7 +1681,9 @@ fn import_in(
     // Paths in carried config files: a top folder the image lacks is data
     // the program creates (like a volume); a folder or file the image has
     // is carried and named through the work folder's `.slot` link.
-    let (data_dirs, carry) = config_paths(first, &pkg.join("files"), &volumes);
+    let (mut data_dirs, mut carry) = config_paths(first, &pkg.join("files"), &volumes);
+    data_dirs.retain(|p| !mounted(p));
+    carry.retain(|p| !mounted(p));
     let mut map: Vec<(String, String)> = Vec::new();
     let mut work_dirs = Vec::new();
     for v in volumes.iter().chain(&data_dirs) {
@@ -1697,6 +1842,17 @@ fn import_in(
                 .collect::<Vec<_>>()
                 .join(" ")
         ));
+    }
+    if !mounts.is_empty() {
+        t += "\n# folders the program was built to use, at their own paths (root runtime)\n";
+        for (target, what) in &mounts {
+            t += &format!("[[mount]]\ntarget = {}\n", toml_str(target));
+            t += &match what {
+                ImgMount::Package(s) => format!("source = {}\n", toml_str(s)),
+                ImgMount::Work(w) => format!("work = {}\n", toml_str(w)),
+                ImgMount::Tmpfs => "tmpfs = true\n".to_string(),
+            };
+        }
     }
     fs::write(pkg.join("slot.toml"), &t).map_err(err(&pkg))?;
     let (arches, files) = pack_out(&pkg, &bins, out, signer, o.split, work)?;

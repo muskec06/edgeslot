@@ -124,3 +124,37 @@ the plugin does not start. Later starts and new versions skip it while
 `init.done` exists (delete it, with the data, to start over). In a
 package, `exec` must be listed in `exec_files`. `edgeslot import --init
 "<command in the image>"` writes this table.
+
+## `[[mount]]`: image paths in the plugin's view
+
+A program built with absolute paths (nginx: `/etc/nginx/nginx.conf`,
+`/var/log/nginx`, `/run/nginx.pid`; postgres: `/run/postgresql`) can see
+package files and work folders at those paths, in its private mount
+namespace. Nothing changes on the host.
+
+```toml
+[[mount]]
+target = "/etc/nginx"          # absolute; not /, not under /proc, /sys, /dev
+source = "files/etc/nginx"     # a package path: read-only
+
+[[mount]]
+target = "/var/log/nginx"
+work = "img/var/log/nginx"     # a folder in the work folder (created): writable
+
+[[mount]]
+target = "/run"
+tmpfs = true                   # a private tmpfs the plugin's user may write
+```
+
+Each entry has exactly one of `source`, `work` or `tmpfs = true`. A target
+that does not exist is created inside a small tmpfs laid over its deepest
+existing ancestor; every entry of that ancestor is mounted back, so the
+plugin still sees `/etc/passwd` next to a new `/etc/nginx`. A target that
+needs a tmpfs over `/` itself is refused. `tmpfs = true` over an existing
+folder keeps its entries visible, read-only. Landlock rules follow the
+mounts: read for `source`, read and write for `work` and `tmpfs`.
+
+Mounting needs a runtime running as root; otherwise the plugin does not
+start (the error says so). `edgeslot import --mounts` writes these tables
+for the folders the program's text names under `/etc`, `/var/log`,
+`/var/cache`, `/var/lib` and `/run`, instead of rewriting paths.

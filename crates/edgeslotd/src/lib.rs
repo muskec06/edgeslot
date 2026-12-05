@@ -7,6 +7,7 @@ pub mod install;
 pub mod limits;
 pub mod logfile;
 pub mod manifest;
+pub mod mounts;
 pub mod package;
 pub mod sandbox;
 pub mod selfupdate;

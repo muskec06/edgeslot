@@ -376,3 +376,75 @@ fn init_runs_once_before_the_first_start() {
     assert_eq!(runs.lines().count(), 3);
     assert!(!d.join("state/db/init.done").exists());
 }
+
+#[test]
+fn mounts_show_package_and_work_paths_at_image_paths() {
+    if !rustix::process::geteuid().is_root() {
+        eprintln!("note: not root, no mount namespace; skipped");
+        return;
+    }
+    let d = tmp("mount");
+    let t = format!("edgeslot-mnt-{}", std::process::id());
+    let _ = fs::remove_file("/run/probe.txt");
+    let pdir = d.join("plugins/web");
+    fs::create_dir_all(pdir.join("conf")).unwrap();
+    fs::write(pdir.join("conf/app.conf"), "hello\n").unwrap();
+    let probes = [
+        format!("r:/etc/{t}/conf/app.conf"), // p0: package file, missing target
+        "r:/etc/passwd".to_string(),         // p1: /etc entries stay visible
+        format!("w:/etc/{t}/conf"),          // p2: package mount is read-only
+        format!("w:/var/log/{t}"),           // p3: work folder, writable
+        "w:/run".to_string(),                // p4: tmpfs over an existing folder
+        "l:/run".to_string(),                // p5: its entries are still listed
+    ];
+    let args: Vec<&str> = std::iter::once("mount-probe")
+        .chain(probes.iter().map(String::as_str))
+        .collect();
+    let p = plugin(
+        &d,
+        "web",
+        &args,
+        &format!(
+            "[[mount]]\ntarget = \"/etc/{t}/conf\"\nsource = \"conf\"\n\
+             [[mount]]\ntarget = \"/var/log/{t}\"\nwork = \"log\"\n\
+             [[mount]]\ntarget = \"/run\"\ntmpfs = true\n"
+        ),
+    );
+    let (mut sup, lines) = probe(&d, vec![p]);
+    sup.shutdown();
+    let l = &lines[0];
+    assert_eq!(field(l, "p0"), "ok", "{l}");
+    assert_eq!(field(l, "p1"), "ok", "{l}");
+    assert_ne!(field(l, "p2"), "ok", "{l}");
+    assert_eq!(field(l, "p3"), "ok", "{l}");
+    assert_eq!(field(l, "p4"), "ok", "{l}");
+    assert_eq!(field(l, "p5"), "ok", "{l}");
+    // Writes landed in the work folder; the host saw none of it.
+    assert!(d.join("state/web/work/log/probe.txt").exists());
+    assert!(!Path::new(&format!("/etc/{t}")).exists());
+    assert!(!Path::new(&format!("/var/log/{t}")).exists());
+    assert!(!Path::new("/run/probe.txt").exists());
+}
+
+#[test]
+fn mount_targets_are_checked() {
+    let d = tmp("mount-bad");
+    for (extra, want) in [
+        ("[[mount]]\ntarget = \"/proc/x\"\ntmpfs = true\n", "under /proc"),
+        ("[[mount]]\ntarget = \"etc/x\"\ntmpfs = true\n", "absolute"),
+        ("[[mount]]\ntarget = \"/etc/x\"\n", "exactly one"),
+        ("[[mount]]\ntarget = \"/etc/x\"\nsource = \"../y\"\n", "relative path"),
+        (
+            "[[mount]]\ntarget = \"/etc/x\"\ntmpfs = true\n[[mount]]\ntarget = \"/etc/x\"\nwork = \"a\"\n",
+            "twice",
+        ),
+    ] {
+        let pdir = d.join("plugins/bad");
+        fs::create_dir_all(&pdir).unwrap();
+        let text = format!("name = \"bad\"\nversion = \"1\"\nexec = {TESTEE:?}\n{extra}");
+        let file = pdir.join("slot.toml");
+        let m = manifest::parse(&file, &text).unwrap();
+        let diags: Vec<String> = manifest::validate(&file, &m).iter().map(ToString::to_string).collect();
+        assert!(diags.iter().any(|x| x.contains(want)), "{extra}: {diags:?}");
+    }
+}

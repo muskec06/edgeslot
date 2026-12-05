@@ -119,6 +119,7 @@ fn opts() -> Options {
         split: false,
         libs: vec![],
         init: None,
+        mounts: false,
     }
 }
 
@@ -722,4 +723,78 @@ fn an_init_command_is_packaged_next_to_its_place_in_the_image() {
         .err()
         .unwrap();
     assert!(e.contains("--init nope"), "{e}");
+}
+
+#[test]
+fn mounts_put_the_programs_built_in_folders_back_in_place() {
+    let d = scratch("mounts");
+    let (signer, _) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    // The program's text names its built-in paths, as nginx's does.
+    let mut prog = elf(None);
+    prog.extend(
+        b"\0/etc/web/web.conf\0/var/log/web/error.log\0/var/cache/web/tmp\0/run/web.pid\0\
+          /var/lib/data/x\0/etc/ssl/certs/ca.pem\0"
+            .iter(),
+    );
+    write(&base, "usr/local/bin/web", &prog, true);
+    write(&base, "etc/web/web.conf", b"pid /run/web.pid;\n", false);
+    std::os::unix::fs::symlink("/dev/stderr", {
+        fs::create_dir_all(base.join("var/log/web")).unwrap();
+        base.join("var/log/web/error.log")
+    })
+    .unwrap();
+    write(&base, "etc/ssl/certs/ca.pem", b"x", false);
+    fs::create_dir_all(&top).unwrap();
+    // /data is the volume: /var/lib/data is not in it, but /data/x would be.
+    let img = save(&d, "web", &config("null", r#"["web"]"#), &base, &top);
+    let mut o = opts();
+    o.mounts = true;
+    let r = import(img.to_str().unwrap(), &d.join("web.slot"), &signer, &o).unwrap();
+    let file = d.join("slot.toml");
+    let m = edgeslotd::manifest::parse(&file, &r.manifest).unwrap();
+    assert!(
+        edgeslotd::manifest::validate(&file, &m).is_empty(),
+        "{}",
+        r.manifest
+    );
+    let got: Vec<(String, String)> = m
+        .mount
+        .iter()
+        .map(|mt| {
+            let w = mt
+                .source
+                .clone()
+                .or(mt.work.clone())
+                .unwrap_or_else(|| format!("tmpfs={}", mt.tmpfs));
+            (mt.target.clone(), w)
+        })
+        .collect();
+    let want: Vec<(String, String)> = [
+        ("/etc/web", "files/etc/web"),
+        ("/run", "tmpfs=true"),
+        ("/var/cache/web", "img/var/cache/web"),
+        ("/var/lib/data", "img/var/lib/data"),
+        ("/var/log/web", "img/var/log/web"),
+    ]
+    .iter()
+    .map(|(a, b)| (a.to_string(), b.to_string()))
+    .collect();
+    assert_eq!(got, want, "{}", r.manifest);
+    // The config stays at its own path, unrewritten; /etc/ssl stays the host's.
+    assert!(!r.manifest.contains("--config"), "{}", r.manifest);
+    assert!(r
+        .notes
+        .iter()
+        .any(|n| n.contains("needs a runtime running as root")));
+
+    // Without --mounts nothing changes.
+    let r = import(
+        img.to_str().unwrap(),
+        &d.join("web2.slot"),
+        &signer,
+        &opts(),
+    )
+    .unwrap();
+    assert!(!r.manifest.contains("[[mount]]"), "{}", r.manifest);
 }

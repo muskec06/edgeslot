@@ -53,6 +53,48 @@ pub struct Manifest {
     /// A command run once before the first start (faz-7/05c).
     #[serde(default)]
     pub init: Option<Init>,
+    /// `[[mount]]`: package files or work folders seen at absolute paths
+    /// in the plugin's private mount namespace (faz-8/02). Needs a root
+    /// runtime.
+    #[serde(default)]
+    pub mount: Vec<Mount>,
+}
+
+/// One `[[mount]]`: `target` (absolute) shows exactly one of
+/// - `source`: a package path, read-only;
+/// - `work`: a folder in the work folder (created like `work_dirs`), writable;
+/// - `tmpfs = true`: a private, writable (by the plugin's user) tmpfs over
+///   `target` that keeps the folder's entries, for files a program writes
+///   straight into a shared folder like /run.
+///
+/// A missing target is created inside a tmpfs laid over its deepest existing
+/// ancestor, whose entries stay visible.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mount {
+    pub target: String,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub work: Option<String>,
+    #[serde(default)]
+    pub tmpfs: bool,
+}
+
+/// Top folders a mount may not cover: the kernel's and the runtime's own.
+pub const MOUNT_DENIED_TOPS: [&str; 3] = ["proc", "sys", "dev"];
+
+/// A relative path of `[A-Za-z0-9._+-]` components, none `.` or `..`.
+fn rel_path_ok(p: &str) -> bool {
+    !p.is_empty()
+        && !p.starts_with('/')
+        && p.split('/').all(|c| {
+            !c.is_empty()
+                && c != "."
+                && c != ".."
+                && c.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))
+        })
 }
 
 /// `[init]`: what an image's entrypoint did on the first start (an empty
@@ -345,6 +387,56 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
                 format!("exec_files[{i}]"),
                 format!("{f:?} must be a relative path in the package (letters, digits, '.', '_', '-', '+', ${{ARCH}})"),
             ));
+        }
+    }
+    for (i, mt) in m.mount.iter().enumerate() {
+        let key = format!("mount[{i}]");
+        let t = mt.target.strip_prefix('/').unwrap_or("");
+        if !mt.target.starts_with('/') || !rel_path_ok(t) {
+            out.push(diag(
+                file,
+                format!("{key}.target"),
+                format!(
+                    "{:?} must be an absolute path (letters, digits, '.', '_', '-', '+'), not /",
+                    mt.target
+                ),
+            ));
+        } else if MOUNT_DENIED_TOPS.contains(&t.split('/').next().unwrap_or("")) {
+            out.push(diag(
+                file,
+                format!("{key}.target"),
+                "must not be under /proc, /sys or /dev",
+            ));
+        } else if m.mount[..i].iter().any(|o| o.target == mt.target) {
+            out.push(diag(file, format!("{key}.target"), "is mounted twice"));
+        }
+        let kinds = usize::from(mt.source.is_some())
+            + usize::from(mt.work.is_some())
+            + usize::from(mt.tmpfs);
+        if kinds != 1 {
+            out.push(diag(
+                file,
+                key.clone(),
+                "needs exactly one of source, work, tmpfs = true",
+            ));
+        }
+        if let Some(src) = &mt.source {
+            if !rel_path_ok(src) || src == "slot.toml" {
+                out.push(diag(
+                    file,
+                    format!("{key}.source"),
+                    format!("{src:?} must be a relative path in the package"),
+                ));
+            }
+        }
+        if let Some(w) = &mt.work {
+            if !rel_path_ok(w) {
+                out.push(diag(
+                    file,
+                    format!("{key}.work"),
+                    format!("{w:?} must be a relative path in the work folder"),
+                ));
+            }
         }
     }
     if let Some(i) = &m.init {

@@ -1,0 +1,36 @@
+{
+ "step": "faz-8/02-imaj-gorunumu",
+ "init": "initdb -U postgres",
+ "mounts": true,
+ "image": "mirror.gcr.io/library/postgres:16-alpine",
+ "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+ "package_bytes": 72156672,
+ "notes": [
+  "dropped the entrypoint script /usr/local/bin/docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+  "/usr/local/lib/postgresql/bitcode (LLVM JIT inlining) is left out",
+  "/usr/local/bin/postgres looks for /usr/local/lib/postgresql, /usr/local/share/postgresql next to its folder: they are in the package under arch/<arch>/ with the program",
+  "no license file found in the image: check the program's license before distributing",
+  "arch/${ARCH}/usr/local/bin/postgres runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+  "/run/postgresql is a private tmpfs",
+  "[[mount]] needs a runtime running as root",
+  "ICU data /usr/share/icu/78.1 is in the package (ICU_DATA): libicudata in the image loads it at run time",
+  "[init] runs initdb -U postgres once before the first start"
+ ],
+ "port_open_s": 1.2,
+ "query": "42",
+ "run": {
+  "state": "running",
+  "restarts": 0,
+  "last_exit": "code 0",
+  "rss_kb": 792
+ },
+ "log_tail": [
+  "2026-12-05 16:04:47.718 UTC [6014] LOG:  received smart shutdown request",
+  "2026-12-05 16:04:47.722 UTC [6014] LOG:  background worker \"logical replication launcher\" (PID 6022) exited with exit code 1",
+  "2026-12-05 16:04:47.723 UTC [6017] LOG:  shutting down",
+  "2026-12-05 16:04:47.724 UTC [6017] LOG:  checkpoint starting: shutdown immediate",
+  "WAL file(s) added, 0 removed, 0 recycled; write=0.002 s, sync=0.003 s, total=0.007 s; sync files=21, longest=0.001 s, average=0.001 s; distance=93 kB, estimate=93 kB; lsn=0/151FA90, redo lsn=0/151FA90",
+  "2026-12-05 16:04:47.734 UTC [6014] LOG:  database system is shut down"
+ ],
+ "passed": true
+}

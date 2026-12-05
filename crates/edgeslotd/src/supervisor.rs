@@ -918,13 +918,11 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
     // Control socket. Both ends stay close-on-exec in the runtime; only the
     // forked child clears the flag on its end (see `ChildSetup::run`), so a
     // concurrent spawn elsewhere can never inherit it.
-    make_work_dirs(
-        &work,
-        &m.work_dirs,
-        env.isolation.uid.map(|u| (u, run_as_gid(cfg.run_as))),
-    )?;
+    let owner = env.isolation.uid.map(|u| (u, run_as_gid(cfg.run_as)));
+    make_work_dirs(&work, &m.work_dirs, owner)?;
     link_slot(&work, &std::path::absolute(slot.loaded.dir())?)?;
-    let sandbox = sandbox_for(env, slot, &work)?;
+    let mounts = mount_plan(slot, &work, owner)?;
+    let sandbox = sandbox_for(env, slot, &work, mounts.as_ref())?;
     let (rt_end, plugin_end) = edgeslot_proto::wire::pair()?;
     let control_fd = std::os::fd::AsRawFd::as_raw_fd(&plugin_end).to_string();
 
@@ -963,6 +961,7 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
         ids: env.isolation.uid.map(|uid| (uid, run_as_gid(cfg.run_as))),
         new_netns: env.isolation.netns && m.needs.net == Net::None,
         bind_low: m.needs.bind_low_ports,
+        mounts,
         sandbox,
     };
     child_setup.install(&mut cmd);
@@ -1004,6 +1003,8 @@ struct ChildSetup {
     new_netns: bool,
     /// Keep CAP_NET_BIND_SERVICE across the uid change and exec.
     bind_low: bool,
+    /// `[[mount]]`, applied in the child's mount namespace.
+    mounts: Option<crate::mounts::Plan>,
     sandbox: crate::sandbox::Prepared,
 }
 
@@ -1049,8 +1050,14 @@ impl ChildSetup {
                 },
             )?;
         }
+        if self.hide_dev || self.mounts.is_some() {
+            new_mount_ns()?;
+        }
         if self.hide_dev {
-            private_dev()?;
+            private_dev_mounts()?;
+        }
+        if let Some(p) = &self.mounts {
+            p.apply()?;
         }
         if self.new_netns {
             // SAFETY: single-threaded child, as for the mount namespace.
@@ -1110,9 +1117,14 @@ const KEEP_DEV: [&std::ffi::CStr; 5] = [
 
 /// Runs in the forked child: new mount namespace with a tmpfs over /dev
 /// holding only [`KEEP_DEV`], /dev/shm and the /dev/fd links.
-#[allow(unsafe_code)]
 fn private_dev() -> io::Result<()> {
-    use rustix::fs::{Mode, OFlags, CWD};
+    new_mount_ns()?;
+    private_dev_mounts()
+}
+
+/// In the forked child: a private mount namespace (nothing propagates back).
+#[allow(unsafe_code)]
+fn new_mount_ns() -> io::Result<()> {
     use rustix::mount::*;
     // SAFETY: the child is single-threaded, so unsharing the mount namespace
     // cannot surprise another thread.
@@ -1121,6 +1133,13 @@ fn private_dev() -> io::Result<()> {
         c"/",
         MountPropagationFlags::REC | MountPropagationFlags::PRIVATE,
     )?;
+    Ok(())
+}
+
+/// The /dev part of [`private_dev`], inside a namespace made already.
+fn private_dev_mounts() -> io::Result<()> {
+    use rustix::fs::{Mode, OFlags, CWD};
+    use rustix::mount::*;
     let mut keep: [Option<std::os::fd::OwnedFd>; 5] = [None, None, None, None, None];
     for (slot, path) in keep.iter_mut().zip(KEEP_DEV) {
         *slot = open_tree(
@@ -1177,9 +1196,22 @@ fn private_dev() -> io::Result<()> {
 /// symlinks there: every component is opened with O_NOFOLLOW relative to
 /// its parent, so nothing outside the work folder is created or chowned.
 fn make_work_dirs(work: &Path, dirs: &[String], owner: Option<(u32, u32)>) -> io::Result<()> {
+    for d in dirs {
+        open_work_dir(work, d, owner)?;
+    }
+    Ok(())
+}
+
+/// One of [`make_work_dirs`], returned open (O_PATH-like, never through a
+/// symlink the plugin planted).
+fn open_work_dir(
+    work: &Path,
+    d: &str,
+    owner: Option<(u32, u32)>,
+) -> io::Result<std::os::fd::OwnedFd> {
     use rustix::fs::{fchown, mkdirat, openat, Gid, Mode, OFlags, Uid};
     let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY;
-    for d in dirs {
+    {
         let mut cur = openat(rustix::fs::CWD, work, flags, Mode::empty())?;
         for c in d.split('/') {
             match mkdirat(&cur, c, Mode::from_raw_mode(0o755)) {
@@ -1193,8 +1225,39 @@ fn make_work_dirs(work: &Path, dirs: &[String], owner: Option<(u32, u32)>) -> io
             }
             cur = next;
         }
+        Ok(cur)
     }
-    Ok(())
+}
+
+/// `[[mount]]` resolved for this start; `None` without mounts.
+fn mount_plan(
+    slot: &Slot,
+    work: &Path,
+    owner: Option<(u32, u32)>,
+) -> io::Result<Option<crate::mounts::Plan>> {
+    use crate::mounts::{Plan, Source};
+    let m = &slot.loaded.manifest;
+    if m.mount.is_empty() {
+        return Ok(None);
+    }
+    if !rustix::process::geteuid().is_root() {
+        return Err(io::Error::other(
+            "[[mount]] needs a runtime running as root (a private mount namespace)",
+        ));
+    }
+    let dir = std::path::absolute(slot.loaded.dir())?;
+    let mut list = Vec::new();
+    for mt in &m.mount {
+        let src = if let Some(p) = &mt.source {
+            Source::Package(dir.join(p))
+        } else if let Some(w) = &mt.work {
+            Source::Work(open_work_dir(work, w, owner)?)
+        } else {
+            Source::Tmpfs
+        };
+        list.push((mt.target.clone(), src));
+    }
+    Plan::build(list, owner).map(Some)
 }
 
 /// The plugin's own folder as `.slot` in its work folder, so files a
@@ -1249,6 +1312,7 @@ fn sandbox_for(
     env: &SpawnEnv<'_>,
     slot: &Slot,
     work: &Path,
+    mounts: Option<&crate::mounts::Plan>,
 ) -> io::Result<crate::sandbox::Prepared> {
     use crate::sandbox::{Prepared, Rules, DEV_RW, SYSTEM_READ};
     if !env.cfg.sandbox {
@@ -1273,7 +1337,11 @@ fn sandbox_for(
         write,
         net: m.needs.net != Net::None,
     };
-    Prepared::build(support, &rules)
+    let mut p = Prepared::build(support, &rules)?;
+    if let Some(plan) = mounts {
+        p.mount_rules = plan.rules(|d| rules.access_at(d));
+    }
+    Ok(p)
 }
 
 /// What this kernel and process can enforce, as JSON (`edgeslotd features`).

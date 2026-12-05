@@ -210,6 +210,26 @@ fn main() {
         }
         // init-write <file>: appends a line (counts runs) and exits 0;
         // with a second argument "fail", exits 1 instead.
+        "mount-probe" => {
+            // mount-probe r:<file>|w:<dir>|l:<dir> ...: read a file, write
+            // <dir>/probe.txt, or list a folder; prints p<i>=ok|err<errno>.
+            let mut out = String::from("probe");
+            for (i, a) in std::env::args().skip(2).enumerate() {
+                let r = match a.split_at(2) {
+                    ("r:", f) => std::fs::read(f).map(|_| ()),
+                    ("w:", d) => std::fs::write(format!("{d}/probe.txt"), b"x"),
+                    ("l:", d) => std::fs::read_dir(d).map(|_| ()),
+                    _ => Err(std::io::Error::other("bad probe")),
+                };
+                let v = match r {
+                    Ok(()) => "ok".to_string(),
+                    Err(e) => format!("err{}", e.raw_os_error().unwrap_or(0)),
+                };
+                out += &format!(" p{i}={v}");
+            }
+            println!("{out}");
+            forever();
+        }
         "init-write" => {
             use std::io::Write;
             let mut f = std::fs::OpenOptions::new()

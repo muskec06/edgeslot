@@ -16,6 +16,7 @@ Official images come from mirror.gcr.io, Prometheus images from quay.io,
 the rest from Docker Hub (7 anonymous pulls).
 
 Usage: python3 scripts/import_batch.py [--out results/<file>.json] [--bin-dir target/release] [--only a,b]
+       [--import-arg=--mounts]   (faz-8/02: image folders as [[mount]]s)
 x86_64 only; board: not measured.
 """
 import argparse
@@ -88,6 +89,8 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
     ap.add_argument("--only")
+    ap.add_argument("--import-arg", action="append", default=[],
+                    help="extra option for every `edgeslot import` (e.g. --mounts)")
     a = ap.parse_args()
     if not a.bin_dir:
         sh(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"], cwd=ROOT, check=True)
@@ -108,7 +111,7 @@ def main():
             rows.append(r)
             pkg = os.path.join(w, name + ".slot")
             imp = sh([tool, "import", ref, "-o", pkg, "--sign", os.path.join(w, "k.key"), "--name", name,
-                      "--arch", "x86_64"])
+                      "--arch", "x86_64", *a.import_arg])
             if imp.returncode != 0:
                 r.update(result="import", detail=(imp.stderr.strip().splitlines() or ["?"])[-1])
                 print(f"{name:18} import  {r['detail']}", file=sys.stderr)
@@ -155,7 +158,8 @@ def main():
     counts = {}
     for r in rows:
         counts[r["result"]] = counts.get(r["result"], 0) + 1
-    res = {"step": "faz-6/05-import-eksikleri",
+    res = {"step": "faz-6/05-import-eksikleri" if not a.import_arg else "faz-8/02-imaj-gorunumu",
+           "import_args": a.import_arg,
            "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi",
            "note": "imported with --arch x86_64 and no other option; run under edgeslotd as root "
                    "(plugins as nobody, sandboxed); 'works unchanged' = serves + runs",

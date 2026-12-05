@@ -7,7 +7,7 @@ the plugin's sandbox, before postgres's first start. `edgeslotd run` must
 then keep postgres running, port 5432 must accept connections and a query
 (with the image's psql, in docker) must work.
 
-Usage: python3 scripts/postgres_check.py [--out results/<file>.json] [--bin-dir target/release]
+Usage: python3 scripts/postgres_check.py [--out results/<file>.json] [--bin-dir target/release] [--mounts]
 Needs: root (plugins run as nobody), docker. x86_64; board: not measured.
 """
 import argparse
@@ -27,6 +27,9 @@ IMAGE = "mirror.gcr.io/library/postgres:16-alpine"
 # trusted (initdb's default; no remote entry in pg_hba.conf), the Unix
 # socket in the data folder (the compiled-in /run/postgresql is the host's).
 INIT = "initdb -U postgres -c unix_socket_directories=."
+# With --mounts (faz-8/02): /run/postgresql is a private tmpfs in the plugin's
+# mount namespace, so initdb runs with no socket setting at all.
+INIT_MOUNTS = "initdb -U postgres"
 
 
 def sh(cmd, **kw):
@@ -48,14 +51,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
+    ap.add_argument("--mounts", action="store_true", help="import with --mounts (faz-8/02)")
     a = ap.parse_args()
+    init = INIT_MOUNTS if a.mounts else INIT
     if not a.bin_dir:
         sh(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"], cwd=ROOT, check=True)
     bins = os.path.abspath(a.bin_dir or os.path.join(ROOT, "target", "release"))
     es, tool = os.path.join(bins, "edgeslotd"), os.path.join(bins, "edgeslot")
     w = tempfile.mkdtemp(prefix="es-pg-")
     os.chmod(w, 0o755)
-    res = {"step": "faz-7/05c-ilk-acilis", "init": INIT, "image": IMAGE,
+    res = {"step": "faz-8/02-imaj-gorunumu" if a.mounts else "faz-7/05c-ilk-acilis",
+           "init": init, "mounts": a.mounts, "image": IMAGE,
            "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi"}
     try:
         sh([es, "keygen", "k"], cwd=w, check=True)
@@ -64,7 +70,7 @@ def main():
         shutil.copy(os.path.join(w, "k.pub"), trust)
         pkg = os.path.join(w, "postgres.slot")
         imp = sh([tool, "import", IMAGE, "-o", pkg, "--sign", os.path.join(w, "k.key"), "--name", "postgres",
-                  "--arch", "x86_64", "--init", INIT], check=True)
+                  "--arch", "x86_64", "--init", init, *(["--mounts"] if a.mounts else [])], check=True)
         res["package_bytes"] = os.path.getsize(pkg)
         res["notes"] = [l[6:] for l in imp.stderr.splitlines() if l.startswith("note: ")]
         root, state = os.path.join(w, "slots"), os.path.join(w, "state")

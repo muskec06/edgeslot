@@ -50,6 +50,31 @@ pub struct Rules {
     pub net: bool,
 }
 
+impl Rules {
+    /// Rights of the rules placed exactly on `dir` (paths compared after
+    /// resolving symlinks), as a Landlock access mask; 0 without one.
+    pub fn access_at(&self, dir: &Path) -> u64 {
+        let at = |list: &[PathBuf]| {
+            list.iter()
+                .any(|p| std::fs::canonicalize(p).is_ok_and(|c| c == dir))
+        };
+        let mut a = 0;
+        if at(&self.list) {
+            a |= FS_READ_DIR;
+        }
+        if at(&self.read) {
+            a |= READ_RIGHTS;
+        }
+        if at(&self.write) {
+            a |= u64::MAX;
+        }
+        a
+    }
+}
+
+/// Reading and executing (files and folders).
+pub const READ_RIGHTS: u64 = FS_EXECUTE | FS_READ_FILE | FS_READ_DIR;
+
 /// System locations every program may read and execute from.
 pub const SYSTEM_READ: [&str; 9] = [
     "/usr", "/lib", "/lib64", "/lib32", "/bin", "/sbin", "/etc", "/opt", "/proc",
@@ -162,7 +187,7 @@ pub fn landlock_ruleset(abi: u32, rules: &Rules) -> io::Result<OwnedFd> {
     }
     // SAFETY: the kernel just returned this fd to us; nothing else owns it.
     let ruleset = unsafe { OwnedFd::from_raw_fd(fd as i32) };
-    let read = FS_EXECUTE | FS_READ_FILE | FS_READ_DIR;
+    let read = READ_RIGHTS;
     for (paths, access) in [
         (&rules.list, FS_READ_DIR),
         (&rules.read, read),
@@ -374,6 +399,9 @@ fn section(abi: &Abi, allow_net: bool) -> Vec<Insn> {
 pub struct Prepared {
     pub ruleset: Option<OwnedFd>,
     pub filter: Option<Vec<Insn>>,
+    /// Paths whose rules are added in the child after its mounts
+    /// (faz-8/02): (path, Landlock access mask).
+    pub mount_rules: Vec<(std::ffi::CString, u64)>,
 }
 
 impl Prepared {
@@ -385,6 +413,7 @@ impl Prepared {
                 None
             },
             filter: support.seccomp.then(|| seccomp_filter(rules.net)),
+            mount_rules: Vec::new(),
         })
     }
 
@@ -401,6 +430,9 @@ impl Prepared {
             if let Some(rs) = &self.ruleset {
                 for (path, access) in CHILD_RULES {
                     add_path_raw(rs, path, access)?;
+                }
+                for (path, access) in &self.mount_rules {
+                    add_path_raw(rs, path.as_c_str(), *access)?;
                 }
                 if libc::syscall(libc::SYS_landlock_restrict_self, rs.as_raw_fd(), 0u32) != 0 {
                     return Err(io::Error::last_os_error());
@@ -447,6 +479,7 @@ pub fn probe() -> Support {
     let seccomp = try_it(Prepared {
         ruleset: None,
         filter: Some(seccomp_filter(true)),
+        mount_rules: Vec::new(),
     });
     let landlock_abi = if abi > 0 {
         let rules = Rules {
@@ -459,6 +492,7 @@ pub fn probe() -> Support {
             try_it(Prepared {
                 ruleset: Some(rs),
                 filter: None,
+                mount_rules: Vec::new(),
             })
         });
         if works {
