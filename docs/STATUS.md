@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-7/04-oci-fark
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-7/05-postgres-yukleyici
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-05-faz-6-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2)
 
@@ -31,7 +31,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-7/01-kapsam.md) | tamam | 02d5c7f |
 | [02-imaj-duzeni](steps/faz-7/02-imaj-duzeni.md) | tamam | d596eeb |
 | [03-dusuk-port](steps/faz-7/03-dusuk-port.md) | tamam | 3e8837d |
-| [04-oci-fark](steps/faz-7/04-oci-fark.md) | bekliyor |  |
+| [04-oci-fark](steps/faz-7/04-oci-fark.md) | tamam | 04466d2 |
 | [05-postgres-yukleyici](steps/faz-7/05-postgres-yukleyici.md) | bekliyor |  |
 | [06-faz7-kapisi](steps/faz-7/06-faz7-kapisi.md) | bekliyor |  |
 
@@ -45,11 +45,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-7/01-kapsam — tamam (02d5c7f)
-- Ne var: D-090 (kapı: devam, kapsam taslaktaki gibi); Faz 6 tablosu ve eski notlar docs/history/faz-6.md'de
-- Sonraki adımın kullanacağı: docs/steps/faz-7/02-imaj-duzeni.md; import.rs; results/2026-12-05-import-batch.json
-- Karar: filo paneli ve yayın yine ertelendi (kullanıcı kararı)
 
 ### faz-7/02-imaj-duzeni — tamam (d596eeb)
 - Ne var: manifest `work_dirs`; supervisor.rs `make_work_dirs` (O_NOFOLLOW), `link_slot` (`.slot`); import.rs `config_paths`, `relocate`, `copy_tree`, `default_config`
@@ -66,3 +61,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): değişikliksiz çalışan 8→11/20 (caddy, traefik, coredns). Kart: ölçülmedi
 - Karar: D-092 (D-089'un port kısmı değişti)
 - Açık/sorun: nginx derlenmiş `/etc/nginx/nginx.conf` yolunu arıyor (`-c` gerekir)
+
+### faz-7/04-oci-fark — tamam (04466d2)
+- Ne var: oci.rs `CHUNKS_TYPE` ikinci katman, `blob_get`, `blob_range`, `chunk_list`; fetch.rs `Remote` (Http/Oci: get, range, chunk_list); http.rs `get_range_with`, `check_get`, curl stdout akışı
+- Sonraki adımın kullanacağı: değişmedi; `delta_measure.py --oci`
+- Çalıştır: `python3 scripts/delta_measure.py --oci --split --out results/<ad>.json` (docker gerekir)
+- Ölçüm (x86, bayt makineden bağımsız): OCI'de HTTP ile aynı tasarruf; yapılandırma değişikliği %98.9, fluent-bit %39.7; sürüm başına ~2 KB başlık (results/2026-12-05-delta-oci.json). Kart: ölçülmedi
+- Karar: D-093 (eski `edgeslot` sürümleri iki katmanlı artefaktı reddeder; yayın yok, D-062)
+- Açık/sorun: `edgeslot pull` (tek referans) hâlâ bütün dosya indirir
