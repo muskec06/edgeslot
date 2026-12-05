@@ -158,6 +158,7 @@ impl Client {
                     capacity,
                     ring_len,
                     signal_len,
+                    flow,
                     ..
                 },
                 fds,
@@ -169,7 +170,9 @@ impl Client {
                     capacity,
                     ring_len,
                     signal_len,
-                };
+                    ..TopicInfo::default()
+                }
+                .with_flow(flow);
                 Ok((ring, signal, info))
             }
             (other, _) => Err(unexpected(other)),

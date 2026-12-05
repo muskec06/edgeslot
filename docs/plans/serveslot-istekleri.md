@@ -11,7 +11,7 @@ kararıdır. Küçük kart varsayılanları değişmez.
 - Canlı güncellemede kapasite değişirse "restart edgeslotd to apply".
 - Protokol değişmedi (GRANTED zaten record_size/capacity taşıyor); C/Python SDK etkilenmez.
 
-## E-2 — kopyasız okuma (tasarım, uygulanmadı)
+## E-2 — kopyasız okuma + kayıpsız kip (uygulandı, dal serveslot/e1-e2a)
 Halkayı yerinde okumak (`&[u8]` vermek) ancak yayıncı o yuvaya okunurken yazmıyorsa sağlamdır; kayıplı kipte
 yayıncı tur atıp yazabilir, bu da Rust açısından veri yarışıdır. Bu yüzden E-2 = kayıpsız kip + ödünç okuma:
 - Yayıncı manifesti: `lossless = true`; yayıncı en yavaş abonenin bıraktığı yuvaya kadar yazar, sonra bekler.

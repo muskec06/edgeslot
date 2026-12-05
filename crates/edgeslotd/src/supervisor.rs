@@ -337,6 +337,17 @@ impl Supervisor {
             match self.bus.get(&t.topic) {
                 Some(have)
                     if have.record_size == t.record_size
+                        && l.manifest.publish.iter().any(|p| p.topic == t.topic)
+                        && p_lossless(l, &t.topic) != have.lossless =>
+                {
+                    return Err(format!(
+                        "topic {} is {} here, not in the new version; restart edgeslotd to apply",
+                        t.topic,
+                        if have.lossless { "lossless" } else { "lossy" }
+                    ))
+                }
+                Some(have)
+                    if have.record_size == t.record_size
                         && (t.capacity.is_none() || t.capacity == Some(have.capacity)) => {}
                 Some(have) if have.record_size == t.record_size => {
                     return Err(format!(
@@ -627,6 +638,9 @@ impl Supervisor {
         let _ = rustix::process::kill_process_group(pid, Signal::KILL);
         slot.dead_groups.push(pid);
         slot.last_exit = Some(exit);
+        // A dead subscriber must not stall a lossless publisher; the next
+        // run joins again at the newest record.
+        self.bus.release_cursors(&slot.loaded.manifest.name);
         if !exit.is_failure() {
             slot.state = State::Done;
             return;
@@ -716,6 +730,14 @@ fn classify(slot: &Slot, exit: Exit) -> Exit {
 /// Reaps whatever has exited in group `pgid` without blocking.
 /// Returns `None` when the group has no children left, otherwise
 /// `Some(exit of main)` (inner `None` if `main` has not exited).
+/// Whether `l` publishes `topic` lossless.
+fn p_lossless(l: &Loaded, topic: &str) -> bool {
+    l.manifest
+        .publish
+        .iter()
+        .any(|p| p.topic == topic && p.lossless)
+}
+
 fn reap_group(pgid: Pid, main: Option<Pid>) -> Option<Option<Exit>> {
     let mut main_exit = None;
     loop {

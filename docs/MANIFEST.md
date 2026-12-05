@@ -84,13 +84,19 @@ Two plugins cannot claim the same serial port, I2C address or GPIO line.
 ## `[[publish]]` and `[[subscribe]]`: topics
 
 Each entry is `{ topic, record_size }`, and a publisher may add
-`capacity`. A topic name is up to 128 characters of `a-z`, `0-9`, `-`,
+`capacity` and `lossless`. A topic name is up to 128 characters of `a-z`, `0-9`, `-`,
 `_`, `/`; `record_size` is 1 byte to 64 MiB and must match between the
 publisher and every subscriber. `capacity` is the number of ring slots, a
 power of two from 2 to 1024 (default: about 256 KiB of slots, at least 8);
 `record_size × capacity` may not exceed 1 GiB. Large records, e.g. 6 MiB
 video frames, usually want a small capacity (4–8). Each topic has
-exactly one publisher. A subscriber whose topic no plugin publishes is a
+exactly one publisher. `lossless = true` makes the publisher wait for
+the slowest subscriber instead of overwriting records it has not read;
+subscribers can then read records in place (Rust `recv_with`). The default
+is lossy: a slow subscriber skips ahead and counts what it lost. Cursor
+slots are given to subscribing plugins at start-up (up to 256 per topic).
+A subscriber installed later reads lossy until edgeslotd restarts. A
+subscriber that exits stops holding back the publisher. A subscriber whose topic no plugin publishes is a
 warning (the publisher may be installed later), a size mismatch an error.
 A plugin may only open the topics listed here.
 

@@ -6,8 +6,8 @@ use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use edgeslot_proto::msg::{ErrorCode, Kind, Msg};
-use edgeslot_proto::{wire, PROTOCOL_VERSION};
+use edgeslot_proto::msg::{ErrorCode, Flow, Kind, Msg};
+use edgeslot_proto::{wire, PROTOCOL_VERSION, PROTOCOL_VERSION_MIN};
 
 use crate::bus::Bus;
 use crate::devices::Opened;
@@ -78,13 +78,20 @@ fn connect(sock: &OwnedFd, grants: &Grants, addr: String) -> io::Result<()> {
 /// Serves one plugin until it closes the socket or misbehaves. `devices`
 /// are handed over right after the handshake and closed on our side.
 pub fn serve(sock: OwnedFd, grants: Grants, bus: Arc<Bus>, devices: Vec<Opened>) -> io::Result<()> {
+    let peer;
+    // Lossless topics this connection already holds a cursor of: one cursor
+    // per plugin and topic, a second subscription reads lossy.
+    let mut cursors_held: Vec<String> = Vec::new();
     match wire::recv(&sock)? {
         None => return Ok(()),
-        Some((Msg::Hello { version }, _)) if version == PROTOCOL_VERSION => {
+        Some((Msg::Hello { version }, _))
+            if (PROTOCOL_VERSION_MIN..=PROTOCOL_VERSION).contains(&version) =>
+        {
+            peer = version;
             wire::send(
                 &sock,
                 &Msg::Welcome {
-                    version: PROTOCOL_VERSION,
+                    version,
                     name: grants.name.clone(),
                     devices: devices.len() as u16,
                 },
@@ -108,7 +115,9 @@ pub fn serve(sock: OwnedFd, grants: Grants, bus: Arc<Bus>, devices: Vec<Opened>)
             return error(
                 &sock,
                 ErrorCode::VersionMismatch,
-                format!("runtime speaks protocol {PROTOCOL_VERSION}, plugin {version}"),
+                format!(
+                    "runtime speaks protocol {PROTOCOL_VERSION_MIN}..={PROTOCOL_VERSION}, plugin {version}"
+                ),
             );
         }
         Some(_) => return error(&sock, ErrorCode::BadMessage, "expected Hello".into()),
@@ -148,6 +157,19 @@ pub fn serve(sock: OwnedFd, grants: Grants, bus: Arc<Bus>, devices: Vec<Opened>)
             Kind::Publish => t.ring_fd(),
             Kind::Subscribe => t.ring_ro_fd(),
         };
+        let flow = (peer >= 4).then(|| {
+            let mut cursor = Flow::NO_CURSOR;
+            if kind == Kind::Subscribe && !cursors_held.contains(&topic) {
+                if let Some(&c) = t.cursors.get(&grants.name) {
+                    cursor = c;
+                    cursors_held.push(topic.clone());
+                }
+            }
+            Flow {
+                lossless: t.lossless,
+                cursor,
+            }
+        });
         wire::send(
             &sock,
             &Msg::Granted {
@@ -157,6 +179,7 @@ pub fn serve(sock: OwnedFd, grants: Grants, bus: Arc<Bus>, devices: Vec<Opened>)
                 capacity: t.capacity,
                 ring_len: t.ring_len,
                 signal_len: t.signal_len,
+                flow,
             },
             &[ring, t.signal_fd()],
         )?;
@@ -250,6 +273,82 @@ mod tests {
                 ..
             }
         ));
+        h.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn lossless_topic_grants_one_cursor_per_plugin() {
+        let pubm = parse(
+            Path::new("a/slot.toml"),
+            "name='a'\nversion='1'\nexec='x'\npublish=[{topic='v',record_size=16,capacity=4,lossless=true}]\n",
+        )
+        .unwrap();
+        let subm = parse(
+            Path::new("b/slot.toml"),
+            "name='b'\nversion='1'\nexec='x'\nsubscribe=[{topic='v',record_size=16}]\n",
+        )
+        .unwrap();
+        let loaded: Vec<_> = [&pubm, &subm]
+            .iter()
+            .map(|m| crate::manifest::Loaded {
+                file: "x".into(),
+                manifest: (*m).clone(),
+            })
+            .collect();
+        let bus = Arc::new(Bus::from_manifests(&loaded).unwrap());
+        let connect = |m: &Manifest| {
+            let (rt, plugin) = wire::pair().unwrap();
+            let (g, b) = (Grants::from_manifest(m), bus.clone());
+            std::thread::spawn(move || serve(rt, g, b, vec![]));
+            edgeslot_sdk::Client::from_fd(plugin).unwrap()
+        };
+        let (pc, sc) = (connect(&pubm), connect(&subm));
+        let mut p = pc.publisher("v").unwrap();
+        assert!(p.is_lossless());
+        p.set_send_timeout(Some(std::time::Duration::from_millis(20)));
+        let mut s = sc.subscriber("v").unwrap();
+        assert!(s.is_lossless());
+        // A second subscription of the same plugin reads lossy.
+        assert!(!sc.subscriber("v").unwrap().is_lossless());
+        for i in 0u8..4 {
+            p.send(&[i]).unwrap();
+        }
+        assert!(p.send(b"x").is_err(), "full ring must hold the publisher");
+        assert_eq!(s.try_recv_with(|b| b[0]), Some(0));
+        p.send(&[4]).unwrap();
+        // The plugin exits: the runtime frees its cursor.
+        std::mem::forget(s);
+        bus.release_cursors("b");
+        for i in 5u8..20 {
+            p.send(&[i]).unwrap();
+        }
+    }
+
+    #[test]
+    fn protocol_3_plugins_still_get_topics() {
+        let text =
+            "name='p'\nversion='1'\nexec='x'\npublish=[{topic='a',record_size=16,lossless=true}]\n";
+        let m = parse(Path::new("p/slot.toml"), text).unwrap();
+        let loaded = crate::manifest::Loaded {
+            file: "p/slot.toml".into(),
+            manifest: m.clone(),
+        };
+        let bus = Arc::new(Bus::from_manifests(&[loaded]).unwrap());
+        let (rt, plugin) = wire::pair().unwrap();
+        let h = std::thread::spawn(move || serve(rt, Grants::from_manifest(&m), bus, vec![]));
+        wire::send(&plugin, &Msg::Hello { version: 3 }, &[]).unwrap();
+        let (m, _) = wire::recv(&plugin).unwrap().unwrap();
+        assert!(matches!(m, Msg::Welcome { version: 3, .. }), "{m:?}");
+        let open = Msg::Open {
+            kind: Kind::Publish,
+            topic: "a".into(),
+        };
+        wire::send(&plugin, &open, &[]).unwrap();
+        let (m, fds) = wire::recv(&plugin).unwrap().unwrap();
+        // No flow field: a protocol 3 decoder rejects trailing bytes.
+        assert!(matches!(m, Msg::Granted { flow: None, .. }), "{m:?}");
+        assert_eq!(fds.len(), 2);
+        drop(plugin);
         h.join().unwrap().unwrap();
     }
 }

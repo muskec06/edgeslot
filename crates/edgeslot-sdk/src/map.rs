@@ -96,6 +96,21 @@ impl Mapping {
         unsafe { std::ptr::copy_nonoverlapping(self.ptr.add(off), dst.as_mut_ptr(), dst.len()) }
     }
 
+    /// Lends `len` bytes at `off` to `f` without copying. The bytes live in
+    /// shared memory: callers only lend a slot the publisher has promised
+    /// not to write (lossless ring, cursor not yet past it) and re-validate
+    /// the slot's stamp afterwards, treating the contents as untrusted input.
+    pub fn read_with<R>(&self, off: usize, len: usize, f: impl FnOnce(&[u8]) -> R) -> R {
+        self.check(off, len, 1);
+        // SAFETY: in bounds and mapped for the lifetime of `self`; the slice
+        // does not outlive this call. An honest publisher does not write the
+        // slot while it is lent (lossless flow control); a hostile one could,
+        // which changes byte values seen through the slice but cannot make
+        // the access leave the mapping. Same trust boundary as `read`.
+        let slice = unsafe { std::slice::from_raw_parts(self.ptr.add(off), len) };
+        f(slice)
+    }
+
     /// Copies `src` into the mapping (writable mappings only).
     pub fn write(&self, off: usize, src: &[u8]) {
         assert!(self.writable, "write to read-only mapping");

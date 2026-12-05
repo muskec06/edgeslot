@@ -153,6 +153,11 @@ pub struct Topic {
     /// Default: [`edgeslot_proto::layout::default_capacity`].
     #[serde(default)]
     pub capacity: Option<u32>,
+    /// The publisher waits for the slowest subscriber instead of
+    /// overwriting unread records; subscribers can read in place. Only the
+    /// publisher sets it.
+    #[serde(default)]
+    pub lossless: bool,
 }
 
 impl Topic {
@@ -392,6 +397,13 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
                         format!("must be a power of two in {MIN_CAPACITY}..={MAX_CAPACITY}"),
                     ));
                 }
+            }
+            if t.lossless && kind == "subscribe" {
+                out.push(diag(
+                    file,
+                    format!("{f}.lossless"),
+                    "only the publisher sets lossless",
+                ));
             }
             if u64::from(t.record_size) * u64::from(t.ring_capacity()) > MAX_RING_BYTES {
                 out.push(diag(
@@ -718,6 +730,9 @@ record_size = 64
         assert!(e.iter().any(|d| d.contains("capacity")), "{e:?}");
         let e = topics("", "{ topic = \"v\", record_size = 64, capacity = 8 }");
         assert!(e.iter().any(|d| d.contains("only the publisher")), "{e:?}");
+        assert!(topics("{ topic = \"v\", record_size = 64, lossless = true }", "").is_empty());
+        let e = topics("", "{ topic = \"v\", record_size = 64, lossless = true }");
+        assert!(e.iter().any(|d| d.contains("lossless")), "{e:?}");
         // 64 MiB x 32 slots = 2 GiB: over the ring limit.
         let e = topics(
             "{ topic = \"v\", record_size = 67108864, capacity = 32 }",

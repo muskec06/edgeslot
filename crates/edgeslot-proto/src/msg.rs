@@ -103,6 +103,9 @@ pub enum Msg {
         capacity: u32,
         ring_len: u64,
         signal_len: u64,
+        /// Protocol 4 only (absent for protocol 3 plugins): lossless topic
+        /// and the subscriber's cursor slot in the signal page.
+        flow: Option<Flow>,
     },
     /// Plugin → runtime: connect to a TCP peer declared under
     /// `needs.connect` (`host:port`, exactly as written there).
@@ -121,6 +124,21 @@ pub enum Msg {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecodeError(pub &'static str);
+
+/// Flow control of a granted topic (protocol 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Flow {
+    /// The publisher waits for the slowest subscriber instead of
+    /// overwriting records it has not read.
+    pub lossless: bool,
+    /// The subscriber's slot in the signal page's cursor array, or
+    /// [`Flow::NO_CURSOR`] (publishers, lossy topics, extra subscriptions).
+    pub cursor: u32,
+}
+
+impl Flow {
+    pub const NO_CURSOR: u32 = u32::MAX;
+}
 
 impl fmt::Display for DecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -264,6 +282,7 @@ impl Msg {
                 capacity,
                 ring_len,
                 signal_len,
+                flow,
             } => {
                 e.u8(T_GRANTED);
                 e.kind(*kind);
@@ -272,6 +291,10 @@ impl Msg {
                 e.u32(*capacity);
                 e.u64(*ring_len);
                 e.u64(*signal_len);
+                if let Some(f) = flow {
+                    e.u32(u32::from(f.lossless));
+                    e.u32(f.cursor);
+                }
             }
             Msg::Connect { addr } => {
                 e.u8(T_CONNECT);
@@ -332,6 +355,14 @@ impl Msg {
                 capacity: d.u32()?,
                 ring_len: d.u64()?,
                 signal_len: d.u64()?,
+                flow: if d.0.is_empty() {
+                    None
+                } else {
+                    Some(Flow {
+                        lossless: d.u32()? & 1 == 1,
+                        cursor: d.u32()?,
+                    })
+                },
             },
             T_CONNECT => Msg::Connect { addr: d.str()? },
             T_CONNECTED => Msg::Connected { addr: d.str()? },
@@ -377,6 +408,19 @@ mod tests {
                 capacity: 128,
                 ring_len: 8192,
                 signal_len: 64,
+                flow: None,
+            },
+            Msg::Granted {
+                kind: Kind::Subscribe,
+                topic: "a/b".into(),
+                record_size: 64,
+                capacity: 128,
+                ring_len: 8192,
+                signal_len: 4096,
+                flow: Some(Flow {
+                    lossless: true,
+                    cursor: 3,
+                }),
             },
             Msg::Connect {
                 addr: "broker:1883".into(),

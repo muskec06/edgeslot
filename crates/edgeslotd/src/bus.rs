@@ -18,6 +18,11 @@ pub struct Topic {
     pub capacity: u32,
     pub ring_len: u64,
     pub signal_len: u64,
+    /// The publisher waits for subscribers (manifest `lossless`).
+    pub lossless: bool,
+    /// Lossless topics: cursor slot of each subscribing plugin, by name,
+    /// fixed at startup.
+    pub cursors: BTreeMap<String, u32>,
     ring: OwnedFd,
     ring_ro: OwnedFd,
     signal: OwnedFd,
@@ -41,11 +46,18 @@ fn sealed_memfd(name: &str, len: u64) -> io::Result<OwnedFd> {
 
 impl Topic {
     /// `capacity`: ring slots (the publisher's manifest), default
-    /// [`layout::default_capacity`].
-    pub fn create(name: &str, record_size: u32, capacity: Option<u32>) -> io::Result<Self> {
+    /// [`layout::default_capacity`]. `cursors`: the subscribers of a
+    /// lossless topic (empty for a lossy one).
+    pub fn create(
+        name: &str,
+        record_size: u32,
+        capacity: Option<u32>,
+        lossless: bool,
+        subscribers: &[String],
+    ) -> io::Result<Self> {
         let capacity = capacity.unwrap_or_else(|| layout::default_capacity(record_size));
         let ring_len = round_to_page(layout::ring_len(record_size, capacity));
-        let signal_len = round_to_page(SIGNAL_LEN);
+        let signal_len = round_to_page(SIGNAL_LEN_LOSSLESS);
         let ring = sealed_memfd(name, ring_len)?;
         let mut header = [0u8; 16];
         header[OFF_MAGIC..OFF_MAGIC + 4].copy_from_slice(&RING_MAGIC.to_le_bytes());
@@ -61,12 +73,29 @@ impl Topic {
             rustix::fs::Mode::empty(),
         )?;
         let signal = sealed_memfd(&format!("{name}.signal"), signal_len)?;
+        let cursors: BTreeMap<String, u32> = if lossless {
+            subscribers
+                .iter()
+                .take(MAX_CURSORS)
+                .zip(0u32..)
+                .map(|(n, i)| (n.clone(), i))
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
+        rustix::io::pwrite(
+            &signal,
+            &(cursors.len() as u32).to_le_bytes(),
+            SIGNAL_OFF_NCURSORS as u64,
+        )?;
         Ok(Self {
             name: name.into(),
             record_size,
             capacity,
             ring_len,
             signal_len,
+            lossless,
+            cursors,
             ring,
             ring_ro,
             signal,
@@ -87,18 +116,33 @@ impl Topic {
         self.signal.as_fd()
     }
 
+    /// Frees the cursor slot of `plugin` (after it exited), so the
+    /// publisher does not wait for a subscriber that is gone.
+    pub fn release_cursor(&self, plugin: &str) -> io::Result<()> {
+        match self.cursors.get(plugin) {
+            Some(&i) => edgeslot_sdk::release_cursor(&self.signal, self.signal_len, i),
+            None => Ok(()),
+        }
+    }
+
+    fn info(&self) -> edgeslot_sdk::TopicInfo {
+        edgeslot_sdk::TopicInfo {
+            record_size: self.record_size,
+            capacity: self.capacity,
+            ring_len: self.ring_len,
+            signal_len: self.signal_len,
+            lossless: self.lossless,
+            cursor: None,
+        }
+    }
+
     /// A publisher inside the runtime (tests, injected data). The ring has a
     /// single writer: only use it on a topic no plugin publishes.
     pub fn publisher(&self) -> io::Result<edgeslot_sdk::Publisher> {
         edgeslot_sdk::Publisher::from_fds(
             self.ring.try_clone()?,
             self.signal.try_clone()?,
-            edgeslot_sdk::TopicInfo {
-                record_size: self.record_size,
-                capacity: self.capacity,
-                ring_len: self.ring_len,
-                signal_len: self.signal_len,
-            },
+            self.info(),
         )
     }
 
@@ -107,12 +151,7 @@ impl Topic {
         edgeslot_sdk::Subscriber::from_fds(
             self.ring_ro.try_clone()?,
             self.signal.try_clone()?,
-            edgeslot_sdk::TopicInfo {
-                record_size: self.record_size,
-                capacity: self.capacity,
-                ring_len: self.ring_len,
-                signal_len: self.signal_len,
-            },
+            self.info(),
         )
     }
 }
@@ -127,23 +166,45 @@ impl Bus {
     /// Creates a ring for every topic any manifest publishes or subscribes.
     pub fn from_manifests(plugins: &[Loaded]) -> io::Result<Self> {
         let mut bus = Self::default();
-        // The publisher's entry decides the ring's capacity.
-        let capacity = |name: &str| {
+        // The publisher's entry decides the ring's capacity and flow.
+        let publisher = |name: &str| {
             plugins
                 .iter()
                 .flat_map(|l| &l.manifest.publish)
                 .find(|t| t.topic == name)
-                .and_then(|t| t.capacity)
+        };
+        let subscribers = |name: &str| -> Vec<String> {
+            plugins
+                .iter()
+                .filter(|l| l.manifest.subscribe.iter().any(|t| t.topic == name))
+                .map(|l| l.manifest.name.clone())
+                .collect()
         };
         for l in plugins {
             for t in l.manifest.publish.iter().chain(&l.manifest.subscribe) {
                 if !bus.topics.contains_key(&t.topic) {
-                    let topic = Topic::create(&t.topic, t.record_size, capacity(&t.topic))?;
+                    let p = publisher(&t.topic);
+                    let topic = Topic::create(
+                        &t.topic,
+                        t.record_size,
+                        p.and_then(|p| p.capacity),
+                        p.is_some_and(|p| p.lossless),
+                        &subscribers(&t.topic),
+                    )?;
                     bus.topics.insert(t.topic.clone(), topic);
                 }
             }
         }
         Ok(bus)
+    }
+
+    /// Frees every cursor slot `plugin` holds (it exited).
+    pub fn release_cursors(&self, plugin: &str) {
+        for t in self.topics.values() {
+            if let Err(e) = t.release_cursor(plugin) {
+                eprintln!("edgeslotd: {plugin}: freeing cursor of {}: {e}", t.name);
+            }
+        }
     }
 
     pub fn get(&self, name: &str) -> Option<&Topic> {
@@ -165,7 +226,7 @@ mod tests {
 
     #[test]
     fn readonly_fd_cannot_be_mapped_writable() {
-        let t = Topic::create("x", 64, None).unwrap();
+        let t = Topic::create("x", 64, None, false, &[]).unwrap();
         assert!(
             edgeslot_sdk::map::Mapping::new(t.ring_ro_fd(), t.ring_len as usize, true).is_err()
         );

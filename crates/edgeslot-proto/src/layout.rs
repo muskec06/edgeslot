@@ -3,8 +3,18 @@
 //! A topic uses two memfds:
 //! - **ring**: a header and `capacity` fixed-size slots. Only the publisher
 //!   maps it writable; subscribers get a read-only fd.
-//! - **signal**: two `u32` words every party may write: a notification
-//!   counter (futex word) and the number of sleeping subscribers.
+//! - **signal**: words every party may write: a notification counter
+//!   (futex word) and the number of sleeping subscribers; for lossless
+//!   topics also a release counter (the publisher's futex word), the number
+//!   of waiting publishers, a join counter, the number of cursor slots and
+//!   one cursor per subscriber (`next sequence + 1`, 0 = inactive).
+//!
+//! Signal page:
+//! ```text
+//! 0   u32 notify   4  u32 waiters   8  u32 release   12 u32 publisher waiting
+//! 16  u32 joins    20 u32 cursor slots in use (written by the runtime)
+//! 64  u64 cursor[MAX_CURSORS]
+//! ```
 //!
 //! Ring header (all little-endian, native atomics):
 //! ```text
@@ -35,7 +45,22 @@ pub const SLOT_OFF_LEN: usize = 8;
 
 pub const SIGNAL_OFF_NOTIFY: usize = 0;
 pub const SIGNAL_OFF_WAITERS: usize = 4;
+pub const SIGNAL_OFF_RELEASE: usize = 8;
+pub const SIGNAL_OFF_PWAIT: usize = 12;
+pub const SIGNAL_OFF_JOINS: usize = 16;
+pub const SIGNAL_OFF_NCURSORS: usize = 20;
+pub const SIGNAL_OFF_CURSORS: usize = 64;
+/// Lossless subscribers per topic.
+pub const MAX_CURSORS: usize = 256;
+/// Minimum signal length (lossy topics).
 pub const SIGNAL_LEN: usize = 64;
+/// Minimum signal length of a lossless topic.
+pub const SIGNAL_LEN_LOSSLESS: usize = SIGNAL_OFF_CURSORS + 8 * MAX_CURSORS;
+
+/// Offset of cursor `i` in the signal page.
+pub const fn cursor_offset(i: usize) -> usize {
+    SIGNAL_OFF_CURSORS + 8 * i
+}
 
 /// Target ring size used to pick a default capacity.
 pub const DEFAULT_RING_BYTES: usize = 256 * 1024;

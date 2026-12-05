@@ -10,8 +10,13 @@ pub mod layout;
 pub mod msg;
 pub mod wire;
 
-/// Protocol version spoken over the plugin control socket.
-pub const PROTOCOL_VERSION: u32 = 3;
+/// Protocol version spoken over the plugin control socket. Version 4 adds
+/// flow control to `Granted`; the runtime still serves version 3 plugins
+/// (lossy, as before).
+pub const PROTOCOL_VERSION: u32 = 4;
+
+/// Oldest protocol version the runtime still serves.
+pub const PROTOCOL_VERSION_MIN: u32 = 3;
 
 /// Environment variable holding the control socket's fd number.
 pub const CONTROL_FD_ENV: &str = "EDGESLOT_CONTROL_FD";

@@ -18,7 +18,7 @@ pub use client::Client;
 pub use devices::{DeviceInfo, Gpio, I2c, Serial};
 pub use edgeslot_proto::msg::{Backend, DeviceKind};
 pub use edgeslot_proto::PROTOCOL_VERSION;
-pub use ring::{Publisher, Subscriber, TopicInfo};
+pub use ring::{release_cursor, Publisher, Subscriber, TopicInfo};
 
 /// Returns the SDK version string.
 pub fn version() -> &'static str {
