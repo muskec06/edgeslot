@@ -28,7 +28,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-7/01-kapsam.md) | tamam | (bu commit) |
+| [01-kapsam](steps/faz-7/01-kapsam.md) | tamam | 02d5c7f |
 | [02-imaj-duzeni](steps/faz-7/02-imaj-duzeni.md) | bekliyor |  |
 | [03-dusuk-port](steps/faz-7/03-dusuk-port.md) | bekliyor |  |
 | [04-oci-fark](steps/faz-7/04-oci-fark.md) | bekliyor |  |
@@ -61,7 +61,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: 6/6 geçti (results/2026-12-05-gate-faz6.json). Kart: ölçülmedi
 - Açık/sorun: kapı kararı kullanıcıda
 
-### faz-7/01-kapsam — tamam
+### faz-7/01-kapsam — tamam (02d5c7f)
 - Ne var: D-090 (kapı: devam, kapsam taslaktaki gibi); Faz 6 tablosu ve eski notlar docs/history/faz-6.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-7/02-imaj-duzeni.md; import.rs; results/2026-12-05-import-batch.json
 - Karar: filo paneli ve yayın yine ertelendi (kullanıcı kararı)
