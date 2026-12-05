@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-5/05-init-dogrulama
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-5/06-faz5-kapisi
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-05-faz-5-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım)
 
@@ -30,7 +30,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-glibc-import](steps/faz-5/02-glibc-import.md) | tamam | cf618ee |
 | [03-podman-eklenti](steps/faz-5/03-podman-eklenti.md) | tamam | 6d5fd81 |
 | [04-ajan-bellek](steps/faz-5/04-ajan-bellek.md) | tamam | 623d8c9 |
-| [05-init-dogrulama](steps/faz-5/05-init-dogrulama.md) | bekliyor |  |
+| [05-init-dogrulama](steps/faz-5/05-init-dogrulama.md) | tamam | 51f2180 |
 | [06-faz5-kapisi](steps/faz-5/06-faz5-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -43,14 +43,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-5/02-glibc-import — tamam (cf618ee)
-- Ne var: import.rs glibc yolu (`needed_libs`, `glibc_has_argv0`, exec `ld-linux`), multiarch kütüphane klasörleri, `--net`, sürüm etiketten değilse tag'den (`default_version`); paket sınırı üye 256 MiB / toplam 1 GiB (D-079); import_compare.py `--only`, fluent-bit + promtail
-- Sonraki adımın kullanacağı: `edgeslot import ... --net open`; yorumlanan imajda hata mesajı D-080'i adlandırır (03 burada `--podman` ekler)
-- Çalıştır: `python3 scripts/import_compare.py --only fluent-bit,promtail` (docker gerekir)
-- Ölçüm (x86 kapsayıcı): fluent-bit başlama 22 / Docker 329 ms, disk 70,3 / 131,6 MB; promtail 53 / 477 ms, 111,8 / 276,5 MB, bellek 113 / 74 MB (edgeslotd altında makinenin /var/log'unu tarıyor, Landlock yok) (results/2026-12-05-x86-import-vs-docker.json). Kart: ölçülmedi
-- Karar: D-079 (paket sınırları), D-080 (glibc ≥2.33 dönüşür; D-068'in yerine)
-- Açık/sorun: promtail 3.0.0 glibc <2.33 → reddedildi; çalışma anında dlopen edilen kütüphaneler (NSS) taranmıyor; env içindeki imaj yolları (SSL_CERT_FILE) taşınmıyor
 
 ### faz-5/03-podman-eklenti — tamam (6d5fd81)
 - Ne var: plugins/container-run (Docker uyumlu API istemcisi, std + signal-hook: chunked okuma, çoklanmış log aktarımı, wait/stop/delete, eski konteyneri değiştirir); `edgeslot import --container BIN [--engine-socket P]`; release.sh `container-run-<sürüm>-<arch>`; scripts/container_plugin.py
@@ -67,3 +59,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 kapsayıcı, 64 MB üyeli paket kurulduktan sonra): ajan tepe 69,3 MB → 3,0 MB (glibc), 66,6 MB → 1,1 MB (musl); boşta ajan 3,0 / edgeslotd 3,1 MB (glibc), 1,15 / 1,05 MB (musl); aarch64 boyut: edgeslotd 934 KB, edgeslot 1022 KB, container-run 433 KB (results/2026-12-05-x86-agent-memory.json). Kart: ölçülmedi
 - Karar: D-082 (akışlı okuma; ajan bütçesi)
 - Açık/sorun: Faz 4'teki "ajan 3,8 MB" glibc'nin kurulumdan sonra tuttuğu yığındı; musl'da fark yalnız kod sayfaları
+
+### faz-5/05-init-dogrulama — tamam (51f2180)
+- Ne var: scripts/vm_init.py (`--distro debian|alpine`): iki açılışlı VM; misafir betiği install.sh `--repo` → yeniden başlatma → servisler, güncelleme, SIGKILL sonrası yeniden başlatma, `--uninstall --purge`
+- Sonraki adımın kullanacağı: `python3 scripts/vm_init.py --distro <d> --out <json>` (kapı ikisini de koşar)
+- Çalıştır: `python3 scripts/vm_init.py --distro alpine` (~3 dk; ilk koşu kök dosya sistemini kurar)
+- Ölçüm (qemu-system-x86_64 TCG, emülasyon): Debian/systemd 8/8, Alpine/OpenRC 8/8; kurulum 10,1 / 3,7 s, yayından sonra güncelleme 1,2 / 2,2 s, init'in yeniden başlatması 7,9 / 3,5 s; edgeslotd 964 / 988 KB, ajan 1000 / 936 KB (results/2026-12-05-vm-init-*.json). Kart: ölçülmedi
+- Karar: D-083 (x86_64 VM'de, ARM'da değil)
+- Açık/sorun: `apk --allow-untrusted` yolu otomatik onayda reddedildi; resmi minirootfs + imzalı apk kullanıldı; qemu-system-x86 ve debootstrap apt ile kuruldu (setup betiğinde yok)
