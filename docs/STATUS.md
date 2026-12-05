@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-6/05-import-eksikleri
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-6/06-faz6-kapisi
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-05-faz-6-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım)
 
@@ -32,7 +32,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02b-mimari-basina-paket](steps/faz-6/02b-mimari-basina-paket.md) | tamam | e3ccd06 |
 | [03-ajan-oci](steps/faz-6/03-ajan-oci.md) | tamam | 3509b8a |
 | [04-durum-raporu](steps/faz-6/04-durum-raporu.md) | tamam | c2b28b3 |
-| [05-import-eksikleri](steps/faz-6/05-import-eksikleri.md) | bekliyor |  |
+| [05-import-eksikleri](steps/faz-6/05-import-eksikleri.md) | tamam | b09d0b0 |
 | [06-faz6-kapisi](steps/faz-6/06-faz6-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -45,13 +45,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-6/02b-mimari-basina-paket — tamam (e3ccd06)
-- Ne var: index.rs (`HEADER_SPLIT` "edgeslot-index 2", kesişmeyen mimarili yinelenen sürüm, `resolve` en dar paket), repo.rs `add` (ek paket yolu `pkgs/<ad>-<sürüm>-<arch+arch>.slot`) ve `promote` (tüm paketler), import.rs `split`/`pack_out`/`split_path`, CLI `--split`; delta_measure.py `--split`
-- Sonraki adımın kullanacağı: `Index::resolve` (mimariye göre girdi), `import::Imported.files`
-- Çalıştır: `python3 scripts/delta_measure.py --split --out results/<ad>.json` (~15 dk)
-- Ölçüm (x86_64 cihaz, bayt makineden bağımsız): fark + kendi mimarisi: nats 42,8→14,8 MB, fluent-bit 126→42,6 MB, mosquitto 18,1→6,4 MB (results/2026-12-05-delta-split.json)
-- Karar: D-086
 
 ### faz-6/03-ajan-oci — tamam (3509b8a)
 - Ne var: fetch.rs `Source::Oci`, `oci_namespace`, `oci_client`; oci.rs `push_index`/`read_index`/`retag`/`blob_raw`; repo.rs `Store` (`add_to`, `promote_in`, `load_from`, `save_to`, kanal etiketi); fleet_sim.py `--oci` (registry:2); ara rapor faz-6-ara-1
@@ -67,3 +60,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `python3 scripts/fleet_sim.py --out results/<ad>.json` (20 cihaz, ~1,5 dk)
 - Ölçüm (x86): 20 cihaz 12/12; çökmeler 10,8 s'de raporda; rapor en çok 1013 B; edgeslotd medyan 2,96 MB (results/2026-12-05-fleet-restarts.json). Kart: ölçülmedi
 - Karar: D-088
+
+### faz-6/05-import-eksikleri — tamam (b09d0b0)
+- Ne var: supervisor `[env]` içinde `${SLOT_DIR}`/`${ARCH}`; import.rs Env dosya yolunu `files/`'a taşır, `GLIBC_RUNTIME_LIBS`, `--lib`; scripts/import_batch.py (20 imaj, değişikliksiz)
+- Sonraki adımın kullanacağı: `python3 scripts/import_batch.py` (kapı için)
+- Çalıştır: `python3 scripts/import_batch.py --out results/<ad>.json` (~10 dk, imaj indirir)
+- Ölçüm (x86): 20 imajdan 5'i değişikliksiz çalışıyor; nedenler DOCKER.md tablosunda (results/2026-12-05-import-batch.json). Kart: ölçülmedi
+- Karar: D-089 (1024 altı port için yetki yok)
+- Açık/sorun: postgres musl yükleyiciyle /proc/self/exe'den kendini bulamıyor; imaj volume/config yolları otomatik değil
