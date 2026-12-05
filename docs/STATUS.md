@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-5/03-podman-eklenti
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-5/04-ajan-bellek
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-05-faz-4-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım)
 
@@ -28,7 +28,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsam](steps/faz-5/01-kapsam.md) | tamam | bf62a22 |
 | [02-glibc-import](steps/faz-5/02-glibc-import.md) | tamam | cf618ee |
-| [03-podman-eklenti](steps/faz-5/03-podman-eklenti.md) | bekliyor |  |
+| [03-podman-eklenti](steps/faz-5/03-podman-eklenti.md) | tamam | 6d5fd81 |
 | [04-ajan-bellek](steps/faz-5/04-ajan-bellek.md) | bekliyor |  |
 | [05-init-dogrulama](steps/faz-5/05-init-dogrulama.md) | bekliyor |  |
 | [06-faz5-kapisi](steps/faz-5/06-faz5-kapisi.md) | bekliyor |  |
@@ -44,13 +44,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-4/08-faz4-kapisi — tamam (1b7d07e)
-- Ne var: scripts/gate_faz4.py (zincir: import → OCI registry:2 → pull --install → çalışır; repo + ajan → çalışır; fleet_sim 20+armv7 VM, 3+aarch64 VM; vm_devices armv7/aarch64); docs/steps/faz-5/ taslağı; faz raporu
-- Sonraki adımın kullanacağı: docs/steps/faz-5/01-kapsam.md (kullanıcı kararıyla güncellenir)
-- Çalıştır: `python3 scripts/gate_faz4.py --out results/<ad>.json` (~40 dk; `--skip-vm` ~2 dk)
-- Ölçüm: 5/5 koşu geçti; daemon boşta x86 2,9 MB, armv7 VM 964 KB, aarch64 VM 936 KB; ajan 3,8 MB / 988 / 1004 KB (results/2026-12-05-gate-faz4.json). Kart: ölçülmedi
-- Açık/sorun: aarch64 VM'de ağ yoktu (arm64 çekirdeğinde virtio/virtio_ring modül); vm_fleet.sh mevcut modülleri yükler
-
 ### faz-5/01-kapsam — tamam (bf62a22)
 - Ne var: D-077 (kapı: devam), D-078 (Faz 5 kapsamı); docs/steps/faz-5/ 02–06; Faz 4 tablosu docs/history/faz-4.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-5/02-glibc-import.md; import.rs `musl_libs`, `Kind::Glibc`
@@ -63,3 +56,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 kapsayıcı): fluent-bit başlama 22 / Docker 329 ms, disk 70,3 / 131,6 MB; promtail 53 / 477 ms, 111,8 / 276,5 MB, bellek 113 / 74 MB (edgeslotd altında makinenin /var/log'unu tarıyor, Landlock yok) (results/2026-12-05-x86-import-vs-docker.json). Kart: ölçülmedi
 - Karar: D-079 (paket sınırları), D-080 (glibc ≥2.33 dönüşür; D-068'in yerine)
 - Açık/sorun: promtail 3.0.0 glibc <2.33 → reddedildi; çalışma anında dlopen edilen kütüphaneler (NSS) taranmıyor; env içindeki imaj yolları (SSL_CERT_FILE) taşınmıyor
+
+### faz-5/03-podman-eklenti — tamam (6d5fd81)
+- Ne var: plugins/container-run (Docker uyumlu API istemcisi, std + signal-hook: chunked okuma, çoklanmış log aktarımı, wait/stop/delete, eski konteyneri değiştirir); `edgeslot import --container BIN [--engine-socket P]`; release.sh `container-run-<sürüm>-<arch>`; scripts/container_plugin.py
+- Sonraki adımın kullanacağı: `container-run --image REF [--socket] [--name] [--env] [--network] [--pull] [-- cmd]`
+- Çalıştır: `python3 scripts/container_plugin.py --out results/<ad>.json` (podman servisi gerekir)
+- Ölçüm (x86 kapsayıcı, podman 4.9.3): node-red 1,1 s'de 1880'de; `podman kill` sonrası yalnız node-red yeniden başladı (nats pid aynı), 1,5 s; durdurunca konteyner silindi; container-run 2,3 MB + edgeslotd 3,0 MB, conmon 2,4 MB, podman servisi 59 MB, konteyner 60 MB (results/2026-12-05-x86-container-plugin.json). Kart: ölçülmedi
+- Karar: D-081
+- Açık/sorun: soket erişimi = motor erişimi (testte chmod 666; cihazda grup); konteyner host ağında; podman bulut kapsayıcısına apt ile kuruldu (check'te yok, testler sahte motorla)
