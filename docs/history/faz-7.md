@@ -67,3 +67,10 @@
 - Ölçüm (x86): boş veri klasörü → initdb + 5432 1,0 s, SQL cevap; paket 72 MB (ICU verisi 33 MB) (results/2026-12-05-postgres-init.json). Kart: ölçülmedi
 - Karar: D-096
 - Açık/sorun: import_batch seçeneksiz koşar, postgres orada hâlâ "crashes" (initdb yok); run.json `last_exit` init'in çıkışını gösterir
+
+### faz-7/06-faz7-kapisi — tamam (ddf4bec)
+- Ne var: scripts/gate_faz7.py (import_batch, delta --oci --split, postgres_check, fleet_sim --oci 5 cihaz, agent_memory); faz raporu; docs/steps/faz-8/ taslağı
+- Sonraki adımın kullanacağı: docs/steps/faz-8/01-kapsam.md (kullanıcı kararıyla güncellenir)
+- Çalıştır: `python3 scripts/gate_faz7.py --out results/<ad>.json` (~12 dk; root + docker)
+- Ölçüm: 5/5 geçti (results/2026-12-05-gate-faz7.json); 11/20 imaj, postgres 1,2 s. Kart: ölçülmedi
+- Açık/sorun: yok (kapı kararı: Devam, D-097)

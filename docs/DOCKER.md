@@ -106,6 +106,14 @@ did for an empty data folder (faz-7/05c). Its arguments follow the
 image's volumes into the work folder like the program's own. When a
 bundled library is ICU's data stub (`libicudata`), the image's
 `/usr/share/icu/<version>` is carried and named by `ICU_DATA`.
+`--mounts` turns the folders the program's text names under `/etc`,
+`/var/log`, `/var/cache`, `/var/lib` and `/run` into `[[mount]]`s instead
+of rewritten paths (root runtime; [MANIFEST.md](MANIFEST.md), faz-8/02).
+`--try <seconds>` installs the new package in a temporary root, runs it
+under the runtime for that long (sandbox and plugin user as on a device)
+and prints `suggest:` lines: options to try (`--net open`, `--read /sys`,
+`--init "<command>"`, `--mounts`) or what to change in the config. They are
+never applied by themselves (faz-8/03).
 
 The sandbox applies to imported programs as to any plugin: node-exporter
 stops with "permission denied" on `/sys` until `--read /sys --read /proc`
@@ -153,6 +161,16 @@ The other 9, by cause:
 | First-start init in the entrypoint (initdb) | postgres | `--init "initdb -U postgres -c unix_socket_directories=."` (faz-7/05c: serves SQL from an empty data folder, `results/2026-12-05-postgres-init.json`) |
 | Waits for another service (secret store) | edgex-core-data | run its dependencies |
 | Default config leaves the port closed (runs) | fluent-bit | a config with the HTTP server on |
+
+`edgeslot import --mounts --try 10` on these 7 (faz-8/03,
+`python3 scripts/import_try.py`, `results/2026-12-05-import-try.json`):
+every one gets a suggestion. `--net open` (promtail), `--read /sys`
+(node-exporter) and `--init initdb` (postgres) are options; applied, the
+next trial serves. influxdb's is advice (data path out of `/nonexistent`);
+turned into `--arg --bolt-path=… --arg --engine-path=…` it serves too.
+telegraf (config), fluent-bit (port off in its config) and edgex (waits
+for the secret store's file) get advice only. nginx and vector need no
+suggestion with `--mounts`.
 
 ### Against Docker (x86_64 container, not a board)
 

@@ -12,3 +12,4 @@ pub mod import;
 pub mod index;
 pub mod oci;
 pub mod repo;
+pub mod trial;

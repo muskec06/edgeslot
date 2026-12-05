@@ -22,7 +22,7 @@ const USAGE: &str = "usage:
   edgeslot import <image-ref|docker-save.tar> -o <file.slot> --sign <name.key> [--name N] [--version V]
                   [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
                   [--container <container-run binary>]... [--engine-socket <path>] [--split] [--lib <file.so>]...
-                  [--init <command-in-the-image>] [--mounts]
+                  [--init <command-in-the-image>] [--mounts] [--try <seconds>]
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
@@ -67,6 +67,7 @@ struct Opts {
     libs: Vec<String>,
     init: Option<Vec<String>>,
     mounts: bool,
+    try_secs: Option<u64>,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -103,6 +104,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         libs: Vec::new(),
         init: None,
         mounts: false,
+        try_secs: None,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -136,6 +138,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--split" => o.split = true,
             "--lib" => o.libs.push(val()?),
             "--mounts" => o.mounts = true,
+            "--try" => o.try_secs = Some(val()?.parse().map_err(|_| "--try: seconds".to_string())?),
             "--init" => o.init = Some(val()?.split_whitespace().map(String::from).collect()),
             "--every" => o.every = val()?.parse().map_err(|_| "--every needs seconds")?,
             "--want" => {
@@ -335,11 +338,15 @@ fn run(args: &[String]) -> Result<(), String> {
                 init: o.init.clone(),
                 mounts: o.mounts,
             };
-            let r = import::import(src, &out, &signer(&o)?, &opts)?;
+            let key = signer(&o)?;
+            let r = import::import(src, &out, &key, &opts)?;
             for n in &r.notes {
                 eprintln!("note: {n}");
             }
             eprint!("{}", r.manifest);
+            if let Some(secs) = o.try_secs {
+                try_import(&r, &key, secs, o.mounts);
+            }
             println!(
                 "{} {} ({}, {}) -> {}",
                 r.name,
@@ -424,5 +431,52 @@ fn main() {
     if let Err(e) = run(&args) {
         eprintln!("edgeslot: {e}");
         exit(1);
+    }
+}
+
+/// `import --try`: run the package briefly and print what to change.
+fn try_import(r: &import::Imported, key: &edgeslotd::sign::Signer, secs: u64, mounts: bool) {
+    use edgeslot_tool::trial;
+    let Some(pkg) = trial::native_package(&r.files) else {
+        eprintln!(
+            "try: no package for {} in this import",
+            std::env::consts::ARCH
+        );
+        return;
+    };
+    let port = trial::first_port(&r.manifest);
+    match trial::run(pkg, key, secs, port) {
+        Ok(t) => {
+            let port = t
+                .port
+                .map(|(p, open)| format!(", port {p} {}", if open { "open" } else { "closed" }))
+                .unwrap_or_default();
+            eprintln!(
+                "try: {} for {secs} s: {}, {} restarts{port}",
+                r.name, t.state, t.restarts
+            );
+            if !t.healthy() {
+                for l in t
+                    .log
+                    .lines()
+                    .rev()
+                    .take(6)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                {
+                    eprintln!("try: | {l}");
+                }
+            }
+            let ctx = trial::Context {
+                net: trial::net_of(&r.manifest),
+                mounts,
+                init_candidates: r.init_candidates.clone(),
+            };
+            for s in trial::suggest(&t, &ctx) {
+                eprintln!("suggest: {s}");
+            }
+        }
+        Err(e) => eprintln!("try: {e}"),
     }
 }

@@ -119,6 +119,39 @@ pub struct Imported {
     pub notes: Vec<String>,
     /// The files written: `out`, or one per architecture with `split`.
     pub files: Vec<PathBuf>,
+    /// Programs on the image's PATH that look like first-start setup
+    /// (`initdb`): what `--try` names for an empty data folder.
+    pub init_candidates: Vec<String>,
+}
+
+/// Programs on the image's PATH named like a first-start command, not an
+/// init system (tini, dumb-init).
+fn init_candidates(img: &Image) -> Vec<String> {
+    const INIT_SYSTEMS: [&str; 6] = [
+        "init",
+        "tini",
+        "dumb-init",
+        "docker-init",
+        "s6-init",
+        "runit-init",
+    ];
+    let path = env_of(img)
+        .get("PATH")
+        .cloned()
+        .unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".into());
+    let mut out = BTreeSet::new();
+    for dir in path.split(':').filter(|d| d.starts_with('/')) {
+        let Ok(rd) = fs::read_dir(img.root.join(dir.trim_start_matches('/'))) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n.contains("init") && !INIT_SYSTEMS.contains(&n.as_str()) && !n.ends_with(".sh") {
+                out.insert(n);
+            }
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// `out` with the architecture before the extension: meter.slot ->
@@ -1364,6 +1397,7 @@ fn container_package(
             format!("the image is pulled and run by the engine at {socket} on the device (network: host)"),
             "the plugin's user must be allowed to use the engine socket; it can start any container".into(),
         ],
+        init_candidates: Vec::new(),
     })
 }
 
@@ -1864,6 +1898,7 @@ fn import_in(
         kind: kinds.into_iter().next().unwrap_or("?").to_string(),
         manifest: t,
         notes,
+        init_candidates: init_candidates(first),
     })
 }
 
