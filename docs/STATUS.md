@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-4/08-faz4-kapisi
+**Sıradaki adım:** Faz 4 kapı kararı (kullanıcı: devam / yön değiştir / dur), sonra faz-5/01-kapsam
 **Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-05-faz-4-ara-2.md
+**Son rapor:** docs/reports/2026-12-05-faz-4-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062)
 
 ## Fazlar
@@ -17,7 +17,8 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 1 | Gerçek kart, gerçek protokol | 11 | tamam (sanal; kart ölçülmedi) |
 | 2 | Paket ve güncelleme | 7 | tamam (sanal; kart ölçülmedi) |
 | 3 | Yayın | 6 | tamam (sanal; yayın yapılmadı, D-062) |
-| 4 | Depo, sanal kart v2, Docker içe aktarma | 8 | aktif (D-065) |
+| 4 | Depo, sanal kart v2, Docker içe aktarma | 9 | tamam (sanal; kart ölçülmedi) — kapı kararı bekleniyor |
+| 5 | glibc/podman imajları, ajan belleği, gerçek init (taslak) | 6 | taslak (kapı kararına bağlı) |
 
 ## Faz 4
 
@@ -33,7 +34,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [05b-ajan-kurulum](steps/faz-4/05b-ajan-kurulum.md) | tamam | 6dbb6a9 |
 | [06-docker-arastirma](steps/faz-4/06-docker-arastirma.md) | tamam | 090abe4 |
 | [07-docker-import](steps/faz-4/07-docker-import.md) | tamam | d9603ab |
-| [08-faz4-kapisi](steps/faz-4/08-faz4-kapisi.md) | bekliyor |  |
+| [08-faz4-kapisi](steps/faz-4/08-faz4-kapisi.md) | tamam | 1b7d07e |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -45,14 +46,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-4/05b-ajan-kurulum — tamam (6dbb6a9)
-- Ne var: release.sh `edgeslot-<sürüm>-<arch>`; install.sh `--repo --want --repo-key --channel --every` (ilk tur + edgeslot-agent servisi, kaldırmada temizlik); packaging/edgeslot-agent.service; edgeslotd run boş kökle başlar; scripts/vm_fleet.sh (virtio_pci/virtio_net, 10.0.2.2); fleet_sim.py `--vm`, rapor PUT
-- Sonraki adımın kullanacağı: `edgeslot repo add` + ajan zinciri (import edilen paketler aynı yoldan dağıtılır)
-- Çalıştır: `python3 scripts/fleet_sim.py --devices 5 --canary 2 --vm armv7` (~15 dk)
-- Ölçüm: armv7 VM cihazı (256 MB, emülasyon) 10/10: ilk kurulum 12,3 sn, iyi sürüm canary 6,0 sn, kötü sürüm geri alındı, runtime 1.0.1 tutuldu; VM'de ajan RSS 928 KB, edgeslotd 944 KB (results/2026-12-04-x86-armv7vm-fleet-sim.json). Kart: ölçülmedi
-- Karar: install.sh `--want` olmadan ajan yalnızca kurulu paketleri günceller; dizin imzası ayrı anahtarla olabilir (`--repo-key`)
-- Açık/sorun: VM RSS'i x86'dan çok küçük (musl statik + 32 bit); install.sh ajan servisi gerçek systemd/OpenRC'de denenmedi (kapsayıcıda init yok)
 
 ### faz-4/06-docker-arastirma — tamam (090abe4)
 - Ne var: scripts/docker_survey.py (imajı dışa aktarır, tini/giriş betiğini geçip çalışan programın ELF'ini okur); docs/DOCKER.md (sınıflar + Docker→slot.toml eşleme tablosu)
@@ -69,3 +62,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 kapsayıcı): başlama 11–13 ms / Docker 193–224 ms; servis+daemon 7,5+2,9 – 16,0+2,9 MB / servis+shim 7,4+11,0 – 13,7+10,9 MB (dockerd 127 + containerd 60 MB hariç); disk 15,7–20,5 / 38,2–41,7 MB. Kart: ölçülmedi
 - Karar: D-075 (args genişletme), D-076 (katmanlar sistem tar'ı ile)
 - Açık/sorun: glibc imajları reddediliyor; kopyalanan config imajın başka dosyalarını isteyebilir (mosquitto); 1024 altı port args değişikliği ister
+
+### faz-4/08-faz4-kapisi — tamam (1b7d07e)
+- Ne var: scripts/gate_faz4.py (zincir: import → OCI registry:2 → pull --install → çalışır; repo + ajan → çalışır; fleet_sim 20+armv7 VM, 3+aarch64 VM; vm_devices armv7/aarch64); docs/steps/faz-5/ taslağı; faz raporu
+- Sonraki adımın kullanacağı: docs/steps/faz-5/01-kapsam.md (kullanıcı kararıyla güncellenir)
+- Çalıştır: `python3 scripts/gate_faz4.py --out results/<ad>.json` (~40 dk; `--skip-vm` ~2 dk)
+- Ölçüm: 5/5 koşu geçti; daemon boşta x86 2,9 MB, armv7 VM 964 KB, aarch64 VM 936 KB; ajan 3,8 MB / 988 / 1004 KB (results/2026-12-05-gate-faz4.json). Kart: ölçülmedi
+- Açık/sorun: aarch64 VM'de ağ yoktu (arm64 çekirdeğinde virtio/virtio_ring modül); vm_fleet.sh mevcut modülleri yükler

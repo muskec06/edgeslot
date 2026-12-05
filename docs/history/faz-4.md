@@ -36,3 +36,11 @@
 - Ölçüm: 20 cihaz (4 canary), 1 sn yoklama: terfiden sonra yayılma 3,5 sn; kötü sürüm 2,9 sn'de canary'de geri alındı, terfi reddedildi; runtime güncellemesi 4,7 sn, pid aynı; ajan RSS ~3,7 MB, edgeslotd ~2,9 MB; toplam trafik 38 MB/1250 istek (x86 kapsayıcı; results/2026-12-04-x86-fleet-sim-20.json). Kart: ölçülmedi
 - Karar: adım 05a/05b diye bölündü (kurulum entegrasyonu + VM cihazı 05b'de); ilk kurulum `agent --once` ile (edgeslotd run boş kökle başlamıyor)
 - Açık/sorun: ajan RSS'i edgeslotd'den büyük (serde_json + std HTTP); 1 sn yoklama yalnızca test için, varsayılan 300 sn
+
+### faz-4/05b-ajan-kurulum — tamam (6dbb6a9)
+- Ne var: release.sh `edgeslot-<sürüm>-<arch>`; install.sh `--repo --want --repo-key --channel --every` (ilk tur + edgeslot-agent servisi, kaldırmada temizlik); packaging/edgeslot-agent.service; edgeslotd run boş kökle başlar; scripts/vm_fleet.sh (virtio_pci/virtio_net, 10.0.2.2); fleet_sim.py `--vm`, rapor PUT
+- Sonraki adımın kullanacağı: `edgeslot repo add` + ajan zinciri (import edilen paketler aynı yoldan dağıtılır)
+- Çalıştır: `python3 scripts/fleet_sim.py --devices 5 --canary 2 --vm armv7` (~15 dk)
+- Ölçüm: armv7 VM cihazı (256 MB, emülasyon) 10/10: ilk kurulum 12,3 sn, iyi sürüm canary 6,0 sn, kötü sürüm geri alındı, runtime 1.0.1 tutuldu; VM'de ajan RSS 928 KB, edgeslotd 944 KB (results/2026-12-04-x86-armv7vm-fleet-sim.json). Kart: ölçülmedi
+- Karar: install.sh `--want` olmadan ajan yalnızca kurulu paketleri günceller; dizin imzası ayrı anahtarla olabilir (`--repo-key`)
+- Açık/sorun: VM RSS'i x86'dan çok küçük (musl statik + 32 bit); install.sh ajan servisi gerçek systemd/OpenRC'de denenmedi (kapsayıcıda init yok)
