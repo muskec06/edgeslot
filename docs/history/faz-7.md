@@ -51,3 +51,11 @@
 - Ölçüm (x86): 11/20 değişmedi (results/2026-12-05-import-batch-selfexe.json). Kart: ölçülmedi
 - Karar: D-094; adım bölündü (05b: postgres kurulum ağacı + initdb); ara rapor docs/reports/2026-12-05-faz-7-ara-1.md
 - Açık/sorun: LD_LIBRARY_PATH alt süreçlere geçer
+
+### faz-7/05b-postgres-agaci — tamam (d2f21b9)
+- Ne var: package.rs `exec_for`, `ARCH_VAR` (exec göreli yol + `${ARCH}`); manifest `exec_path` mimari çözer; import.rs `install_tree`; scripts/postgres_check.py
+- Sonraki adımın kullanacağı: `postgres_check.py` (initdb adımı 05c'de kalkmalı); paket exec `arch/${ARCH}/usr/local/bin/postgres`
+- Çalıştır: `python3 scripts/postgres_check.py --out results/<ad>.json` (root + docker)
+- Ölçüm (x86): bir kez hazırlanan veri klasörüyle 5432 0,2 s'de açık, SQL cevap veriyor (results/2026-12-05-postgres-check.json). Kart: ölçülmedi
+- Karar: D-095; adım bölündü (05c: ilk açılış — initdb, soket dizini, parola)
+- Açık/sorun: Unix soket dizini derlenmiş `/run/postgresql` (host'un); şimdilik initdb ayarıyla veri klasörüne
