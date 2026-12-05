@@ -275,4 +275,5 @@ memory, start-up and disk, which is what matters on a 512 MB board.
 
 ## License
 
-Apache-2.0
+Proprietary, all rights reserved; no license is granted. See [LICENSE](LICENSE).
+The repository may be publicly visible for a limited time; that grants no rights.
