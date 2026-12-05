@@ -897,11 +897,16 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot) -> io::Result<Pid> {
     // Absolute: the child changes into its work dir before exec, where a
     // manifest-relative path would no longer resolve.
     let exec = std::path::absolute(slot.loaded.exec_path())?;
-    let args = expand_args(&m.args, slot.loaded.dir(), &exec)?;
+    let env_values: Vec<String> = m.env.values().cloned().collect();
+    let mut both = m.args.clone();
+    both.extend(env_values);
+    let mut both = expand_args(&both, slot.loaded.dir(), &exec)?;
+    let env_values = both.split_off(m.args.len());
+    let args = both;
     let mut cmd = Command::new(exec);
     cmd.args(&args)
         .env_clear()
-        .envs(&m.env)
+        .envs(m.env.keys().zip(&env_values))
         .env("PATH", PLUGIN_PATH)
         .env("HOME", &work)
         .env("TMPDIR", &work)
@@ -1105,10 +1110,11 @@ fn private_dev() -> io::Result<()> {
     Ok(())
 }
 
-/// `${SLOT_DIR}` in an argument is the plugin's folder (absolute), `${ARCH}`
-/// the architecture of its executable (`bin/<arch>` in a package): files a
-/// package ships, such as a config or bundled libraries, can be named in
-/// `args` although the plugin starts in its work folder (D-075).
+/// `${SLOT_DIR}` in an argument or `[env]` value is the plugin's folder
+/// (absolute), `${ARCH}` the architecture of its executable (`bin/<arch>`
+/// in a package): files a package ships, such as a config, CA bundle or
+/// bundled libraries, can be named although the plugin starts in its work
+/// folder (D-075, faz-6/05).
 fn expand_args(
     args: &[String],
     dir: &std::path::Path,

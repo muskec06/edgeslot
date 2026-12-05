@@ -242,7 +242,7 @@ fn clean_environment_own_workdir_and_log() {
         &d,
         "envy",
         &["env", "${SLOT_DIR}", "${ARCH}"],
-        "[env]\nMQTT_HOST = \"broker=1\"\n",
+        "[env]\nMQTT_HOST = \"broker=1\"\nCA_FILE = \"${SLOT_DIR}/files/ca.crt\"\n",
     );
     let (mut sup, _) = Supervisor::new(cfg(&d), vec![p]).unwrap();
     sup.start_all();
@@ -266,6 +266,7 @@ fn clean_environment_own_workdir_and_log() {
     assert_eq!(
         sorted,
         [
+            "CA_FILE",
             "EDGESLOT_CONTROL_FD",
             "EDGESLOT_PLUGIN",
             "HOME",
@@ -284,8 +285,15 @@ fn clean_environment_own_workdir_and_log() {
         edgeslotd::package::native_arch()
     );
     assert!(log.contains(&want), "{log}");
-    // The manifest's [env], value passed as is.
+    // The manifest's [env], value passed as is, ${SLOT_DIR} expanded.
     assert!(log.contains("\nenv MQTT_HOST=broker=1\n"), "{log}");
+    let ca = format!(
+        "\nenv CA_FILE={}/files/ca.crt\n",
+        std::path::absolute(d.join("plugins/envy"))
+            .unwrap()
+            .display()
+    );
+    assert!(log.contains(&ca), "{log}");
     // Only stdio and the control socket are inherited.
     let ctl = log
         .lines()

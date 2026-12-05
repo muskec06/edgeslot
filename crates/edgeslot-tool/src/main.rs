@@ -21,7 +21,7 @@ const USAGE: &str = "usage:
                  [--trust <dir>] [--cache <dir>] [--root <slots-folder>] [--runtime-root <dir>]
   edgeslot import <image-ref|docker-save.tar> -o <file.slot> --sign <name.key> [--name N] [--version V]
                   [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
-                  [--container <container-run binary>]... [--engine-socket <path>] [--split]
+                  [--container <container-run binary>]... [--engine-socket <path>] [--split] [--lib <file.so>]...
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
@@ -63,6 +63,7 @@ struct Opts {
     container: Vec<PathBuf>,
     engine_socket: Option<String>,
     split: bool,
+    libs: Vec<String>,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -96,6 +97,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         container: Vec::new(),
         engine_socket: None,
         split: false,
+        libs: Vec::new(),
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -127,6 +129,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--container" => o.container.push(PathBuf::from(val()?)),
             "--engine-socket" => o.engine_socket = Some(val()?),
             "--split" => o.split = true,
+            "--lib" => o.libs.push(val()?),
             "--every" => o.every = val()?.parse().map_err(|_| "--every needs seconds")?,
             "--want" => {
                 o.want = val()?
@@ -321,6 +324,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 container: o.container.clone(),
                 engine_socket: o.engine_socket.clone(),
                 split: o.split,
+                libs: o.libs.clone(),
             };
             let r = import::import(src, &out, &signer(&o)?, &opts)?;
             for n in &r.notes {

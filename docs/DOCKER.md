@@ -36,7 +36,7 @@ builds; a package gets one binary per architecture, as now.
 | --- | --- | --- |
 | `Entrypoint` + `Cmd` | all | `exec` = the program found above, `args` = the rest. Entrypoint scripts are dropped (8 images wrap the program in `docker-entrypoint.sh` for env defaults, `chown` and first-run setup); the importer prints what the script did so the args can be completed by hand. |
 | `tini` / `dumb-init` as PID 1 | 2 | dropped: edgeslotd already reaps and restarts the plugin. |
-| `Env` | 16 of 26 set more than PATH | **missing**: slot.toml has no `env`. Proposal: `[env]` table, string values, passed as is (PATH/HOME stay the runtime's). |
+| `Env` | 16 of 26 set more than PATH | `[env]` (faz-4/07); a value naming a file of the image is carried into the package (faz-6/05). |
 | `User` | 18 run as root (no USER) | ignored: edgeslotd runs every plugin as its own unprivileged user. |
 | `ExposedPorts` | 24 | `net = "open"` (servers listen on their own sockets; `connect` is outbound only). Ports below 1024 (nginx 80, caddy 80/443, traefik 80, coredns 53) need the args changed to a high port; the runtime grants no capabilities. |
 | `Volumes`, `WorkingDir` | 7 declare data volumes | the plugin's `$HOME` is writable; the data path goes into the args (`--dir`, `--data-dir`, config file) or into `write = [...]`. Absolute image paths such as `/mosquitto/data` do not exist on the device. |
@@ -69,11 +69,15 @@ no v7), applies the layers with the system `tar`, follows the command line
 to the program and writes the package: a static program as the
 executable; a musl or glibc program as `arch/<arch>/` (program and
 libraries) with the image's loader as the executable (`ld-musl` or
-`ld-linux`). glibc must be 2.33 or newer (its loader's `--argv0`);
-libraries a glibc program opens at run time (NSS, iconv, plugins) are not
-found by the scan. Files the arguments name in
-the image (a config file) are carried into `files/`; license files into
-`licenses/`. It prints notes on what it dropped (entrypoint scripts,
+`ld-linux`). glibc must be 2.33 or newer (its loader's `--argv0`).
+Libraries a glibc program opens at run time are not found by the scan:
+the NSS modules for files and DNS, libresolv and libgcc_s are bundled
+when the image has them, others with `--lib <file.so>` (repeatable; any
+dynamic program). Files the arguments or `Env` values name in the image
+(a config file, `SSL_CERT_FILE`) are carried into `files/` and named as
+`${SLOT_DIR}/files/...`, which the runtime expands in `args` and `[env]`;
+license files go into `licenses/`. `--split` writes one package per
+architecture ([REPO.md](REPO.md)). It prints notes on what it dropped (entrypoint scripts,
 `tini`) and the slot.toml it wrote. `--exec` names the program when the
 command line does not reach it, `--arg` replaces the arguments,
 `--read`/`--write` add sandbox paths, `--net` sets the network (default

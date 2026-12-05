@@ -45,6 +45,15 @@ const LIB_DIRS: [&str; 14] = [
     "/usr/local/lib64",
 ];
 
+/// Libraries a glibc program opens at run time (dlopen) for host and user
+/// lookups and DNS: bundled when the image has them (faz-6/05).
+const GLIBC_RUNTIME_LIBS: [&str; 4] = [
+    "libnss_files.so.2",
+    "libnss_dns.so.2",
+    "libresolv.so.2",
+    "libgcc_s.so.1",
+];
+
 /// The oldest glibc whose loader takes `--argv0`: 2.33.
 const GLIBC_ARGV0_MINOR: u32 = 33;
 
@@ -70,6 +79,9 @@ pub struct Options {
     pub container: Vec<PathBuf>,
     /// The engine's API socket for `container`; default podman's.
     pub engine_socket: Option<String>,
+    /// More libraries (file names, e.g. `libgconv.so`) to bundle with a
+    /// dynamic program: ones it opens at run time, which no scan finds.
+    pub libs: Vec<String>,
     /// One package per architecture (`<out stem>-<arch>.slot`) instead of
     /// one carrying all: a device downloads only its own (faz-6/02b).
     pub split: bool,
@@ -1047,7 +1059,24 @@ fn import_in(
                     .ok_or(format!("{interp} (loader) is not in the image"))?;
                 let lib = pkg.join("arch").join(&img.arch);
                 fs::create_dir_all(&lib).map_err(err(&lib))?;
-                for (so, f) in needed_libs(img, &file)? {
+                let mut libs = needed_libs(img, &file)?;
+                let extra: Vec<&str> = o
+                    .libs
+                    .iter()
+                    .map(String::as_str)
+                    .chain(if glibc { &GLIBC_RUNTIME_LIBS[..] } else { &[] }.iter().copied())
+                    .collect();
+                for so in extra {
+                    let Some((_, f)) = find_lib(img, so) else {
+                        if o.libs.iter().any(|l| l == so) {
+                            return Err(format!("--lib {so}: not in the image ({})", img.arch));
+                        }
+                        continue;
+                    };
+                    libs.extend(needed_libs(img, &f)?);
+                    libs.insert(so.to_string(), f);
+                }
+                for (so, f) in libs {
                     fs::copy(&f, lib.join(&so)).map_err(err(&f))?;
                 }
                 fs::copy(&file, lib.join(&base)).map_err(err(&file))?;
@@ -1059,7 +1088,7 @@ fn import_in(
                 bins.push(b);
                 prog_name = exe.into();
                 if glibc {
-                    notes.push("glibc program: libraries it opens at run time (NSS, iconv, plugins) are not found by this scan; add them to arch/<arch>/ if it fails".into());
+                    notes.push("glibc program: NSS (files, dns) and libgcc_s are bundled when present; other libraries it opens at run time (iconv, plugins) need --lib".into());
                 }
                 let mut a = vec![
                     "--library-path".to_string(),
@@ -1108,6 +1137,13 @@ fn import_in(
         !matches!(k.as_str(), "PATH" | "HOME" | "TMPDIR" | "HOSTNAME")
             && !k.starts_with("EDGESLOT_")
     });
+    // A value naming a file of the image (a CA bundle, a config) points
+    // into the package instead (the runtime expands ${SLOT_DIR} in [env]).
+    for v in env.values_mut() {
+        if let Some(n) = carry_files(first, vec![v.clone()], &pkg, &mut notes).pop() {
+            *v = n;
+        }
+    }
     let ports: Vec<String> = c["ExposedPorts"]
         .as_object()
         .map(|m| m.keys().cloned().collect())

@@ -117,6 +117,7 @@ fn opts() -> Options {
         container: vec![],
         engine_socket: None,
         split: false,
+        libs: vec![],
     }
 }
 
@@ -242,6 +243,25 @@ fn glibc_program_runs_through_the_bundled_loader() {
     let mut libc = elf(None);
     libc.extend(b"GLIBC_2.2.5\0GLIBC_2.34\0GLIBC_PRIVATE\0");
     write(&base, "lib/x86_64-linux-gnu/libc.so.6", &libc, false);
+    // Opened at run time: NSS is bundled when present, others with --lib.
+    write(
+        &base,
+        "lib/x86_64-linux-gnu/libnss_dns.so.2",
+        &elf(None),
+        false,
+    );
+    write(
+        &base,
+        "usr/lib/x86_64-linux-gnu/libplug.so",
+        &elf(None),
+        false,
+    );
+    write(
+        &base,
+        "etc/ssl/ca.crt",
+        b"-----BEGIN CERTIFICATE-----\n",
+        false,
+    );
     write(
         &base,
         "fluent-bit/bin/fluent-bit",
@@ -252,14 +272,29 @@ fn glibc_program_runs_through_the_bundled_loader() {
     let img = save(
         &d,
         "glibc",
-        &config("null", r#"["/fluent-bit/bin/fluent-bit","-i","cpu"]"#),
+        &config("null", r#"["/fluent-bit/bin/fluent-bit","-i","cpu"]"#).replace(
+            r#""BROKER_MODE=edge""#,
+            r#""BROKER_MODE=edge","SSL_CERT_FILE=/etc/ssl/ca.crt""#,
+        ),
         &base,
         &top,
     );
     let out = d.join("g.slot");
     let mut o = opts();
     o.net = Some("open".into()); // no port in the image, but it serves one
+    o.libs = vec!["libmissing.so".into()];
+    let e = import(img.to_str().unwrap(), &out, &signer, &o)
+        .err()
+        .unwrap();
+    assert!(e.contains("--lib libmissing.so"), "{e}");
+    o.libs = vec!["libplug.so".into()];
     let r = import(img.to_str().unwrap(), &out, &signer, &o).unwrap();
+    assert!(
+        r.manifest
+            .contains(r#"SSL_CERT_FILE = "${SLOT_DIR}/files/etc/ssl/ca.crt""#),
+        "{}",
+        r.manifest
+    );
     assert!(r.manifest.contains("net = \"open\""), "{}", r.manifest);
     assert_eq!(r.kind, "glibc");
     assert!(
@@ -276,6 +311,9 @@ fn glibc_program_runs_through_the_bundled_loader() {
     let dest = d.join("x");
     package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
     assert!(dest.join("ld-linux").exists() && dest.join("arch/x86_64/fluent-bit").exists());
+    assert!(dest.join("arch/x86_64/libnss_dns.so.2").exists());
+    assert!(dest.join("arch/x86_64/libplug.so").exists());
+    assert!(dest.join("files/etc/ssl/ca.crt").exists());
 }
 
 #[test]
