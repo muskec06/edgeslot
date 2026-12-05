@@ -212,22 +212,17 @@ pub fn fetch(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fet
                 fs::copy(&from, &part).map_err(|err| format!("{}: {err}", from.display()))?;
                 res.transferred = e.size;
             }
-            Source::Oci(ns) => {
-                // The package's registry repository is the first part of its
-                // path (`<name>/<tag>`); its layer is the file as is.
-                let repo = e.path.split('/').next().unwrap_or(&e.name);
-                res.transferred = oci_client(ns, repo, "latest").blob_raw(&e.sha256, &part)?;
-            }
-            Source::Http(u) => {
+            Source::Oci(_) | Source::Http(_) => {
+                let mut rm = Remote::open(src, e).expect("remote source");
                 // A fresh download: try the delta first (an interrupted one resumes).
                 if !part.exists() {
-                    if let Some(n) = try_delta(u, e, cache, &part) {
+                    if let Some(n) = try_delta(&mut rm, e, cache, &part) {
                         res.transferred = n;
                         res.delta = true;
                     }
                 }
                 if !res.delta {
-                    let (n, resumed) = download(u, e, &part)?;
+                    let (n, resumed) = download(&mut rm, e, &part)?;
                     res.transferred = n;
                     res.resumed = resumed;
                 }
@@ -251,9 +246,66 @@ pub fn fetch(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fet
     Ok(res)
 }
 
+/// Where a package file is fetched from over the network: an http(s)
+/// repository or a registry blob (the package's layer, `<name>/<tag>`).
+enum Remote {
+    Http(Url),
+    Oci(crate::oci::Client, String),
+}
+
+impl Remote {
+    fn open(src: &Source, e: &Entry) -> Option<Remote> {
+        match src {
+            Source::Dir(_) => None,
+            Source::Http(u) => Some(Remote::Http(u.clone())),
+            Source::Oci(ns) => {
+                let (repo, tag) = e.path.split_once('/').unwrap_or((&e.name, "latest"));
+                Some(Remote::Oci(oci_client(ns, repo, tag), e.sha256.clone()))
+            }
+        }
+    }
+
+    /// The whole file, or from byte `from` on (see [`http::get`]).
+    fn get(
+        &mut self,
+        e: &Entry,
+        from: Option<u64>,
+        w: &mut dyn Write,
+    ) -> Result<http::Response, String> {
+        match self {
+            Remote::Http(u) => {
+                let url = u.join(&e.path)?;
+                http::get(&url, from, w).map_err(|err| format!("{}{}: {err}", u.host, url.path))
+            }
+            Remote::Oci(c, sha) => c.blob_get(sha, from, w),
+        }
+    }
+
+    fn range(&mut self, e: &Entry, start: u64, end: u64, w: &mut dyn Write) -> io::Result<u64> {
+        match self {
+            Remote::Http(u) => {
+                http::get_range(&u.join(&e.path).map_err(io::Error::other)?, start, end, w)
+            }
+            Remote::Oci(c, sha) => c.blob_range(sha, start, end, w),
+        }
+    }
+
+    /// The repository's chunk list for `e`, if it has one.
+    fn chunk_list(&mut self, e: &Entry) -> Option<Vec<u8>> {
+        match self {
+            Remote::Http(u) => {
+                let mut text = Vec::new();
+                let url = u.join(&format!("{}.chunks", e.path)).ok()?;
+                http::get(&url, None, &mut Limited(&mut text, 2 << 20)).ok()?;
+                Some(text)
+            }
+            Remote::Oci(c, _) => c.chunk_list().ok().flatten(),
+        }
+    }
+}
+
 /// Downloads `e` into `part`, resuming what is there. (bytes, resumed)
-fn download(u: &Url, e: &Entry, part: &Path) -> Result<(u64, bool), String> {
-    let url = u.join(&e.path)?;
+fn download(rm: &mut Remote, e: &Entry, part: &Path) -> Result<(u64, bool), String> {
     let mut have = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
     let mut f = fs::OpenOptions::new()
         .create(true)
@@ -266,12 +318,9 @@ fn download(u: &Url, e: &Entry, part: &Path) -> Result<(u64, bool), String> {
         have = 0;
     }
     let from = (have > 0).then_some(have);
-    let r = http::get(&url, from, &mut f).map_err(|err| {
-        format!(
-            "{}{}: {err} (the partial download is kept and resumed next time)",
-            u.host, url.path
-        )
-    })?;
+    let r = rm
+        .get(e, from, &mut f)
+        .map_err(|err| format!("{err} (the partial download is kept and resumed next time)"))?;
     if from.is_some() && r.status == 200 {
         // The server ignored the range: the body is the whole file.
         drop(f);
@@ -289,11 +338,11 @@ fn download(u: &Url, e: &Entry, part: &Path) -> Result<(u64, bool), String> {
 
 /// [`fetch`] without the delta path (its fallback).
 fn fetch_whole(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<Fetched, String> {
-    let Source::Http(u) = src else {
+    let Some(mut rm) = Remote::open(src, e) else {
         return fetch(src, e, cache, trust);
     };
     let part = cache.join(format!("{}.part", e.sha256));
-    let (n, _) = download(u, e, &part)?;
+    let (n, _) = download(&mut rm, e, &part)?;
     let done = cache.join(format!("{}.slot", e.sha256));
     commit(&part, &done, e, trust, "the index")?;
     let _ = crate::delta::write_list_for(&done, &done.with_extension("chunks"));
@@ -308,25 +357,16 @@ fn fetch_whole(src: &Source, e: &Entry, cache: &Path, trust: &Trust) -> Result<F
 /// Assembles `e` into `part` from cached chunks plus byte ranges, if the
 /// repository has a chunk list and enough of it is cached. The bytes
 /// fetched, or None (then the caller downloads the whole file).
-fn try_delta(u: &Url, e: &Entry, cache: &Path, part: &Path) -> Option<u64> {
+fn try_delta(rm: &mut Remote, e: &Entry, cache: &Path, part: &Path) -> Option<u64> {
     let have = crate::delta::local_chunks(cache);
     if have.is_empty() {
         return None;
     }
-    let mut text = Vec::new();
-    http::get(
-        &u.join(&format!("{}.chunks", e.path)).ok()?,
-        None,
-        &mut text,
-    )
-    .ok()?;
+    let text = rm.chunk_list(e)?;
     let list = crate::delta::parse(std::str::from_utf8(&text).ok()?, e.size).ok()?;
     let (pieces, _) = crate::delta::plan(&list, &have)?;
-    let url = u.join(&e.path).ok()?;
     let mut out = fs::File::create(part).ok()?;
-    let res = crate::delta::assemble(&pieces, &mut out, &mut |s, end, w| {
-        http::get_range(&url, s, end, w)
-    });
+    let res = crate::delta::assemble(&pieces, &mut out, &mut |s, end, w| rm.range(e, s, end, w));
     match res {
         Ok(n) => Some(n + text.len() as u64),
         Err(_) => {

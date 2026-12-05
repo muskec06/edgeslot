@@ -36,6 +36,11 @@ const INDEX_SIG_LAYER: &str = "application/vnd.edgeslot.index.v1.sig";
 /// The registry repository (under the namespace) holding the index.
 pub const INDEX_REPO: &str = "edgeslot-index";
 pub const LAYER_TYPE: &str = "application/vnd.edgeslot.slot.v1.tar";
+/// Second layer of a package artifact: its chunk list (crate::delta), for
+/// delta downloads. Not trusted: the assembled file is checked by hash.
+pub const CHUNKS_TYPE: &str = "application/vnd.edgeslot.chunks.v1";
+/// Largest chunk list read (about 16 k chunks).
+const MAX_CHUNKS_LIST: usize = 2 << 20;
 const MANIFEST_TYPE: &str = "application/vnd.oci.image.manifest.v1+json";
 const EMPTY_TYPE: &str = "application/vnd.oci.empty.v1+json";
 const EMPTY: &[u8] = b"{}";
@@ -297,6 +302,9 @@ impl Client {
         }
         let data = fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let layer = self.ensure_blob(&data)?;
+        let list =
+            crate::delta::render(&crate::delta::chunks(&data[..]).map_err(|e| e.to_string())?);
+        let chunks = self.ensure_blob(list.as_bytes())?;
         let config = self.ensure_blob(EMPTY)?;
         let title = file
             .file_name()
@@ -310,6 +318,8 @@ impl Client {
             "layers": [{
                 "mediaType": LAYER_TYPE, "digest": layer, "size": data.len(),
                 "annotations": {"org.opencontainers.image.title": title}
+            }, {
+                "mediaType": CHUNKS_TYPE, "digest": chunks, "size": list.len()
             }],
             "annotations": {
                 "io.edgeslot.name": p.manifest.name,
@@ -430,19 +440,67 @@ impl Client {
         Ok(Some((text(a, INDEX_LAYER)?, text(b, INDEX_SIG_LAYER)?)))
     }
 
-    /// Downloads the blob with SHA-256 `sha` into `path` (no digest check:
-    /// the caller checks against its own record).
-    pub fn blob_raw(&mut self, sha: &str, path: &Path) -> Result<u64, String> {
+    /// GETs the blob with SHA-256 `sha` into `sink`, from byte `from` on
+    /// when given (no digest check: the caller checks against its own
+    /// record). The status says whether the range was honoured, as
+    /// [`http::get`].
+    pub fn blob_get(
+        &mut self,
+        sha: &str,
+        from: Option<u64>,
+        sink: &mut dyn io::Write,
+    ) -> Result<http::Response, String> {
         let url = self.url(&format!("/v2/{}/blobs/sha256:{sha}", self.r.repo))?;
-        let mut f = fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let r = self.send("GET", &url, &[], None, &mut f)?;
+        let r = self.send("GET", &url, &http::from_header(from), None, sink)?;
+        http::check_get(&r, from, &format!("{} blob sha256:{sha}", self.r.repo))
+            .map_err(|e| e.to_string())
+    }
+
+    /// Bytes `start..end` of blob `sha` (only a 206 reply for that range).
+    pub fn blob_range(
+        &mut self,
+        sha: &str,
+        start: u64,
+        end: u64,
+        sink: &mut dyn io::Write,
+    ) -> io::Result<u64> {
+        let url = self
+            .url(&format!("/v2/{}/blobs/sha256:{sha}", self.r.repo))
+            .map_err(io::Error::other)?;
+        let what = format!("{} blob", self.r.repo);
+        http::get_range_with(&what, start, end, sink, &mut |h, w| {
+            self.send("GET", &url, h, None, w).map_err(io::Error::other)
+        })
+    }
+
+    /// The chunk list stored with the package under this reference's tag,
+    /// or None for a package pushed without one.
+    pub fn chunk_list(&mut self) -> Result<Option<Vec<u8>>, String> {
+        let url = self.url(&format!("/v2/{}/manifests/{}", self.r.repo, self.r.tag))?;
+        let h = [("Accept".to_string(), MANIFEST_TYPE.to_string())];
+        let mut body = Vec::new();
+        let r = self.send(
+            "GET",
+            &url,
+            &h,
+            None,
+            &mut fetch::Limited(&mut body, 64 << 10),
+        )?;
         if r.status != 200 {
-            return Err(format!(
-                "{}: blob sha256:{sha}: http {}",
-                self.r.repo, r.status
-            ));
+            return Err(format!("{}:{}: http {}", self.r.repo, self.r.tag, r.status));
         }
-        Ok(r.written)
+        let m: Value = serde_json::from_slice(&body).map_err(|e| format!("manifest: {e}"))?;
+        let Some(d) = m["layers"]
+            .as_array()
+            .and_then(|ls| {
+                ls.iter()
+                    .find(|l| l["mediaType"].as_str() == Some(CHUNKS_TYPE))
+            })
+            .and_then(|l| l["digest"].as_str())
+        else {
+            return Ok(None);
+        };
+        self.blob_bytes(d, MAX_CHUNKS_LIST).map(Some)
     }
 
     /// Any manifest or image index under `reference` (a tag or digest):
@@ -522,15 +580,22 @@ impl Client {
             .or(m["mediaType"].as_str())
             .unwrap_or("?");
         let layers = m["layers"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-        let [layer] = layers else {
+        // The package, optionally followed by its chunk list.
+        let ok_layers = match layers {
+            [l] => l["mediaType"].as_str() == Some(LAYER_TYPE),
+            [l, c] => {
+                l["mediaType"].as_str() == Some(LAYER_TYPE)
+                    && c["mediaType"].as_str() == Some(CHUNKS_TYPE)
+            }
+            _ => false,
+        };
+        if kind != ARTIFACT_TYPE || !ok_layers {
             return Err(format!(
                 "not an Edgeslot package ({kind}, {} layers)",
                 layers.len()
             ));
-        };
-        if kind != ARTIFACT_TYPE || layer["mediaType"].as_str() != Some(LAYER_TYPE) {
-            return Err(format!("not an Edgeslot package (artifact type {kind})"));
         }
+        let layer = &layers[0];
         let digest = layer["digest"].as_str().unwrap_or("");
         let sha = digest
             .strip_prefix("sha256:")

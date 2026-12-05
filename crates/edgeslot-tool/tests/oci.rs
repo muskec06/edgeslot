@@ -54,6 +54,10 @@ struct Registry {
     login: Option<(String, String)>,
     uploads: usize,
     tokens: usize,
+    /// Blob bytes sent.
+    served: u64,
+    /// Cut the next blob reply after this many bytes (once).
+    cut: Option<usize>,
 }
 
 fn digest(b: &[u8]) -> String {
@@ -120,15 +124,28 @@ fn serve(reg: Arc<Mutex<Registry>>) -> String {
             }) {
                 match (method, rest) {
                     ("HEAD" | "GET", r) if r.starts_with("blobs/sha256:") => {
-                        match g.blobs.get(&r["blobs/".len()..]) {
-                            Some(b) => (
-                                200,
-                                if method == "GET" {
-                                    b.clone()
-                                } else {
-                                    Vec::new()
-                                },
-                            ),
+                        let range = headers.get("range").and_then(|v| {
+                            let (a, b) = v.strip_prefix("bytes=")?.split_once('-')?;
+                            Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()))
+                        });
+                        match g.blobs.get(&r["blobs/".len()..]).cloned() {
+                            Some(b) if method == "GET" => match range {
+                                Some((a, end)) => {
+                                    let end = end.map_or(b.len(), |e| e + 1).min(b.len());
+                                    extra = format!(
+                                        "Content-Range: bytes {a}-{}/{}\r\n",
+                                        end - 1,
+                                        b.len()
+                                    );
+                                    g.served += (end - a) as u64;
+                                    (206, b[a..end].to_vec())
+                                }
+                                None => {
+                                    g.served += b.len() as u64;
+                                    (200, b)
+                                }
+                            },
+                            Some(_) => (200, Vec::new()),
                             None => (404, Vec::new()),
                         }
                     }
@@ -171,6 +188,15 @@ fn serve(reg: Arc<Mutex<Registry>>) -> String {
             } else {
                 (404, Vec::new())
             };
+            // Only a blob longer than the cut (not the index's small ones).
+            let cut = if path.contains("/blobs/sha256:")
+                && method == "GET"
+                && g.cut.is_some_and(|c| out.len() > c)
+            {
+                g.cut.take()
+            } else {
+                None
+            };
             drop(g);
             let len = if method == "HEAD" { 0 } else { out.len() };
             let _ = write!(
@@ -178,7 +204,7 @@ fn serve(reg: Arc<Mutex<Registry>>) -> String {
                 "HTTP/1.1 {status} X\r\nContent-Length: {len}\r\n{extra}Connection: close\r\n\r\n"
             );
             if method != "HEAD" {
-                let _ = s.write_all(&out);
+                let _ = s.write_all(&out[..cut.unwrap_or(out.len()).min(out.len())]);
             }
         }
     });
@@ -195,10 +221,14 @@ fn push_pull_install_round_trip() {
 
     let r = Reference::parse(&format!("{base}/edge/meter:1.0.0")).unwrap();
     let manifest_digest = Client::new(r.clone()).push(&file).unwrap();
-    assert_eq!(reg.lock().unwrap().uploads, 2, "layer and empty config");
+    assert_eq!(
+        reg.lock().unwrap().uploads,
+        3,
+        "layer, chunk list and empty config"
+    );
     // A second push uploads nothing new (blobs are already there).
     Client::new(r.clone()).push(&file).unwrap();
-    assert_eq!(reg.lock().unwrap().uploads, 2);
+    assert_eq!(reg.lock().unwrap().uploads, 3);
 
     let cache = d.join("cache");
     let (e, f) = Client::new(r.clone()).pull(&cache, &trust).unwrap();
@@ -366,4 +396,96 @@ fn a_registry_namespace_is_a_repository_with_a_signed_index() {
     fs::create_dir_all(d.join("other")).unwrap();
     let (other, _) = keys(&d.join("other"));
     assert!(repo::add_to(&store, &[&pkg(&d, "1.3.0", Some(&other))], "canary", &other).is_err());
+}
+
+fn big_pkg(dir: &Path, version: &str, shared: &[u8], signer: &Signer) -> PathBuf {
+    let src = dir.join(format!("src-big-{version}"));
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("slot.toml"),
+        format!("name = \"meter\"\nversion = \"{version}\"\nexec = \"run.sh\"\n"),
+    )
+    .unwrap();
+    fs::write(
+        src.join("run.sh"),
+        format!("#!/bin/sh\n# {version}\nexec sleep 3600\n"),
+    )
+    .unwrap();
+    fs::write(src.join("lib.bin"), shared).unwrap();
+    let out = dir.join(format!("big-{version}.slot"));
+    package::pack(&src, &[], &out, Some(signer)).unwrap();
+    out
+}
+
+#[test]
+fn registry_downloads_resume_and_fetch_only_changed_chunks() {
+    let d = scratch("delta");
+    let (signer, trust) = keys(&d);
+    let reg = Arc::new(Mutex::new(Registry::default()));
+    let base = serve(reg.clone());
+    let ns = format!("oci+{base}/edge");
+    let (store, src) = (Store::parse(&ns).unwrap(), Source::parse(&ns).unwrap());
+    let mut x: u32 = 7;
+    let shared: Vec<u8> = (0..3_000_000)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x as u8
+        })
+        .collect();
+    repo::add_to(
+        &store,
+        &[&big_pkg(&d, "1.0.0", &shared, &signer)],
+        "stable",
+        &signer,
+    )
+    .unwrap();
+    let cache = d.join("cache");
+    let get = |v: &str| {
+        let idx = fetch::read_index(&src, &trust, Some(&cache)).unwrap();
+        let e = idx
+            .resolve("meter", Some(v), "stable", &package::runnable_arches())
+            .unwrap()
+            .clone();
+        (fetch::fetch(&src, &e, &cache, &trust), e)
+    };
+
+    // Cut after 1 MB: the partial file is kept, the next call resumes.
+    reg.lock().unwrap().cut = Some(1 << 20);
+    let (r, _) = get("1.0.0");
+    let err = r.unwrap_err();
+    assert!(err.contains("resumed next time"), "{err}");
+    let before = reg.lock().unwrap().served;
+    let (r, e1) = get("1.0.0");
+    let f1 = r.unwrap();
+    assert!(f1.resumed && !f1.delta, "{f1:?}");
+    assert_eq!(f1.transferred, e1.size - (1 << 20));
+    // Plus the index's two small layers.
+    let sent = reg.lock().unwrap().served - before;
+    assert!(
+        sent >= f1.transferred && sent < f1.transferred + 4096,
+        "{sent}"
+    );
+
+    // The next version: its chunk list is the artifact's second layer.
+    repo::add_to(
+        &store,
+        &[&big_pkg(&d, "1.1.0", &shared, &signer)],
+        "stable",
+        &signer,
+    )
+    .unwrap();
+    let before = reg.lock().unwrap().served;
+    let (r, e2) = get("1.1.0");
+    let f2 = r.unwrap();
+    assert!(f2.delta, "{f2:?}");
+    let blob_bytes = reg.lock().unwrap().served - before;
+    assert!(blob_bytes * 10 < e2.size, "{blob_bytes} of {}", e2.size);
+    install::install(&f2.path, &d.join("slots"), &trust).unwrap();
+    // `edgeslot pull` still reads the two-layer artifact.
+    let e = Client::new(Reference::parse(&format!("{base}/edge/meter:stable")).unwrap())
+        .resolve()
+        .unwrap();
+    assert_eq!(e.version, "1.1.0");
 }

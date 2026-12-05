@@ -13,8 +13,15 @@ With --split each version is imported as one package per architecture
 (`edgeslot import --split`, faz-6/02b) and the device (x86_64) downloads
 only its own; new_size is then the size of the x86_64 package.
 
-Usage: python3 scripts/delta_measure.py [--split] [--out results/<file>.json] [--bin-dir target/release]
-Needs: network to the registries. x86 numbers; the bytes do not depend on the machine.
+With --oci the repository is a registry namespace (registry:2 in docker,
+faz-7/04): the chunk list is the package artifact's second layer and
+ranges are blob ranges. A counting TCP relay in front of the registry
+measures every byte the registry sent (HTTP heads and manifests
+included); the bytes of reading the index alone (`edgeslot list`) are
+subtracted, as the index file is in the http measurement.
+
+Usage: python3 scripts/delta_measure.py [--split] [--oci] [--out results/<file>.json] [--bin-dir target/release]
+Needs: network to the registries; docker for --oci. x86 numbers; the bytes do not depend on the machine.
 """
 import argparse
 import functools
@@ -22,10 +29,13 @@ import http.server
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
+import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -70,6 +80,62 @@ class RangeHandler(http.server.SimpleHTTPRequestHandler):
         type(self).sent += len(data)
 
 
+class Relay:
+    """TCP relay to `port`; counts the bytes sent back to clients."""
+
+    def __init__(self, port):
+        self.port, self.sent = port, 0
+        self.lock = threading.Lock()
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(64)
+        self.addr = self.sock.getsockname()[1]
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while True:
+            c, _ = self.sock.accept()
+            u = socket.create_connection(("127.0.0.1", self.port))
+            threading.Thread(target=self.pipe, args=(c, u, False), daemon=True).start()
+            threading.Thread(target=self.pipe, args=(u, c, True), daemon=True).start()
+
+    def pipe(self, a, b, count):
+        try:
+            while True:
+                d = a.recv(65536)
+                if not d:
+                    break
+                if count:
+                    with self.lock:
+                        self.sent += len(d)
+                b.sendall(d)
+        except OSError:
+            pass
+        finally:
+            for x in (a, b):
+                try:
+                    x.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+
+def registry():
+    """A registry:2 container: (container id, port)."""
+    with socket.socket() as so:
+        so.bind(("127.0.0.1", 0))
+        port = so.getsockname()[1]
+    cid = subprocess.run(["docker", "run", "-d", "--rm", "-p", f"127.0.0.1:{port}:5000",
+                          "mirror.gcr.io/library/registry:2"], capture_output=True, text=True, check=True).stdout.strip()
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 30:
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/v2/", timeout=1).read()
+            break
+        except OSError:
+            time.sleep(0.2)
+    return cid, port
+
+
 def sh(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
@@ -79,6 +145,7 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
     ap.add_argument("--split", action="store_true")
+    ap.add_argument("--oci", action="store_true")
     a = ap.parse_args()
     if not a.bin_dir:
         sh(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"], cwd=ROOT, check=True)
@@ -86,13 +153,21 @@ def main():
     es, tool = os.path.join(bins, "edgeslotd"), os.path.join(bins, "edgeslot")
     w = tempfile.mkdtemp(prefix="es-delta-")
     rows = []
+    cid = None
     try:
+        if a.oci:
+            cid, rport = registry()
+            relay = Relay(rport)
         sh([es, "keygen", "k"], cwd=w, check=True)
         os.makedirs(os.path.join(w, "trust"))
         shutil.copy(os.path.join(w, "k.pub"), os.path.join(w, "trust"))
         for name, old, new, extra in PAIRS:
             row = {"name": name, "old": old, "new": new}
             repo = os.path.join(w, "repo-" + name)
+            if a.oci:
+                # Pushed straight to the registry; devices read through the relay.
+                repo = f"oci+http://127.0.0.1:{rport}/{name}"
+                device_repo = f"oci+http://127.0.0.1:{relay.addr}/{name}"
             versions = []
             for i, ref in enumerate((old, new)):
                 pkg = os.path.join(w, f"{name}-{i}.slot")
@@ -108,26 +183,37 @@ def main():
                 if a.split:
                     row.setdefault("all_arch_size", []).append(sum(os.path.getsize(f) for f in files))
                     size_new = os.path.getsize(os.path.join(w, f"{name}-{i}-x86_64.slot"))
+                else:
+                    size_new = os.path.getsize(files[0])
             if "error" in row:
                 print(f"{name}: {row['error']}", file=sys.stderr)
                 rows.append(row)
                 continue
-            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(RangeHandler, directory=repo))
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
-            url = f"http://127.0.0.1:{srv.server_address[1]}/"
             cache = os.path.join(w, "cache-" + name)
+            trust = os.path.join(w, "trust")
             sent = []
-            for v in versions:
-                RangeHandler.sent = 0
-                sh([tool, "fetch", f"{name}@{v}", "--repo", url, "--trust", os.path.join(w, "trust"),
-                    "--cache", cache], check=True)
-                sent.append(RangeHandler.sent)
-            srv.shutdown()
-            if a.split:
-                size = size_new
+            if a.oci:
+                relay.sent = 0
+                sh([tool, "list", "--repo", device_repo, "--trust", trust], check=True)
+                index_bytes = relay.sent
+                for v in versions:
+                    relay.sent = 0
+                    sh([tool, "fetch", f"{name}@{v}", "--repo", device_repo, "--trust", trust,
+                        "--cache", cache], check=True)
+                    sent.append(relay.sent)
             else:
-                size = os.path.getsize(os.path.join(repo, "pkgs", f"{name}-{versions[1]}.slot"))
-            index_bytes = sum(os.path.getsize(os.path.join(repo, f)) for f in ("index", "index.sig"))
+                srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0),
+                                                      functools.partial(RangeHandler, directory=repo))
+                threading.Thread(target=srv.serve_forever, daemon=True).start()
+                url = f"http://127.0.0.1:{srv.server_address[1]}/"
+                for v in versions:
+                    RangeHandler.sent = 0
+                    sh([tool, "fetch", f"{name}@{v}", "--repo", url, "--trust", trust,
+                        "--cache", cache], check=True)
+                    sent.append(RangeHandler.sent)
+                srv.shutdown()
+                index_bytes = sum(os.path.getsize(os.path.join(repo, f)) for f in ("index", "index.sig"))
+            size = size_new
             row.update({"versions": versions, "new_size": size,
                         "new_sent": sent[1] - index_bytes, "first_sent": sent[0] - index_bytes,
                         "saved_percent": round(100 * (1 - (sent[1] - index_bytes) / size), 1)})
@@ -135,7 +221,13 @@ def main():
             rows.append(row)
     finally:
         shutil.rmtree(w, ignore_errors=True)
-    res = {"step": "faz-6/02b-mimari-basina-paket" if a.split else "faz-6/02-delta-guncelleme",
+        if cid:
+            subprocess.run(["docker", "rm", "-f", cid], capture_output=True)
+    step = "faz-6/02b-mimari-basina-paket" if a.split else "faz-6/02-delta-guncelleme"
+    if a.oci:
+        step = "faz-7/04-oci-fark"
+    res = {"step": step,
+           "repository": "oci (registry:2; bytes on the wire, HTTP heads included)" if a.oci else "http (body bytes)",
            "machine": f"x86_64 container ({os.uname().release}); bytes do not depend on the machine",
            "note": "new_sent: bytes served for the new version (chunk list + ranges; index excluded), "
                    + ("one package per architecture; new_size: the x86_64 package; "

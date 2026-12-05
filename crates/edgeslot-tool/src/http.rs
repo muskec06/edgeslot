@@ -174,6 +174,23 @@ pub fn request(
 /// range is accepted (a server that ignores ranges is an error: the caller
 /// downloads the whole file instead). Returns the bytes written.
 pub fn get_range(url: &Url, start: u64, end: u64, sink: &mut dyn Write) -> io::Result<u64> {
+    get_range_with(&url.path, start, end, sink, &mut |h, w| {
+        request("GET", url, h, None, w)
+    })
+}
+
+/// Sends one GET with the given headers into a sink.
+pub type Sender<'a> = dyn FnMut(&[(String, String)], &mut dyn Write) -> io::Result<Reply> + 'a;
+
+/// [`get_range`] over any sender (`send(headers, sink)`, e.g. a registry
+/// client that adds its login).
+pub fn get_range_with(
+    what: &str,
+    start: u64,
+    end: u64,
+    sink: &mut dyn Write,
+    send: &mut Sender,
+) -> io::Result<u64> {
     let headers = vec![("Range".to_string(), format!("bytes={start}-{}", end - 1))];
     // At most the range in memory: a server that ignores ranges and sends
     // the whole file is cut off at once.
@@ -197,17 +214,11 @@ pub fn get_range(url: &Url, start: u64, end: u64, sink: &mut dyn Write) -> io::R
         buf: Vec::new(),
         max: (end - start) as usize,
     };
-    let r = request("GET", url, &headers, None, &mut lim)?;
+    let r = send(&headers, &mut lim)?;
     let body = lim.buf;
-    let first = r
-        .header("content-range")
-        .and_then(|v| v.strip_prefix("bytes "))
-        .and_then(|v| v.split('-').next())
-        .and_then(|v| v.parse::<u64>().ok());
-    if r.status != 206 || first != Some(start) || body.len() as u64 != end - start {
+    if r.status != 206 || range_start(&r) != Some(start) || body.len() as u64 != end - start {
         return Err(io::Error::other(format!(
-            "range {start}-{end} of {}: http {} ({} bytes)",
-            url.path,
+            "range {start}-{end} of {what}: http {} ({} bytes)",
             r.status,
             body.len()
         )));
@@ -216,33 +227,42 @@ pub fn get_range(url: &Url, start: u64, end: u64, sink: &mut dyn Write) -> io::R
     Ok(body.len() as u64)
 }
 
+/// The first byte a 206 reply's Content-Range names.
+fn range_start(r: &Reply) -> Option<u64> {
+    r.header("content-range")
+        .and_then(|v| v.strip_prefix("bytes "))
+        .and_then(|v| v.split('-').next())
+        .and_then(|v| v.parse::<u64>().ok())
+}
+
+/// The `Range` header asking for the bytes from `from` on.
+pub fn from_header(from: Option<u64>) -> Vec<(String, String)> {
+    from.map(|n| vec![("Range".to_string(), format!("bytes={n}-"))])
+        .unwrap_or_default()
+}
+
 /// GETs `url` into `sink`. With `from`, asks for the bytes from that
 /// offset on; the caller must check `status` (206: appended from `from`,
 /// 200: the whole body). Any other final status is an error.
 pub fn get(url: &Url, from: Option<u64>, sink: &mut dyn Write) -> io::Result<Response> {
-    let headers: Vec<(String, String)> = from
-        .map(|n| vec![("Range".to_string(), format!("bytes={n}-"))])
-        .unwrap_or_default();
-    let r = request("GET", url, &headers, None, sink)?;
+    let r = request("GET", url, &from_header(from), None, sink)?;
+    check_get(&r, from, &url.path)
+}
+
+/// What [`get`] accepts of a reply to a GET sent with [`from_header`].
+pub fn check_get(r: &Reply, from: Option<u64>, what: &str) -> io::Result<Response> {
     match r.status {
         200 | 206 => {}
         404 => {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
-                format!("http 404 for {}", url.path),
+                format!("http 404 for {what}"),
             ))
         }
-        s => return Err(io::Error::other(format!("http {s} for {}", url.path))),
+        s => return Err(io::Error::other(format!("http {s} for {what}"))),
     }
-    if r.status == 206 {
-        let start = r
-            .header("content-range")
-            .and_then(|v| v.strip_prefix("bytes "))
-            .and_then(|v| v.split('-').next())
-            .and_then(|v| v.parse::<u64>().ok());
-        if start != from {
-            return Err(bad(format!("206 for another range ({start:?})")));
-        }
+    if r.status == 206 && range_start(r) != from {
+        return Err(bad(format!("206 for another range ({:?})", range_start(r))));
     }
     Ok(Response {
         status: r.status,
@@ -319,7 +339,9 @@ fn plain(
 }
 
 /// `https://` through the system's curl: same contract as [`plain`], with
-/// redirects followed by curl. The reply head is read from `-D`.
+/// redirects followed by curl. curl writes the reply heads and the body to
+/// its stdout (`-D - -o -`); the body is streamed to `sink` as it arrives,
+/// never kept in a file or in memory.
 fn curl(
     method: &str,
     url: &Url,
@@ -327,14 +349,8 @@ fn curl(
     body: Option<&[u8]>,
     sink: &mut dyn Write,
 ) -> io::Result<Reply> {
-    let dir = std::env::temp_dir().join(format!(
-        "edgeslot-curl-{}-{}",
-        std::process::id(),
-        CURL_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir)?;
-    let (head_f, out_f, body_f) = (dir.join("head"), dir.join("out"), dir.join("body"));
-    let mut cmd = std::process::Command::new("curl");
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new("curl");
     cmd.args([
         "-sS",
         "--proto",
@@ -343,11 +359,14 @@ fn curl(
         "5",
         "--connect-timeout",
         "10",
-    ])
-    .arg("-D")
-    .arg(&head_f)
-    .arg("-o")
-    .arg(&out_f);
+        // A proxy's "200 Connection established" is not the reply.
+        "--suppress-connect-headers",
+        "-D",
+        "-",
+        "-o",
+        "-",
+    ]);
+    let follow = matches!(method, "GET" | "HEAD");
     match method {
         "HEAD" => {
             cmd.args(["-I", "-L"]);
@@ -362,52 +381,90 @@ fn curl(
     for (k, v) in headers {
         cmd.arg("-H").arg(format!("{k}: {v}"));
     }
-    if let Some(b) = body {
-        std::fs::write(&body_f, b)?;
-        cmd.arg("--data-binary")
-            .arg(format!("@{}", body_f.display()));
+    if body.is_some() {
+        cmd.args(["--data-binary", "@-"]);
     }
-    cmd.arg(url.to_url_string());
-    let out = cmd.output().map_err(|e| {
+    cmd.arg(url.to_url_string())
+        .stdin(if body.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| {
         io::Error::new(
             e.kind(),
             format!("https needs the curl program ({e}); use http:// or a local folder"),
         )
     })?;
+    // The request body is small (manifests, uploads): write it from a
+    // thread so a large one cannot block against curl's output.
+    let feeder = match (body, child.stdin.take()) {
+        (Some(b), Some(mut stdin)) => {
+            let b = b.to_vec();
+            Some(std::thread::spawn(move || stdin.write_all(&b)))
+        }
+        _ => None,
+    };
+    let mut out = BufReader::new(child.stdout.take().expect("piped stdout"));
     let result = (|| {
-        if !out.status.success() {
-            let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(io::Error::other(if msg.starts_with("curl:") {
-                msg
-            } else {
-                format!("curl: {msg}")
-            }));
-        }
-        let head = std::fs::read_to_string(&head_f)?;
-        // After redirects the dump holds several heads: use the last.
-        let last = head
-            .rsplit("\r\n\r\n")
-            .find(|b| b.starts_with("HTTP/"))
-            .ok_or_else(|| bad("curl: no reply head".into()))?
-            .to_string();
-        let (status, headers) = read_head(&mut io::Cursor::new(format!("{last}\r\n\r\n")))?;
-        let mut written = 0;
-        if (200..300).contains(&status) {
-            if let Ok(mut f) = std::fs::File::open(&out_f) {
-                written = io::copy(&mut f, sink)?;
+        // Heads of 1xx replies and of followed redirects come first.
+        let (status, headers) = loop {
+            let (status, headers) = read_head(&mut out)?;
+            let redirect = follow
+                && (300..400).contains(&status)
+                && headers
+                    .iter()
+                    .any(|(k, _)| k.eq_ignore_ascii_case("location"));
+            if !(100..200).contains(&status) && !redirect {
+                break (status, headers);
             }
-        }
+        };
+        let written = if (200..300).contains(&status) && method != "HEAD" {
+            io::copy(&mut out, sink)?
+        } else {
+            io::copy(&mut out, &mut io::sink())?;
+            0
+        };
         Ok(Reply {
             status,
             headers,
             written,
         })
     })();
-    let _ = std::fs::remove_dir_all(&dir);
-    result
+    // An error while curl still runs is ours (the sink refused more, or
+    // the reply was bad): stop the transfer and report it. One after curl
+    // exited is reported with curl's message.
+    let ours = result.is_err() && matches!(child.try_wait(), Ok(None));
+    if ours {
+        let _ = child.kill();
+    }
+    drop(out);
+    let mut err = String::new();
+    if let Some(mut e) = child.stderr.take() {
+        let _ = e.read_to_string(&mut err);
+    }
+    let status = child.wait()?;
+    if let Some(f) = feeder {
+        let _ = f.join();
+    }
+    match result {
+        Err(e) if ours => Err(e),
+        Ok(r) if status.success() => Ok(r),
+        // curl's own message says more than a cut-off head or body.
+        _ if !status.success() && !err.trim().is_empty() => {
+            let msg = err.trim().to_string();
+            Err(io::Error::other(if msg.starts_with("curl:") {
+                msg
+            } else {
+                format!("curl: {msg}")
+            }))
+        }
+        Ok(_) => Err(io::Error::other(format!("curl exited with {status}"))),
+        Err(e) => Err(e),
+    }
 }
-
-static CURL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn read_line(r: &mut impl BufRead, budget: &mut usize) -> io::Result<String> {
     let mut line = Vec::new();

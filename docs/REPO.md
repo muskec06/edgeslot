@@ -198,7 +198,8 @@ an x86_64 device downloads:
 system `curl` (D-071), so the runtime stays free of a TLS stack and a
 device without curl still works with http or a local folder. The index
 signature, the hashes and the package signatures make a download safe
-without TLS; TLS adds privacy and passes HTTPS-only proxies.
+without TLS; TLS adds privacy and passes HTTPS-only proxies. curl's reply is streamed from its stdout into the download (or the
+range being assembled), never staged in a temporary file.
 
 ## OCI registries
 
@@ -210,10 +211,12 @@ edgeslot push meter-1.0.0.slot ghcr.io/acme/meter:1.0.0
 edgeslot pull ghcr.io/acme/meter:1.0.0 --install      # or @sha256:<manifest digest>
 ```
 
-A package is stored as a single-layer OCI artifact: `artifactType`
-`application/vnd.edgeslot.slot.v1`, the empty config, one layer of type
-`application/vnd.edgeslot.slot.v1.tar` holding the `.slot` file as is,
-and `io.edgeslot.name/.version/.arches` annotations. A reference without
+A package is stored as an OCI artifact: `artifactType`
+`application/vnd.edgeslot.slot.v1`, the empty config, a layer of type
+`application/vnd.edgeslot.slot.v1.tar` holding the `.slot` file as is, a
+second layer of type `application/vnd.edgeslot.chunks.v1` holding its
+chunk list (for delta downloads; artifacts without it still pull), and
+`io.edgeslot.name/.version/.arches` annotations. A reference without
 a scheme means https; write `http://host:port/...` for a plain-HTTP
 registry. Logins use the registry's token flow, anonymously or with
 `EDGESLOT_REGISTRY_AUTH=user:password` (a token works as the password).
@@ -245,7 +248,14 @@ one. Each package is `<ns>/<name>:<version>` (a split version:
 `<name>:<channel>` along, so `edgeslot pull <ns>/meter:stable` follows the
 channel. Devices still go by the signed index: its serial protects them
 against an older index put back, which a tag alone cannot. Downloads from
-a registry are whole files (no delta, no resume yet).
+a registry work as from an HTTP repository (faz-7/04): a delta reads the
+package's chunk list layer and fetches the missing chunks as byte ranges
+of the package blob, and an interrupted download resumes with a range.
+Measured against `registry:2` (`delta_measure.py --oci --split`, raw data
+`results/2026-12-05-delta-oci.json`, bytes on the wire with HTTP heads):
+the same savings as over HTTP, about 2 KB more per version (fluent-bit
+3.1.9 → 3.1.10: 42.6 of 70.6 MB, 39.7 % saved; a manifest-only change:
+157 KB of 14.8 MB, 98.9 % saved).
 `scripts/fleet_sim.py --oci` runs the staged rollout against `registry:2`.
 
 ## Index format
