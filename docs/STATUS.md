@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-6/03-ajan-oci
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-05-faz-5-faz-sonu.md
+**Sıradaki adım:** faz-6/04-durum-raporu
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-05-faz-6-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım)
 
 ## Fazlar
@@ -30,7 +30,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-6/01-kapsam.md) | tamam | 2bf483b |
 | [02-delta-guncelleme](steps/faz-6/02-delta-guncelleme.md) | tamam | a22412e |
 | [02b-mimari-basina-paket](steps/faz-6/02b-mimari-basina-paket.md) | tamam | e3ccd06 |
-| [03-ajan-oci](steps/faz-6/03-ajan-oci.md) | bekliyor |  |
+| [03-ajan-oci](steps/faz-6/03-ajan-oci.md) | tamam | 3509b8a |
 | [04-durum-raporu](steps/faz-6/04-durum-raporu.md) | bekliyor |  |
 | [05-import-eksikleri](steps/faz-6/05-import-eksikleri.md) | bekliyor |  |
 | [06-faz6-kapisi](steps/faz-6/06-faz6-kapisi.md) | bekliyor |  |
@@ -46,11 +46,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-6/01-kapsam — tamam (2bf483b)
-- Ne var: D-084 (kapı: devam, kapsam taslaktaki gibi); docs/steps/faz-6/ 02–06; Faz 5 tablosu docs/history/faz-5.md'de
-- Sonraki adımın kullanacağı: docs/steps/faz-6/02-delta-guncelleme.md; fetch.rs, repo.rs, index.rs
-- Karar: filo paneli ve yayın yine ertelendi (kullanıcı kararı)
-
 ### faz-6/02-delta-guncelleme — tamam (a22412e)
 - Ne var: crates/edgeslot-tool/src/delta.rs (gear CDC `chunks`, `plan`, `assemble`), http.rs `get_range` (fazla gelen yanıtı keser), fetch.rs `try_delta` + bütün indirmeye düşüş, repo add `.chunks`, ajan `prune` (current/previous dışı önbellek silinir); scripts/delta_measure.py
 - Sonraki adımın kullanacağı: `delta::chunks/render/parse`; `Fetched.delta`; önbellekte `<sha>.chunks`
@@ -65,3 +60,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `python3 scripts/delta_measure.py --split --out results/<ad>.json` (~15 dk)
 - Ölçüm (x86_64 cihaz, bayt makineden bağımsız): fark + kendi mimarisi: nats 42,8→14,8 MB, fluent-bit 126→42,6 MB, mosquitto 18,1→6,4 MB (results/2026-12-05-delta-split.json)
 - Karar: D-086
+
+### faz-6/03-ajan-oci — tamam (3509b8a)
+- Ne var: fetch.rs `Source::Oci`, `oci_namespace`, `oci_client`; oci.rs `push_index`/`read_index`/`retag`/`blob_raw`; repo.rs `Store` (`add_to`, `promote_in`, `load_from`, `save_to`, kanal etiketi); fleet_sim.py `--oci` (registry:2); ara rapor faz-6-ara-1
+- Sonraki adımın kullanacağı: `--repo oci://host/ns` / `oci+http://`; dizin `<ns>/edgeslot-index:latest`
+- Çalıştır: `python3 scripts/fleet_sim.py --oci --devices 5 --canary 2 --out results/<ad>.json` (docker gerekir)
+- Ölçüm (x86): 5 cihaz 9/9; canary 3,3 s, terfiden sonra yayılma 3,5 s, geri alma 2,8 s (results/2026-12-05-fleet-oci.json). Kart: ölçülmedi
+- Karar: D-087
+- Açık/sorun: OCI'den fark/devam indirmesi yok
