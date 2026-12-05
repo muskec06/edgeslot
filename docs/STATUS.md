@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-5/06-faz5-kapisi
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-05-faz-5-ara-1.md
+**Sıradaki adım:** Faz 5 kapı kararı (kullanıcı: devam / yön değiştir / dur), sonra faz-6/01-kapsam
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-05-faz-5-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım)
 
 ## Fazlar
@@ -18,7 +18,8 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 2 | Paket ve güncelleme | 7 | tamam (sanal; kart ölçülmedi) |
 | 3 | Yayın | 6 | tamam (sanal; yayın yapılmadı, D-062) |
 | 4 | Depo, sanal kart v2, Docker içe aktarma | 9 | tamam (sanal; kart ölçülmedi) |
-| 5 | glibc/podman imajları, ajan belleği, gerçek init | 6 | aktif (D-077, D-078) |
+| 5 | glibc/podman imajları, ajan belleği, gerçek init | 6 | tamam (sanal; kart ölçülmedi) — kapı kararı bekleniyor |
+| 6 | Fark güncellemesi, OCI ajanı, durum raporu, import eksikleri (taslak) | 6 | taslak (kapı kararına bağlı) |
 
 ## Faz 5
 
@@ -31,7 +32,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-podman-eklenti](steps/faz-5/03-podman-eklenti.md) | tamam | 6d5fd81 |
 | [04-ajan-bellek](steps/faz-5/04-ajan-bellek.md) | tamam | 623d8c9 |
 | [05-init-dogrulama](steps/faz-5/05-init-dogrulama.md) | tamam | 51f2180 |
-| [06-faz5-kapisi](steps/faz-5/06-faz5-kapisi.md) | bekliyor |  |
+| [06-faz5-kapisi](steps/faz-5/06-faz5-kapisi.md) | tamam | e8d394a |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -43,14 +44,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-5/03-podman-eklenti — tamam (6d5fd81)
-- Ne var: plugins/container-run (Docker uyumlu API istemcisi, std + signal-hook: chunked okuma, çoklanmış log aktarımı, wait/stop/delete, eski konteyneri değiştirir); `edgeslot import --container BIN [--engine-socket P]`; release.sh `container-run-<sürüm>-<arch>`; scripts/container_plugin.py
-- Sonraki adımın kullanacağı: `container-run --image REF [--socket] [--name] [--env] [--network] [--pull] [-- cmd]`
-- Çalıştır: `python3 scripts/container_plugin.py --out results/<ad>.json` (podman servisi gerekir)
-- Ölçüm (x86 kapsayıcı, podman 4.9.3): node-red 1,1 s'de 1880'de; `podman kill` sonrası yalnız node-red yeniden başladı (nats pid aynı), 1,5 s; durdurunca konteyner silindi; container-run 2,3 MB + edgeslotd 3,0 MB, conmon 2,4 MB, podman servisi 59 MB, konteyner 60 MB (results/2026-12-05-x86-container-plugin.json). Kart: ölçülmedi
-- Karar: D-081
-- Açık/sorun: soket erişimi = motor erişimi (testte chmod 666; cihazda grup); konteyner host ağında; podman bulut kapsayıcısına apt ile kuruldu (check'te yok, testler sahte motorla)
 
 ### faz-5/04-ajan-bellek — tamam (623d8c9)
 - Ne var: package.rs `read_all` akışlı (`MemberReader`: okurken SHA-256, üye bellekte tutulmaz; SUMS/SIGNATURE ≤1 MiB); scripts/agent_memory.py; check.sh araç + container-run'ı her hedefe derler, boyutları basar
@@ -67,3 +60,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (qemu-system-x86_64 TCG, emülasyon): Debian/systemd 8/8, Alpine/OpenRC 8/8; kurulum 10,1 / 3,7 s, yayından sonra güncelleme 1,2 / 2,2 s, init'in yeniden başlatması 7,9 / 3,5 s; edgeslotd 964 / 988 KB, ajan 1000 / 936 KB (results/2026-12-05-vm-init-*.json). Kart: ölçülmedi
 - Karar: D-083 (x86_64 VM'de, ARM'da değil)
 - Açık/sorun: `apk --allow-untrusted` yolu otomatik onayda reddedildi; resmi minirootfs + imzalı apk kullanıldı; qemu-system-x86 ve debootstrap apt ile kuruldu (setup betiğinde yok)
+
+### faz-5/06-faz5-kapisi — tamam (e8d394a)
+- Ne var: scripts/gate_faz5.py (import_compare glibc, container_plugin, agent_memory, vm_init debian+alpine, gate_faz4 --skip-vm); gate_faz4 kayıt defterinin /v2/ cevabını bekliyor; docs/steps/faz-6/ taslağı; faz raporu
+- Sonraki adımın kullanacağı: docs/steps/faz-6/01-kapsam.md (kullanıcı kararıyla güncellenir)
+- Çalıştır: `python3 scripts/gate_faz5.py --out results/<ad>.json` (~14 dk; docker + podman servisi gerekir)
+- Ölçüm: 6/6 geçti (results/2026-12-05-gate-faz5.json); ilk koşuda Faz 4 zincirinin OCI itmesi kayıt defteri hazır olmadan başladı (düzeltildi). Kart: ölçülmedi
+- Açık/sorun: kapı docker, podman, qemu-system-x86_64, debootstrap ister (apt ile kuruldu; setup.sh'de yok)
