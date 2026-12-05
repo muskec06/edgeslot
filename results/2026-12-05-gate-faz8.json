@@ -1,0 +1,191 @@
+{
+ "bench": "gate-faz8",
+ "host": "x86_64 6.18.44-fc-v1252 (development container)",
+ "board": "not measured (D-049)",
+ "note": "x86 and qemu-user numbers are not board numbers; byte counts do not depend on the machine",
+ "passed": true,
+ "runs": {
+  "mounts": {
+   "passed": true,
+   "seconds": 393,
+   "counts": {
+    "serves": 12,
+    "crashes": 5,
+    "runs": 1,
+    "port-closed": 2
+   },
+   "works_unchanged": 13,
+   "working": [
+    "nats",
+    "vector",
+    "blackbox-exporter",
+    "pushgateway",
+    "victoria-metrics",
+    "prometheus",
+    "loki",
+    "caddy",
+    "traefik",
+    "coredns",
+    "mosquitto",
+    "redis",
+    "nginx"
+   ]
+  },
+  "pgmounts": {
+   "passed": true,
+   "seconds": 23,
+   "init": "initdb -U postgres",
+   "port_open_s": 1.0,
+   "query": "42",
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": "code 0",
+    "rss_kb": 27404
+   }
+  },
+  "try": {
+   "passed": true,
+   "seconds": 273,
+   "fixed_by_suggestion": 4,
+   "with_suggestion": 7,
+   "fixed": {
+    "node-exporter": [
+     "--read",
+     "/sys"
+    ],
+    "influxdb": [
+     "--arg",
+     "--bolt-path=vol/var/lib/influxdb2/influxd.bolt",
+     "--arg",
+     "--engine-path=vol/var/lib/influxdb2/engine"
+    ],
+    "postgres": [
+     "--init",
+     "initdb"
+    ],
+    "promtail": [
+     "--read",
+     "/tmp/positions.yaml",
+     "--net",
+     "open"
+    ]
+   }
+  },
+  "pull": {
+   "passed": true,
+   "seconds": 181,
+   "nats": {
+    "fetch": 14833757,
+    "pull": 14834935,
+    "saved_percent": -0.1
+   },
+   "node-exporter": {
+    "fetch": 20520579,
+    "pull": 20521768,
+    "saved_percent": -0.1
+   },
+   "fluent-bit": {
+    "fetch": 42410734,
+    "pull": 42411917,
+    "saved_percent": 39.9
+   },
+   "mosquitto": {
+    "fetch": 6431054,
+    "pull": 6432233,
+    "saved_percent": -0.1
+   },
+   "config-only": {
+    "fetch": 157162,
+    "pull": 158345,
+    "saved_percent": 98.9
+   }
+  },
+  "armv7": {
+   "passed": true,
+   "seconds": 65,
+   "counts": {
+    "serves": 4
+   },
+   "works_unchanged": 4,
+   "working": [
+    "nats",
+    "mosquitto",
+    "redis",
+    "nginx"
+   ]
+  },
+  "pgarmv7": {
+   "passed": true,
+   "seconds": 27,
+   "init": "initdb -U postgres",
+   "port_open_s": 5.21,
+   "query": "42",
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": "code 0",
+    "rss_kb": 32760
+   }
+  },
+  "oci": {
+   "passed": true,
+   "seconds": 41,
+   "phases": {
+    "first_install": {
+     "seconds_after_last_start": 0.1
+    },
+    "good_update": {
+     "canary_seconds": 5.32,
+     "spread_after_promote_seconds": 3.51,
+     "bytes": 0,
+     "requests": 0,
+     "bytes_after_promote": 0
+    },
+    "bad_update": {
+     "rollback_seen_seconds": 2.81
+    },
+    "runtime_update": {
+     "canary_seconds": 4.01,
+     "spread_after_promote_seconds": 4.62
+    },
+    "flaky_update": {
+     "restarts_seen_seconds": 10.23,
+     "report_bytes_max": 1012,
+     "report_bytes_median": 963
+    }
+   },
+   "rss_kb": {
+    "agent_median": 3244,
+    "agent_max": 3292,
+    "edgeslotd_median": 3056,
+    "edgeslotd_max": 3208
+   },
+   "failed_checks": []
+  },
+  "agent": {
+   "passed": true,
+   "seconds": 30,
+   "glibc dynamic": {
+    "agent": {
+     "VmHWM": 3244,
+     "VmRSS": 3244
+    },
+    "edgeslotd": {
+     "VmHWM": 3140,
+     "VmRSS": 3140
+    }
+   },
+   "musl static": {
+    "agent": {
+     "VmHWM": 1360,
+     "VmRSS": 1344
+    },
+    "edgeslotd": {
+     "VmHWM": 1156,
+     "VmRSS": 1156
+    }
+   }
+  }
+ }
+}

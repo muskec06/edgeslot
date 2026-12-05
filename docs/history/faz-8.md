@@ -12,3 +12,24 @@
 - Ölçüm (x86): --mounts ile 13/20 (nginx, vector eklendi; results/2026-12-05-import-batch-mounts.json); postgres soket ayarsız 1,2 s, sorgu 42 (results/2026-12-05-postgres-mounts.json). Kart: ölçülmedi
 - Karar: D-098 (import varsayılanı yol yeniden yazma kalır; bağlama kök ister)
 - Açık/sorun: nginx günlükleri iş klasöründe dosyaya gider (imajdaki /dev/stdout bağları paketlenmiyor)
+
+## Faz 8
+
+**İmaj görünümü, import denemesi, pull farkı, ARM öykünmesi. Ana platform x86_64 (D-066). Kart yok (D-049).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-kapsam](steps/faz-8/01-kapsam.md) | tamam | 2441835 |
+| [02-imaj-gorunumu](steps/faz-8/02-imaj-gorunumu.md) | tamam | 41218c1 |
+| [03-import-deneme](steps/faz-8/03-import-deneme.md) | tamam | 7a9fd5c |
+| [04-pull-fark](steps/faz-8/04-pull-fark.md) | tamam | 28e1676 |
+| [05-arm-oykunme](steps/faz-8/05-arm-oykunme.md) | tamam | 2b2d51f |
+| [06-faz8-kapisi](steps/faz-8/06-faz8-kapisi.md) | tamam | (kapı commit'i) |
+
+### faz-8/03-import-deneme — tamam (7a9fd5c)
+- Ne var: crates/edgeslot-tool/src/trial.rs (`run`: geçici kök + süreç içi Supervisor, `suggest`, `Context`), import `--try <s>`, `Imported::init_candidates`; scripts/import_try.py (öneriyi uygula → yeniden dene)
+- Sonraki adımın kullanacağı: `trial::run(pkg, &Signer, secs, port)`; `python3 scripts/import_try.py`
+- Çalıştır: `edgeslot import <imaj> --arch x86_64 --mounts --try 10` (root)
+- Ölçüm (x86): kalan 7 imajın 7'sine öneri; 4'ü uygulanınca çalıştı (promtail --net open, node-exporter --read /sys, postgres --init initdb, influxdb veri yolu tavsiyesi elle) (results/2026-12-05-import-try.json). Kart: ölçülmedi
+- Karar: D-099 (öneriler kendiliğinden uygulanmaz)
+- Açık/sorun: telegraf/fluent-bit/edgex yalnız tavsiye (config/bağımlı servis); import_batch hâlâ seçeneksiz koşar
