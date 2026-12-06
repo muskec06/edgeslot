@@ -33,3 +33,10 @@
 - Ölçüm (x86): kalan 7 imajın 7'sine öneri; 4'ü uygulanınca çalıştı (promtail --net open, node-exporter --read /sys, postgres --init initdb, influxdb veri yolu tavsiyesi elle) (results/2026-12-05-import-try.json). Kart: ölçülmedi
 - Karar: D-099 (öneriler kendiliğinden uygulanmaz)
 - Açık/sorun: telegraf/fluent-bit/edgex yalnız tavsiye (config/bağımlı servis); import_batch hâlâ seçeneksiz koşar
+
+### faz-8/04-pull-fark — tamam (28e1676)
+- Ne var: fetch.rs `fetch_via` (klasör ya da `Remote`), `fetch_oci`; oci.rs `Client::pull` artık bu yolu kullanır (fark + `.part` devamı); CLI çıktısı `(delta)`/`(resumed)`; scripts/delta_measure.py `--pull`
+- Sonraki adımın kullanacağı: `fetch::fetch_oci(Client, &Entry, cache, trust)`
+- Çalıştır: `python3 scripts/delta_measure.py --split --pull --out results/<ad>.json` (docker)
+- Ölçüm (x86, registry:2, bayt makineden bağımsız): pull = depo indirmesi ±1,2 KB; config-only %98,9, fluent-bit %39,9 tasarruf (results/2026-12-05-delta-pull.json)
+- Açık/sorun: yok
