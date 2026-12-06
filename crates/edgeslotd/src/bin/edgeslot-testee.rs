@@ -173,6 +173,22 @@ fn main() {
             println!("echoed");
             forever();
         }
+        "stdout-reopen" => {
+            // Opens its stdout and stderr again by name, as a program
+            // writing to an image's log link (/var/log/x -> /dev/stdout).
+            let open = |p: &str| std::fs::OpenOptions::new().append(true).open(p);
+            let show = |r: &std::io::Result<std::fs::File>| match r {
+                Ok(_) => "ok".to_string(),
+                Err(e) => format!("err{}", e.raw_os_error().unwrap_or(0)),
+            };
+            let (out, err) = (open("/dev/stdout"), open("/dev/stderr"));
+            let line = format!("probe out={} err={}\n", show(&out), show(&err));
+            match out {
+                Ok(mut f) => std::io::Write::write_all(&mut f, line.as_bytes()).unwrap(),
+                Err(_) => print!("{line}"),
+            }
+            forever();
+        }
         "fs-probe" => {
             // fs-probe <file-to-read> <dir-to-write>
             let show = |r: std::io::Result<()>| match r {

@@ -915,6 +915,16 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
     let log = RotatingLog::open(&dir.join("plugin.log"), cfg.log_max_bytes)?;
     let (rd, wr) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?;
     let wr2 = wr.try_clone()?;
+    // The plugin's user owns its output pipe, so it can open it again by
+    // name: /dev/stdout, /proc/self/fd/1, or an image's log file linked
+    // there (faz-9/02). A pipe is mode 0600, owned by its creator.
+    if let Some(uid) = env.isolation.uid {
+        rustix::fs::fchown(
+            &wr,
+            Some(rustix::process::Uid::from_raw(uid)),
+            Some(rustix::process::Gid::from_raw(run_as_gid(cfg.run_as))),
+        )?;
+    }
     // Control socket. Both ends stay close-on-exec in the runtime; only the
     // forked child clears the flag on its end (see `ChildSetup::run`), so a
     // concurrent spawn elsewhere can never inherit it.

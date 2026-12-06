@@ -1130,6 +1130,47 @@ enum ImgMount {
     Tmpfs,
 }
 
+/// Symlinks under the image folder `dir` (as `(path, target)`, path
+/// relative to `dir`), split into the ones a `[[link]]` may carry and the
+/// ones it may not (they point outside the folder).
+fn image_links(img: &Image, dir: &str) -> (Vec<(String, String)>, Vec<String>) {
+    fn walk(base: &Path, rel: &str, ok: &mut Vec<(String, String)>, bad: &mut Vec<String>) {
+        let Ok(rd) = fs::read_dir(base.join(rel)) else {
+            return;
+        };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let r = if rel.is_empty() {
+                name
+            } else {
+                format!("{rel}/{name}")
+            };
+            let Ok(m) = fs::symlink_metadata(e.path()) else {
+                continue;
+            };
+            if m.is_dir() {
+                walk(base, &r, ok, bad);
+            } else if m.file_type().is_symlink() {
+                let t = fs::read_link(e.path()).map(|t| t.to_string_lossy().to_string());
+                match t {
+                    Ok(t) if edgeslotd::manifest::link_target_ok(&r, &t) => ok.push((r, t)),
+                    _ => bad.push(r),
+                }
+            }
+        }
+    }
+    let (mut ok, mut bad) = (Vec::new(), Vec::new());
+    walk(
+        &img.root.join(dir.trim_start_matches('/')),
+        "",
+        &mut ok,
+        &mut bad,
+    );
+    ok.sort();
+    bad.sort();
+    (ok, bad)
+}
+
 /// Image folders under /etc that the host's own must stay in place of.
 const ETC_KEEP: [&str; 8] = [
     "ssl",
@@ -1183,7 +1224,14 @@ fn image_mounts(img: &Image, text: &[u8], volumes: &[String]) -> Vec<(String, Im
                 {
                     continue;
                 }
-                (d.clone(), ImgMount::Work(format!("img{d}")))
+                // Only links the package can carry (nginx's logs to
+                // /dev/stdout): the image's folder, read-only, with them.
+                let (links, bad) = image_links(img, &d);
+                if !links.is_empty() && bad.is_empty() {
+                    (d.clone(), ImgMount::Package(format!("files{d}")))
+                } else {
+                    (d.clone(), ImgMount::Work(format!("img{d}")))
+                }
             }
             ["run", x, ..] if !x.is_empty() => {
                 let d = format!("/run/{x}");
@@ -1660,6 +1708,7 @@ fn import_in(
         .unwrap_or_default();
     // With --mounts: the folders the program was built to use, at their
     // own paths in the plugin's mount namespace.
+    let mut links: Vec<(String, String)> = Vec::new();
     let mounts = if o.mounts {
         let (_, pfile, _, _) = program(first, o.exec.as_deref())?;
         let text = fs::read(&pfile).map_err(err(&pfile))?;
@@ -1668,6 +1717,21 @@ fn import_in(
             ImgMount::Package(_) => copy_tree(first, target, &pkg.join("files"), 8 << 20).is_ok(),
             _ => true,
         });
+        for (target, what) in &list {
+            if !matches!(what, ImgMount::Package(_)) {
+                continue;
+            }
+            let (ok, bad) = image_links(first, target);
+            for (p, t) in ok {
+                notes.push(format!("{target}/{p} -> {t} kept as a [[link]]"));
+                links.push((format!("files{target}/{p}"), t));
+            }
+            for p in bad {
+                notes.push(format!(
+                    "{target}/{p}: a link out of the mounted folder, left out"
+                ));
+            }
+        }
         for (target, what) in &list {
             notes.push(match what {
                 ImgMount::Package(s) => format!("{target} is the package's {s}, mounted read-only"),
@@ -1876,6 +1940,16 @@ fn import_in(
                 .collect::<Vec<_>>()
                 .join(" ")
         ));
+    }
+    if !links.is_empty() {
+        t += "\n# the image's links, made at install\n";
+        for (p, target) in &links {
+            t += &format!(
+                "[[link]]\npath = {}\ntarget = {}\n",
+                toml_str(p),
+                toml_str(target)
+            );
+        }
     }
     if !mounts.is_empty() {
         t += "\n# folders the program was built to use, at their own paths (root runtime)\n";

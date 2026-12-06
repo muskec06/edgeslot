@@ -396,6 +396,7 @@ pub fn pack(
     let text = fs::read_to_string(&mpath).map_err(|e| format!("{}: {e}", mpath.display()))?;
     let m = manifest::parse(&mpath, &text).map_err(|d| d.to_string())?;
     let exec = exec_name(&m)?.to_string();
+    check_links(&m)?;
     let bins: Vec<PathBuf> = if bins.is_empty() {
         if exec.contains(ARCH_VAR) {
             return Err(format!(
@@ -483,6 +484,24 @@ pub fn inspect(path: &Path) -> Result<Package, String> {
     finish(text, members, sums, signature)
 }
 
+/// `[[link]]` entries a package may carry (also checked when reading one:
+/// install never relies on the manifest having been validated).
+fn check_links(m: &Manifest) -> Result<(), String> {
+    for l in &m.link {
+        check_path(&l.path)?;
+        if l.path == "slot.toml" || !manifest::link_target_ok(&l.path, &l.target) {
+            return Err(format!("link {} -> {}: not allowed", l.path, l.target));
+        }
+        if m.link
+            .iter()
+            .any(|o| l.path.starts_with(&format!("{}/", o.path)))
+        {
+            return Err(format!("link {}: inside another link", l.path));
+        }
+    }
+    Ok(())
+}
+
 fn finish(
     text: Option<String>,
     members: Vec<(String, u64)>,
@@ -492,6 +511,17 @@ fn finish(
     let text = text.ok_or("slot.toml missing")?;
     let m = manifest::parse(Path::new("slot.toml"), &text).map_err(|d| d.to_string())?;
     exec_name(&m)?;
+    check_links(&m)?;
+    if let Some(l) = m.link.iter().find(|l| {
+        members
+            .iter()
+            .any(|(n, _)| *n == format!("data/{}", l.path))
+    }) {
+        return Err(format!(
+            "link {}: a file of the package has that name",
+            l.path
+        ));
+    }
     let bin_of = |a: &str| format!("bin/{a}/{}", m.exec.replace(ARCH_VAR, a));
     let mut arches = Vec::new();
     for a in ARCHES {
@@ -609,6 +639,17 @@ fn extract_into(path: &Path, dest: &Path, pkg: &Package, arch: &str) -> Result<(
     })?;
     if read.0 != pkg.sums || read.1 != pkg.signature {
         return Err("package changed while being extracted".into());
+    }
+    // Links last, from the signed manifest (validated on parse): a file of
+    // the package can never be written through one.
+    for l in &pkg.manifest.link {
+        check_path(&l.path)?;
+        let at = dest.join(&l.path);
+        if let Some(parent) = at.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::os::unix::fs::symlink(&l.target, &at)
+            .map_err(|e| format!("link {}: {e}", at.display()))?;
     }
     Ok(())
 }
@@ -792,6 +833,54 @@ mod tests {
         let out2 = d.join("again.slot");
         pack(&src, &bins, &out2, None).unwrap();
         assert_eq!(fs::read(&out).unwrap(), fs::read(&out2).unwrap());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn links_are_made_at_extraction_and_escapes_refused() {
+        let d = std::env::temp_dir().join(format!("edgeslot-pkg-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let src = d.join("src");
+        let bins = sample(&src);
+        let base = "name = \"meter\"\nversion = \"1.2.0\"\nexec = \"meter\"\n";
+        fs::write(
+            src.join("slot.toml"),
+            format!(
+                "{base}[[link]]\npath = \"files/log/access.log\"\ntarget = \"/dev/stdout\"\n\
+                 [[link]]\npath = \"lib/t.csv\"\ntarget = \"table.csv\"\n"
+            ),
+        )
+        .unwrap();
+        let out = d.join("m.slot");
+        pack(&src, &bins, &out, None).unwrap();
+        let dest = d.join("x");
+        extract(&out, &dest, Some("x86_64"), &Trust::AllowUnsigned).unwrap();
+        assert_eq!(
+            fs::read_link(dest.join("files/log/access.log")).unwrap(),
+            Path::new("/dev/stdout")
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("lib/t.csv")).unwrap(),
+            "a,b\n1,2\n"
+        );
+        // Escapes are refused when packing.
+        for bad in ["/etc/passwd", "../../outside", "../../lib"] {
+            fs::write(
+                src.join("slot.toml"),
+                format!("{base}[[link]]\npath = \"files/x\"\ntarget = \"{bad}\"\n"),
+            )
+            .unwrap();
+            let e = pack(&src, &bins, &d.join("bad.slot"), None).unwrap_err();
+            assert!(e.contains("not allowed"), "{bad}: {e}");
+        }
+        // ... and when reading a package built by hand: a link over one of
+        // its files, or one that leaves the folder.
+        let members = vec![("data/lib/table.csv".to_string(), 8)];
+        let over = format!("{base}[[link]]\npath = \"lib/table.csv\"\ntarget = \"/dev/null\"\n");
+        assert!(finish(Some(over), members.clone(), String::new(), None).is_err());
+        let out_of = format!("{base}[[link]]\npath = \"a\"\ntarget = \"../../etc\"\n");
+        let e = finish(Some(out_of), members, String::new(), None).unwrap_err();
+        assert!(e.contains("not allowed"), "{e}");
         let _ = fs::remove_dir_all(&d);
     }
 

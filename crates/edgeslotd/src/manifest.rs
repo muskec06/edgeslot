@@ -58,6 +58,54 @@ pub struct Manifest {
     /// runtime.
     #[serde(default)]
     pub mount: Vec<Mount>,
+    /// `[[link]]`: symbolic links made in the plugin's folder at install
+    /// (faz-9/02). Listed here, so they are covered by the signature; links
+    /// inside the package's tar are not accepted.
+    #[serde(default)]
+    pub link: Vec<Link>,
+}
+
+/// One `[[link]]`: `path` (in the plugin's folder) points to `target`, a
+/// relative path that stays inside the plugin's folder, or one of
+/// [`LINK_ABSOLUTE`] / `/proc/self/fd/<n>` (an image's log file that is
+/// really the program's stdout).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    pub path: String,
+    pub target: String,
+}
+
+/// Absolute link targets allowed besides `/proc/self/fd/<n>`.
+pub const LINK_ABSOLUTE: [&str; 3] = ["/dev/stdout", "/dev/stderr", "/dev/null"];
+
+/// Whether a link at `path` (relative, checked) may point to `target`.
+pub fn link_target_ok(path: &str, target: &str) -> bool {
+    if target.starts_with('/') {
+        return LINK_ABSOLUTE.contains(&target)
+            || target.strip_prefix("/proc/self/fd/").is_some_and(|n| {
+                !n.is_empty() && n.len() <= 4 && n.bytes().all(|b| b.is_ascii_digit())
+            });
+    }
+    // Resolved against the link's folder, it must never leave the plugin's.
+    let mut depth = path.matches('/').count() as i64;
+    for c in target.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => depth -= 1,
+            c if c
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b)) =>
+            {
+                depth += 1
+            }
+            _ => return false,
+        }
+        if depth < 0 {
+            return false;
+        }
+    }
+    !target.is_empty()
 }
 
 /// One `[[mount]]`: `target` (absolute) shows exactly one of
@@ -437,6 +485,34 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
                     format!("{w:?} must be a relative path in the work folder"),
                 ));
             }
+        }
+    }
+    for (i, l) in m.link.iter().enumerate() {
+        let key = format!("link[{i}]");
+        if !rel_path_ok(&l.path) || l.path == "slot.toml" {
+            out.push(diag(
+                file,
+                format!("{key}.path"),
+                format!("{:?} must be a relative path in the package", l.path),
+            ));
+        } else if !link_target_ok(&l.path, &l.target) {
+            out.push(diag(
+                file,
+                format!("{key}.target"),
+                format!(
+                    "{:?} must stay inside the plugin's folder or be /dev/stdout, /dev/stderr, /dev/null, /proc/self/fd/<n>",
+                    l.target
+                ),
+            ));
+        }
+        if m.link[..i].iter().any(|o| o.path == l.path) {
+            out.push(diag(file, format!("{key}.path"), "is linked twice"));
+        }
+        if m.link
+            .iter()
+            .any(|o| l.path.starts_with(&format!("{}/", o.path)))
+        {
+            out.push(diag(file, format!("{key}.path"), "is inside another link"));
         }
     }
     if let Some(i) = &m.init {
@@ -899,6 +975,41 @@ record_size = 64
     fn bad_net_value_is_error() {
         let t = "name='x'\nversion='1'\nexec='x'\n[needs]\nnet='wifi'\n";
         assert!(parse(p(), t).unwrap_err().to_string().contains("wifi"));
+    }
+
+    #[test]
+    fn links_stay_inside_or_go_to_stdout() {
+        for (path, target, ok) in [
+            ("files/var/log/nginx/access.log", "/dev/stdout", true),
+            ("files/log/e", "/proc/self/fd/2", true),
+            ("files/a/b", "../c", true),
+            ("files/a/b", "../../lib/x.so", true),
+            ("files/a/b", "../../../outside", false),
+            ("x", "../x", false),
+            ("files/a", "/etc/passwd", false),
+            ("files/a", "/proc/1/root", false),
+            ("files/a", "/proc/self/fd/", false),
+            ("files/a", "", false),
+        ] {
+            assert_eq!(link_target_ok(path, target), ok, "{path} -> {target}");
+        }
+        let t = "name='x'\nversion='1'\nexec='x'\n\
+                 [[link]]\npath='../up'\ntarget='/dev/null'\n\
+                 [[link]]\npath='a'\ntarget='/etc/shadow'\n\
+                 [[link]]\npath='a'\ntarget='/dev/null'\n\
+                 [[link]]\npath='a/b'\ntarget='/dev/null'\n";
+        let fields: Vec<String> = validate(p(), &parse(p(), t).unwrap())
+            .into_iter()
+            .map(|d| d.field)
+            .collect();
+        for f in [
+            "link[0].path",
+            "link[1].target",
+            "link[2].path",
+            "link[3].path",
+        ] {
+            assert!(fields.iter().any(|x| x == f), "missing {f} in {fields:?}");
+        }
     }
 
     #[test]

@@ -13,3 +13,7 @@ seçeneğe çevirmek.
 **Bitti sayılır:** telegraf ve fluent-bit, verilen config ile import_try'da çalışıyor.
 
 **Kapsam dışı:** Config dosyası üretmek (operatör verir).
+
+**Ek (faz-9/02'den):** `--mounts` ile nginx'in `root /usr/share/nginx/html` yolu `.slot/files/...` göreli
+yazılıyor; nginx göreli yolu kendi önekine (/etc/nginx) göre çözdüğü için 404. Ya bu yollar da mount
+olsun (`/usr/share/<program>`) ya da göreli yazım önekli programlarda mutlak olsun; nginx_log_check.py 200 görmeli.

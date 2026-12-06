@@ -40,3 +40,11 @@
 - Çalıştır: `python3 scripts/delta_measure.py --split --pull --out results/<ad>.json` (docker)
 - Ölçüm (x86, registry:2, bayt makineden bağımsız): pull = depo indirmesi ±1,2 KB; config-only %98,9, fluent-bit %39,9 tasarruf (results/2026-12-05-delta-pull.json)
 - Açık/sorun: yok
+
+### faz-8/05-arm-oykunme — tamam (bu commit)
+- Ne var: import_batch.py `--arch armv7|aarch64` (`binfmt()`, `TRIPLES`, ARM edgeslotd qemu-user altında), postgres_check.py `--arch`; .github/workflows/arm-native.yml (elle, ubuntu-24.04-arm); ara rapor docs/reports/2026-12-05-faz-8-ara-1.md
+- Çalıştır: `python3 scripts/import_batch.py --arch armv7 --import-arg=--mounts --out results/<ad>.json` (root)
+- Ölçüm (öykünme, kart değil): armv7 15/20 (3'ünün armv7 imajı yok), postgres `--init` ile sorgu 42; aarch64 nats/mosquitto/nginx çalışıyor, redis qemu altında ARM64-COW denetimine takılıyor (results/2026-12-05-*-emu.json)
+- Karar: D-100
+- Açık/sorun: qemu-user Landlock/seccomp yok → node-exporter/promtail öykünmede yalnız bu yüzden geçti
+- Ek (yerel aarch64, GitHub arm64 koşucusu, bulut VM): tüm testler + root sandbox/mount testleri yeşil; nats/mosquitto/redis/nginx çalışıyor, postgres 1,0 s; Landlock ABI 8 + seccomp etkin (results/2026-12-05-*-aarch64-native*.json); lisans tescilliye çevrildi (D-101)

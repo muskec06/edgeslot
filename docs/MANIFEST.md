@@ -158,3 +158,29 @@ Mounting needs a runtime running as root; otherwise the plugin does not
 start (the error says so). `edgeslot import --mounts` writes these tables
 for the folders the program's text names under `/etc`, `/var/log`,
 `/var/cache`, `/var/lib` and `/run`, instead of rewriting paths.
+
+## `[[link]]`: symbolic links made at install
+
+A package's tar never carries links (they would not be covered by the
+signature). Links are listed in the manifest instead, so they are signed,
+and made after the package's files when it is installed:
+
+```toml
+[[link]]
+path = "files/var/log/nginx/access.log"   # in the plugin's folder
+target = "/dev/stdout"                    # the line goes to plugin.log
+```
+
+`target` is either relative and stays inside the plugin's folder (resolved
+from the link's own folder, `..` included), or one of `/dev/stdout`,
+`/dev/stderr`, `/dev/null`, `/proc/self/fd/<n>`. Anything else, a link
+inside another link, or a link with the name of one of the package's files
+is refused by `pack`, `inspect` and `install`. The plugin's user owns its
+output pipe, so it may open `/dev/stdout` again by name.
+
+`edgeslot import --mounts` keeps the links of a mounted image folder when
+every link in it can be carried: nginx's `/var/log/nginx` then becomes a
+read-only `source` mount with its two log links, and its logs reach the
+plugin's log instead of growing in the work folder. A link out of the
+mounted folder (nginx's `/etc/nginx/modules -> ../../usr/lib/...`) is left
+out, with a note.

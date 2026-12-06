@@ -744,6 +744,12 @@ fn mounts_put_the_programs_built_in_folders_back_in_place() {
         base.join("var/log/web/error.log")
     })
     .unwrap();
+    // A link out of the image (cannot be carried): the folder stays a work one.
+    std::os::unix::fs::symlink("/etc/passwd", {
+        fs::create_dir_all(base.join("var/cache/web")).unwrap();
+        base.join("var/cache/web/pw")
+    })
+    .unwrap();
     write(&base, "etc/ssl/certs/ca.pem", b"x", false);
     fs::create_dir_all(&top).unwrap();
     // /data is the volume: /var/lib/data is not in it, but /data/x would be.
@@ -775,12 +781,35 @@ fn mounts_put_the_programs_built_in_folders_back_in_place() {
         ("/run", "tmpfs=true"),
         ("/var/cache/web", "img/var/cache/web"),
         ("/var/lib/data", "img/var/lib/data"),
-        ("/var/log/web", "img/var/log/web"),
+        ("/var/log/web", "files/var/log/web"),
     ]
     .iter()
     .map(|(a, b)| (a.to_string(), b.to_string()))
     .collect();
     assert_eq!(got, want, "{}", r.manifest);
+    // The log link to stderr is carried, signed, in the manifest.
+    let links: Vec<(&str, &str)> = m
+        .link
+        .iter()
+        .map(|l| (l.path.as_str(), l.target.as_str()))
+        .collect();
+    assert_eq!(
+        links,
+        [("files/var/log/web/error.log", "/dev/stderr")],
+        "{}",
+        r.manifest
+    );
+    // Made at extraction (x86_64 named: the test also runs as i686).
+    let dest = d.join("web-x");
+    package::extract(
+        &d.join("web.slot"),
+        &dest,
+        Some("x86_64"),
+        &Trust::Keys(vec![signer.public()]),
+    )
+    .unwrap();
+    let link = dest.join("files/var/log/web/error.log");
+    assert_eq!(fs::read_link(link).unwrap(), Path::new("/dev/stderr"));
     // The config stays at its own path, unrewritten; /etc/ssl stays the host's.
     assert!(!r.manifest.contains("--config"), "{}", r.manifest);
     assert!(r

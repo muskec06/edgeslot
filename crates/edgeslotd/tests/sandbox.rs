@@ -303,6 +303,46 @@ fn low_ports_only_when_declared_and_no_other_capability() {
 }
 
 #[test]
+fn plugin_user_can_open_its_stdout_again() {
+    if !rustix::process::geteuid().is_root() {
+        eprintln!("note: not root, plugins keep the runtime's user; skipped");
+        return;
+    }
+    let d = tmp("reopen");
+    fs::set_permissions(&d, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut p = plugin(&d, "reopen", &["stdout-reopen"], "");
+    let exe = d.join("edgeslot-testee");
+    fs::copy(TESTEE, &exe).unwrap();
+    p.manifest.exec = exe.display().to_string();
+    let cfg = Config {
+        state_dir: d.join("state"),
+        stop_grace: Duration::from_millis(200),
+        cgroup: false,
+        run_as: RunAs::User {
+            uid: 65534,
+            gid: 65534,
+        },
+        ..Config::default()
+    };
+    let (mut sup, _) = Supervisor::new(cfg, vec![p]).unwrap();
+    sup.start_all();
+    let end = Instant::now() + Duration::from_secs(10);
+    let line = loop {
+        sup.tick();
+        let log = fs::read_to_string(sup.log_path("reopen")).unwrap_or_default();
+        if let Some(l) = log.lines().find(|l| l.starts_with("probe ")) {
+            break l.to_string();
+        }
+        assert!(Instant::now() < end, "{log}\n{:?}", sup.status());
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    sup.shutdown();
+    // The output pipe belongs to the plugin's user (a pipe is mode 0600).
+    assert_eq!(field(&line, "out"), "ok", "{line}");
+    assert_eq!(field(&line, "err"), "ok", "{line}");
+}
+
+#[test]
 fn low_ports_need_an_open_network() {
     let d = tmp("lowport-net");
     let p = plugin(&d, "x", &["sleep"], "[needs]\nbind_low_ports = true\n");
