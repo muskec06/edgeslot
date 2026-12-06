@@ -32,7 +32,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-11/01-kapsam.md) | tamam | (bu commit) |
+| [01-kapsam](steps/faz-11/01-kapsam.md) | tamam | 3af18c9 |
 | [02-compose-ad-cozme](steps/faz-11/02-compose-ad-cozme.md) | bekliyor |  |
 | [03-kok-olmayan-dev](steps/faz-11/03-kok-olmayan-dev.md) | bekliyor |  |
 | [04-giris-betigi-env](steps/faz-11/04-giris-betigi-env.md) | bekliyor |  |
@@ -66,7 +66,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: 7/7 geçti (results/2026-12-06-gate-faz10.json). Kart: ölçülmedi
 - Açık/sorun: kapı kararı: Devam (D-111); dockerd konteynerde boşta kapanıyor, kapıdan önce başlatılmalı
 
-### faz-11/01-kapsam — tamam (bu commit)
+### faz-11/01-kapsam — tamam (3af18c9)
 - Ne var: D-111 (kapı: devam, kapsam taslaktaki gibi); Faz 10 tablosu ve eski notlar docs/history/faz-10.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-11/02-compose-ad-cozme.md; compose.rs `services`/`import_all`, import.rs `[[mount]]` yazımı
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
