@@ -1,0 +1,38 @@
+{
+ "step": "faz-11/05-arm-yerel-faz10",
+ "image": "mirror.gcr.io/library/influxdb:2.7-alpine",
+ "env": [
+  "INFLUXD_BOLT_PATH=/var/lib/influxdb2/influxd.bolt",
+  "INFLUXD_ENGINE_PATH=/var/lib/influxdb2/engine"
+ ],
+ "machine": "aarch64 cloud VM aarch64 (GitHub ubuntu-24.04-arm) (7.0.0-1020-azure); board: ölçülmedi",
+ "paths_rewritten": false,
+ "data_mounts": [
+  {
+   "target": "/etc/influxdb2",
+   "work": "vol/etc/influxdb2"
+  },
+  {
+   "target": "/var/lib/influxdb2",
+   "work": "vol/var/lib/influxdb2"
+  }
+ ],
+ "health_s": 0.32,
+ "setup": 201,
+ "write": 204,
+ "query": "21.5",
+ "health_after_restart_s": 0.3,
+ "query_after_restart": "21.5",
+ "run": {
+  "state": "running",
+  "restarts": 0,
+  "rss_kb": 576
+ },
+ "data_on_disk": [
+  "engine",
+  "influxd.bolt",
+  "influxd.sqlite"
+ ],
+ "passed": true,
+ "workflow_run": 47694098844
+}
