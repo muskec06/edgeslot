@@ -233,18 +233,23 @@ case with `_` and `.` as `-`), each through `edgeslot import`. Mapped keys:
 | `volumes` named / anonymous | a folder in the work folder |
 | `volumes` bound file | the service's `--config` at its target path (one per service) |
 | `depends_on` | `after` (list or mapping) |
+| `healthcheck` | the port its test probes (`localhost:8086`, `nc -z host 1883`) as `ready_port` |
 
 Everything else (`networks`, `healthcheck`, `deploy`, ...) and a bound
-folder are printed as notes. Services share the host network, so a service
-name used as a host name (`tcp://broker:1883`) does not resolve: use
-127.0.0.1 (the note says so). The YAML reader is a subset with no new
+folder are printed as notes. Services share the host network. With
+`--mounts` every package gets an `/etc/hosts` of its own, mounted at its
+path, where the service names (and `container_name`, `hostname`) resolve
+to 127.0.0.1, so `tcp://broker:1883` works unchanged (faz-11/02, D-112);
+without it a service name does not resolve: use 127.0.0.1 (the note says
+so). The YAML reader is a subset with no new
 dependency: anchors, multi-line scalars, flow mappings and several
 documents are refused with their line (D-108).
 
 `scripts/compose_check.py` runs scripts/compose/edge-stack (mosquitto,
-influxdb 1.8, telegraf): on the x86 container all three run without a
-restart and an MQTT message reaches InfluxDB through telegraf
-(results/2026-12-06-compose-edge-stack.json; board: not measured).
+influxdb 1.8, telegraf, whose config names the services) with `--mounts`:
+on the x86 container all three run without a restart and an MQTT message
+reaches InfluxDB through telegraf (results/2026-12-06-compose-service-names.json;
+board: not measured).
 
 ## Interpreted images: `--container` (podman)
 

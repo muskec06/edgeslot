@@ -127,6 +127,8 @@ fn opts() -> Options {
         ports: Vec::new(),
         entrypoint: None,
         cmd: None,
+        hosts: Vec::new(),
+        ready_port: None,
     }
 }
 
@@ -1003,6 +1005,32 @@ volumes:
     assert_eq!(
         fs::read_to_string(dest.join("files/etc/app/app.conf")).unwrap(),
         "image = false\n"
+    );
+    // With --mounts: service names resolve to 127.0.0.1 in every plugin.
+    let mut base = opts();
+    base.mounts = true;
+    let out2 = d.join("out2");
+    let r = edgeslot_tool::compose::import_all(&compose, &out2, &signer, &base).unwrap();
+    let w = edgeslotd::manifest::parse(&d.join("slot.toml"), &r[1].1.manifest).unwrap();
+    assert!(
+        w.mount
+            .iter()
+            .any(|m| m.target == "/etc/hosts" && m.source.as_deref() == Some("files/etc/hosts")),
+        "{}",
+        r[1].1.manifest
+    );
+    let dest = d.join("w2");
+    package::extract(
+        &out2.join("worker-1.slot"),
+        &dest,
+        Some("x86_64"),
+        &Trust::AllowUnsigned,
+    )
+    .unwrap();
+    let hosts = fs::read_to_string(dest.join("files/etc/hosts")).unwrap();
+    assert!(
+        hosts.contains("127.0.0.1\tlocalhost broker worker_1 worker-1"),
+        "{hosts}"
     );
 }
 

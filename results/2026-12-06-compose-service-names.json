@@ -1,0 +1,78 @@
+{
+ "step": "faz-11/02-compose-ad-cozme",
+ "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+ "compose": "scripts/compose/edge-stack/docker-compose.yml",
+ "import_seconds": 30.6,
+ "notes": [
+  "influxdb: dropped the entrypoint script /entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+  "influxdb: /etc/influxdb/influxdb.conf from the image is in the package as files/etc/influxdb/influxdb.conf",
+  "influxdb: /etc/influxdb is the package's files/etc/influxdb, mounted read-only",
+  "influxdb: [[mount]] needs a runtime running as root, or user namespaces that may mount",
+  "influxdb: /var/lib/influxdb is the work folder's vol/var/lib/influxdb, mounted writable",
+  "influxdb: /etc/hosts is the package's files/etc/hosts, mounted read-only: influxdb, mosquitto, telegraf resolve to 127.0.0.1",
+  "mosquitto: dropped the entrypoint script /docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+  "mosquitto: /usr/sbin/mosquitto looks for /usr/share/mosquitto next to its folder: they are in the package under arch/<arch>/ with the program",
+  "mosquitto: arch/${ARCH}/usr/sbin/mosquitto runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+  "mosquitto: /etc/hosts is the package's files/etc/hosts, mounted read-only: influxdb, mosquitto, telegraf resolve to 127.0.0.1",
+  "mosquitto: [[mount]] needs a runtime running as root, or user namespaces that may mount",
+  "telegraf: dropped the entrypoint script /entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+  "telegraf: /etc/telegraf is the package's files/etc/telegraf, mounted read-only",
+  "telegraf: /run is a private tmpfs",
+  "telegraf: /run/dbus is a private tmpfs",
+  "telegraf: /run/dovecot is a private tmpfs",
+  "telegraf: /run/dpdk is a private tmpfs",
+  "telegraf: /run/fail2ban is a private tmpfs",
+  "telegraf: /run/haproxy is a private tmpfs",
+  "telegraf: /run/secrets is a private tmpfs",
+  "telegraf: /run/systemd is a private tmpfs",
+  "telegraf: /var/cache/pmu is the work folder's img/var/cache/pmu, mounted writable",
+  "telegraf: /var/lib/mesos is the work folder's img/var/lib/mesos, mounted writable",
+  "telegraf: /var/lib/puppet is the work folder's img/var/lib/puppet, mounted writable",
+  "telegraf: /var/lib/rasdaemon is the work folder's img/var/lib/rasdaemon, mounted writable",
+  "telegraf: /var/log/apache is the work folder's img/var/log/apache, mounted writable",
+  "telegraf: [[mount]] needs a runtime running as root, or user namespaces that may mount",
+  "telegraf: /etc/telegraf/telegraf.conf, the program's default config, is at its own path",
+  "telegraf: /home/user/edgeslot/scripts/compose/edge-stack/./telegraf.conf: the operator's config, in the package as files/etc/telegraf/telegraf.conf (in place of the image's /etc/telegraf/telegraf.conf)",
+  "telegraf: /etc/hosts is the package's files/etc/hosts, mounted read-only: influxdb, mosquitto, telegraf resolve to 127.0.0.1"
+ ],
+ "wiring": {
+  "influxdb": {
+   "after": null,
+   "ready_port": 8086,
+   "hosts_mounted": true
+  },
+  "mosquitto": {
+   "after": null,
+   "ready_port": 1883,
+   "hosts_mounted": true
+  },
+  "telegraf": {
+   "after": [
+    "influxdb",
+    "mosquitto"
+   ],
+   "ready_port": 8094,
+   "hosts_mounted": true
+  }
+ },
+ "runs": {
+  "influxdb": {
+   "state": "running",
+   "restarts": 0,
+   "rss_kb": 8720
+  },
+  "mosquitto": {
+   "state": "running",
+   "restarts": 0,
+   "rss_kb": 2220
+  },
+  "telegraf": {
+   "state": "running",
+   "restarts": 0,
+   "rss_kb": 128028
+  }
+ },
+ "mem_in_influx_s": 2.5,
+ "mqtt_value_in_influx": 21.5,
+ "passed": true
+}

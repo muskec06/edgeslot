@@ -3,7 +3,8 @@
 
 `edgeslot import-compose scripts/compose/edge-stack/docker-compose.yml`
 (mosquitto, influxdb 1.8, telegraf with `depends_on` on both), install the
-three packages into one root, `edgeslotd run` it, then: every plugin running
+three packages into one root (`--mounts`: service names such as
+`mosquitto` in telegraf.conf resolve to 127.0.0.1, faz-11/02), `edgeslotd run` it, then: every plugin running
 without a restart, an MQTT message published to the broker reaches InfluxDB
 through telegraf, and telegraf's host memory metrics are there too.
 
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import urllib.parse
 import urllib.request
 
@@ -74,7 +76,7 @@ def main():
         shutil.copy(os.path.join(w, "k.pub"), os.path.join(w, "trust"))
         t0 = time.monotonic()
         imp = subprocess.run([tool, "import-compose", COMPOSE, "-o", os.path.join(w, "out"),
-                              "--sign", os.path.join(w, "k.key"), "--arch", os.uname().machine],
+                              "--sign", os.path.join(w, "k.key"), "--arch", os.uname().machine, "--mounts"],
                              capture_output=True, text=True, timeout=1800)
         if imp.returncode != 0:
             raise SystemExit(imp.stderr)
@@ -82,6 +84,12 @@ def main():
         notes = [l[6:] for l in imp.stderr.splitlines() if l.startswith("note: ") and "license" not in l]
         root, state = os.path.join(w, "slots"), os.path.join(w, "state")
         pkgs = sorted(os.listdir(os.path.join(w, "out")))
+        manifests = {p[:-5]: tomllib.loads(subprocess.run(
+            ["tar", "-xOf", os.path.join(w, "out", p), "slot.toml"], capture_output=True, text=True).stdout)
+            for p in pkgs}
+        wiring = {n: {"after": m.get("after"), "ready_port": m.get("ready_port"),
+                      "hosts_mounted": any(x.get("target") == "/etc/hosts" for x in m.get("mount", []))}
+                  for n, m in manifests.items()}
         for p in pkgs:
             subprocess.run([es, "install", os.path.join(w, "out", p), "--root", root,
                             "--trust", os.path.join(w, "trust")], check=True, capture_output=True)
@@ -116,11 +124,12 @@ def main():
             d.wait(timeout=20)
         shutil.rmtree(w, ignore_errors=True)
     ok = (all(r["state"] == "running" and r["restarts"] == 0 for r in runs.values())
-          and mem is not None and got == 21.5)
-    res = {"step": "faz-10/03-compose-ice-aktarma",
+          and mem is not None and got == 21.5
+          and all(x["hosts_mounted"] for x in wiring.values()))
+    res = {"step": "faz-11/02-compose-ad-cozme",
            "machine": f"{os.uname().machine} container ({os.uname().release}); board: ölçülmedi",
            "compose": os.path.relpath(COMPOSE, ROOT), "import_seconds": import_s, "notes": notes,
-           "runs": runs, "mem_in_influx_s": mem, "mqtt_value_in_influx": got, "passed": ok}
+           "wiring": wiring, "runs": runs, "mem_in_influx_s": mem, "mqtt_value_in_influx": got, "passed": ok}
     text = json.dumps(res, indent=1, ensure_ascii=False)
     print(text)
     if a.out:

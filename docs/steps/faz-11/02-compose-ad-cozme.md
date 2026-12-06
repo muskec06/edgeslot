@@ -15,3 +15,5 @@ operatör 127.0.0.1 yazıyor (D-108). Servis adları eklentinin görünümünde 
 **Bitti sayılır:** edge-stack, servis adlı haliyle compose_check'ten geçiyor (x86).
 
 **Kapsam dışı:** Compose ağları arası yalıtım, DNS sunucusu.
+
+**Not (uygulama):** `/etc/hosts` cihazın kendi satırlarını taşımaz (import makinesi cihaz değil): yalnız localhost + servis adları. telegraf'ın `ready_port`'u imajın ilk TCP portu 8094 (hiç açılmayabilir); compose'ta healthcheck yoksa telegraf'ı bekleyen eklenti takılabilir — not olarak kaldı.

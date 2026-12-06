@@ -398,6 +398,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 ports: Vec::new(),
                 entrypoint: None,
                 cmd: None,
+                hosts: Vec::new(),
+                ready_port: None,
             };
             let key = signer(&o)?;
             let r = import::import(src, &out, &key, &opts)?;

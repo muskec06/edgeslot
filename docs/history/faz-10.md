@@ -41,3 +41,11 @@
 - Ölçüm (x86 konteyner): 3 eklenti 3 ayrı uid, /dev/stdout yeniden açılıyor, work_dirs yeniden başlatmada korunuyor, Landlock /tmp'yi engelliyor, a'nın uid'i b'nin dosyasını okuyamıyor, [[mount]] yazılabilir, çalışma zamanı kullanıcısı durum klasörünü silebiliyor (results/2026-12-06-subuid-plugins.json). Kart: ölçülmedi
 - Karar: D-109
 - Açık/sorun: kök olmayan yolda /dev gizlenmiyor; testte ETXTBSY yarışı yeniden denemeyle giderildi; ara rapor docs/reports/2026-12-06-faz-10-ara-1.md
+
+### faz-10/05-veri-baglama — tamam (b15a5ce)
+- Ne var: import.rs `--mounts` iken volume/veri klasörü `[[mount]] work = "vol/<yol>"` (`volume_mount_ok`); `import --env AD=değer`; scripts/influx_check.py; postgres_check `paths_rewritten`, `data_mount`
+- Sonraki adımın kullanacağı: `python3 scripts/influx_check.py`, `postgres_check.py --mounts` (kapı için)
+- Çalıştır: `sudo python3 scripts/influx_check.py --out results/<ad>.json` (root + ağ)
+- Ölçüm (x86 konteyner): postgres --mounts SQL 42, yazım yok; influxdb 2.7 --mounts yazım yok, setup+yazma+sorgu 21.5, yeniden başlatma sonrası veri duruyor; import_batch --mounts 20 imajda önceki sonuçla aynı (results/2026-12-06-*-mounts-data.json). Kart: ölçülmedi
+- Karar: D-110
+- Açık/sorun: `/data` gibi kendi üst klasörlü volume'lar hâlâ yeniden yazılıyor (bilerek)

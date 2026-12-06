@@ -109,6 +109,12 @@ pub struct Options {
     /// `command`), before the program is looked for.
     pub entrypoint: Option<Vec<String>>,
     pub cmd: Option<Vec<String>>,
+    /// Names that resolve to 127.0.0.1 in the plugin (compose service
+    /// names): with `mounts`, a package `/etc/hosts` mounted at its path.
+    pub hosts: Vec<String>,
+    /// The port that says the program is ready, in place of the image's
+    /// first TCP port (compose `healthcheck`).
+    pub ready_port: Option<u16>,
 }
 
 /// One architecture of the image, unpacked.
@@ -1993,6 +1999,28 @@ fn import_in(
             map.push((c.clone(), format!(".slot/files{c}")));
         }
     }
+    // Compose service names: an /etc/hosts of the package's own (faz-11/02).
+    if o.mounts
+        && !o.hosts.is_empty()
+        && !mounts.iter().any(|(t, _)| t == "/etc/hosts" || t == "/etc")
+    {
+        let etc = pkg.join("files/etc");
+        fs::create_dir_all(&etc).map_err(err(&etc))?;
+        let text = format!(
+            "# Written by `edgeslot import`: the other services of the compose file run here.\n\
+             127.0.0.1\tlocalhost {}\n::1\tlocalhost\n",
+            o.hosts.join(" ")
+        );
+        fs::write(etc.join("hosts"), text).map_err(err(&etc.join("hosts")))?;
+        notes.push(format!(
+            "/etc/hosts is the package's files/etc/hosts, mounted read-only: {} resolve to 127.0.0.1",
+            o.hosts.join(", ")
+        ));
+        mounts.push((
+            "/etc/hosts".into(),
+            ImgMount::Package("files/etc/hosts".into()),
+        ));
+    }
     let mount_note = "[[mount]] needs a runtime running as root, or user namespaces that may mount";
     if !mounts.is_empty() && !notes.iter().any(|n| n == mount_note) {
         notes.push(mount_note.into());
@@ -2052,9 +2080,11 @@ fn import_in(
     }
     // The image's first TCP port: plugins `after` this one start once it
     // is open.
-    let first_tcp = ports
-        .iter()
-        .find_map(|p| p.strip_suffix("/tcp")?.parse::<u16>().ok());
+    let first_tcp = o.ready_port.or_else(|| {
+        ports
+            .iter()
+            .find_map(|p| p.strip_suffix("/tcp")?.parse::<u16>().ok())
+    });
     if let (Some(p), Some("local" | "open")) = (first_tcp, net) {
         t += &format!(
             "# open once the program is ready (for plugins `after` it)\nready_port = {p}\n"

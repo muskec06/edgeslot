@@ -30,6 +30,11 @@ pub struct Service {
     pub ports: Vec<u16>,
     /// A bound file: (local file, path in the image).
     pub config: Option<(PathBuf, String)>,
+    /// The port of its `healthcheck` test, as `ready_port`.
+    pub ready_port: Option<u16>,
+    /// Names other services may use for it: the service name and its
+    /// `container_name` / `hostname`.
+    pub aliases: Vec<String>,
     pub notes: Vec<String>,
 }
 
@@ -64,6 +69,20 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
         sv.command = words(&s["command"]).map_err(err)?;
         sv.entrypoint = words(&s["entrypoint"]).map_err(err)?;
         sv.env = environment(&s["environment"]).map_err(err)?;
+        sv.aliases.push(key.clone());
+        for k in ["container_name", "hostname"] {
+            if let Some(a) = s[k].as_str().filter(|a| !sv.aliases.iter().any(|x| x == a)) {
+                sv.aliases.push(a.to_string());
+            }
+        }
+        if !s["healthcheck"].is_null() {
+            sv.ready_port = health_port(&s["healthcheck"]);
+            if sv.ready_port.is_none() && s["healthcheck"]["disable"].as_str() != Some("true") {
+                sv.notes.push(
+                    "healthcheck names no port: ready once its port opens (or it started)".into(),
+                );
+            }
+        }
         sv.after = match &s["depends_on"] {
             Value::Null => Vec::new(),
             Value::Array(a) => a
@@ -102,6 +121,7 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
                 "depends_on",
                 "ports",
                 "volumes",
+                "healthcheck",
             ];
             if !handled.contains(&k.as_str()) && !QUIET.contains(&k.as_str()) {
                 sv.notes.push(format!("`{k}` is not mapped"));
@@ -111,7 +131,8 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
             for other in list.keys() {
                 if val.contains(&format!("//{other}:")) || val.contains(&format!("//{other}/")) {
                     sv.notes.push(format!(
-                        "{val}: services share the host network; use 127.0.0.1 for {other}"
+                        "{val}: services share the host network; use 127.0.0.1 for {other} \
+                         (or import with --mounts: service names resolve there)"
                     ));
                 }
             }
@@ -129,8 +150,20 @@ pub fn import_all(
     signer: &Signer,
     base: &Options,
 ) -> Result<Vec<(Service, Imported)>, String> {
-    let list = read(path)?;
+    let mut list = read(path)?;
     fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
+    let mut hosts: Vec<String> = Vec::new();
+    for a in list.iter().flat_map(|s| s.aliases.iter().chain([&s.name])) {
+        if !hosts.contains(a) {
+            hosts.push(a.clone());
+        }
+    }
+    if base.mounts {
+        // The names resolve in every plugin: the 127.0.0.1 notes are moot.
+        for sv in &mut list {
+            sv.notes.retain(|n| !n.contains("use 127.0.0.1 for"));
+        }
+    }
     let mut out = Vec::new();
     for sv in list {
         let mut o = base.clone();
@@ -142,12 +175,43 @@ pub fn import_all(
         o.volumes = sv.volumes.clone();
         o.ports = sv.ports.clone();
         o.config = sv.config.clone().map(|(f, at)| (f, Some(at)));
+        o.ready_port = sv.ready_port;
+        o.hosts = hosts.clone();
         let slot = out_dir.join(format!("{}.slot", sv.name));
         let r = import(&sv.image, &slot, signer, &o)
             .map_err(|e| format!("service {}: {e}", sv.name))?;
         out.push((sv, r));
     }
     Ok(out)
+}
+
+/// The port a `healthcheck` test probes: `host:port` on this machine
+/// (`http://localhost:8086/health`, `127.0.0.1:1883`) or `nc -z <host> <port>`.
+fn health_port(h: &Value) -> Option<u16> {
+    let test = match &h["test"] {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => return None,
+    };
+    for host in ["localhost:", "127.0.0.1:", "0.0.0.0:", "[::1]:"] {
+        if let Some(i) = test.find(host) {
+            let digits: String = test[i + host.len()..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            if let Ok(p) = digits.parse() {
+                return Some(p);
+            }
+        }
+    }
+    let w: Vec<&str> = test.split_whitespace().collect();
+    w.windows(3)
+        .find(|x| x[0].starts_with('-') && x[0].contains('z'))
+        .and_then(|x| x[2].parse().ok())
 }
 
 fn plugin_name(s: &str) -> String {
@@ -310,6 +374,10 @@ services:
     command: mosquitto -p "1883"
     ports: ["1884:1883"]
     restart: always
+    hostname: broker
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1883 || exit 1"]
+      interval: 5s
   telegraf:
     image: telegraf:1.32
     depends_on: [mqtt_broker]
@@ -320,6 +388,8 @@ services:
       - data:/var/lib/telegraf
       - ./missing-dir:/srv
     networks: [edge]
+    healthcheck:
+      test: ["CMD", "telegraf", "--test"]
 "#;
         let v = crate::yaml::parse(src).unwrap();
         let s = services(&v, &d).unwrap();
@@ -360,6 +430,16 @@ services:
                 t.notes
             );
         }
+        assert_eq!(b.aliases, ["mqtt_broker", "broker"]);
+        assert_eq!(b.ready_port, Some(1883));
+        assert_eq!(t.ready_port, None);
+        assert!(
+            t.notes
+                .iter()
+                .any(|n| n.contains("healthcheck names no port")),
+            "{:?}",
+            t.notes
+        );
         let v = crate::yaml::parse("services:\n  a:\n    build: .\n").unwrap();
         assert!(services(&v, &d).unwrap_err().contains("build it first"));
         let _ = fs::remove_dir_all(&d);
