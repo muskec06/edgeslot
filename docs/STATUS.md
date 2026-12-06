@@ -68,7 +68,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: —
 - Açık/sorun: Ubuntu 24.04 varsayılanında subuid/özel /dev kök olmayan yolda çalışmaz (AppArmor profili gerekir; belgede); deebd46 check FAIL iken push edildi (betik hatası: `| tail` çıkış kodu): neden tests/rollback.rs `bad_versions_roll_back_good_one_stays` zamanlama kararsızlığı (yük altında 37 s), aynı ağaçta yeniden check OK
 
-### faz-11/06-faz11-kapisi — tamam (bu commit)
+### faz-11/06-faz11-kapisi — tamam (61b4b04)
 - Ne var: scripts/gate_faz11.py (compose, subuid, try, arm [results/'tan], influx, pgmounts, nonroot); faz raporu docs/reports/2026-12-06-faz-11-faz-sonu.md; docs/steps/faz-12/ taslağı; Faz 11 tablosu docs/history/faz-11.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-12/01-kapsam.md (kullanıcı kararıyla güncellenir)
 - Çalıştır: `sudo python3 scripts/gate_faz11.py --out results/<ad>.json` (~7 dk; root + docker + ağ)

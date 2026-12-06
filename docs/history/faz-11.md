@@ -32,4 +32,4 @@
 | [03-kok-olmayan-dev](steps/faz-11/03-kok-olmayan-dev.md) | tamam | a881bed |
 | [04-giris-betigi-env](steps/faz-11/04-giris-betigi-env.md) | tamam | 8d4313a |
 | [05-arm-yerel-faz10](steps/faz-11/05-arm-yerel-faz10.md) | tamam | deebd46 |
-| [06-faz11-kapisi](steps/faz-11/06-faz11-kapisi.md) | tamam | (kapı commit) |
+| [06-faz11-kapisi](steps/faz-11/06-faz11-kapisi.md) | tamam | 61b4b04 |
