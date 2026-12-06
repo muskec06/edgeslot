@@ -1,0 +1,158 @@
+{
+ "bench": "gate-faz11",
+ "host": "x86_64 6.18.44-fc-v1252 (development container)",
+ "board": "not measured (D-049)",
+ "note": "x86 and cloud VM aarch64 numbers are not board numbers",
+ "passed": true,
+ "runs": {
+  "compose": {
+   "passed": true,
+   "seconds": 43,
+   "wiring": {
+    "influxdb": {
+     "after": null,
+     "ready_port": 8086,
+     "hosts_mounted": true
+    },
+    "mosquitto": {
+     "after": null,
+     "ready_port": 1883,
+     "hosts_mounted": true
+    },
+    "telegraf": {
+     "after": [
+      "influxdb",
+      "mosquitto"
+     ],
+     "ready_port": 8094,
+     "hosts_mounted": true
+    }
+   },
+   "runs": {
+    "influxdb": {
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 6432
+    },
+    "mosquitto": {
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 1584
+    },
+    "telegraf": {
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 131380
+    }
+   },
+   "mqtt_value_in_influx": 21.5
+  },
+  "subuid": {
+   "passed": true,
+   "seconds": 1,
+   "uids": {
+    "a": "100000",
+    "b": "100001",
+    "c": "100002"
+   },
+   "a_uid_reads_b_secret": false,
+   "b_dev": "hidden",
+   "b_dev_null": "ok",
+   "features_subuid": "plugins get uids 100000+ / gids 100000+ (65536 ids, /usr/bin/newuidmap)"
+  },
+  "try": {
+   "passed": true,
+   "seconds": 332,
+   "fixed_by_suggestion": 6,
+   "advice_applied": [],
+   "fixed": {
+    "telegraf": [
+     "--config",
+     "scripts/configs/telegraf.conf"
+    ],
+    "node-exporter": [
+     "--read",
+     "/sys"
+    ],
+    "influxdb": [
+     "--env",
+     "INFLUXD_BOLT_PATH=/var/lib/influxdb2/influxd.bolt",
+     "--env",
+     "INFLUXD_ENGINE_PATH=/var/lib/influxdb2/engine",
+     "--env",
+     "INFLUXD_LOG_LEVEL=info",
+     "--env",
+     "INFLUXD_HTTP_BIND_ADDRESS=:8086"
+    ],
+    "postgres": [
+     "--init",
+     "initdb",
+     "--env",
+     "PGPORT=5432",
+     "--env",
+     "PGUSER=postgres"
+    ],
+    "fluent-bit": [
+     "--config",
+     "scripts/configs/fluent-bit.conf"
+    ],
+    "promtail": [
+     "--read",
+     "/tmp/positions.yaml",
+     "--net",
+     "open"
+    ]
+   }
+  },
+  "influx": {
+   "passed": true,
+   "seconds": 19,
+   "paths_rewritten": false,
+   "query": "21.5",
+   "query_after_restart": "21.5",
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "rss_kb": 844
+   }
+  },
+  "pgmounts": {
+   "passed": true,
+   "seconds": 21,
+   "paths_rewritten": false,
+   "port_open_s": 1.0,
+   "query": "42",
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": "code 0",
+    "rss_kb": 27192
+   }
+  },
+  "nonroot": {
+   "passed": true,
+   "seconds": 10,
+   "http_codes": [
+    200,
+    404
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0
+   }
+  },
+  "arm": {
+   "passed": true,
+   "seconds": 0,
+   "files": [
+    "results/2026-12-06-compose-aarch64-native.json",
+    "results/2026-12-06-influx-aarch64-native.json",
+    "results/2026-12-06-subuid-aarch64-native.json"
+   ],
+   "compose": true,
+   "influx": true,
+   "subuid": false,
+   "subuid_note": "plugins run as the runtime's user: a child cannot take uid 231072: Operation not permitted (os error 1)"
+  }
+ }
+}
