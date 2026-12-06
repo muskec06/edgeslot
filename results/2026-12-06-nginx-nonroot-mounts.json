@@ -16,7 +16,7 @@
   "/var/log/nginx/error.log -> /dev/stderr kept as a [[link]]"
  ],
  "http_codes": [
-  404,
+  200,
   404
  ],
  "run": {
@@ -24,10 +24,10 @@
   "restarts": 0
  },
  "access_log_in_plugin_log": [
-  "127.0.0.1 - - [06/Dec/2026:05:15:59 +0000] \"GET /edgeslot-log-check-1649 HTTP/1.1\" 404 153 \"-\" \"Python-urllib/3.13\" \"-\""
+  "127.0.0.1 - - [06/Dec/2026:11:42:34 +0000] \"GET /edgeslot-log-check-3097 HTTP/1.1\" 404 153 \"-\" \"Python-urllib/3.13\" \"-\""
  ],
  "error_log_in_plugin_log": [
-  "2026/12/06 05:15:59 [error] 1717#1717: *3 open() \"/etc/nginx/.slot/files/usr/share/nginx/html/edgeslot-log-check-1649\" failed (2: No such file or directory), client: 127.0.0.1, server: localhost, request: \"GET /edgeslot-log-check-1649 HTTP/1.1\", host: \"127.0.0.1:80\""
+  "2026/12/06 11:42:34 [error] 3168#3168: *3 open() \"/usr/share/nginx/html/edgeslot-log-check-3097\" failed (2: No such file or directory), client: 127.0.0.1, server: localhost, request: \"GET /edgeslot-log-check-3097 HTTP/1.1\", host: \"127.0.0.1:80\""
  ],
  "log_files_in_work_folder": [],
  "passed": true

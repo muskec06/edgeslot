@@ -111,7 +111,7 @@ def main():
         if a.nonroot:
             open(sysctl, "w").write(old_port)
         shutil.rmtree(w, ignore_errors=True)
-    ok = bool(access) and bool(errors) and not work_logs and run.get("state") == "running" and run.get("restarts") == 0
+    ok = codes[0] == 200 and bool(access) and bool(errors) and not work_logs and run.get("state") == "running" and run.get("restarts") == 0
     res = {"step": "faz-9/03-kok-olmayan-gorunum" if a.nonroot else "faz-9/02-paket-baglari",
            "runtime_user": "nobody (65534)" if a.nonroot else "root",
            "features": {k: features.get(k) for k in ("root", "landlock_abi", "seccomp",

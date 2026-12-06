@@ -108,11 +108,19 @@ bundled library is ICU's data stub (`libicudata`), the image's
 `/usr/share/icu/<version>` is carried and named by `ICU_DATA`.
 `--mounts` turns the folders the program's text names under `/etc`,
 `/var/log`, `/var/cache`, `/var/lib` and `/run` into `[[mount]]`s instead
-of rewritten paths (root runtime; [MANIFEST.md](MANIFEST.md), faz-8/02).
+of rewritten paths ([MANIFEST.md](MANIFEST.md), faz-8/02); folders and
+files a carried config names (nginx's `root /usr/share/nginx/html`) are
+then mounted at their own paths too, so a relative path read against the
+program's prefix is never written (faz-9/05).
+`--config <file>[:<path in the image>]` puts the operator's config in the
+package in place of the image's: at the path given, else at the one config
+the arguments carry, else at the program's default (`/etc/<prog>/...`);
+when nothing names that path yet it is passed with the program's
+`--config` flag (faz-9/05).
 `--try <seconds>` installs the new package in a temporary root, runs it
 under the runtime for that long (sandbox and plugin user as on a device)
 and prints `suggest:` lines: options to try (`--net open`, `--read /sys`,
-`--init "<command>"`, `--mounts`) or what to change in the config. They are
+`--init "<command>"`, `--mounts`, `--config <file>`) or what to change. They are
 never applied by themselves (faz-8/03).
 
 The sandbox applies to imported programs as to any plugin: node-exporter

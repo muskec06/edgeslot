@@ -92,6 +92,10 @@ pub struct Options {
     /// /run, ...) become `[[mount]]`s instead of rewritten paths; the
     /// plugin then needs a root runtime (faz-8/02).
     pub mounts: bool,
+    /// The operator's config (local file, path the program reads it from
+    /// in the image) in place of the image's (faz-9/05). Without a path:
+    /// the one config the arguments carry, else the program's default.
+    pub config: Option<(PathBuf, Option<String>)>,
 }
 
 /// One architecture of the image, unpacked.
@@ -1258,6 +1262,12 @@ fn image_mounts(img: &Image, text: &[u8], volumes: &[String]) -> Vec<(String, Im
     out.into_iter().collect()
 }
 
+/// A path the manifest accepts as a `[[mount]]` target.
+fn mount_target_ok(p: &str) -> bool {
+    let top = p.trim_start_matches('/').split('/').next().unwrap_or("");
+    p.starts_with('/') && p.len() > 1 && !edgeslotd::manifest::MOUNT_DENIED_TOPS.contains(&top)
+}
+
 /// Rewrites paths inside carried text files (configs) by `map`.
 fn relocate_files(dir: &Path, map: &[(String, String)], notes: &mut Vec<String>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
@@ -1290,16 +1300,26 @@ fn default_config(
         .map(|x| format!("/etc/{base}/{base}.{x}"))
         .chain(["yaml", "yml", "toml"].map(|x| format!("/etc/{base}/config.{x}")))
         .find(|p| inside(&img.root, p).is_some())?;
+    Some((cfg, config_flag(prog)))
+}
+
+/// `--config` when the program's text shows it as a word (its help text;
+/// not `--config-dir`).
+fn config_flag(prog: &Path) -> Option<&'static str> {
     let bin = fs::read(prog).ok()?;
-    // `--config` as a word in its help text (not `--config-dir`).
-    let flag = bin
-        .windows(9)
+    bin.windows(9)
         .any(|w| {
             &w[..8] == b"--config"
                 && !(w[8].is_ascii_alphanumeric() || w[8] == b'-' || w[8] == b'.')
         })
-        .then_some("--config");
-    Some((cfg, flag))
+        .then_some("--config")
+}
+
+/// A file name that looks like a config.
+fn config_ext(p: &str) -> bool {
+    [".conf", ".yaml", ".yml", ".toml", ".json", ".ini", ".cfg"]
+        .iter()
+        .any(|x| p.ends_with(x))
 }
 
 fn toml_str(s: &str) -> String {
@@ -1709,7 +1729,7 @@ fn import_in(
     // With --mounts: the folders the program was built to use, at their
     // own paths in the plugin's mount namespace.
     let mut links: Vec<(String, String)> = Vec::new();
-    let mounts = if o.mounts {
+    let mut mounts = if o.mounts {
         let (_, pfile, _, _) = program(first, o.exec.as_deref())?;
         let text = fs::read(&pfile).map_err(err(&pfile))?;
         let mut list = image_mounts(first, &text, &volumes);
@@ -1779,6 +1799,60 @@ fn import_in(
             }
         }
     }
+    if let Some((local, at)) = &o.config {
+        let (ppath, pfile, _, _) = program(first, o.exec.as_deref())?;
+        let carried: Vec<String> = args_out
+            .iter()
+            .filter_map(|a| Some(a[a.find("${SLOT_DIR}/files/")? + 17..].to_string()))
+            .filter(|p| config_ext(p))
+            .collect();
+        let default = default_config(first, &ppath, &pfile);
+        let target = match at {
+            Some(p) => p.clone(),
+            None if carried.len() == 1 => carried[0].clone(),
+            None => default.as_ref().map(|(c, _)| c.clone()).ok_or(
+                "--config: name the path the program reads it from: --config <file>:<path in the image>",
+            )?,
+        };
+        if !target.starts_with('/') || target.split('/').any(|c| c == "..") {
+            return Err(format!("--config: {target}: an absolute path in the image"));
+        }
+        let in_work = mounts.iter().any(|(t, w)| {
+            matches!(w, ImgMount::Work(_) | ImgMount::Tmpfs)
+                && (target == *t || target.starts_with(&format!("{t}/")))
+        });
+        if in_work {
+            return Err(format!(
+                "--config: {target} is in a writable mount (work folder or tmpfs), not in the package"
+            ));
+        }
+        let rel = format!("files{}", normalize(&target));
+        let dst = pkg.join(&rel);
+        if let Some(d) = dst.parent() {
+            fs::create_dir_all(d).map_err(err(d))?;
+        }
+        fs::copy(local, &dst).map_err(err(local))?;
+        notes.push(format!(
+            "{}: the operator's config, in the package as {rel} (in place of the image's {target})",
+            local.display()
+        ));
+        let named = args_out
+            .iter()
+            .any(|a| a.ends_with(&format!("${{SLOT_DIR}}/{rel}")));
+        if !named && !mounted(&target) {
+            // Nobody names it yet: pass it the way the program takes one.
+            match default.and_then(|(_, f)| f).or_else(|| config_flag(&pfile)) {
+                Some(f) => {
+                    args_out.push(f.to_string());
+                    args_out.push(format!("${{SLOT_DIR}}/{rel}"));
+                    notes.push(format!("{rel} is passed with {f}"));
+                }
+                None => notes.push(format!(
+                    "{rel}: the program shows no --config flag; pass it with --arg"
+                )),
+            }
+        }
+    }
     // Paths in carried config files: a top folder the image lacks is data
     // the program creates (like a volume); a folder or file the image has
     // is carried and named through the work folder's `.slot` link.
@@ -1838,6 +1912,15 @@ fn import_in(
     }
     for c in &carry {
         if copy_tree(first, c, &pkg.join("files"), 8 << 20).is_ok() {
+            if o.mounts && mount_target_ok(c) {
+                // At its own path: a relative path in the config would be
+                // read against the program's prefix (nginx), not its cwd.
+                notes.push(format!(
+                    "{c}, named in a config file, is the package's files{c}, mounted read-only"
+                ));
+                mounts.push((c.clone(), ImgMount::Package(format!("files{c}"))));
+                continue;
+            }
             notes.push(format!(
                 "{c}, named in a config file, is in the package as files{c}"
             ));

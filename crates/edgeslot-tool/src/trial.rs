@@ -233,8 +233,8 @@ pub fn suggest(t: &Trial, c: &Context) -> Vec<String> {
             && (l.contains("invalid") || l.contains("no outputs") || l.contains("not found"))
         {
             add(
-                "the image's default config is not usable as is: give one (carried with --arg, \
-                 e.g. --arg --config --arg <file>)"
+                "--config <file>: the image's default config is not usable as is; give your own \
+                 (in place of the image's, at the path the program reads)"
                     .into(),
             );
         }
@@ -242,8 +242,8 @@ pub fn suggest(t: &Trial, c: &Context) -> Vec<String> {
     if let Some((p, false)) = t.port {
         if t.state == "running" && t.restarts == 0 {
             add(format!(
-                "port {p} (exposed by the image) did not open: the program's default config may \
-                 leave it off; enable it in the config"
+                "--config <file>: port {p} (exposed by the image) did not open; the image's \
+                 default config may leave it off: give a config that enables it"
             ));
         }
     }
@@ -322,7 +322,16 @@ mod tests {
             port: Some((2020, false)),
             log: String::new(),
         };
-        assert!(suggest(&t, &ctx())[0].contains("port 2020"));
+        let s = suggest(&t, &ctx());
+        assert!(
+            s[0].starts_with("--config") && s[0].contains("port 2020"),
+            "{s:?}"
+        );
+        let s = suggest(
+            &trial("E! [telegraf] Error running agent: no outputs found, probably invalid config file provided"),
+            &ctx(),
+        );
+        assert!(s[0].starts_with("--config <file>:"), "{s:?}");
         // A healthy run suggests nothing.
         let t = Trial {
             state: "running".into(),

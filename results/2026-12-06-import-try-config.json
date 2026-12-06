@@ -1,0 +1,230 @@
+{
+ "step": "faz-9/05-config-yardimi",
+ "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+ "note": "import --mounts --try; suggested options applied by this script and tried again (the tool only prints them); 'fixed' = the next trial is healthy",
+ "secs": 10,
+ "fixed_by_suggestion": 6,
+ "with_suggestion": 7,
+ "images": [
+  {
+   "name": "telegraf",
+   "image": "mirror.gcr.io/library/telegraf:1.32-alpine",
+   "rounds": [
+    {
+     "args": [],
+     "try": "telegraf for 10 s: failed: 5 consecutive failures, last: Code(1), 4 restarts, port 8094 closed",
+     "healthy": false,
+     "suggest": [
+      "--config <file>: the image's default config is not usable as is; give your own (in place of the image's, at the path the program reads)"
+     ]
+    },
+    {
+     "args": [
+      "--config",
+      "scripts/configs/telegraf.conf"
+     ],
+     "try": "telegraf for 10 s: running, 0 restarts, port 8094 open",
+     "healthy": true,
+     "suggest": []
+    }
+   ],
+   "suggested": true,
+   "fixed_by_suggestion": true,
+   "options": [
+    "--config",
+    "scripts/configs/telegraf.conf"
+   ],
+   "advice_applied": false
+  },
+  {
+   "name": "node-exporter",
+   "image": "quay.io/prometheus/node-exporter:v1.8.2",
+   "rounds": [
+    {
+     "args": [],
+     "try": "node-exporter for 10 s: failed: 5 consecutive failures, last: Code(2), 4 restarts, port 9100 closed",
+     "healthy": false,
+     "suggest": [
+      "--read /sys: the program reads /sys/devices/system/cpu/isolated"
+     ]
+    },
+    {
+     "args": [
+      "--read",
+      "/sys"
+     ],
+     "try": "node-exporter for 10 s: running, 0 restarts, port 9100 open",
+     "healthy": true,
+     "suggest": []
+    }
+   ],
+   "suggested": true,
+   "fixed_by_suggestion": true,
+   "options": [
+    "--read",
+    "/sys"
+   ],
+   "advice_applied": false
+  },
+  {
+   "name": "influxdb",
+   "image": "mirror.gcr.io/library/influxdb:2.7-alpine",
+   "rounds": [
+    {
+     "args": [],
+     "try": "influxdb for 10 s: failed: 5 consecutive failures, last: Code(1), 4 restarts, port 8086 closed",
+     "healthy": false,
+     "suggest": [
+      "/nonexistent/.influxdbv2/influxd.bolt: /nonexistent exists neither in the image nor on the host (often the home folder of the plugin's user in /etc/passwd); point the program's data path into the work folder with --arg or its environment",
+      "/nonexistent: /nonexistent exists neither in the image nor on the host (often the home folder of the plugin's user in /etc/passwd); point the program's data path into the work folder with --arg or its environment"
+     ]
+    },
+    {
+     "args": [
+      "--arg",
+      "--bolt-path=vol/var/lib/influxdb2/influxd.bolt",
+      "--arg",
+      "--engine-path=vol/var/lib/influxdb2/engine"
+     ],
+     "try": "influxdb for 10 s: running, 0 restarts, port 8086 open",
+     "healthy": true,
+     "suggest": []
+    }
+   ],
+   "suggested": true,
+   "fixed_by_suggestion": true,
+   "options": [
+    "--arg",
+    "--bolt-path=vol/var/lib/influxdb2/influxd.bolt",
+    "--arg",
+    "--engine-path=vol/var/lib/influxdb2/engine"
+   ],
+   "advice_applied": true
+  },
+  {
+   "name": "edgex-core-data",
+   "image": "edgexfoundry/core-data:3.1.1",
+   "rounds": [
+    {
+     "args": [],
+     "try": "edgex-core-data for 10 s: running, 0 restarts, port 59880 open",
+     "healthy": true,
+     "suggest": [
+      "/tmp/edgex/secrets/core-data/secrets-token.json is waited for: another service provides it (start that service, or turn the feature off in the program's config)"
+     ]
+    }
+   ],
+   "suggested": true,
+   "fixed_by_suggestion": false,
+   "options": [],
+   "advice_applied": false
+  },
+  {
+   "name": "postgres",
+   "image": "mirror.gcr.io/library/postgres:16-alpine",
+   "rounds": [
+    {
+     "args": [],
+     "try": "postgres for 10 s: failed: 5 consecutive failures, last: Code(2), 4 restarts, port 5432 closed",
+     "healthy": false,
+     "suggest": [
+      "--init \"<command>\": /tmp/edgeslot-try-2382-1796557156486796648/state/postgres/work/vol/var/lib/postgresql/data/postgresql.conf is missing in an empty volume; the image's entrypoint fills it on the first start (the image has: initdb)"
+     ]
+    },
+    {
+     "args": [
+      "--init",
+      "initdb"
+     ],
+     "try": "postgres for 10 s: running, 0 restarts, port 5432 open",
+     "healthy": true,
+     "suggest": []
+    }
+   ],
+   "suggested": true,
+   "fixed_by_suggestion": true,
+   "options": [
+    "--init",
+    "initdb"
+   ],
+   "advice_applied": false
+  },
+  {
+   "name": "fluent-bit",
+   "image": "fluent/fluent-bit:3.1",
+   "rounds": [
+    {
+     "args": [],
+     "try": "fluent-bit for 10 s: running, 0 restarts, port 2020 closed",
+     "healthy": false,
+     "suggest": [
+      "--config <file>: port 2020 (exposed by the image) did not open; the image's default config may leave it off: give a config that enables it"
+     ]
+    },
+    {
+     "args": [
+      "--config",
+      "scripts/configs/fluent-bit.conf"
+     ],
+     "try": "fluent-bit for 10 s: running, 0 restarts, port 2020 open",
+     "healthy": true,
+     "suggest": []
+    }
+   ],
+   "suggested": true,
+   "fixed_by_suggestion": true,
+   "options": [
+    "--config",
+    "scripts/configs/fluent-bit.conf"
+   ],
+   "advice_applied": false
+  },
+  {
+   "name": "promtail",
+   "image": "grafana/promtail:3.4.2",
+   "rounds": [
+    {
+     "args": [],
+     "try": "promtail for 10 s: failed: 5 consecutive failures, last: Code(1), 4 restarts",
+     "healthy": false,
+     "suggest": [
+      "--read /tmp/positions.yaml: the program reads it"
+     ]
+    },
+    {
+     "args": [
+      "--read",
+      "/tmp/positions.yaml"
+     ],
+     "try": "promtail for 10 s: failed: 5 consecutive failures, last: Code(1), 4 restarts",
+     "healthy": false,
+     "suggest": [
+      "--net open: the program opens network sockets (or --net local for loopback only)"
+     ]
+    },
+    {
+     "args": [
+      "--read",
+      "/tmp/positions.yaml",
+      "--net",
+      "open"
+     ],
+     "try": "promtail for 10 s: running, 0 restarts",
+     "healthy": true,
+     "suggest": []
+    }
+   ],
+   "suggested": true,
+   "fixed_by_suggestion": true,
+   "options": [
+    "--read",
+    "/tmp/positions.yaml",
+    "--net",
+    "open"
+   ],
+   "advice_applied": false
+  }
+ ],
+ "passed": true,
+ "configs_note": "--config files are an operator's, in scripts/configs (telegraf.conf, fluent-bit.conf)"
+}

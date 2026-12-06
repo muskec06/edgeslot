@@ -1,5 +1,13 @@
 {
  "step": "faz-9/02-paket-baglari",
+ "runtime_user": "root",
+ "features": {
+  "root": true,
+  "landlock_abi": 7,
+  "seccomp": true,
+  "user_namespace_mount": true,
+  "userns_limits": "max_user_namespaces=64276"
+ },
  "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
  "image": "mirror.gcr.io/library/nginx:1.27-alpine",
  "import_notes": [
@@ -8,7 +16,7 @@
   "/var/log/nginx/error.log -> /dev/stderr kept as a [[link]]"
  ],
  "http_codes": [
-  404,
+  200,
   404
  ],
  "run": {
@@ -16,10 +24,10 @@
   "restarts": 0
  },
  "access_log_in_plugin_log": [
-  "127.0.0.1 - - [06/Dec/2026:03:56:48 +0000] \"GET /edgeslot-log-check-5046 HTTP/1.1\" 404 153 \"-\" \"Python-urllib/3.13\" \"-\""
+  "127.0.0.1 - - [06/Dec/2026:11:42:24 +0000] \"GET /edgeslot-log-check-3030 HTTP/1.1\" 404 153 \"-\" \"Python-urllib/3.13\" \"-\""
  ],
  "error_log_in_plugin_log": [
-  "2026/12/06 03:56:48 [error] 5104#5104: *3 open() \"/etc/nginx/.slot/files/usr/share/nginx/html/edgeslot-log-check-5046\" failed (2: No such file or directory), client: 127.0.0.1, server: localhost, request: \"GET /edgeslot-log-check-5046 HTTP/1.1\", host: \"127.0.0.1:80\""
+  "2026/12/06 11:42:24 [error] 3095#3095: *3 open() \"/usr/share/nginx/html/edgeslot-log-check-3030\" failed (2: No such file or directory), client: 127.0.0.1, server: localhost, request: \"GET /edgeslot-log-check-3030 HTTP/1.1\", host: \"127.0.0.1:80\""
  ],
  "log_files_in_work_folder": [],
  "passed": true

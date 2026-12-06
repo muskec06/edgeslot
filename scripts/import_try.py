@@ -37,14 +37,22 @@ IMAGES = [
 
 # Advice (not an option) translated by hand, as an operator reading it would:
 # (image, words in the suggestion, options).
+# Configs an operator gives where a suggestion asks for one (--config):
+# (image, file under scripts/configs).
+CONFIGS = {"telegraf": "telegraf.conf", "fluent-bit": "fluent-bit.conf"}
+
+
 ADVICE = [
     ("influxdb", "home folder", ["--arg", "--bolt-path=vol/var/lib/influxdb2/influxd.bolt",
                                  "--arg", "--engine-path=vol/var/lib/influxdb2/engine"]),
 ]
 
 
-def options(suggestion):
+def options(suggestion, name=None):
     """Import options a suggestion names, or None when it is advice."""
+    if suggestion.startswith("--config <file>"):
+        c = CONFIGS.get(name)
+        return ["--config", os.path.join("scripts", "configs", c)] if c else None
     m = re.match(r"--net (\w+)", suggestion)
     if m:
         return ["--net", m.group(1)]
@@ -62,7 +70,8 @@ def options(suggestion):
 def attempt(tool, key, ref, name, extra, secs, w):
     pkg = os.path.join(w, name + ".slot")
     p = subprocess.run([tool, "import", ref, "-o", pkg, "--sign", key, "--name", name, "--arch", "x86_64",
-                        "--mounts", "--try", str(secs), *extra], capture_output=True, text=True, timeout=900)
+                        "--mounts", "--try", str(secs), *extra], capture_output=True, text=True, timeout=900,
+                       cwd=ROOT)
     if os.path.exists(pkg):
         os.remove(pkg)
     lines = p.stderr.splitlines()
@@ -96,7 +105,7 @@ def main():
             for _ in range(3):
                 r = attempt(tool, key, ref, name, extra, a.secs, w)
                 rounds.append(r)
-                new = [o for s in r["suggest"] for o in [options(s)] if o and not set(o) <= set(extra)]
+                new = [o for s in r["suggest"] for o in [options(s, name)] if o and not set(o) <= set(extra)]
                 new += [o for img, words, o in ADVICE
                         if img == name and any(words in s for s in r["suggest"]) and not set(o) <= set(extra)]
                 if r["healthy"] or not new:
@@ -115,13 +124,13 @@ def main():
     finally:
         shutil.rmtree(w, ignore_errors=True)
     fixed = sum(r["fixed_by_suggestion"] for r in rows)
-    res = {"step": "faz-8/03-import-deneme",
+    res = {"step": "faz-9/05-config-yardimi" if a.only else "faz-8/03-import-deneme",
            "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi",
            "note": "import --mounts --try; suggested options applied by this script and tried again "
                    "(the tool only prints them); 'fixed' = the next trial is healthy",
            "secs": a.secs, "fixed_by_suggestion": fixed,
            "with_suggestion": sum(r["suggested"] for r in rows), "images": rows,
-           "passed": fixed >= 4 or bool(a.only)}
+           "passed": all(r["fixed_by_suggestion"] for r in rows) if a.only else fixed >= 4}
     text = json.dumps(res, indent=1, ensure_ascii=False)
     print(text)
     if a.out:

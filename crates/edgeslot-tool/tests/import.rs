@@ -120,6 +120,7 @@ fn opts() -> Options {
         libs: vec![],
         init: None,
         mounts: false,
+        config: None,
     }
 }
 
@@ -738,7 +739,18 @@ fn mounts_put_the_programs_built_in_folders_back_in_place() {
             .iter(),
     );
     write(&base, "usr/local/bin/web", &prog, true);
-    write(&base, "etc/web/web.conf", b"pid /run/web.pid;\n", false);
+    write(
+        &base,
+        "etc/web/web.conf",
+        b"pid /run/web.pid;\nroot /usr/share/web/html;\n",
+        false,
+    );
+    write(
+        &base,
+        "usr/share/web/html/index.html",
+        b"<p>hi</p>\n",
+        false,
+    );
     std::os::unix::fs::symlink("/dev/stderr", {
         fs::create_dir_all(base.join("var/log/web")).unwrap();
         base.join("var/log/web/error.log")
@@ -782,6 +794,8 @@ fn mounts_put_the_programs_built_in_folders_back_in_place() {
         ("/var/cache/web", "img/var/cache/web"),
         ("/var/lib/data", "img/var/lib/data"),
         ("/var/log/web", "files/var/log/web"),
+        // Named in the config: at its own path too, not rewritten.
+        ("/usr/share/web/html", "files/usr/share/web/html"),
     ]
     .iter()
     .map(|(a, b)| (a.to_string(), b.to_string()))
@@ -810,6 +824,11 @@ fn mounts_put_the_programs_built_in_folders_back_in_place() {
     .unwrap();
     let link = dest.join("files/var/log/web/error.log");
     assert_eq!(fs::read_link(link).unwrap(), Path::new("/dev/stderr"));
+    assert_eq!(
+        fs::read_to_string(dest.join("files/etc/web/web.conf")).unwrap(),
+        "pid /run/web.pid;\nroot /usr/share/web/html;\n"
+    );
+    assert!(dest.join("files/usr/share/web/html/index.html").exists());
     // The config stays at its own path, unrewritten; /etc/ssl stays the host's.
     assert!(!r.manifest.contains("--config"), "{}", r.manifest);
     assert!(r
@@ -826,4 +845,57 @@ fn mounts_put_the_programs_built_in_folders_back_in_place() {
     )
     .unwrap();
     assert!(!r.manifest.contains("[[mount]]"), "{}", r.manifest);
+}
+
+#[test]
+fn an_operators_config_replaces_the_images() {
+    let d = scratch("config");
+    let (signer, _) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    let mut prog = elf(None);
+    prog.extend(b"\0usage: app --config <file>\0".iter());
+    write(&base, "usr/bin/app", &prog, true);
+    write(&base, "etc/app/app.conf", b"outputs = []\n", false);
+    fs::create_dir_all(&top).unwrap();
+    let img = save(&d, "app", &config("null", r#"["app"]"#), &base, &top);
+    let mine = d.join("mine.conf");
+    fs::write(&mine, "outputs = [\"stdout\"]\n").unwrap();
+    let extract = |slot: &Path, to: &str| {
+        let dest = d.join(to);
+        package::extract(slot, &dest, Some("x86_64"), &Trust::AllowUnsigned).unwrap();
+        dest
+    };
+    // No path: the program's default config, passed with its --config.
+    let mut o = opts();
+    o.config = Some((mine.clone(), None));
+    let r = import(img.to_str().unwrap(), &d.join("a.slot"), &signer, &o).unwrap();
+    let m = edgeslotd::manifest::parse(&d.join("slot.toml"), &r.manifest).unwrap();
+    assert_eq!(
+        m.args,
+        ["--config", "${SLOT_DIR}/files/etc/app/app.conf"],
+        "{}",
+        r.manifest
+    );
+    let dest = extract(&d.join("a.slot"), "a");
+    assert_eq!(
+        fs::read_to_string(dest.join("files/etc/app/app.conf")).unwrap(),
+        "outputs = [\"stdout\"]\n"
+    );
+    // A path the image does not name: carried there and passed.
+    o.config = Some((mine.clone(), Some("/opt/app/site.yaml".into())));
+    let r = import(img.to_str().unwrap(), &d.join("b.slot"), &signer, &o).unwrap();
+    assert!(
+        r.manifest
+            .contains("\"${SLOT_DIR}/files/opt/app/site.yaml\""),
+        "{}",
+        r.manifest
+    );
+    let dest = extract(&d.join("b.slot"), "b");
+    assert!(dest.join("files/opt/app/site.yaml").exists());
+    // Not an absolute path in the image: refused.
+    o.config = Some((mine, Some("../x.conf".into())));
+    let Err(e) = import(img.to_str().unwrap(), &d.join("c.slot"), &signer, &o) else {
+        panic!("a relative path was accepted");
+    };
+    assert!(e.contains("absolute path"), "{e}");
 }

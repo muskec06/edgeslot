@@ -23,6 +23,7 @@ const USAGE: &str = "usage:
                   [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
                   [--container <container-run binary>]... [--engine-socket <path>] [--split] [--lib <file.so>]...
                   [--init <command-in-the-image>] [--mounts] [--try <seconds>]
+                  [--config <file>[:<path in the image>]]
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
@@ -68,6 +69,7 @@ struct Opts {
     init: Option<Vec<String>>,
     mounts: bool,
     try_secs: Option<u64>,
+    config: Option<(PathBuf, Option<String>)>,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -105,6 +107,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         init: None,
         mounts: false,
         try_secs: None,
+        config: None,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -138,6 +141,13 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--split" => o.split = true,
             "--lib" => o.libs.push(val()?),
             "--mounts" => o.mounts = true,
+            "--config" => {
+                let v = val()?;
+                o.config = Some(match v.split_once(':') {
+                    Some((f, at)) => (PathBuf::from(f), Some(at.to_string())),
+                    None => (PathBuf::from(v), None),
+                });
+            }
             "--try" => o.try_secs = Some(val()?.parse().map_err(|_| "--try: seconds".to_string())?),
             "--init" => o.init = Some(val()?.split_whitespace().map(String::from).collect()),
             "--every" => o.every = val()?.parse().map_err(|_| "--every needs seconds")?,
@@ -337,6 +347,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 libs: o.libs.clone(),
                 init: o.init.clone(),
                 mounts: o.mounts,
+                config: o.config.clone(),
             };
             let key = signer(&o)?;
             let r = import::import(src, &out, &key, &opts)?;
