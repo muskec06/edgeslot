@@ -249,3 +249,16 @@ On that runner (cloud VM, not a board; `results/2026-12-05-*-aarch64-native.json
 the whole test suite passes, the root sandbox and mount tests included;
 nats, mosquitto, redis and nginx serve (redis's check passes natively) and
 postgres with `--init` and `--mounts` answers SQL in 1.0 s.
+
+The same runner against Docker 28.0.4 (faz-9/04,
+`results/2026-12-06-import-compare-aarch64-native.json`; cloud VM aarch64,
+not a board): the five imported services reach their port in 11–42 ms
+under edgeslotd and 77–111 ms under `docker run`; the service's memory is
+the same on both sides (±3 %), edgeslotd adds 2.5 MB against a 10–11 MB
+containerd-shim per container (plus dockerd 86 MB and containerd 46 MB);
+installed packages take 13–50 % less disk than the images. The quick bench
+there (`results/2026-12-06-bench-aarch64-native.json`): idle edgeslotd
+2.5 MB RSS with one plugin, start 4.7 ms; 1 KB messages p99 12.9 µs. On
+that runner a runtime that is not root cannot mount (Ubuntu's
+`apparmor_restrict_unprivileged_userns=1`): `edgeslotd features` reports
+`user_namespace_mount: false` and the plugin is refused, as designed.

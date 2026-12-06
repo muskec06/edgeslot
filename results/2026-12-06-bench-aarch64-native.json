@@ -1,0 +1,53 @@
+{
+ "bench": "edgeslot",
+ "machine": "development machine, not a board",
+ "arch": "aarch64",
+ "cpu": "unknown",
+ "cpus": 4,
+ "kernel": "7.0.0-1020-azure",
+ "quick": true,
+ "footprint": {
+  "rows": [
+   {
+    "plugins": 1,
+    "daemon_rss_kb": 2540,
+    "daemon_pss_kb": 1082,
+    "plugin_rss_kb": 1676,
+    "plugin_pss_kb": 339,
+    "boot_ms": 4.7,
+    "idle_cpu_pct": 0.0
+   },
+   {
+    "plugins": 10,
+    "daemon_rss_kb": 3020,
+    "daemon_pss_kb": 1486,
+    "plugin_rss_kb": 1672,
+    "plugin_pss_kb": 154,
+    "boot_ms": 14.5,
+    "idle_cpu_pct": 0.5
+   }
+  ],
+  "per_plugin_daemon_kb": 53.3,
+  "edgeslotd_bytes_x86_64": 987992,
+  "edgeslotd_bytes_aarch64": null,
+  "hello_plugin_bytes": 332528
+ },
+ "bus": {
+  "record_bytes": 1024,
+  "latency": {
+   "received": 2000,
+   "lost": 0,
+   "p50_us": 7.8,
+   "p99_us": 12.9,
+   "max_us": 107.8
+  },
+  "throughput": {
+   "received": 200000,
+   "lost": 0,
+   "mb_per_s": 2361.7,
+   "msgs_per_s": 2306342
+  }
+ },
+ "label": "cloud VM aarch64 (GitHub ubuntu-24.04-arm), not a board",
+ "label_note": "edgeslotd_bytes_x86_64 is the size of the binary built on this aarch64 runner (the bench names the field by the host build); cloud VM, not a board"
+}
