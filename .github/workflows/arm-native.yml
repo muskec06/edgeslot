@@ -33,7 +33,7 @@ jobs:
       - name: Bench (quick), native aarch64
         continue-on-error: true
         run: |
-          cargo run -q -p edgeslot-bench --release -- --quick --out bench-aarch64-native.json
+          cargo run -q -p edgeslot-bench --bin edgeslot-bench --release -- --quick --out bench-aarch64-native.json
           python3 -c "import json,sys; p='bench-aarch64-native.json'; d=json.load(open(p)); d['label']='cloud VM aarch64 (GitHub ubuntu-24.04-arm), not a board'; json.dump(d,open(p,'w'),indent=1)"
       - name: Imported images vs Docker, native aarch64
         continue-on-error: true
