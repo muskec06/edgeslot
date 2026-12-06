@@ -35,7 +35,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-11/01-kapsam.md) | tamam | 3af18c9 |
 | [02-compose-ad-cozme](steps/faz-11/02-compose-ad-cozme.md) | tamam | 38d3a9c |
 | [03-kok-olmayan-dev](steps/faz-11/03-kok-olmayan-dev.md) | tamam | a881bed |
-| [04-giris-betigi-env](steps/faz-11/04-giris-betigi-env.md) | tamam | (bu commit) |
+| [04-giris-betigi-env](steps/faz-11/04-giris-betigi-env.md) | tamam | 8d4313a |
 | [05-arm-yerel-faz10](steps/faz-11/05-arm-yerel-faz10.md) | bekliyor |  |
 | [06-faz11-kapisi](steps/faz-11/06-faz11-kapisi.md) | bekliyor |  |
 
@@ -67,7 +67,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-113
 - Açık/sorun: —
 
-### faz-11/04-giris-betigi-env — tamam (bu commit)
+### faz-11/04-giris-betigi-env — tamam (8d4313a)
 - Ne var: import.rs `script_defaults`, `entry_script_env`, `Imported.script_env` (+ not); trial.rs `Context.script_env`/`volumes`, `volumes_of`, başarısız koşuda `--env` önerisi; import_try `--env` uygular, influxdb ADVICE kaldırıldı
 - Sonraki adımın kullanacağı: —
 - Çalıştır: `sudo python3 scripts/import_try.py --out results/<ad>.json` (root + ağ, ~10 dk)
