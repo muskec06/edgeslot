@@ -12,7 +12,7 @@ net.ipv4.ip_unprivileged_port_start lowered: it is set to 80 for the run
 and put back.
 
 Usage: sudo python3 scripts/nginx_log_check.py [--out results/<file>.json] [--bin-dir target/release] [--nonroot]
-Needs root and network for the pull. x86_64 only; board: not measured.
+Needs root and network for the pull. Imports for this machine's architecture; board: not measured.
 """
 import argparse
 import json
@@ -44,6 +44,7 @@ def main():
     ap.add_argument("--bin-dir")
     ap.add_argument("--port", type=int, default=80)
     ap.add_argument("--nonroot", action="store_true")
+    ap.add_argument("--label", help="what the machine is (default: <arch> container)")
     a = ap.parse_args()
     if not a.bin_dir:
         subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"],
@@ -72,7 +73,7 @@ def main():
         shutil.copy(os.path.join(w, "k.pub"), os.path.join(w, "trust"))
         pkg = os.path.join(w, "nginx.slot")
         imp = subprocess.run([tool, "import", REF, "-o", pkg, "--sign", os.path.join(w, "k.key"),
-                              "--name", "nginx", "--arch", "x86_64", "--mounts"],
+                              "--name", "nginx", "--arch", os.uname().machine, "--mounts"],
                              capture_output=True, text=True, timeout=900)
         if imp.returncode != 0:
             raise SystemExit(imp.stderr)
@@ -115,7 +116,7 @@ def main():
            "runtime_user": "nobody (65534)" if a.nonroot else "root",
            "features": {k: features.get(k) for k in ("root", "landlock_abi", "seccomp",
                                                      "user_namespace_mount", "userns_limits")},
-           "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi",
+           "machine": f"{a.label or os.uname().machine + ' container'} ({os.uname().release}); board: ölçülmedi",
            "image": REF, "import_notes": links, "http_codes": codes,
            "run": {k: run.get(k) for k in ("state", "restarts")},
            "access_log_in_plugin_log": access[:1],

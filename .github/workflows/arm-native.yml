@@ -1,4 +1,5 @@
-# Native aarch64 run (faz-8/05): the test suite and the imported images on
+# Native aarch64 run (faz-8/05; bench, Docker comparison and the
+# runtime that is not root added in faz-9/04): the test suite and the imported images on
 # GitHub's arm64 runner instead of qemu-user. Started by hand only
 # (Actions -> arm-native -> Run workflow): the free arm64 runners serve
 # public repositories. armv7 still needs emulation there (no AArch32 on
@@ -29,6 +30,18 @@ jobs:
         run: sudo python3 scripts/import_batch.py --bin-dir target/release --arch aarch64 --only nats,mosquitto,redis,nginx --import-arg=--mounts --out import-batch-aarch64-native.json
       - name: postgres with [init] and mounts, native aarch64
         run: sudo python3 scripts/postgres_check.py --bin-dir target/release --mounts --arch aarch64 --out postgres-aarch64-native.json
+      - name: Bench (quick), native aarch64
+        continue-on-error: true
+        run: |
+          cargo run -q -p edgeslot-bench --release -- --quick --out bench-aarch64-native.json
+          python3 -c "import json,sys; p='bench-aarch64-native.json'; d=json.load(open(p)); d['label']='cloud VM aarch64 (GitHub ubuntu-24.04-arm), not a board'; json.dump(d,open(p,'w'),indent=1)"
+      - name: Imported images vs Docker, native aarch64
+        continue-on-error: true
+        run: sudo python3 scripts/import_compare.py --bin-dir target/release --label "cloud VM aarch64 (GitHub ubuntu-24.04-arm)" --out import-compare-aarch64-native.json
+      - name: nginx logs and mounts with a runtime that is not root
+        run: |
+          sudo python3 scripts/nginx_log_check.py --bin-dir target/release --nonroot --label "cloud VM aarch64 (GitHub ubuntu-24.04-arm)" --out nginx-nonroot-aarch64-native.json || true
+          cat nginx-nonroot-aarch64-native.json || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -37,3 +50,6 @@ jobs:
             features.json
             import-batch-aarch64-native.json
             postgres-aarch64-native.json
+            bench-aarch64-native.json
+            import-compare-aarch64-native.json
+            nginx-nonroot-aarch64-native.json

@@ -9,7 +9,7 @@ Measured: start time to an open port, resident memory after a few seconds
 (installed version folder; image size as Docker reports it). Images come
 from mirror.gcr.io / quay.io (no Docker Hub rate limit).
 
-Usage: python3 scripts/import_compare.py [--out results/<file>.json] [--bin-dir target/release] [--only a,b]
+Usage: python3 scripts/import_compare.py [--out results/<file>.json] [--bin-dir target/release] [--only a,b] [--label "<machine>"]
 Needs: docker (daemon running), tar.
 """
 import argparse
@@ -94,6 +94,7 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
     ap.add_argument("--only", help="comma-separated case names")
+    ap.add_argument("--label", help="what the machine is (default: <arch> container)")
     a = ap.parse_args()
     if not a.bin_dir:
         sh(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"], cwd=ROOT, check=True)
@@ -162,7 +163,7 @@ def main():
     dockerd = sh(["pgrep", "-x", "dockerd"]).stdout.split()
     containerd = sh(["pgrep", "-x", "containerd"]).stdout.split()
     res = {"step": "faz-4/07-docker-import, faz-5/02-glibc-import",
-           "machine": f"x86_64 container ({os.uname().release}), docker {sh(['docker', 'version', '-f', '{{.Server.Version}}']).stdout.strip()}; board: ölçülmedi",
+           "machine": f"{a.label or os.uname().machine + ' container'} ({os.uname().release}), docker {sh(['docker', 'version', '-f', '{{.Server.Version}}']).stdout.strip()}; board: ölçülmedi",
            "note": "start_ms: process start (edgeslotd run / docker run) until the port accepts; rss after 3 s",
            "daemons_rss_kb": {"dockerd": rss_kb(int(dockerd[0])) if dockerd else 0,
                               "containerd": rss_kb(int(containerd[0])) if containerd else 0},
