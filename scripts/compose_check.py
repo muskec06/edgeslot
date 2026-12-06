@@ -61,6 +61,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
+    ap.add_argument("--label", help="the machine, e.g. a cloud VM (default: this container)")
     a = ap.parse_args()
     if not a.bin_dir:
         subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"],
@@ -127,7 +128,7 @@ def main():
           and mem is not None and got == 21.5
           and all(x["hosts_mounted"] for x in wiring.values()))
     res = {"step": "faz-11/02-compose-ad-cozme",
-           "machine": f"{os.uname().machine} container ({os.uname().release}); board: ölçülmedi",
+           "machine": f"{os.uname().machine} {a.label or 'container'} ({os.uname().release}); board: ölçülmedi",
            "compose": os.path.relpath(COMPOSE, ROOT), "import_seconds": import_s, "notes": notes,
            "wiring": wiring, "runs": runs, "mem_in_influx_s": mem, "mqtt_value_in_influx": got, "passed": ok}
     text = json.dumps(res, indent=1, ensure_ascii=False)

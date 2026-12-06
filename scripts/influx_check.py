@@ -66,6 +66,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
+    ap.add_argument("--label", help="the machine, e.g. a cloud VM (default: this container)")
     a = ap.parse_args()
     if not a.bin_dir:
         subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"],
@@ -75,7 +76,7 @@ def main():
     w = tempfile.mkdtemp(prefix="es-influx-")
     os.chmod(w, 0o755)
     res = {"step": "faz-10/05-veri-baglama", "image": IMAGE, "env": ENV,
-           "machine": f"{os.uname().machine} container ({os.uname().release}); board: ölçülmedi"}
+           "machine": f"{os.uname().machine} {a.label or 'container'} ({os.uname().release}); board: ölçülmedi"}
     d = None
     try:
         subprocess.run([es, "keygen", "k"], cwd=w, check=True, capture_output=True)

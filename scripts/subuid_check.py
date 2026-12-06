@@ -104,6 +104,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
+    ap.add_argument("--label", help="the machine, e.g. a cloud VM (default: this container)")
     a = ap.parse_args()
     if os.geteuid() != 0:
         raise SystemExit("run as root (it makes a user and starts the runtime as that user)")
@@ -156,7 +157,7 @@ def main():
         cleanup = subprocess.run(["rm", "-rf", state], **run_as, capture_output=True, text=True)
         res = {
             "step": "faz-10/04-kok-olmayan-kullanici",
-            "machine": f"{os.uname().machine} container ({os.uname().release}); board: ölçülmedi",
+            "machine": f"{os.uname().machine} {a.label or 'container'} ({os.uname().release}); board: ölçülmedi",
             "runtime_user": f"{USER} uid {user.pw_uid}, subuid {lo}+{n}",
             "features_subuid": feats.get("subuid"),
             "landlock_abi": feats.get("landlock_abi"),

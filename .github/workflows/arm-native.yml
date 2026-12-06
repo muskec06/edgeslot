@@ -1,5 +1,6 @@
 # Native aarch64 run (faz-8/05; bench, Docker comparison and the
-# runtime that is not root added in faz-9/04): the test suite and the imported images on
+# runtime that is not root added in faz-9/04; compose, subuid and data
+# mounts in faz-11/05): the test suite and the imported images on
 # GitHub's arm64 runner instead of qemu-user. Started by hand only
 # (Actions -> arm-native -> Run workflow): the free arm64 runners serve
 # public repositories. armv7 still needs emulation there (no AArch32 on
@@ -42,6 +43,14 @@ jobs:
         run: |
           sudo python3 scripts/nginx_log_check.py --bin-dir target/release --nonroot --label "cloud VM aarch64 (GitHub ubuntu-24.04-arm)" --out nginx-nonroot-aarch64-native.json || true
           cat nginx-nonroot-aarch64-native.json || true
+      - name: Faz 10 checks (compose, subuid, influxdb data mounts), native aarch64
+        continue-on-error: true
+        run: |
+          L="cloud VM aarch64 (GitHub ubuntu-24.04-arm)"
+          sudo python3 scripts/compose_check.py --bin-dir target/release --label "$L" --out compose-aarch64-native.json || true
+          sudo python3 scripts/subuid_check.py --bin-dir target/release --label "$L" --out subuid-aarch64-native.json || true
+          sudo python3 scripts/influx_check.py --bin-dir target/release --label "$L" --out influx-aarch64-native.json || true
+          for f in compose subuid influx; do echo "== $f"; grep '"passed"' $f-aarch64-native.json || true; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -53,3 +62,6 @@ jobs:
             bench-aarch64-native.json
             import-compare-aarch64-native.json
             nginx-nonroot-aarch64-native.json
+            compose-aarch64-native.json
+            subuid-aarch64-native.json
+            influx-aarch64-native.json
