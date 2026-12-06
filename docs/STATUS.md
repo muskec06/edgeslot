@@ -67,7 +67,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-110
 - Açık/sorun: `/data` gibi kendi üst klasörlü volume'lar hâlâ yeniden yazılıyor (bilerek)
 
-### faz-10/06-faz10-kapisi — tamam (bu commit)
+### faz-10/06-faz10-kapisi — tamam (3a44a4c)
 - Ne var: scripts/gate_faz10.py (after, compose, subuid, influx, pgmounts, links, nonroot); faz raporu docs/reports/2026-12-06-faz-10-faz-sonu.md; docs/steps/faz-11/ taslağı; Faz 10 tablosu docs/history/faz-10.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-11/01-kapsam.md (kullanıcı kararıyla güncellenir)
 - Çalıştır: `sudo python3 scripts/gate_faz10.py --out results/<ad>.json` (~4 dk; root + docker + ağ)

@@ -32,4 +32,4 @@
 | [03-compose-ice-aktarma](steps/faz-10/03-compose-ice-aktarma.md) | tamam | 019b302 |
 | [04-kok-olmayan-kullanici](steps/faz-10/04-kok-olmayan-kullanici.md) | tamam | 863e35f |
 | [05-veri-baglama](steps/faz-10/05-veri-baglama.md) | tamam | b15a5ce |
-| [06-faz10-kapisi](steps/faz-10/06-faz10-kapisi.md) | tamam | (kapı commit) |
+| [06-faz10-kapisi](steps/faz-10/06-faz10-kapisi.md) | tamam | 3a44a4c |
