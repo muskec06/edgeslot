@@ -1,0 +1,101 @@
+{
+ "bench": "gate-faz10",
+ "host": "x86_64 6.18.44-fc-v1252 (development container)",
+ "board": "not measured (D-049)",
+ "note": "x86 numbers are not board numbers",
+ "passed": true,
+ "runs": {
+  "after": {
+   "passed": true,
+   "seconds": 129,
+   "step": "faz-10/02-baslatma-sirasi",
+   "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+   "mosquitto_init_secs": 2
+  },
+  "compose": {
+   "passed": true,
+   "seconds": 39,
+   "runs": {
+    "influxdb": {
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 10580
+    },
+    "mosquitto": {
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 1120
+    },
+    "telegraf": {
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 129960
+    }
+   },
+   "mem_in_influx_s": 2.5,
+   "mqtt_value_in_influx": 21.5
+  },
+  "subuid": {
+   "passed": true,
+   "seconds": 1,
+   "uids": {
+    "a": "100000",
+    "b": "100001",
+    "c": "100002"
+   },
+   "a_uid_reads_b_secret": false,
+   "a_escape_tmp": "no",
+   "c_mount_write": true,
+   "features_subuid": "plugins get uids 100000+ / gids 100000+ (65536 ids, /usr/bin/newuidmap)"
+  },
+  "influx": {
+   "passed": true,
+   "seconds": 19,
+   "paths_rewritten": false,
+   "query": "21.5",
+   "query_after_restart": "21.5",
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "rss_kb": 580
+   }
+  },
+  "pgmounts": {
+   "passed": true,
+   "seconds": 24,
+   "paths_rewritten": false,
+   "port_open_s": 1.2,
+   "query": "42",
+   "run": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": "code 0",
+    "rss_kb": 760
+   }
+  },
+  "links": {
+   "passed": true,
+   "seconds": 10,
+   "http_codes": [
+    200,
+    404
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0
+   }
+  },
+  "nonroot": {
+   "passed": true,
+   "seconds": 10,
+   "http_codes": [
+    200,
+    404
+   ],
+   "run": {
+    "state": "running",
+    "restarts": 0
+   }
+  }
+ }
+}

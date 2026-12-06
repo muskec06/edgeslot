@@ -12,3 +12,24 @@
 - Ölçüm (x86 konteyner): mosquitto ilk açılışta 2 s hazırlanırken telegraf `after` olmadan 4 yeniden başlatma, `after` ile 0 (3+3 tur; results/2026-12-06-after-mosquitto-telegraf.json). Kart: ölçülmedi
 - Karar: D-107
 - Açık/sorun: `--init` busybox bağlarında 127 ile düşüyordu (önceden var olan hata, düzeltildi)
+
+### faz-10/03-compose-ice-aktarma — tamam (019b302)
+- Ne var: edgeslot-tool yaml.rs (`parse`, compose alt kümesi → JSON), compose.rs (`read`, `services`, `import_all`, `Service`); `edgeslot import-compose <dosya> -o <klasör> --sign`; import `Options` env/volumes/ports/entrypoint/cmd; scripts/compose/edge-stack, scripts/compose_check.py
+- Sonraki adımın kullanacağı: `compose::import_all(path, out, signer, &Options)`; `Options` Clone + Default
+- Çalıştır: `sudo python3 scripts/compose_check.py --out results/<ad>.json` (root + ağ)
+- Ölçüm (x86 konteyner): mosquitto + influxdb 1.8 + telegraf üçü çalışıyor, 0 yeniden başlatma; telegraf `mem` 2.5 s'de influx'ta, MQTT ile yayınlanan 21.5 influx'a ulaştı (results/2026-12-06-compose-edge-stack.json). Kart: ölçülmedi
+- Karar: D-108
+- Açık/sorun: servis adları ad çözmez (ortak host ağı) → not 127.0.0.1 der; bağlanan klasör taşınmaz (not)
+
+## Faz 10 tablosu
+
+**Başlatma sırası, compose içe aktarma, kök olmayan ayrı kullanıcı, veri bağlama (D-106). Kart yok (D-049). Lisans tescilli (D-101).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-kapsam](steps/faz-10/01-kapsam.md) | tamam | b64751c |
+| [02-baslatma-sirasi](steps/faz-10/02-baslatma-sirasi.md) | tamam | db21fec |
+| [03-compose-ice-aktarma](steps/faz-10/03-compose-ice-aktarma.md) | tamam | 019b302 |
+| [04-kok-olmayan-kullanici](steps/faz-10/04-kok-olmayan-kullanici.md) | tamam | 863e35f |
+| [05-veri-baglama](steps/faz-10/05-veri-baglama.md) | tamam | b15a5ce |
+| [06-faz10-kapisi](steps/faz-10/06-faz10-kapisi.md) | tamam | (kapı commit) |

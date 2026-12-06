@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-10/06-faz10-kapisi
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-06-faz-10-ara-1.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM)
+**Sıradaki adım:** faz-11/01-kapsam (kapı kararıyla)
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-06-faz-10-faz-sonu.md
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86)
 
 ## Fazlar
 
@@ -23,20 +23,21 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 7 | İmaj düzeni, düşük port, OCI farkı | 9 | tamam (sanal; kart ölçülmedi) |
 | 8 | İmaj görünümü, import denemesi, pull farkı, ARM öykünmesi | 6 | tamam (sanal + ARM öykünme/VM; kart ölçülmedi) |
 | 9 | Paket bağları, kök olmayan görünüm, yerel ARM ölçümü, config yardımı | 6 | tamam (x86 + aarch64 VM; kart ölçülmedi) |
-| 10 | Başlatma sırası, compose, ayrı kullanıcı, veri bağlama | 6 | aktif (D-106) |
+| 10 | Başlatma sırası, compose, ayrı kullanıcı, veri bağlama | 6 | tamam (x86; kart ölçülmedi) |
+| 11 | Compose adları, kök olmayan /dev, giriş betiği env, ARM ölçümü | 6 | taslak (kapı kararı bekleniyor) |
 
-## Faz 10
+## Faz 11
 
-**Başlatma sırası, compose içe aktarma, kök olmayan ayrı kullanıcı, veri bağlama (D-106). Kart yok (D-049). Lisans tescilli (D-101).**
+**Taslak (kapı kararı bekleniyor): compose servis adları, kök olmayan /dev, giriş betiği env, ARM ölçümü. Kart yok (D-049). Lisans tescilli (D-101).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-10/01-kapsam.md) | tamam | b64751c |
-| [02-baslatma-sirasi](steps/faz-10/02-baslatma-sirasi.md) | tamam | db21fec |
-| [03-compose-ice-aktarma](steps/faz-10/03-compose-ice-aktarma.md) | tamam | 019b302 |
-| [04-kok-olmayan-kullanici](steps/faz-10/04-kok-olmayan-kullanici.md) | tamam | 863e35f |
-| [05-veri-baglama](steps/faz-10/05-veri-baglama.md) | tamam | b15a5ce |
-| [06-faz10-kapisi](steps/faz-10/06-faz10-kapisi.md) | bekliyor |  |
+| [01-kapsam](steps/faz-11/01-kapsam.md) | bekliyor |  |
+| [02-compose-ad-cozme](steps/faz-11/02-compose-ad-cozme.md) | bekliyor |  |
+| [03-kok-olmayan-dev](steps/faz-11/03-kok-olmayan-dev.md) | bekliyor |  |
+| [04-giris-betigi-env](steps/faz-11/04-giris-betigi-env.md) | bekliyor |  |
+| [05-arm-yerel-faz10](steps/faz-11/05-arm-yerel-faz10.md) | bekliyor |  |
+| [06-faz11-kapisi](steps/faz-11/06-faz11-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -49,14 +50,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-10/03-compose-ice-aktarma — tamam (019b302)
-- Ne var: edgeslot-tool yaml.rs (`parse`, compose alt kümesi → JSON), compose.rs (`read`, `services`, `import_all`, `Service`); `edgeslot import-compose <dosya> -o <klasör> --sign`; import `Options` env/volumes/ports/entrypoint/cmd; scripts/compose/edge-stack, scripts/compose_check.py
-- Sonraki adımın kullanacağı: `compose::import_all(path, out, signer, &Options)`; `Options` Clone + Default
-- Çalıştır: `sudo python3 scripts/compose_check.py --out results/<ad>.json` (root + ağ)
-- Ölçüm (x86 konteyner): mosquitto + influxdb 1.8 + telegraf üçü çalışıyor, 0 yeniden başlatma; telegraf `mem` 2.5 s'de influx'ta, MQTT ile yayınlanan 21.5 influx'a ulaştı (results/2026-12-06-compose-edge-stack.json). Kart: ölçülmedi
-- Karar: D-108
-- Açık/sorun: servis adları ad çözmez (ortak host ağı) → not 127.0.0.1 der; bağlanan klasör taşınmaz (not)
 
 ### faz-10/04-kok-olmayan-kullanici — tamam (863e35f)
 - Ne var: edgeslotd subids.rs (`find`, `assign`, `map_helper`, `enter`, `probe`, `usable`); supervisor.rs `Isolation.subids`, `Slot.subid`, `UserNs::{Own,Mapped}`, `Handover` (iş klasörü/work_dirs/boru ad alanında eklentiye); `features.subuid`; scripts/subuid_check.py
@@ -73,3 +66,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 konteyner): postgres --mounts SQL 42, yazım yok; influxdb 2.7 --mounts yazım yok, setup+yazma+sorgu 21.5, yeniden başlatma sonrası veri duruyor; import_batch --mounts 20 imajda önceki sonuçla aynı (results/2026-12-06-*-mounts-data.json). Kart: ölçülmedi
 - Karar: D-110
 - Açık/sorun: `/data` gibi kendi üst klasörlü volume'lar hâlâ yeniden yazılıyor (bilerek)
+
+### faz-10/06-faz10-kapisi — tamam (bu commit)
+- Ne var: scripts/gate_faz10.py (after, compose, subuid, influx, pgmounts, links, nonroot); faz raporu docs/reports/2026-12-06-faz-10-faz-sonu.md; docs/steps/faz-11/ taslağı; Faz 10 tablosu docs/history/faz-10.md'de
+- Sonraki adımın kullanacağı: docs/steps/faz-11/01-kapsam.md (kullanıcı kararıyla güncellenir)
+- Çalıştır: `sudo python3 scripts/gate_faz10.py --out results/<ad>.json` (~4 dk; root + docker + ağ)
+- Ölçüm: 7/7 geçti (results/2026-12-06-gate-faz10.json). Kart: ölçülmedi
+- Açık/sorun: kapı kararı kullanıcıda; dockerd konteynerde boşta kapanıyor, kapıdan önce başlatılmalı
