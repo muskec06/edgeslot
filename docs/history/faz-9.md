@@ -33,3 +33,9 @@
 - Ölçüm (x86 konteyner): nobody çalışma zamanında nginx --mounts çalışıyor, günlük plugin.log'da (results/2026-12-06-nginx-nonroot-mounts.json; port 80 için ip_unprivileged_port_start geçici 80). Kart: ölçülmedi
 - Karar: D-104
 - Açık/sorun: Ubuntu 24.04 `apparmor_restrict_unprivileged_userns=1` olan makinede userns bağlama reddedilir (ölçülmedi; GitHub arm64 koşucusunda 04'te görülecek, test orada SKIP yazar); kök olmayan yolda eklenti ayrı kullanıcıya geçmez
+
+### faz-9/04-arm-yerel-olcum — tamam (3ed6cce)
+- Ne var: arm-native.yml'e bench (--quick), import_compare (`--label`), nginx_log_check `--nonroot` (`--label`, arch makineden); ara rapor docs/reports/2026-12-06-faz-9-ara-1.md
+- Çalıştır: GitHub Actions → arm-native → Run workflow (depo public iken); artefakt `arm-native`
+- Ölçüm (bulut VM aarch64, kart değil): boşta 2,5 MB, açılış 4,7 ms, p99 12,9 µs; 5 servis porta 11–42 ms (Docker 77–111 ms), servis belleği eşit, disk %13–50 az (results/2026-12-06-*-aarch64-native.json)
+- Açık/sorun: koşucuda `apparmor_restrict_unprivileged_userns=1` → kök olmayan bağlama yok, eklenti reddediliyor (tasarlandığı gibi); bench `edgeslotd_bytes_x86_64` alanı yerel ikiliyi gösteriyor (label_note)
