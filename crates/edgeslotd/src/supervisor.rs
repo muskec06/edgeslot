@@ -278,10 +278,12 @@ impl Supervisor {
         let isolation = Isolation {
             dev_hidden: cfg.hide_dev
                 && {
-                    let ok = probe_mount_namespace();
+                    // Not root: in a user namespace of each child's own
+                    // (faz-11/03).
+                    let ok = probe_mount_namespace() || userns_dev_ok();
                     if !ok {
                         warnings.push(
-                        "cannot create mount namespaces (needs root/CAP_SYS_ADMIN); plugins can see /dev"
+                        "cannot create mount namespaces (needs root/CAP_SYS_ADMIN, or user namespaces that may mount); plugins can see /dev"
                             .to_string(),
                     );
                     }
@@ -1059,11 +1061,15 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
         bind_low: m.needs.bind_low_ports,
         userns: match sub {
             Some((ids, off, _)) => Some(UserNs::Mapped(crate::subids::map_helper(ids, off)?)),
-            None => mounts
-                .as_ref()
-                .filter(|_| !rustix::process::geteuid().is_root())
-                .map(|_| userns_maps().map(|(u, g)| UserNs::Own(u, g)))
-                .transpose()?,
+            // A private /dev or mounts without root: a user namespace that
+            // maps the runtime's own user only.
+            None if !rustix::process::geteuid().is_root()
+                && (mounts.is_some() || env.isolation.dev_hidden) =>
+            {
+                let (u, g) = userns_maps()?;
+                Some(UserNs::Own(u, g))
+            }
+            None => None,
         },
         handover,
         mounts,
@@ -1592,12 +1598,13 @@ pub fn features_json() -> String {
         .to_string_lossy()
         .into_owned();
     format!(
-        "{{\"kernel\": {release:?}, \"arch\": {:?}, \"root\": {}, \"landlock_abi\": {}, \"seccomp\": {}, \"mount_namespace\": {}, \"net_namespace\": {}, \"user_namespace_mount\": {}, \"userns_limits\": {:?}, \"subuid\": {:?}, \"cgroup_v2_memory\": {cgroup}, \"cgroup_note\": {:?}}}",
+        "{{\"kernel\": {release:?}, \"arch\": {:?}, \"root\": {}, \"landlock_abi\": {}, \"seccomp\": {}, \"mount_namespace\": {}, \"private_dev\": {}, \"net_namespace\": {}, \"user_namespace_mount\": {}, \"userns_limits\": {:?}, \"subuid\": {:?}, \"cgroup_v2_memory\": {cgroup}, \"cgroup_note\": {:?}}}",
         std::env::consts::ARCH,
         rustix::process::getuid().is_root(),
         s.landlock_abi,
         s.seccomp,
         probe_mount_namespace(),
+        probe_mount_namespace() || userns_dev_ok(),
         probe_net_namespace(),
         probe_userns_mount(),
         userns_limits(),
@@ -1638,6 +1645,11 @@ fn userns_limits() -> String {
     })
     .collect::<Vec<_>>()
     .join(" ")
+}
+
+/// A runtime that is not root hides /dev in each child's user namespace.
+fn userns_dev_ok() -> bool {
+    !rustix::process::geteuid().is_root() && userns_mount_ok()
 }
 
 /// [`probe_userns_mount`], once per process.

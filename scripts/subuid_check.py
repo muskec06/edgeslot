@@ -7,7 +7,8 @@ three plugins and checks: a and b run as different ids of the range; each
 can open its output again by name (/dev/stdout); a's work folder (and its
 `work_dirs`) survives a restart; Landlock still keeps a out of /tmp; b's
 work folder cannot be read with a's uid (checked by uid, Landlock aside);
-c's `[[mount]]` of a work folder is writable; the runtime's user can still
+c's `[[mount]]` of a work folder is writable; b sees a private /dev
+(faz-11/03: /dev/null there, /dev/ptmx not); the runtime's user can still
 delete the state folder after the run.
 
 Usage: sudo python3 scripts/subuid_check.py [--out results/<file>.json] [--bin-dir target/release]
@@ -37,6 +38,8 @@ exit 1"""
 B = r"""echo uid=$(id -u); echo gid=$(id -g)
 echo reopen > /dev/stdout && echo reopen=ok
 umask 077; echo s > secret
+if [ -e /dev/ptmx ]; then echo dev=visible; else echo dev=hidden; fi
+[ -c /dev/null ] && echo null=ok
 exec sleep 600"""
 C = r"""echo uid=$(id -u); echo gid=$(id -g)
 echo ok > /var/log/es-sub/x && echo mount-write=ok
@@ -165,6 +168,8 @@ def main():
             "a_escape_tmp": field(logs["a"], "escape"),
             "a_uid_reads_b_secret": peek,
             "c_mount_write": "mount-write=ok" in logs["c"],
+            "b_dev": field(logs["b"], "dev"),
+            "b_dev_null": field(logs["b"], "null"),
             "runs": runs,
             "runtime_cleans_state": cleanup.returncode == 0,
             "runtime_warnings": [l for l in err.splitlines() if "warning" in l or "subuid" in l][:5],
@@ -173,7 +178,8 @@ def main():
         res["passed"] = bool(
             in_range and len(set(ids.values())) == 3 and all(res["reopen_stdout"].values())
             and res["a_runs_after_restart"] == "2" and res["a_escape_tmp"] == "no"
-            and peek is False and res["c_mount_write"] and res["runtime_cleans_state"]
+            and peek is False and res["c_mount_write"]
+            and res["b_dev"] == "hidden" and res["b_dev_null"] == "ok" and res["runtime_cleans_state"]
             and runs["b"]["state"] == "running" and runs["c"]["state"] == "running")
         if not res["passed"]:
             res["logs"] = {p: logs[p][-600:] for p in "abc"}

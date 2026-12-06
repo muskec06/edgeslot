@@ -1,0 +1,48 @@
+{
+ "step": "faz-10/04-kok-olmayan-kullanici",
+ "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+ "runtime_user": "edgeslot-sub uid 30033, subuid 100000+65536",
+ "features_subuid": "plugins get uids 100000+ / gids 100000+ (65536 ids, /usr/bin/newuidmap)",
+ "landlock_abi": 7,
+ "uids": {
+  "a": "100000",
+  "b": "100001",
+  "c": "100002"
+ },
+ "gids": {
+  "a": "100000",
+  "b": "100001",
+  "c": "100002"
+ },
+ "work_owner": {
+  "a": "100000:30033 0o770",
+  "b": "100001:30033 0o770"
+ },
+ "reopen_stdout": {
+  "a": true,
+  "b": true
+ },
+ "a_runs_after_restart": "2",
+ "a_escape_tmp": "no",
+ "a_uid_reads_b_secret": false,
+ "c_mount_write": true,
+ "b_dev": "hidden",
+ "b_dev_null": "ok",
+ "runs": {
+  "a": {
+   "state": "running",
+   "restarts": 1
+  },
+  "b": {
+   "state": "running",
+   "restarts": 0
+  },
+  "c": {
+   "state": "running",
+   "restarts": 0
+  }
+ },
+ "runtime_cleans_state": true,
+ "runtime_warnings": [],
+ "passed": true
+}

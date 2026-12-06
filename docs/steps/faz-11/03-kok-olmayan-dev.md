@@ -13,3 +13,5 @@
 **Bitti sayılır:** subuid'li kök olmayan çalışma zamanında eklenti /dev'de yalnız izinli düğümleri görüyor; test.
 
 **Kapsam dışı:** Kök yol.
+
+**Not (uygulama):** Karar: ad alanı subuid yokken de açılır (D-113); ölçüm results/2026-12-06-nonroot-dev-cost.json (iki koşu: +559 µs, +385 µs medyan). AppArmor kısıtlı makinede (probe başarısız) davranış eskisi gibi.

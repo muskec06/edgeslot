@@ -177,7 +177,12 @@ to the plugin's id (folders: owner the plugin, group the runtime, 0770, so
 the runtime can still prepare and delete them) and switches to that id
 before exec. Without a range, plugins run as the runtime's user as before;
 `edgeslotd features` (`subuid`) and the start warning say which applies
-(D-109). Files a plugin wrote as the runtime's user before it got an id
+(D-109). Where user namespaces may mount, a runtime that is not root also
+gives every plugin a private `/dev` there (only null, zero, full, random,
+urandom, a private `/dev/shm` and the fd links), with or without a subuid
+range: the child maps the runtime's own user in a namespace of its own
+(about 0.4–0.6 ms more per start on the x86 container; faz-11/03, D-113).
+`edgeslotd features` reports it as `private_dev`. Files a plugin wrote as the runtime's user before it got an id
 stay the runtime's: give them over with `chown` once. Ports below 1024 still
 need root (`bind_low_ports`) or a lowered
 `net.ipv4.ip_unprivileged_port_start`. `edgeslot import --mounts` writes these tables

@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-11/03-kok-olmayan-dev
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-11/04-giris-betigi-env
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-06-faz-10-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86)
 
@@ -34,7 +34,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsam](steps/faz-11/01-kapsam.md) | tamam | 3af18c9 |
 | [02-compose-ad-cozme](steps/faz-11/02-compose-ad-cozme.md) | tamam | 38d3a9c |
-| [03-kok-olmayan-dev](steps/faz-11/03-kok-olmayan-dev.md) | bekliyor |  |
+| [03-kok-olmayan-dev](steps/faz-11/03-kok-olmayan-dev.md) | tamam | (bu commit) |
 | [04-giris-betigi-env](steps/faz-11/04-giris-betigi-env.md) | bekliyor |  |
 | [05-arm-yerel-faz10](steps/faz-11/05-arm-yerel-faz10.md) | bekliyor |  |
 | [06-faz11-kapisi](steps/faz-11/06-faz11-kapisi.md) | bekliyor |  |
@@ -51,13 +51,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-10/06-faz10-kapisi — tamam (3a44a4c)
-- Ne var: scripts/gate_faz10.py (after, compose, subuid, influx, pgmounts, links, nonroot); faz raporu docs/reports/2026-12-06-faz-10-faz-sonu.md; docs/steps/faz-11/ taslağı; Faz 10 tablosu docs/history/faz-10.md'de
-- Sonraki adımın kullanacağı: docs/steps/faz-11/01-kapsam.md (kullanıcı kararıyla güncellenir)
-- Çalıştır: `sudo python3 scripts/gate_faz10.py --out results/<ad>.json` (~4 dk; root + docker + ağ)
-- Ölçüm: 7/7 geçti (results/2026-12-06-gate-faz10.json). Kart: ölçülmedi
-- Açık/sorun: kapı kararı: Devam (D-111); dockerd konteynerde boşta kapanıyor, kapıdan önce başlatılmalı
-
 ### faz-11/01-kapsam — tamam (3af18c9)
 - Ne var: D-111 (kapı: devam, kapsam taslaktaki gibi); Faz 10 tablosu ve eski notlar docs/history/faz-10.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-11/02-compose-ad-cozme.md; compose.rs `services`/`import_all`, import.rs `[[mount]]` yazımı
@@ -70,3 +63,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 konteyner): servis adlı edge-stack 3/3 çalışıyor, 0 yeniden başlatma, MQTT→influx 21.5, influx healthcheck → ready_port 8086 (results/2026-12-06-compose-service-names.json). Kart: ölçülmedi
 - Karar: D-112
 - Açık/sorun: healthcheck'siz serviste ready_port imajın ilk TCP portu (telegraf 8094 açılmayabilir)
+
+### faz-11/03-kok-olmayan-dev — tamam (bu commit)
+- Ne var: supervisor.rs `userns_dev_ok`; kök olmayan yolda `dev_hidden` + her çocukta `UserNs::Own` (subuid yoksa); `features.private_dev`; tests/sandbox.rs `dev_is_private_in_a_runtime_that_is_not_root`; subuid_check `/dev` sınaması; scripts/userns_spawn_cost.py
+- Sonraki adımın kullanacağı: —
+- Çalıştır: `sudo python3 scripts/subuid_check.py --out results/<ad>.json`
+- Ölçüm (x86 konteyner, nobody): başlatma başına +385–559 µs medyan (results/2026-12-06-nonroot-dev-cost.json); subuid'li eklenti /dev/ptmx'i görmüyor, /dev/null aygıt (results/2026-12-06-subuid-private-dev.json). Kart: ölçülmedi
+- Karar: D-113
+- Açık/sorun: —

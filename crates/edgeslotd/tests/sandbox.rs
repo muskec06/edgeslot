@@ -568,6 +568,81 @@ fn mounts_work_in_a_runtime_that_is_not_root() {
 }
 
 #[test]
+fn dev_is_private_in_a_runtime_that_is_not_root() {
+    // The runtime runs as nobody; the plugin gets a /dev of its own in its
+    // user namespace (faz-11/03).
+    if !rustix::process::geteuid().is_root() {
+        eprintln!("note: not root, cannot start a runtime as another user; skipped");
+        return;
+    }
+    if !Path::new("/dev/ptmx").exists() {
+        eprintln!("SKIP: no /dev/ptmx on this host to see hidden");
+        return;
+    }
+    use std::os::unix::process::CommandExt;
+    let d = tmp("dev-userns");
+    let es = d.join("edgeslotd");
+    fs::copy(env!("CARGO_BIN_EXE_edgeslotd"), &es).unwrap();
+    let exe = d.join("edgeslot-testee");
+    fs::copy(TESTEE, &exe).unwrap();
+    let nobody = |c: &mut std::process::Command| {
+        c.uid(65534).gid(65534);
+    };
+    let mut f = std::process::Command::new(&es);
+    f.arg("features");
+    nobody(&mut f);
+    let features = String::from_utf8_lossy(&busy_retry(|| f.output()).stdout).into_owned();
+    if !features.contains("\"user_namespace_mount\": true") {
+        eprintln!("SKIP: user namespaces may not mount here: {features}");
+        return;
+    }
+    assert!(features.contains("\"private_dev\": true"), "{features}");
+    let pdir = d.join("plugins/p");
+    fs::create_dir_all(&pdir).unwrap();
+    fs::write(
+        pdir.join("slot.toml"),
+        format!(
+            "name = \"p\"\nversion = \"1\"\nexec = {:?}\nargs = [\"mount-probe\", \"r:/dev/null\", \"r:/dev/ptmx\", \"w:/dev/shm\", \"l:/dev\"]\n",
+            exe.display()
+        ),
+    )
+    .unwrap();
+    std::process::Command::new("chown")
+        .args(["-R", "65534:65534"])
+        .arg(&d)
+        .status()
+        .unwrap();
+    let mut run = std::process::Command::new(&es);
+    run.arg("run")
+        .arg(d.join("plugins"))
+        .arg("--state-dir")
+        .arg(d.join("state"))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    nobody(&mut run);
+    let mut child = busy_retry(|| run.spawn());
+    let log = d.join("state/p/plugin.log");
+    let end = Instant::now() + Duration::from_secs(10);
+    let line = loop {
+        let text = fs::read_to_string(&log).unwrap_or_default();
+        if let Some(l) = text.lines().find(|l| l.starts_with("probe ")) {
+            break l.to_string();
+        }
+        if Instant::now() > end {
+            let _ = child.kill();
+            panic!("no probe line: {text}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(field(&line, "p0"), "ok", "{line}"); // kept device node
+    assert_eq!(field(&line, "p1"), "err2", "{line}"); // hidden: not there at all
+    assert_eq!(field(&line, "p2"), "ok", "{line}"); // private /dev/shm
+    assert_eq!(field(&line, "p3"), "ok", "{line}");
+}
+
+#[test]
 fn mount_targets_are_checked() {
     let d = tmp("mount-bad");
     for (extra, want) in [
