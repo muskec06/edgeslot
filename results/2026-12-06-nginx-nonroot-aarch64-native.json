@@ -1,0 +1,30 @@
+{
+ "step": "faz-9/03-kok-olmayan-gorunum",
+ "runtime_user": "nobody (65534)",
+ "features": {
+  "root": false,
+  "landlock_abi": 8,
+  "seccomp": true,
+  "user_namespace_mount": false,
+  "userns_limits": "max_user_namespaces=58304 unprivileged_userns_clone=1 apparmor_restrict_unprivileged_userns=1"
+ },
+ "machine": "cloud VM aarch64 (GitHub ubuntu-24.04-arm) (7.0.0-1020-azure); board: ölçülmedi",
+ "image": "mirror.gcr.io/library/nginx:1.27-alpine",
+ "import_notes": [
+  "/etc/nginx/modules: a link out of the mounted folder, left out",
+  "/var/log/nginx/access.log -> /dev/stdout kept as a [[link]]",
+  "/var/log/nginx/error.log -> /dev/stderr kept as a [[link]]"
+ ],
+ "http_codes": [
+  null,
+  null
+ ],
+ "run": {
+  "state": "failed",
+  "restarts": 0
+ },
+ "access_log_in_plugin_log": [],
+ "error_log_in_plugin_log": [],
+ "log_files_in_work_folder": [],
+ "passed": false
+}

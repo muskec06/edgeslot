@@ -1,0 +1,132 @@
+{
+  "step": "faz-4/07-docker-import, faz-5/02-glibc-import",
+  "machine": "cloud VM aarch64 (GitHub ubuntu-24.04-arm) (7.0.0-1020-azure), docker 28.0.4; board: ölçülmedi",
+  "note": "start_ms: process start (edgeslotd run / docker run) until the port accepts; rss after 3 s",
+  "daemons_rss_kb": {
+    "dockerd": 88152,
+    "containerd": 47460
+  },
+  "cases": [
+    {
+      "name": "nats",
+      "image": "mirror.gcr.io/library/nats:2.10-alpine",
+      "import_seconds": 13.1,
+      "imported": "nats 2.10-alpine (static, aarch64,armv7,x86_64) -> /tmp/es-import-q6o_ozqv/nats.slot",
+      "package_bytes": 46541312,
+      "edgeslot": {
+        "start_ms": 12,
+        "restarts": 0,
+        "rss_kb": {
+          "service": 13436,
+          "edgeslotd": 2548
+        },
+        "disk_bytes": 15131283
+      },
+      "docker": {
+        "start_ms": 90,
+        "rss_kb": {
+          "service": 13552,
+          "containerd_shim": 10764
+        },
+        "disk_bytes": 24795974
+      }
+    },
+    {
+      "name": "node-exporter",
+      "image": "quay.io/prometheus/node-exporter:v1.8.2",
+      "import_seconds": 8.4,
+      "imported": "node-exporter v1.8.2 (static, aarch64,armv7,x86_64) -> /tmp/es-import-q6o_ozqv/node-exporter.slot",
+      "package_bytes": 59464704,
+      "edgeslot": {
+        "start_ms": 11,
+        "restarts": 0,
+        "rss_kb": {
+          "service": 13120,
+          "edgeslotd": 2548
+        },
+        "disk_bytes": 19674960
+      },
+      "docker": {
+        "start_ms": 77,
+        "rss_kb": {
+          "service": 12808,
+          "containerd_shim": 10680
+        },
+        "disk_bytes": 22669747
+      }
+    },
+    {
+      "name": "mosquitto",
+      "image": "mirror.gcr.io/library/eclipse-mosquitto:2",
+      "import_seconds": 11.5,
+      "imported": "eclipse-mosquitto 2.1.4 (musl, aarch64,armv7,x86_64) -> /tmp/es-import-q6o_ozqv/mosquitto.slot",
+      "package_bytes": 46958592,
+      "edgeslot": {
+        "start_ms": 11,
+        "restarts": 0,
+        "rss_kb": {
+          "service": 7444,
+          "edgeslotd": 2548
+        },
+        "disk_bytes": 16143970
+      },
+      "docker": {
+        "start_ms": 90,
+        "rss_kb": {
+          "service": 7400,
+          "containerd_shim": 10212
+        },
+        "disk_bytes": 26825133
+      }
+    },
+    {
+      "name": "fluent-bit",
+      "image": "fluent/fluent-bit:3.1",
+      "import_seconds": 31.8,
+      "imported": "fluent-bit 3.1.10 (glibc, aarch64,armv7,x86_64) -> /tmp/es-import-q6o_ozqv/fluent-bit.slot",
+      "package_bytes": 199464448,
+      "edgeslot": {
+        "start_ms": 21,
+        "restarts": 0,
+        "rss_kb": {
+          "service": 13112,
+          "edgeslotd": 2540
+        },
+        "disk_bytes": 70164077
+      },
+      "docker": {
+        "start_ms": 92,
+        "rss_kb": {
+          "service": 13056,
+          "containerd_shim": 10540
+        },
+        "disk_bytes": 98128615
+      }
+    },
+    {
+      "name": "promtail",
+      "image": "grafana/promtail:3.4.2",
+      "import_seconds": 26.4,
+      "imported": "promtail 3.4.2 (glibc, aarch64,armv7,x86_64) -> /tmp/es-import-q6o_ozqv/promtail.slot",
+      "package_bytes": 326230016,
+      "edgeslot": {
+        "start_ms": 42,
+        "restarts": 0,
+        "rss_kb": {
+          "service": 73516,
+          "edgeslotd": 2548
+        },
+        "disk_bytes": 109265696
+      },
+      "docker": {
+        "start_ms": 111,
+        "rss_kb": {
+          "service": 74380,
+          "containerd_shim": 10656
+        },
+        "disk_bytes": 219327692
+      }
+    }
+  ],
+  "passed": true
+}
