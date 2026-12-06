@@ -2,7 +2,7 @@
 """A docker-compose stack as plugins (faz-10/03).
 
 `edgeslot import-compose scripts/compose/edge-stack/docker-compose.yml`
-(mosquitto, influxdb 1.8, telegraf with `depends_on` on both), install the
+(mosquitto, influxdb 1.11, telegraf with `depends_on` on both), install the
 three packages into one root (`--mounts`: service names such as
 `mosquitto` in telegraf.conf resolve to 127.0.0.1, faz-11/02), `edgeslotd run` it, then: every plugin running
 without a restart, an MQTT message published to the broker reaches InfluxDB

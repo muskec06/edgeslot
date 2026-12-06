@@ -251,7 +251,7 @@ dependency: anchors, multi-line scalars, flow mappings and several
 documents are refused with their line (D-108).
 
 `scripts/compose_check.py` runs scripts/compose/edge-stack (mosquitto,
-influxdb 1.8, telegraf, whose config names the services) with `--mounts`:
+influxdb 1.11, telegraf, whose config names the services) with `--mounts`:
 on the x86 container all three run without a restart and an MQTT message
 reaches InfluxDB through telegraf (results/2026-12-06-compose-service-names.json;
 board: not measured).
