@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-10/03-compose-ice-aktarma
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-10/04-kok-olmayan-kullanici
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-06-faz-9-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM)
 
@@ -32,8 +32,8 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsam](steps/faz-10/01-kapsam.md) | tamam | b64751c |
-| [02-baslatma-sirasi](steps/faz-10/02-baslatma-sirasi.md) | tamam | (bu commit) |
-| [03-compose-ice-aktarma](steps/faz-10/03-compose-ice-aktarma.md) | bekliyor |  |
+| [02-baslatma-sirasi](steps/faz-10/02-baslatma-sirasi.md) | tamam | db21fec |
+| [03-compose-ice-aktarma](steps/faz-10/03-compose-ice-aktarma.md) | tamam | (bu commit) |
 | [04-kok-olmayan-kullanici](steps/faz-10/04-kok-olmayan-kullanici.md) | bekliyor |  |
 | [05-veri-baglama](steps/faz-10/05-veri-baglama.md) | bekliyor |  |
 | [06-faz10-kapisi](steps/faz-10/06-faz10-kapisi.md) | bekliyor |  |
@@ -50,22 +50,23 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-9/06-faz9-kapisi — tamam (bdabd6b)
-- Ne var: scripts/gate_faz9.py (links, nonroot, try, arm [results/'tan], pgmounts, pull); faz raporu docs/reports/2026-12-06-faz-9-faz-sonu.md; docs/steps/faz-10/ taslağı
-- Sonraki adımın kullanacağı: docs/steps/faz-10/01-kapsam.md (kullanıcı kararıyla güncellenir)
-- Çalıştır: `python3 scripts/gate_faz9.py --out results/<ad>.json` (~10 dk; root + docker)
-- Ölçüm: 6/6 geçti (results/2026-12-06-gate-faz9.json); --try 6/7, nginx 200 + günlük (kök/nobody). Kart: ölçülmedi
-- Açık/sorun: kapı kararı: Devam (D-106)
-
 ### faz-10/01-kapsam — tamam (b64751c)
 - Ne var: D-106 (kapı: devam, kapsam taslaktaki gibi); Faz 9 tablosu ve eski notlar docs/history/faz-9.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-10/02-baslatma-sirasi.md; manifest.rs `validate_set`, supervisor.rs `start_all`/`tick`
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
 
-### faz-10/02-baslatma-sirasi — tamam (bu commit)
+### faz-10/02-baslatma-sirasi — tamam (db21fec)
 - Ne var: manifest.rs `after`, `ready_port`, `after_cycle` (validate_set); supervisor.rs `State::Waiting`, `start`, `deps_ready`, `slot_ready`; import `--after`, ilk TCP portu `ready_port`; `--init` busybox uygulama adı düzeltmesi; scripts/after_check.py
 - Sonraki adımın kullanacağı: `import::Options.after`, manifest `after`/`ready_port` (compose `depends_on` → `after`)
 - Çalıştır: `python3 scripts/after_check.py --out results/<ad>.json` (root + ağ)
 - Ölçüm (x86 konteyner): mosquitto ilk açılışta 2 s hazırlanırken telegraf `after` olmadan 4 yeniden başlatma, `after` ile 0 (3+3 tur; results/2026-12-06-after-mosquitto-telegraf.json). Kart: ölçülmedi
 - Karar: D-107
 - Açık/sorun: `--init` busybox bağlarında 127 ile düşüyordu (önceden var olan hata, düzeltildi)
+
+### faz-10/03-compose-ice-aktarma — tamam (bu commit)
+- Ne var: edgeslot-tool yaml.rs (`parse`, compose alt kümesi → JSON), compose.rs (`read`, `services`, `import_all`, `Service`); `edgeslot import-compose <dosya> -o <klasör> --sign`; import `Options` env/volumes/ports/entrypoint/cmd; scripts/compose/edge-stack, scripts/compose_check.py
+- Sonraki adımın kullanacağı: `compose::import_all(path, out, signer, &Options)`; `Options` Clone + Default
+- Çalıştır: `sudo python3 scripts/compose_check.py --out results/<ad>.json` (root + ağ)
+- Ölçüm (x86 konteyner): mosquitto + influxdb 1.8 + telegraf üçü çalışıyor, 0 yeniden başlatma; telegraf `mem` 2.5 s'de influx'ta, MQTT ile yayınlanan 21.5 influx'a ulaştı (results/2026-12-06-compose-edge-stack.json). Kart: ölçülmedi
+- Karar: D-108
+- Açık/sorun: servis adları ad çözmez (ortak host ağı) → not 127.0.0.1 der; bağlanan klasör taşınmaz (not)

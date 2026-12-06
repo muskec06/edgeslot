@@ -1,0 +1,367 @@
+//! `edgeslot import-compose <file>` (faz-10/03): one package per service of
+//! a docker-compose file, through [`crate::import::import`]. Mapped:
+//! `image`, `command`, `entrypoint`, `environment`, `ports` (container
+//! side), `volumes` (named ones become work folders, a bound file becomes
+//! the service's `--config`), `depends_on` (`after`). Everything else is
+//! reported as a note. Services share the host network: a service name
+//! used as a host name (`http://broker:1883`) does not resolve, the note
+//! says to use 127.0.0.1.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use edgeslotd::sign::Signer;
+use serde_json::Value;
+
+use crate::import::{import, Imported, Options};
+
+/// What one service maps to.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Service {
+    /// Plugin name (the service name, lower case, `_` as `-`).
+    pub name: String,
+    pub image: String,
+    /// `entrypoint` and `command`: they replace the image's, as in Docker.
+    pub entrypoint: Option<Vec<String>>,
+    pub command: Option<Vec<String>>,
+    pub env: Vec<(String, String)>,
+    pub after: Vec<String>,
+    pub volumes: Vec<String>,
+    pub ports: Vec<u16>,
+    /// A bound file: (local file, path in the image).
+    pub config: Option<(PathBuf, String)>,
+    pub notes: Vec<String>,
+}
+
+/// Keys that need no note (handled, or meaningless here).
+const QUIET: [&str; 3] = ["restart", "container_name", "hostname"];
+
+/// Reads the compose file at `path` (bound files are relative to its folder).
+pub fn read(path: &Path) -> Result<Vec<Service>, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let v = crate::yaml::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    services(&v, dir)
+}
+
+/// The services of a parsed compose document.
+pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
+    let list = v["services"]
+        .as_object()
+        .ok_or("no `services` in the compose file")?;
+    let mut out = Vec::new();
+    for (key, s) in list {
+        let mut sv = Service {
+            name: plugin_name(key),
+            ..Service::default()
+        };
+        let err = |m: String| format!("service {key}: {m}");
+        sv.image = match (s["image"].as_str(), s.get("build")) {
+            (Some(i), _) => i.to_string(),
+            (None, Some(_)) => return Err(err("only `build`, no `image`: build it first".into())),
+            (None, None) => return Err(err("no `image`".into())),
+        };
+        sv.command = words(&s["command"]).map_err(err)?;
+        sv.entrypoint = words(&s["entrypoint"]).map_err(err)?;
+        sv.env = environment(&s["environment"]).map_err(err)?;
+        sv.after = match &s["depends_on"] {
+            Value::Null => Vec::new(),
+            Value::Array(a) => a
+                .iter()
+                .map(|x| {
+                    x.as_str()
+                        .map(plugin_name)
+                        .ok_or("depends_on: a list of names")
+                })
+                .collect::<Result<_, _>>()
+                .map_err(|e| err(e.into()))?,
+            Value::Object(m) => m.keys().map(|k| plugin_name(k)).collect(),
+            _ => return Err(err("depends_on: a list or a mapping".into())),
+        };
+        for p in s["ports"].as_array().into_iter().flatten() {
+            let (published, port) = port(p).map_err(err)?;
+            if let Some(h) = published.filter(|h| *h != port) {
+                sv.notes.push(format!(
+                    "port {h}:{port}: no port mapping (host network); the program listens on {port}"
+                ));
+            }
+            if !sv.ports.contains(&port) {
+                sv.ports.push(port);
+            }
+        }
+        for vol in s["volumes"].as_array().into_iter().flatten() {
+            volume(vol, dir, &mut sv).map_err(err)?;
+        }
+        for (k, _) in s.as_object().into_iter().flatten() {
+            let handled = [
+                "image",
+                "build",
+                "command",
+                "entrypoint",
+                "environment",
+                "depends_on",
+                "ports",
+                "volumes",
+            ];
+            if !handled.contains(&k.as_str()) && !QUIET.contains(&k.as_str()) {
+                sv.notes.push(format!("`{k}` is not mapped"));
+            }
+        }
+        for (_, val) in &sv.env {
+            for other in list.keys() {
+                if val.contains(&format!("//{other}:")) || val.contains(&format!("//{other}/")) {
+                    sv.notes.push(format!(
+                        "{val}: services share the host network; use 127.0.0.1 for {other}"
+                    ));
+                }
+            }
+        }
+        out.push(sv);
+    }
+    Ok(out)
+}
+
+/// Imports every service into `<out_dir>/<name>.slot`; `base` carries the
+/// options common to all (signing arch, `--mounts`).
+pub fn import_all(
+    path: &Path,
+    out_dir: &Path,
+    signer: &Signer,
+    base: &Options,
+) -> Result<Vec<(Service, Imported)>, String> {
+    let list = read(path)?;
+    fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
+    let mut out = Vec::new();
+    for sv in list {
+        let mut o = base.clone();
+        o.name = Some(sv.name.clone());
+        o.entrypoint = sv.entrypoint.clone();
+        o.cmd = sv.command.clone();
+        o.env = sv.env.clone();
+        o.after = sv.after.clone();
+        o.volumes = sv.volumes.clone();
+        o.ports = sv.ports.clone();
+        o.config = sv.config.clone().map(|(f, at)| (f, Some(at)));
+        let slot = out_dir.join(format!("{}.slot", sv.name));
+        let r = import(&sv.image, &slot, signer, &o)
+            .map_err(|e| format!("service {}: {e}", sv.name))?;
+        out.push((sv, r));
+    }
+    Ok(out)
+}
+
+fn plugin_name(s: &str) -> String {
+    s.to_ascii_lowercase().replace(['_', '.'], "-")
+}
+
+/// A command or entrypoint: a list, or a string split like a shell does
+/// on spaces and quotes (no variables).
+fn words(v: &Value) -> Result<Option<Vec<String>>, String> {
+    match v {
+        Value::Null => Ok(None),
+        Value::Array(a) => a
+            .iter()
+            .map(|x| {
+                x.as_str()
+                    .map(String::from)
+                    .ok_or_else(|| "a list of strings".to_string())
+            })
+            .collect::<Result<_, _>>()
+            .map(Some),
+        Value::String(s) => {
+            let (mut out, mut cur, mut quote, mut any) = (Vec::new(), String::new(), None, false);
+            for c in s.chars() {
+                match (quote, c) {
+                    (None, '\'' | '"') => {
+                        quote = Some(c);
+                        any = true;
+                    }
+                    (Some(q), c) if c == q => quote = None,
+                    (None, c) if c.is_whitespace() => {
+                        if any {
+                            out.push(std::mem::take(&mut cur));
+                            any = false;
+                        }
+                    }
+                    (_, c) => {
+                        cur.push(c);
+                        any = true;
+                    }
+                }
+            }
+            if quote.is_some() {
+                return Err(format!("{s}: unterminated quote"));
+            }
+            if any {
+                out.push(cur);
+            }
+            Ok(Some(out))
+        }
+        _ => Err("a string or a list".into()),
+    }
+}
+
+fn environment(v: &Value) -> Result<Vec<(String, String)>, String> {
+    match v {
+        Value::Null => Ok(Vec::new()),
+        Value::Array(a) => a
+            .iter()
+            .map(|x| {
+                let s = x.as_str().ok_or("environment: strings")?;
+                Ok(match s.split_once('=') {
+                    Some((k, v)) => (k.to_string(), v.to_string()),
+                    None => (s.to_string(), String::new()),
+                })
+            })
+            .collect(),
+        Value::Object(m) => Ok(m
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
+            .collect()),
+        _ => Err("environment: a list or a mapping".into()),
+    }
+}
+
+/// (published, container) of a `ports` entry.
+fn port(v: &Value) -> Result<(Option<u16>, u16), String> {
+    let num = |s: &str| s.parse::<u16>().map_err(|_| format!("ports: {s}"));
+    if let Some(m) = v.as_object() {
+        let t = m
+            .get("target")
+            .and_then(Value::as_str)
+            .ok_or("ports: target")?;
+        let p = m
+            .get("published")
+            .and_then(Value::as_str)
+            .map(num)
+            .transpose()?;
+        return Ok((p, num(t)?));
+    }
+    let s = v.as_str().ok_or("ports: strings")?;
+    let s = s.split('/').next().unwrap_or(s);
+    let parts: Vec<&str> = s.split(':').collect();
+    let container = parts.last().copied().unwrap_or(s);
+    if container.contains('-') {
+        return Err(format!("ports: {s}: ranges are not supported"));
+    }
+    let published = (parts.len() > 1)
+        .then(|| num(parts[parts.len() - 2]))
+        .transpose()?;
+    Ok((published, num(container)?))
+}
+
+fn volume(v: &Value, dir: &Path, sv: &mut Service) -> Result<(), String> {
+    let (source, target) = match v {
+        Value::String(s) => {
+            let parts: Vec<&str> = s.split(':').collect();
+            match parts.as_slice() {
+                [t] => (None, t.to_string()),
+                [src, t] | [src, t, _] => (Some(src.to_string()), t.to_string()),
+                _ => return Err(format!("volumes: {s}")),
+            }
+        }
+        Value::Object(m) => (
+            m.get("source").and_then(Value::as_str).map(String::from),
+            m.get("target")
+                .and_then(Value::as_str)
+                .ok_or("volumes: target")?
+                .to_string(),
+        ),
+        _ => return Err("volumes: a string or a mapping".into()),
+    };
+    match source {
+        Some(src) if src.starts_with(['.', '/', '~']) => {
+            let local = dir.join(&src);
+            if local.is_file() && sv.config.is_none() {
+                sv.config = Some((local, target));
+            } else if local.is_file() {
+                sv.notes.push(format!(
+                    "{src}:{target}: one bound file per service is carried (the config); add it to the image"
+                ));
+            } else {
+                sv.notes.push(format!(
+                    "{src}:{target}: a bound folder is not carried; give its files with --config or put them in the image"
+                ));
+            }
+        }
+        // A named or anonymous volume: a folder in the work folder.
+        _ => {
+            if !sv.volumes.contains(&target) {
+                sv.volumes.push(target);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn services_map_to_import_options() {
+        let d = std::env::temp_dir().join(format!("edgeslot-compose-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("telegraf.conf"), "x").unwrap();
+        let src = r#"
+services:
+  mqtt_broker:
+    image: eclipse-mosquitto:2
+    command: mosquitto -p "1883"
+    ports: ["1884:1883"]
+    restart: always
+  telegraf:
+    image: telegraf:1.32
+    depends_on: [mqtt_broker]
+    environment:
+      BROKER: tcp://mqtt_broker:1883
+    volumes:
+      - ./telegraf.conf:/etc/telegraf/telegraf.conf:ro
+      - data:/var/lib/telegraf
+      - ./missing-dir:/srv
+    networks: [edge]
+"#;
+        let v = crate::yaml::parse(src).unwrap();
+        let s = services(&v, &d).unwrap();
+        let (b, t) = (&s[0], &s[1]);
+        assert_eq!(b.name, "mqtt-broker");
+        assert_eq!(
+            b.command,
+            Some(vec!["mosquitto".into(), "-p".into(), "1883".into()])
+        );
+        assert_eq!(b.ports, [1883]);
+        assert!(
+            b.notes.iter().any(|n| n.contains("1884:1883")),
+            "{:?}",
+            b.notes
+        );
+        assert!(
+            !b.notes.iter().any(|n| n.contains("restart")),
+            "{:?}",
+            b.notes
+        );
+        assert_eq!(t.after, ["mqtt-broker"]);
+        assert_eq!(
+            t.config,
+            Some((
+                d.join("./telegraf.conf"),
+                "/etc/telegraf/telegraf.conf".into()
+            ))
+        );
+        assert_eq!(t.volumes, ["/var/lib/telegraf"]);
+        for want in [
+            "bound folder",
+            "`networks` is not mapped",
+            "use 127.0.0.1 for mqtt_broker",
+        ] {
+            assert!(
+                t.notes.iter().any(|n| n.contains(want)),
+                "{want}: {:?}",
+                t.notes
+            );
+        }
+        let v = crate::yaml::parse("services:\n  a:\n    build: .\n").unwrap();
+        assert!(services(&v, &d).unwrap_err().contains("build it first"));
+        let _ = fs::remove_dir_all(&d);
+    }
+}

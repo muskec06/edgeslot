@@ -1,0 +1,30 @@
+# A small edge stack (faz-10/03): an MQTT broker, telegraf reading it and
+# the host's memory, InfluxDB 1.8 storing the metrics.
+# `edgeslot import-compose docker-compose.yml -o out --sign k.key` makes
+# one package per service; scripts/compose_check.py runs them together.
+services:
+  mosquitto:
+    image: mirror.gcr.io/library/eclipse-mosquitto:2
+    command: mosquitto -p 1883
+    ports:
+      - "1883:1883"
+    restart: unless-stopped
+  influxdb:
+    image: mirror.gcr.io/library/influxdb:1.8-alpine
+    # The image's entrypoint found the config by itself; name it.
+    command: influxd -config /etc/influxdb/influxdb.conf
+    ports:
+      - "8086:8086"
+    environment:
+      INFLUXDB_REPORTING_DISABLED: "true"
+    volumes:
+      - influx-data:/var/lib/influxdb
+  telegraf:
+    image: mirror.gcr.io/library/telegraf:1.32-alpine
+    depends_on:
+      - mosquitto
+      - influxdb
+    volumes:
+      - ./telegraf.conf:/etc/telegraf/telegraf.conf:ro
+volumes:
+  influx-data: {}

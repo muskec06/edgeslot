@@ -47,3 +47,10 @@
 - Ölçüm (x86 konteyner): --try önerileriyle 6/7 düzeliyor (önce 4/7; telegraf, fluent-bit config ile); nginx --mounts 200 (kök ve nobody). results/2026-12-06-import-try-config.json, *-nginx-*.json. Kart: ölçülmedi
 - Karar: D-105
 - Açık/sorun: edgex-core-data yine yalnız tavsiye (secret store başka servis)
+
+### faz-9/06-faz9-kapisi — tamam (bdabd6b)
+- Ne var: scripts/gate_faz9.py (links, nonroot, try, arm [results/'tan], pgmounts, pull); faz raporu docs/reports/2026-12-06-faz-9-faz-sonu.md; docs/steps/faz-10/ taslağı
+- Sonraki adımın kullanacağı: docs/steps/faz-10/01-kapsam.md (kullanıcı kararıyla güncellenir)
+- Çalıştır: `python3 scripts/gate_faz9.py --out results/<ad>.json` (~10 dk; root + docker)
+- Ölçüm: 6/6 geçti (results/2026-12-06-gate-faz9.json); --try 6/7, nginx 200 + günlük (kök/nobody). Kart: ölçülmedi
+- Açık/sorun: kapı kararı: Devam (D-106)

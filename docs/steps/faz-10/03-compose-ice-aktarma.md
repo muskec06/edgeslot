@@ -12,3 +12,5 @@ her servis için paket + `after` (depends_on) + ortam/port/volume eşlemesi üre
 **Bitti sayılır:** mosquitto + telegraf + influxdb compose'u içe aktarılıp üç eklenti birlikte çalışıyor (x86).
 
 **Kapsam dışı:** compose ağları, ölçekleme (replicas), build bölümü.
+
+**Not (uygulama):** ölçüm influxdb:1.8-alpine ile ve compose'ta açık `command: influxd -config /etc/influxdb/influxdb.conf` ile yapıldı (imajın giriş betiği config'i bulamayınca /nonexistent kullanıyordu). Servisler ortak host ağında: telegraf.conf 127.0.0.1 kullanır.

@@ -24,6 +24,7 @@ const USAGE: &str = "usage:
                   [--container <container-run binary>]... [--engine-socket <path>] [--split] [--lib <file.so>]...
                   [--init <command-in-the-image>] [--mounts] [--try <seconds>]
                   [--config <file>[:<path in the image>]] [--after <plugin>[,<plugin>]]
+  edgeslot import-compose <docker-compose.yml> -o <folder> --sign <name.key> [--arch a,b] [--split] [--mounts]
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
@@ -329,6 +330,39 @@ fn run(args: &[String]) -> Result<(), String> {
                 std::thread::sleep(std::time::Duration::from_millis(jitter(o.every)));
             }
         }
+        ["import-compose", ..] => {
+            let o = parse(&args[1..])?;
+            let [file] = &o.pos[..] else {
+                return Err(USAGE.into());
+            };
+            let out = o.out.clone().ok_or("-o <folder> is required")?;
+            let base = import::Options {
+                arches: o.arch.clone(),
+                split: o.split,
+                mounts: o.mounts,
+                ..import::Options::default()
+            };
+            let key = signer(&o)?;
+            let done = edgeslot_tool::compose::import_all(Path::new(file), &out, &key, &base)?;
+            for (sv, r) in &done {
+                for n in sv.notes.iter().chain(&r.notes) {
+                    eprintln!("note: {}: {n}", sv.name);
+                }
+                println!(
+                    "{} {} ({}, {}) -> {}",
+                    r.name,
+                    r.version,
+                    r.kind,
+                    r.arches.join(","),
+                    r.files
+                        .iter()
+                        .map(|f| f.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
+            }
+            Ok(())
+        }
         ["import", ..] => {
             let o = parse(&args[1..])?;
             let [src] = &o.pos[..] else {
@@ -352,6 +386,11 @@ fn run(args: &[String]) -> Result<(), String> {
                 mounts: o.mounts,
                 config: o.config.clone(),
                 after: o.after.clone(),
+                env: Vec::new(),
+                volumes: Vec::new(),
+                ports: Vec::new(),
+                entrypoint: None,
+                cmd: None,
             };
             let key = signer(&o)?;
             let r = import::import(src, &out, &key, &opts)?;

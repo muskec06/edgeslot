@@ -204,6 +204,37 @@ either way (Go programs a little more under edgeslotd); the difference is
 the per-container shim and the daemons, and disk: the package carries the
 program and its libraries, not the base image. Board: not measured.
 
+## `edgeslot import-compose`: a compose file as a plugin set
+
+```sh
+edgeslot import-compose docker-compose.yml -o slots/ --sign release.key [--arch aarch64] [--mounts]
+```
+
+One package per service (`<out>/<name>.slot`, the service name in lower
+case with `_` and `.` as `-`), each through `edgeslot import`. Mapped keys:
+
+| compose | package |
+| --- | --- |
+| `image` | the image imported (`build` alone is refused: build it first) |
+| `command`, `entrypoint` | replace the image's Cmd / Entrypoint, as in Docker |
+| `environment` | `[env]` (list or mapping) |
+| `ports` | the container port; a different published port is a note (no port mapping) |
+| `volumes` named / anonymous | a folder in the work folder |
+| `volumes` bound file | the service's `--config` at its target path (one per service) |
+| `depends_on` | `after` (list or mapping) |
+
+Everything else (`networks`, `healthcheck`, `deploy`, ...) and a bound
+folder are printed as notes. Services share the host network, so a service
+name used as a host name (`tcp://broker:1883`) does not resolve: use
+127.0.0.1 (the note says so). The YAML reader is a subset with no new
+dependency: anchors, multi-line scalars, flow mappings and several
+documents are refused with their line (D-108).
+
+`scripts/compose_check.py` runs scripts/compose/edge-stack (mosquitto,
+influxdb 1.8, telegraf): on the x86 container all three run without a
+restart and an MQTT message reaches InfluxDB through telegraf
+(results/2026-12-06-compose-edge-stack.json; board: not measured).
+
 ## Interpreted images: `--container` (podman)
 
 Images that need their runtime (Node.js, JVM, Erlang) or an old glibc do

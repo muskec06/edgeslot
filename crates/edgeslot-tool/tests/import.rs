@@ -122,6 +122,11 @@ fn opts() -> Options {
         mounts: false,
         config: None,
         after: Vec::new(),
+        env: Vec::new(),
+        volumes: Vec::new(),
+        ports: Vec::new(),
+        entrypoint: None,
+        cmd: None,
     }
 }
 
@@ -917,4 +922,86 @@ fn an_operators_config_replaces_the_images() {
         panic!("a relative path was accepted");
     };
     assert!(e.contains("absolute path"), "{e}");
+}
+
+#[test]
+fn a_compose_file_becomes_one_package_per_service() {
+    let d = scratch("compose");
+    let (signer, _) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(&base, "usr/bin/app", &elf(None), true);
+    write(&base, "etc/app/app.conf", b"image = true\n", false);
+    fs::create_dir_all(&top).unwrap();
+    let img = save(
+        &d,
+        "app",
+        &config("null", r#"["app","--image-default"]"#),
+        &base,
+        &top,
+    );
+    fs::write(d.join("site.conf"), "image = false\n").unwrap();
+    let compose = d.join("docker-compose.yml");
+    fs::write(
+        &compose,
+        format!(
+            r#"services:
+  broker:
+    image: {img}
+    command: app serve --port 4222
+    environment:
+      - BROKER_MODE=test
+    ports: ["14222:4222"]
+  worker_1:
+    image: {img}
+    depends_on:
+      broker:
+        condition: service_started
+    volumes:
+      - ./site.conf:/etc/app/app.conf:ro
+      - cache:/var/cache/app
+volumes:
+  cache: {{}}
+"#,
+            img = img.display()
+        ),
+    )
+    .unwrap();
+    let out = d.join("out");
+    let r = edgeslot_tool::compose::import_all(&compose, &out, &signer, &opts()).unwrap();
+    assert_eq!(r.len(), 2);
+    let parse =
+        |i: usize| edgeslotd::manifest::parse(&d.join("slot.toml"), &r[i].1.manifest).unwrap();
+    let (b, w) = (parse(0), parse(1));
+    assert_eq!(b.name, "broker");
+    assert_eq!(b.args, ["serve", "--port", "4222"], "{}", r[0].1.manifest);
+    assert!(
+        r[0].1.manifest.contains("BROKER_MODE = \"test\""),
+        "{}",
+        r[0].1.manifest
+    );
+    assert!(r[0].0.notes.iter().any(|n| n.contains("14222:4222")));
+    assert_eq!(w.name, "worker-1");
+    assert_eq!(w.after, ["broker"]);
+    assert!(
+        w.args.contains(&"--image-default".to_string()),
+        "{}",
+        r[1].1.manifest
+    );
+    assert!(
+        r[1].1.manifest.contains("var/cache/app"),
+        "{}",
+        r[1].1.manifest
+    );
+    let dest = d.join("w");
+    package::extract(
+        &out.join("worker-1.slot"),
+        &dest,
+        Some("x86_64"),
+        &Trust::AllowUnsigned,
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(dest.join("files/etc/app/app.conf")).unwrap(),
+        "image = false\n"
+    );
 }

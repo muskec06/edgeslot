@@ -57,6 +57,7 @@ const GLIBC_RUNTIME_LIBS: [&str; 4] = [
 /// The oldest glibc whose loader takes `--argv0`: 2.33.
 const GLIBC_ARGV0_MINOR: u32 = 33;
 
+#[derive(Clone, Default)]
 pub struct Options {
     pub name: Option<String>,
     pub version: Option<String>,
@@ -98,6 +99,16 @@ pub struct Options {
     pub config: Option<(PathBuf, Option<String>)>,
     /// Plugins this one waits for (`after`, faz-10/02).
     pub after: Vec<String>,
+    /// Environment set over the image's (compose `environment`, faz-10/03).
+    pub env: Vec<(String, String)>,
+    /// Folders treated like the image's volumes (compose named volumes).
+    pub volumes: Vec<String>,
+    /// TCP ports treated like the image's exposed ones (compose `ports`).
+    pub ports: Vec<u16>,
+    /// Replace the image's Entrypoint / Cmd (compose `entrypoint`,
+    /// `command`), before the program is looked for.
+    pub entrypoint: Option<Vec<String>>,
+    pub cmd: Option<Vec<String>>,
 }
 
 /// One architecture of the image, unpacked.
@@ -1493,7 +1504,20 @@ fn import_in(
     if !o.container.is_empty() {
         return container_package(src, out, signer, o, work);
     }
-    let images = load(src, work, &o.arches)?;
+    let mut images = load(src, work, &o.arches)?;
+    // compose's `entrypoint` / `command` replace the image's, as in Docker
+    // (a new entrypoint drops the image's command).
+    for img in &mut images {
+        let c = &mut img.config["config"];
+        if let Some(e) = &o.entrypoint {
+            c["Entrypoint"] = Value::from(e.clone());
+            c["Cmd"] = Value::Null;
+        }
+        if let Some(cmd) = &o.cmd {
+            c["Cmd"] = Value::from(cmd.clone());
+        }
+    }
+    let images = images;
     let first = &images[0];
     let name = o.name.clone().unwrap_or_else(|| default_name(src));
     let version = o
@@ -1710,6 +1734,7 @@ fn import_in(
 
     let c = &first.config["config"];
     let mut env: BTreeMap<String, String> = env_of(first);
+    env.extend(o.env.iter().cloned());
     env.retain(|k, _| {
         !matches!(k.as_str(), "PATH" | "HOME" | "TMPDIR" | "HOSTNAME")
             && !k.starts_with("EDGESLOT_")
@@ -1730,14 +1755,25 @@ fn import_in(
             "{prog_name} runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)"
         ));
     }
-    let ports: Vec<String> = c["ExposedPorts"]
+    let mut ports: Vec<String> = c["ExposedPorts"]
         .as_object()
         .map(|m| m.keys().cloned().collect())
         .unwrap_or_default();
-    let volumes: Vec<String> = c["Volumes"]
+    for p in &o.ports {
+        let p = format!("{p}/tcp");
+        if !ports.contains(&p) {
+            ports.push(p);
+        }
+    }
+    let mut volumes: Vec<String> = c["Volumes"]
         .as_object()
         .map(|m| m.keys().cloned().collect())
         .unwrap_or_default();
+    for v in &o.volumes {
+        if !volumes.contains(v) {
+            volumes.push(v.clone());
+        }
+    }
     // With --mounts: the folders the program was built to use, at their
     // own paths in the plugin's mount namespace.
     let mut links: Vec<(String, String)> = Vec::new();

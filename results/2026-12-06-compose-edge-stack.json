@@ -1,0 +1,38 @@
+{
+ "step": "faz-10/03-compose-ice-aktarma",
+ "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+ "compose": "scripts/compose/edge-stack/docker-compose.yml",
+ "import_seconds": 28.6,
+ "notes": [
+  "influxdb: dropped the entrypoint script /entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+  "influxdb: /etc/influxdb/influxdb.conf from the image is in the package as files/etc/influxdb/influxdb.conf",
+  "influxdb: influxdb.conf: paths rewritten to the work folder (vol/..., .slot/...)",
+  "mosquitto: dropped the entrypoint script /docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+  "mosquitto: /usr/sbin/mosquitto looks for /usr/share/mosquitto next to its folder: they are in the package under arch/<arch>/ with the program",
+  "mosquitto: arch/${ARCH}/usr/sbin/mosquitto runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+  "telegraf: dropped the entrypoint script /entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+  "telegraf: /etc/telegraf/telegraf.conf from the image is in the package as files/etc/telegraf/telegraf.conf",
+  "telegraf: /etc/telegraf/telegraf.conf is the program's default config: passed with --config",
+  "telegraf: /home/user/edgeslot/scripts/compose/edge-stack/./telegraf.conf: the operator's config, in the package as files/etc/telegraf/telegraf.conf (in place of the image's /etc/telegraf/telegraf.conf)"
+ ],
+ "runs": {
+  "influxdb": {
+   "state": "running",
+   "restarts": 0,
+   "rss_kb": 6340
+  },
+  "mosquitto": {
+   "state": "running",
+   "restarts": 0,
+   "rss_kb": 1280
+  },
+  "telegraf": {
+   "state": "running",
+   "restarts": 0,
+   "rss_kb": 128476
+  }
+ },
+ "mem_in_influx_s": 2.5,
+ "mqtt_value_in_influx": 21.5,
+ "passed": true
+}
