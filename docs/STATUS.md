@@ -36,7 +36,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-compose-ad-cozme](steps/faz-11/02-compose-ad-cozme.md) | tamam | 38d3a9c |
 | [03-kok-olmayan-dev](steps/faz-11/03-kok-olmayan-dev.md) | tamam | a881bed |
 | [04-giris-betigi-env](steps/faz-11/04-giris-betigi-env.md) | tamam | 8d4313a |
-| [05-arm-yerel-faz10](steps/faz-11/05-arm-yerel-faz10.md) | tamam | (bu commit) |
+| [05-arm-yerel-faz10](steps/faz-11/05-arm-yerel-faz10.md) | tamam | deebd46 |
 | [06-faz11-kapisi](steps/faz-11/06-faz11-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -67,7 +67,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-114
 - Açık/sorun: 05'in yan etkisi (`--mounts`'lu postgres'te `--init` önerisi yoktu) düzeltildi; ara rapor docs/reports/2026-12-06-faz-11-ara-1.md
 
-### faz-11/05-arm-yerel-faz10 — tamam (bu commit)
+### faz-11/05-arm-yerel-faz10 — tamam (deebd46)
 - Ne var: arm-native.yml'e compose/subuid/influx adımı (continue-on-error, artefakt); üç betiğe `--label`; edge-stack influxdb 1.11-alpine (çok mimarili)
 - Sonraki adımın kullanacağı: results/2026-12-06-{compose,subuid,influx}-aarch64-native.json (kapı bunları results/'tan okur)
 - Çalıştır: `gh api -X POST repos/muskec06/edgeslot/actions/workflows/arm-native.yml/dispatches -f ref=main` (depo public olmalı)
