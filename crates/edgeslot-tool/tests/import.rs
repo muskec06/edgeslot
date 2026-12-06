@@ -1005,3 +1005,62 @@ volumes:
         "image = false\n"
     );
 }
+
+#[test]
+fn mounts_put_volumes_at_their_own_path() {
+    let d = scratch("volmounts");
+    let (signer, _) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    let mut prog = elf(None);
+    prog.extend(b"\0usage: db --config /etc/db/db.conf\0".iter());
+    write(&base, "usr/bin/db", &prog, true);
+    write(
+        &base,
+        "etc/db/db.conf",
+        b"data = \"/var/lib/db/data\"\nscratch = \"/data/tmp\"\n",
+        false,
+    );
+    fs::create_dir_all(base.join("var/lib/db/data")).unwrap();
+    fs::create_dir_all(base.join("data")).unwrap();
+    fs::create_dir_all(&top).unwrap();
+    let cfg = r#"{"architecture":"amd64","os":"linux","config":{"Entrypoint":null,
+        "Cmd":["db","--config","/etc/db/db.conf"],
+        "Env":["PATH=/usr/bin:/bin","DBDATA=/var/lib/db/data"],
+        "Volumes":{"/var/lib/db/data":{},"/data":{}}}}"#;
+    let img = save(&d, "db", cfg, &base, &top);
+    let mut o = opts();
+    o.mounts = true;
+    let r = import(img.to_str().unwrap(), &d.join("db.slot"), &signer, &o).unwrap();
+    let m = edgeslotd::manifest::parse(&d.join("slot.toml"), &r.manifest).unwrap();
+    // Below /var: at its own path, nothing rewritten.
+    assert!(
+        m.mount
+            .iter()
+            .any(|x| x.target == "/var/lib/db/data"
+                && x.work.as_deref() == Some("vol/var/lib/db/data")),
+        "{}",
+        r.manifest
+    );
+    assert_eq!(m.env["DBDATA"], "/var/lib/db/data", "{}", r.manifest);
+    // A top folder of its own (/data) stays in the work folder, rewritten.
+    assert!(
+        !m.mount.iter().any(|x| x.target == "/data"),
+        "{}",
+        r.manifest
+    );
+    let dest = d.join("x");
+    package::extract(
+        &d.join("db.slot"),
+        &dest,
+        Some("x86_64"),
+        &Trust::AllowUnsigned,
+    )
+    .unwrap();
+    let conf = fs::read_to_string(dest.join("files/etc/db/db.conf")).unwrap();
+    assert!(conf.contains("data = \"/var/lib/db/data\""), "{conf}");
+    assert!(conf.contains("vol/data/tmp"), "{conf}");
+    // Without --mounts: relocated as before.
+    let r = import(img.to_str().unwrap(), &d.join("db2.slot"), &signer, &opts()).unwrap();
+    assert!(r.manifest.contains("vol/var/lib/db/data"), "{}", r.manifest);
+    assert!(!r.manifest.contains("[[mount]]"), "{}", r.manifest);
+}

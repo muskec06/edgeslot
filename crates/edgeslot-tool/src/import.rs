@@ -1281,6 +1281,14 @@ fn mount_target_ok(p: &str) -> bool {
     p.starts_with('/') && p.len() > 1 && !edgeslotd::manifest::MOUNT_DENIED_TOPS.contains(&top)
 }
 
+/// A volume mounted at its own path: below a standard top folder every
+/// host has (a missing `/data` would need a tmpfs over `/`, which the
+/// runtime refuses; such volumes stay relocated to `vol/...`).
+fn volume_mount_ok(v: &str) -> bool {
+    let parts: Vec<&str> = v.split('/').filter(|p| !p.is_empty()).collect();
+    mount_target_ok(v) && parts.len() >= 2 && FHS_TOPS.contains(&parts[0])
+}
+
 /// Rewrites paths inside carried text files (configs) by `map`.
 fn relocate_files(dir: &Path, map: &[(String, String)], notes: &mut Vec<String>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
@@ -1914,7 +1922,14 @@ fn import_in(
         let rel = format!("vol{v}");
         if v.len() > 1 && manifest_dir_ok(&rel) && !work_dirs.contains(&rel) {
             work_dirs.push(rel.clone());
-            map.push((v.to_string(), rel));
+            if o.mounts && volume_mount_ok(v) {
+                // At its own path (faz-10/05): arguments, env and configs
+                // keep naming it as the image does.
+                notes.push(format!("{v} is the work folder's {rel}, mounted writable"));
+                mounts.push((v.to_string(), ImgMount::Work(rel)));
+            } else {
+                map.push((v.to_string(), rel));
+            }
         }
     }
     // ICU's libicudata can be a stub that loads its data from
@@ -1977,6 +1992,10 @@ fn import_in(
             ));
             map.push((c.clone(), format!(".slot/files{c}")));
         }
+    }
+    let mount_note = "[[mount]] needs a runtime running as root, or user namespaces that may mount";
+    if !mounts.is_empty() && !notes.iter().any(|n| n == mount_note) {
+        notes.push(mount_note.into());
     }
     if !data_dirs.is_empty() {
         notes.push(format!(

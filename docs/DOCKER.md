@@ -111,7 +111,18 @@ bundled library is ICU's data stub (`libicudata`), the image's
 of rewritten paths ([MANIFEST.md](MANIFEST.md), faz-8/02); folders and
 files a carried config names (nginx's `root /usr/share/nginx/html`) are
 then mounted at their own paths too, so a relative path read against the
-program's prefix is never written (faz-9/05).
+program's prefix is never written (faz-9/05). Image volumes and the data
+folders a config names are mounted from the work folder (`vol/<path>`) at
+their own paths as well, when they sit below a standard top folder
+(`/var/lib/postgresql/data`, `/etc/influxdb2`); a top folder of their own
+(`/data`) stays relocated, since a missing one would need a tmpfs over `/`
+(faz-10/05, D-110). `--env NAME=value` sets a variable the dropped
+entrypoint script used to set (influxdb 2.7: `INFLUXD_BOLT_PATH`,
+`INFLUXD_ENGINE_PATH`). Measured on the x86 container
+(results/2026-12-06-postgres-mounts-data.json,
+results/2026-12-06-influxdb-mounts-data.json): postgres and influxdb run
+with no rewritten path, influxdb keeps its data across a restart; the 20
+images give the same results as before (12 serve, 1 runs).
 `--config <file>[:<path in the image>]` puts the operator's config in the
 package in place of the image's: at the path given, else at the one config
 the arguments carry, else at the program's default (`/etc/<prog>/...`);

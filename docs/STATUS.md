@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-10/05-veri-baglama
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-10/06-faz10-kapisi
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-06-faz-10-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM)
 
@@ -35,7 +35,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-baslatma-sirasi](steps/faz-10/02-baslatma-sirasi.md) | tamam | db21fec |
 | [03-compose-ice-aktarma](steps/faz-10/03-compose-ice-aktarma.md) | tamam | 019b302 |
 | [04-kok-olmayan-kullanici](steps/faz-10/04-kok-olmayan-kullanici.md) | tamam | 863e35f |
-| [05-veri-baglama](steps/faz-10/05-veri-baglama.md) | bekliyor |  |
+| [05-veri-baglama](steps/faz-10/05-veri-baglama.md) | tamam | (bu commit) |
 | [06-faz10-kapisi](steps/faz-10/06-faz10-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -49,14 +49,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-10/02-baslatma-sirasi — tamam (db21fec)
-- Ne var: manifest.rs `after`, `ready_port`, `after_cycle` (validate_set); supervisor.rs `State::Waiting`, `start`, `deps_ready`, `slot_ready`; import `--after`, ilk TCP portu `ready_port`; `--init` busybox uygulama adı düzeltmesi; scripts/after_check.py
-- Sonraki adımın kullanacağı: `import::Options.after`, manifest `after`/`ready_port` (compose `depends_on` → `after`)
-- Çalıştır: `python3 scripts/after_check.py --out results/<ad>.json` (root + ağ)
-- Ölçüm (x86 konteyner): mosquitto ilk açılışta 2 s hazırlanırken telegraf `after` olmadan 4 yeniden başlatma, `after` ile 0 (3+3 tur; results/2026-12-06-after-mosquitto-telegraf.json). Kart: ölçülmedi
-- Karar: D-107
-- Açık/sorun: `--init` busybox bağlarında 127 ile düşüyordu (önceden var olan hata, düzeltildi)
 
 ### faz-10/03-compose-ice-aktarma — tamam (019b302)
 - Ne var: edgeslot-tool yaml.rs (`parse`, compose alt kümesi → JSON), compose.rs (`read`, `services`, `import_all`, `Service`); `edgeslot import-compose <dosya> -o <klasör> --sign`; import `Options` env/volumes/ports/entrypoint/cmd; scripts/compose/edge-stack, scripts/compose_check.py
@@ -73,3 +65,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 konteyner): 3 eklenti 3 ayrı uid, /dev/stdout yeniden açılıyor, work_dirs yeniden başlatmada korunuyor, Landlock /tmp'yi engelliyor, a'nın uid'i b'nin dosyasını okuyamıyor, [[mount]] yazılabilir, çalışma zamanı kullanıcısı durum klasörünü silebiliyor (results/2026-12-06-subuid-plugins.json). Kart: ölçülmedi
 - Karar: D-109
 - Açık/sorun: kök olmayan yolda /dev gizlenmiyor; testte ETXTBSY yarışı yeniden denemeyle giderildi; ara rapor docs/reports/2026-12-06-faz-10-ara-1.md
+
+### faz-10/05-veri-baglama — tamam (bu commit)
+- Ne var: import.rs `--mounts` iken volume/veri klasörü `[[mount]] work = "vol/<yol>"` (`volume_mount_ok`); `import --env AD=değer`; scripts/influx_check.py; postgres_check `paths_rewritten`, `data_mount`
+- Sonraki adımın kullanacağı: `python3 scripts/influx_check.py`, `postgres_check.py --mounts` (kapı için)
+- Çalıştır: `sudo python3 scripts/influx_check.py --out results/<ad>.json` (root + ağ)
+- Ölçüm (x86 konteyner): postgres --mounts SQL 42, yazım yok; influxdb 2.7 --mounts yazım yok, setup+yazma+sorgu 21.5, yeniden başlatma sonrası veri duruyor; import_batch --mounts 20 imajda önceki sonuçla aynı (results/2026-12-06-*-mounts-data.json). Kart: ölçülmedi
+- Karar: D-110
+- Açık/sorun: `/data` gibi kendi üst klasörlü volume'lar hâlâ yeniden yazılıyor (bilerek)

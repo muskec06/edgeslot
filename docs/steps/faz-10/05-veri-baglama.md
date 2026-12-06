@@ -12,3 +12,5 @@ bunlar da iş klasöründen kendi yollarına (`work`) bağlansın, argüman/conf
 **Bitti sayılır:** postgres ve influxdb `--mounts` ile yol yazımı olmadan çalışıyor; sayılar results/'ta.
 
 **Kapsam dışı:** Kök olmayan yolun subuid işi (04).
+
+**Not (uygulama):** influxdb için 2.7-alpine kullanıldı; atılan giriş betiğinin ayarladığı `INFLUXD_BOLT_PATH`/`INFLUXD_ENGINE_PATH` için `import --env` eklendi (scripts/influx_check.py). import_batch `--mounts` 20 imajda önceki koşuyla aynı sonuç (influxdb/postgres batch'te seçeneksiz düşer: env/init gerekir).

@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMAGE = "mirror.gcr.io/library/postgres:16-alpine"
@@ -70,7 +71,7 @@ def main():
         es = os.path.join(ROOT, "target", triple, "release", "edgeslotd")
     w = tempfile.mkdtemp(prefix="es-pg-")
     os.chmod(w, 0o755)
-    res = {"step": "faz-8/05-arm-oykunme" if emulated else ("faz-8/02-imaj-gorunumu" if a.mounts else "faz-7/05c-ilk-acilis"),
+    res = {"step": "faz-8/05-arm-oykunme" if emulated else ("faz-10/05-veri-baglama" if a.mounts else "faz-7/05c-ilk-acilis"),
            "init": init, "mounts": a.mounts, "image": IMAGE, "arch": a.arch,
            "machine": (f"qemu-user {a.arch} on x86_64 ({os.uname().release}): öykünme, kart değil; board: ölçülmedi"
                        if emulated else f"{os.uname().machine} ({os.uname().release}), native; board: ölçülmedi")}
@@ -84,6 +85,11 @@ def main():
                   "--arch", a.arch, "--init", init, *(["--mounts"] if a.mounts else [])], check=True)
         res["package_bytes"] = os.path.getsize(pkg)
         res["notes"] = [l[6:] for l in imp.stderr.splitlines() if l.startswith("note: ")]
+        # faz-10/05: with --mounts the data folder keeps its path (no vol/ in args/env/configs).
+        m = tomllib.loads(sh(["tar", "-xOf", pkg, "slot.toml"]).stdout or "")
+        named = m.get("args", []) + list(m.get("env", {}).values()) + m.get("init", {}).get("args", [])
+        res["paths_rewritten"] = any("rewritten" in n for n in res["notes"]) or any("vol/" in x for x in named)
+        res["data_mount"] = [x for x in m.get("mount", []) if x.get("work")]
         root, state = os.path.join(w, "slots"), os.path.join(w, "state")
         sh([es, "install", pkg, "--root", root, "--trust", trust], check=True)
         log = os.path.join(w, "daemon.log")
@@ -114,7 +120,8 @@ def main():
     finally:
         shutil.rmtree(w, ignore_errors=True)
     res["passed"] = bool(res.get("port_open_s") is not None and res.get("query") == "42" and res.get("run", {}).get("state") == "running"
-                         and res["run"].get("restarts") == 0)
+                         and res["run"].get("restarts") == 0
+                         and not (a.mounts and res.get("paths_rewritten")))
     text = json.dumps(res, indent=1, ensure_ascii=False)
     print(text)
     if a.out:
