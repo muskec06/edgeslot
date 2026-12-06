@@ -73,4 +73,4 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `gh api -X POST repos/muskec06/edgeslot/actions/workflows/arm-native.yml/dispatches -f ref=main` (depo public olmalı)
 - Ölçüm (aarch64 bulut VM, kart değil): compose 3/3 çalışıyor, MQTT→influx 21.5; influx 2.7 --mounts veri yeniden başlatmada duruyor; subuid: AppArmor kısıtında (apparmor_restrict_unprivileged_userns=1) eski davranışa düşüyor, iki uyarı, /dev görünür, [[mount]]lı eklenti başlamıyor. Kart: ölçülmedi
 - Karar: —
-- Açık/sorun: Ubuntu 24.04 varsayılanında subuid/özel /dev kök olmayan yolda çalışmaz (AppArmor profili gerekir; belgede)
+- Açık/sorun: Ubuntu 24.04 varsayılanında subuid/özel /dev kök olmayan yolda çalışmaz (AppArmor profili gerekir; belgede); deebd46 check FAIL iken push edildi (betik hatası: `| tail` çıkış kodu): neden tests/rollback.rs `bad_versions_roll_back_good_one_stays` zamanlama kararsızlığı (yük altında 37 s), aynı ağaçta yeniden check OK
