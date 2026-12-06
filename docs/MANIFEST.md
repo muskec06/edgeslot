@@ -154,8 +154,18 @@ needs a tmpfs over `/` itself is refused. `tmpfs = true` over an existing
 folder keeps its entries visible, read-only. Landlock rules follow the
 mounts: read for `source`, read and write for `work` and `tmpfs`.
 
-Mounting needs a runtime running as root; otherwise the plugin does not
-start (the error says so). `edgeslot import --mounts` writes these tables
+A runtime running as root mounts in the plugin's mount namespace. A
+runtime that is not root gives each plugin with mounts a user namespace of
+its own, where only the runtime's user is mapped: the child mounts there
+before it execs the plugin, which then runs as that user without any
+capability (Landlock and seccomp as usual). Sources are opened in the
+child and must be the inode the runtime resolved; shadows are owned by the
+runtime's user and made read-only once filled. Where user namespaces may
+not mount (`edgeslotd features`: `user_namespace_mount` false; see
+`userns_limits`, e.g. Ubuntu's `apparmor_restrict_unprivileged_userns=1`),
+the plugin does not start and the error says so. Ports below 1024 still
+need root (`bind_low_ports`) or a lowered
+`net.ipv4.ip_unprivileged_port_start`. `edgeslot import --mounts` writes these tables
 for the folders the program's text names under `/etc`, `/var/log`,
 `/var/cache`, `/var/lib` and `/run`, instead of rewriting paths.
 

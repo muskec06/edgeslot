@@ -1740,7 +1740,10 @@ fn import_in(
             });
         }
         if !list.is_empty() {
-            notes.push("[[mount]] needs a runtime running as root".into());
+            notes.push(
+                "[[mount]] needs a runtime running as root, or user namespaces that may mount"
+                    .into(),
+            );
         }
         list
     } else {

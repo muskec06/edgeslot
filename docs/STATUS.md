@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-9/03-kok-olmayan-gorunum
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-9/04-arm-yerel-olcum
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-05-faz-8-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM)
 
@@ -31,8 +31,8 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsam](steps/faz-9/01-kapsam.md) | tamam | d219fb1 |
-| [02-paket-baglari](steps/faz-9/02-paket-baglari.md) | tamam | (bu commit) |
-| [03-kok-olmayan-gorunum](steps/faz-9/03-kok-olmayan-gorunum.md) | bekliyor |  |
+| [02-paket-baglari](steps/faz-9/02-paket-baglari.md) | tamam | ced6323 |
+| [03-kok-olmayan-gorunum](steps/faz-9/03-kok-olmayan-gorunum.md) | tamam | (bu commit) |
 | [04-arm-yerel-olcum](steps/faz-9/04-arm-yerel-olcum.md) | bekliyor |  |
 | [05-config-yardimi](steps/faz-9/05-config-yardimi.md) | bekliyor |  |
 | [06-faz9-kapisi](steps/faz-9/06-faz9-kapisi.md) | bekliyor |  |
@@ -49,22 +49,23 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-8/06-faz8-kapisi — tamam (d9febb9)
-- Ne var: scripts/gate_faz8.py (mounts, pgmounts, try, pull, armv7, pgarmv7 + Faz 7 hızlı: oci, agent); faz raporu; docs/steps/faz-9/ taslağı
-- Sonraki adımın kullanacağı: docs/steps/faz-9/01-kapsam.md (kullanıcı kararıyla güncellenir)
-- Çalıştır: `python3 scripts/gate_faz8.py --out results/<ad>.json` (~17 dk; root + docker + qemu-user)
-- Ölçüm: 8/8 geçti (results/2026-12-05-gate-faz8.json); x86 13/20, --try 4/7, armv7 öykünme 4/4. Kart: ölçülmedi
-- Açık/sorun: kapı kararı: Devam (D-102); depo private yapılmalı
-
 ### faz-9/01-kapsam — tamam (d219fb1)
 - Ne var: D-102 (kapı: devam, kapsam taslaktaki gibi); Faz 8 tablosu ve eski notlar docs/history/faz-8.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-9/02-paket-baglari.md; package.rs `extract_into`, import.rs `copy_tree`
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
 
-### faz-9/02-paket-baglari — tamam (bu commit)
+### faz-9/02-paket-baglari — tamam (ced6323)
 - Ne var: manifest.rs `Link`, `link_target_ok`; package.rs `check_links` (pack/inspect), bağlar `extract_into` sonunda; supervisor.rs çıkış borusu eklenti kullanıcısına `fchown`; import.rs `image_links` (--mounts: bağlı klasör salt okunur `source` + `[[link]]`); scripts/nginx_log_check.py
 - Sonraki adımın kullanacağı: `[[link]]` (docs/MANIFEST.md), `ImgMount`, `image_mounts`
 - Çalıştır: `python3 scripts/nginx_log_check.py --out results/<ad>.json` (root + ağ)
 - Ölçüm (x86 konteyner): nginx erişim ve hata günlüğü plugin.log'da, iş klasöründe .log yok (results/2026-12-06-nginx-log-links.json). Kart: ölçülmedi
 - Karar: D-103
 - Açık/sorun: --mounts ile nginx `root` yolu `.slot/files/...` göreli yazılıyor, nginx bunu /etc/nginx önekine göre çözüp 404 veriyor (05-config-yardimi'nde ele alınmalı); /etc/nginx/modules bağı klasör dışına çıktığı için taşınmıyor
+
+### faz-9/03-kok-olmayan-gorunum — tamam (bu commit)
+- Ne var: supervisor.rs `enter_userns`, `userns_maps`, `probe_userns_mount`, `userns_limits` (`features`: `user_namespace_mount`, `userns_limits`); mounts.rs `Plan::build(.., userns)`, `What::Path` (alt süreçte open_tree + dev/ino denetimi), gölge mührü, `remount_ro` (kilitli bayraklar korunur); nginx_log_check.py `--nonroot`
+- Sonraki adımın kullanacağı: arm-native iş akışındaki `features` çıktısı artık userns alanlarını da veriyor
+- Çalıştır: `python3 scripts/nginx_log_check.py --nonroot --out results/<ad>.json` (root başlatır, çalışma zamanı nobody)
+- Ölçüm (x86 konteyner): nobody çalışma zamanında nginx --mounts çalışıyor, günlük plugin.log'da (results/2026-12-06-nginx-nonroot-mounts.json; port 80 için ip_unprivileged_port_start geçici 80). Kart: ölçülmedi
+- Karar: D-104
+- Açık/sorun: Ubuntu 24.04 `apparmor_restrict_unprivileged_userns=1` olan makinede userns bağlama reddedilir (ölçülmedi; GitHub arm64 koşucusunda 04'te görülecek, test orada SKIP yazar); kök olmayan yolda eklenti ayrı kullanıcıya geçmez

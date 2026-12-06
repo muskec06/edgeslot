@@ -475,6 +475,99 @@ fn mounts_show_package_and_work_paths_at_image_paths() {
 }
 
 #[test]
+fn mounts_work_in_a_runtime_that_is_not_root() {
+    // The runtime itself runs as nobody (started from this root test).
+    if !rustix::process::geteuid().is_root() {
+        eprintln!("note: not root, cannot start a runtime as another user; skipped");
+        return;
+    }
+    use std::os::unix::process::CommandExt;
+    let d = tmp("mount-userns");
+    let es = d.join("edgeslotd");
+    fs::copy(env!("CARGO_BIN_EXE_edgeslotd"), &es).unwrap();
+    let exe = d.join("edgeslot-testee");
+    fs::copy(TESTEE, &exe).unwrap();
+    let nobody = |c: &mut std::process::Command| {
+        // std clears supplementary groups when root sets a uid.
+        c.uid(65534).gid(65534);
+    };
+    let mut f = std::process::Command::new(&es);
+    f.arg("features");
+    nobody(&mut f);
+    let features = String::from_utf8_lossy(&f.output().unwrap().stdout).into_owned();
+    if !features.contains("\"user_namespace_mount\": true") {
+        eprintln!("SKIP: user namespaces may not mount here: {features}");
+        return;
+    }
+    let t = format!("edgeslot-umnt-{}", std::process::id());
+    let pdir = d.join("plugins/web");
+    fs::create_dir_all(pdir.join("conf")).unwrap();
+    fs::write(pdir.join("conf/app.conf"), "hello\n").unwrap();
+    let probes = [
+        format!("r:/etc/{t}/conf/app.conf"), // p0: package file, missing target
+        "r:/etc/passwd".to_string(),         // p1: /etc entries stay visible
+        format!("w:/etc/{t}/conf"),          // p2: package mount is read-only
+        format!("w:/var/log/{t}"),           // p3: work folder, writable
+        "w:/run".to_string(),                // p4: tmpfs over an existing folder
+        "w:/etc".to_string(),                // p5: the shadow is sealed
+    ];
+    let args: Vec<String> = std::iter::once("mount-probe".to_string())
+        .chain(probes)
+        .map(|a| format!("{a:?}"))
+        .collect();
+    fs::write(
+        pdir.join("slot.toml"),
+        format!(
+            "name = \"web\"\nversion = \"1\"\nexec = {:?}\nargs = [{}]\n\
+             [[mount]]\ntarget = \"/etc/{t}/conf\"\nsource = \"conf\"\n\
+             [[mount]]\ntarget = \"/var/log/{t}\"\nwork = \"log\"\n\
+             [[mount]]\ntarget = \"/run\"\ntmpfs = true\n",
+            exe.display(),
+            args.join(", ")
+        ),
+    )
+    .unwrap();
+    std::process::Command::new("chown")
+        .args(["-R", "65534:65534"])
+        .arg(&d)
+        .status()
+        .unwrap();
+    let mut run = std::process::Command::new(&es);
+    run.arg("run")
+        .arg(d.join("plugins"))
+        .arg("--state-dir")
+        .arg(d.join("state"))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    nobody(&mut run);
+    let mut child = run.spawn().unwrap();
+    let log = d.join("state/web/plugin.log");
+    let end = Instant::now() + Duration::from_secs(10);
+    let line = loop {
+        let text = fs::read_to_string(&log).unwrap_or_default();
+        if let Some(l) = text.lines().find(|l| l.starts_with("probe ")) {
+            break l.to_string();
+        }
+        if Instant::now() > end {
+            let _ = child.kill();
+            panic!("no probe line: {text}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(field(&line, "p0"), "ok", "{line}");
+    assert_eq!(field(&line, "p1"), "ok", "{line}");
+    assert_ne!(field(&line, "p2"), "ok", "{line}");
+    assert_eq!(field(&line, "p3"), "ok", "{line}");
+    assert_eq!(field(&line, "p4"), "ok", "{line}");
+    assert_ne!(field(&line, "p5"), "ok", "{line}");
+    assert!(d.join("state/web/work/log/probe.txt").exists());
+    assert!(!Path::new(&format!("/etc/{t}")).exists());
+    assert!(!Path::new("/etc/probe.txt").exists());
+}
+
+#[test]
 fn mount_targets_are_checked() {
     let d = tmp("mount-bad");
     for (extra, want) in [

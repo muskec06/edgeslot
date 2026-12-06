@@ -971,6 +971,11 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
         ids: env.isolation.uid.map(|uid| (uid, run_as_gid(cfg.run_as))),
         new_netns: env.isolation.netns && m.needs.net == Net::None,
         bind_low: m.needs.bind_low_ports,
+        userns: mounts
+            .as_ref()
+            .filter(|_| !rustix::process::geteuid().is_root())
+            .map(|_| userns_maps())
+            .transpose()?,
         mounts,
         sandbox,
     };
@@ -1015,6 +1020,9 @@ struct ChildSetup {
     bind_low: bool,
     /// `[[mount]]`, applied in the child's mount namespace.
     mounts: Option<crate::mounts::Plan>,
+    /// A runtime that is not root: a user namespace for the mounts, with
+    /// these uid_map and gid_map lines (faz-9/03).
+    userns: Option<(CString, CString)>,
     sandbox: crate::sandbox::Prepared,
 }
 
@@ -1059,6 +1067,9 @@ impl ChildSetup {
                     maximum: Some(bytes),
                 },
             )?;
+        }
+        if let Some((uid_map, gid_map)) = &self.userns {
+            enter_userns(uid_map, gid_map)?;
         }
         if self.hide_dev || self.mounts.is_some() {
             new_mount_ns()?;
@@ -1130,6 +1141,34 @@ const KEEP_DEV: [&std::ffi::CStr; 5] = [
 fn private_dev() -> io::Result<()> {
     new_mount_ns()?;
     private_dev_mounts()
+}
+
+/// `uid_map` and `gid_map` lines mapping the runtime's own user only.
+fn userns_maps() -> io::Result<(CString, CString)> {
+    let line = |id: u32| CString::new(format!("{id} {id} 1")).map_err(io::Error::other);
+    Ok((
+        line(rustix::process::getuid().as_raw())?,
+        line(rustix::process::getgid().as_raw())?,
+    ))
+}
+
+/// In the forked child: a user namespace of its own where only the
+/// runtime's user is mapped. The child holds every capability there until
+/// it execs the plugin, which then runs as that user without any.
+#[allow(unsafe_code)]
+fn enter_userns(uid_map: &std::ffi::CStr, gid_map: &std::ffi::CStr) -> io::Result<()> {
+    use rustix::fs::{Mode, OFlags};
+    // SAFETY: the child is single-threaded (a requirement of NEWUSER too).
+    unsafe { rustix::thread::unshare_unsafe(rustix::thread::UnshareFlags::NEWUSER)? };
+    for (file, text) in [
+        (c"/proc/self/setgroups", c"deny"),
+        (c"/proc/self/uid_map", uid_map),
+        (c"/proc/self/gid_map", gid_map),
+    ] {
+        let fd = rustix::fs::open(file, OFlags::WRONLY | OFlags::CLOEXEC, Mode::empty())?;
+        rustix::io::write(&fd, text.to_bytes())?;
+    }
+    Ok(())
 }
 
 /// In the forked child: a private mount namespace (nothing propagates back).
@@ -1250,9 +1289,10 @@ fn mount_plan(
     if m.mount.is_empty() {
         return Ok(None);
     }
-    if !rustix::process::geteuid().is_root() {
+    if !rustix::process::geteuid().is_root() && !userns_mount_ok() {
         return Err(io::Error::other(
-            "[[mount]] needs a runtime running as root (a private mount namespace)",
+            "[[mount]] needs a runtime running as root, or user namespaces that may mount \
+             (see `edgeslotd features`: user_namespace_mount, userns_limits)",
         ));
     }
     let dir = std::path::absolute(slot.loaded.dir())?;
@@ -1267,7 +1307,8 @@ fn mount_plan(
         };
         list.push((mt.target.clone(), src));
     }
-    Plan::build(list, owner).map(Some)
+    // Not root: applied in a user namespace of the child's own.
+    Plan::build(list, owner, !rustix::process::geteuid().is_root()).map(Some)
 }
 
 /// The plugin's own folder as `.slot` in its work folder, so files a
@@ -1364,15 +1405,70 @@ pub fn features_json() -> String {
         .to_string_lossy()
         .into_owned();
     format!(
-        "{{\"kernel\": {release:?}, \"arch\": {:?}, \"root\": {}, \"landlock_abi\": {}, \"seccomp\": {}, \"mount_namespace\": {}, \"net_namespace\": {}, \"cgroup_v2_memory\": {cgroup}, \"cgroup_note\": {:?}}}",
+        "{{\"kernel\": {release:?}, \"arch\": {:?}, \"root\": {}, \"landlock_abi\": {}, \"seccomp\": {}, \"mount_namespace\": {}, \"net_namespace\": {}, \"user_namespace_mount\": {}, \"userns_limits\": {:?}, \"cgroup_v2_memory\": {cgroup}, \"cgroup_note\": {:?}}}",
         std::env::consts::ARCH,
         rustix::process::getuid().is_root(),
         s.landlock_abi,
         s.seccomp,
         probe_mount_namespace(),
         probe_net_namespace(),
+        probe_userns_mount(),
+        userns_limits(),
         why.unwrap_or_default(),
     )
+}
+
+/// Kernel and distribution switches that limit unprivileged user
+/// namespaces (the ones present, as `name=value`).
+fn userns_limits() -> String {
+    [
+        "/proc/sys/user/max_user_namespaces",
+        "/proc/sys/kernel/unprivileged_userns_clone",
+        "/proc/sys/kernel/apparmor_restrict_unprivileged_userns",
+    ]
+    .iter()
+    .filter_map(|p| {
+        let v = fs::read_to_string(p).ok()?;
+        Some(format!("{}={}", p.rsplit('/').next()?, v.trim()))
+    })
+    .collect::<Vec<_>>()
+    .join(" ")
+}
+
+/// [`probe_userns_mount`], once per process.
+fn userns_mount_ok() -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OK.get_or_init(probe_userns_mount)
+}
+
+/// Can a child of this process mount in a user namespace of its own (the
+/// way a runtime that is not root applies `[[mount]]`)? AppArmor's
+/// `apparmor_restrict_unprivileged_userns` allows the namespace but not
+/// the capabilities, so the probe mounts a tmpfs.
+#[allow(unsafe_code)]
+fn probe_userns_mount() -> bool {
+    const SUPPORTED: i32 = 125;
+    let Ok((uid_map, gid_map)) = userns_maps() else {
+        return false;
+    };
+    let mut cmd = Command::new("/");
+    // SAFETY: same constraints as `ChildSetup::install`; only raw syscalls
+    // on the maps prepared above.
+    unsafe {
+        cmd.pre_exec(move || {
+            enter_userns(&uid_map, &gid_map)?;
+            new_mount_ns()?;
+            rustix::mount::mount(
+                c"tmpfs",
+                c"/",
+                c"tmpfs",
+                rustix::mount::MountFlags::NOSUID | rustix::mount::MountFlags::NODEV,
+                c"size=64k",
+            )?;
+            Err(io::Error::from_raw_os_error(SUPPORTED))
+        });
+    }
+    matches!(cmd.spawn(), Err(e) if e.raw_os_error() == Some(SUPPORTED))
 }
 
 /// Can this process give children an empty network namespace?

@@ -6,7 +6,12 @@ sends two requests and checks that the access log lines (nginx writes them
 to /var/log/nginx/access.log, a link to /dev/stdout in the image) are in the
 plugin's log, and that the work folder holds no log file.
 
-Usage: sudo python3 scripts/nginx_log_check.py [--out results/<file>.json] [--bin-dir target/release]
+With --nonroot (faz-9/03) the runtime runs as nobody: the mounts are made
+in a user namespace of the plugin's own. Port 80 then needs
+net.ipv4.ip_unprivileged_port_start lowered: it is set to 80 for the run
+and put back.
+
+Usage: sudo python3 scripts/nginx_log_check.py [--out results/<file>.json] [--bin-dir target/release] [--nonroot]
 Needs root and network for the pull. x86_64 only; board: not measured.
 """
 import argparse
@@ -38,6 +43,7 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
     ap.add_argument("--port", type=int, default=80)
+    ap.add_argument("--nonroot", action="store_true")
     a = ap.parse_args()
     if not a.bin_dir:
         subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"],
@@ -47,6 +53,19 @@ def main():
     w = tempfile.mkdtemp(prefix="es-ngxlog-")
     os.chmod(w, 0o755)  # plugins run as another user
     d = None
+    sysctl = "/proc/sys/net/ipv4/ip_unprivileged_port_start"
+    old_port = open(sysctl).read().strip()
+    user = {}
+    if a.nonroot:
+        shutil.copy(es, os.path.join(w, "edgeslotd"))
+        es = os.path.join(w, "edgeslotd")
+
+        def drop():
+            os.setgroups([])
+            os.setgid(65534)
+            os.setuid(65534)
+        user = {"preexec_fn": drop}
+    features = json.loads(subprocess.run([es, "features"], capture_output=True, text=True, **user).stdout)
     try:
         subprocess.run([es, "keygen", "k"], cwd=w, check=True, capture_output=True)
         os.makedirs(os.path.join(w, "trust"))
@@ -59,10 +78,13 @@ def main():
             raise SystemExit(imp.stderr)
         links = [l[6:] for l in imp.stderr.splitlines() if l.startswith("note: ") and "link" in l]
         root, state = os.path.join(w, "slots"), os.path.join(w, "state")
+        if a.nonroot:
+            subprocess.run(["chown", "-R", "65534:65534", w], check=True)
+            open(sysctl, "w").write(str(a.port))
         subprocess.run([es, "install", pkg, "--root", root, "--trust", os.path.join(w, "trust")],
-                       check=True, capture_output=True)
+                       check=True, capture_output=True, **user)
         d = subprocess.Popen([es, "run", root, "--state-dir", state],
-                             stdout=open(os.path.join(w, "daemon.log"), "w"), stderr=subprocess.STDOUT)
+                             stdout=open(os.path.join(w, "daemon.log"), "w"), stderr=subprocess.STDOUT, **user)
         end = time.time() + 15
         while time.time() < end and get(f"http://127.0.0.1:{a.port}/") is None:
             time.sleep(0.2)
@@ -85,9 +107,14 @@ def main():
                 d.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 d.kill()
+        if a.nonroot:
+            open(sysctl, "w").write(old_port)
         shutil.rmtree(w, ignore_errors=True)
     ok = bool(access) and bool(errors) and not work_logs and run.get("state") == "running" and run.get("restarts") == 0
-    res = {"step": "faz-9/02-paket-baglari",
+    res = {"step": "faz-9/03-kok-olmayan-gorunum" if a.nonroot else "faz-9/02-paket-baglari",
+           "runtime_user": "nobody (65534)" if a.nonroot else "root",
+           "features": {k: features.get(k) for k in ("root", "landlock_abi", "seccomp",
+                                                     "user_namespace_mount", "userns_limits")},
            "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi",
            "image": REF, "import_notes": links, "http_codes": codes,
            "run": {k: run.get(k) for k in ("state", "restarts")},

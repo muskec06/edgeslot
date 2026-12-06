@@ -6,6 +6,14 @@
 //! A missing target is created in a tmpfs laid over its deepest existing
 //! ancestor (a "shadow"); every entry the ancestor had is bound back, so
 //! the plugin still sees e.g. /etc/passwd next to a new /etc/nginx.
+//!
+//! A runtime that is not root (faz-9/03) gives the child a user namespace
+//! of its own, mapping only the runtime's user: the child has the
+//! capabilities to mount there until it execs the plugin (as that user,
+//! without them). Detached copies cannot be made in the runtime then, so
+//! sources are opened in the child by path and checked against the inode
+//! the runtime saw; shadows are owned by the runtime's user (root is not
+//! mapped) and turned read-only once filled.
 
 use std::ffi::CString;
 use std::io;
@@ -37,6 +45,8 @@ pub enum Source {
 pub struct Plan {
     shadows: Vec<Shadow>,
     binds: Vec<Bind>,
+    /// Applied in a user namespace of the child's own (runtime not root).
+    userns: bool,
 }
 
 struct Shadow {
@@ -45,6 +55,8 @@ struct Shadow {
     opts: CString,
     /// Entries bound back read-only (a shadow the plugin may write to).
     ro_entries: bool,
+    /// Made read-only once filled (user namespace: the plugin's user owns it).
+    seal: bool,
     entries: Vec<Entry>,
 }
 
@@ -76,6 +88,14 @@ enum What {
         ro: bool,
     },
     Tmpfs(CString),
+    /// Opened in the child by path (user namespace); the copy must be the
+    /// inode (dev, ino) the runtime resolved.
+    Path {
+        src: CString,
+        dev: u64,
+        ino: u64,
+        ro: bool,
+    },
 }
 
 fn cstr(p: &Path) -> io::Result<CString> {
@@ -120,7 +140,13 @@ fn resolve(target: &str) -> io::Result<(PathBuf, Vec<String>)> {
 impl Plan {
     /// Resolves `mounts` (target, source); `owner` is the plugin's
     /// (uid, gid), or `None` when it runs as the runtime's user.
-    pub fn build(mut mounts: Vec<(String, Source)>, owner: Option<(u32, u32)>) -> io::Result<Self> {
+    /// With `userns` the plan is applied in a user namespace of the
+    /// child's own (a runtime that is not root).
+    pub fn build(
+        mut mounts: Vec<(String, Source)>,
+        owner: Option<(u32, u32)>,
+        userns: bool,
+    ) -> io::Result<Self> {
         let (uid, gid) = owner.unwrap_or_else(|| {
             (
                 rustix::process::getuid().as_raw(),
@@ -131,6 +157,7 @@ impl Plan {
         // earlier mount created.
         mounts.sort_by_key(|(t, _)| t.matches('/').count());
         let mut plan = Plan::default();
+        plan.userns = userns;
         for (target, source) in mounts {
             let err = |m: String| io::Error::other(format!("mount {target}: {m}"));
             let (base, rest) = resolve(&target).map_err(|e| err(e.to_string()))?;
@@ -146,14 +173,30 @@ impl Plan {
             // Detached copies made here, in the runtime's namespace: a
             // mount seen through an fd from another namespace cannot be
             // copied in the child's (EINVAL).
-            let detach = |fd: &OwnedFd| {
+            // In a user namespace (not root) the copy is made in the child.
+            let detach = |fd: &OwnedFd, ro: bool| {
                 use rustix::mount::{open_tree, OpenTreeFlags as F};
-                open_tree(
+                if userns {
+                    let st = rustix::fs::fstat(fd).map_err(|e| err(format!("stat: {e}")))?;
+                    let path = std::fs::read_link(format!(
+                        "/proc/self/fd/{}",
+                        std::os::fd::AsRawFd::as_raw_fd(fd)
+                    ))
+                    .map_err(|e| err(format!("path: {e}")))?;
+                    return Ok(What::Path {
+                        src: cstr(&path)?,
+                        dev: st.st_dev,
+                        ino: st.st_ino,
+                        ro,
+                    });
+                }
+                let tree = open_tree(
                     fd,
                     c"",
                     F::OPEN_TREE_CLONE | F::OPEN_TREE_CLOEXEC | F::AT_RECURSIVE | F::AT_EMPTY_PATH,
                 )
-                .map_err(|e| err(format!("copy: {e}")))
+                .map_err(|e| err(format!("copy: {e}")))?;
+                Ok::<What, io::Error>(What::Tree { tree, ro })
             };
             let (what, file) = match source {
                 Source::Package(p) => {
@@ -164,21 +207,9 @@ impl Plan {
                     )
                     .map_err(|e| err(format!("{}: {e}", p.display())))?;
                     let file = !p.is_dir();
-                    (
-                        Some(What::Tree {
-                            tree: detach(&fd)?,
-                            ro: true,
-                        }),
-                        file,
-                    )
+                    (Some(detach(&fd, true)?), file)
                 }
-                Source::Work(fd) => (
-                    Some(What::Tree {
-                        tree: detach(&fd)?,
-                        ro: false,
-                    }),
-                    false,
-                ),
+                Source::Work(fd) => (Some(detach(&fd, false)?), false),
                 Source::Tmpfs => (None, false),
             };
             if rest.is_empty() {
@@ -238,12 +269,20 @@ impl Plan {
             if let Some((mode, uid, gid)) = owner {
                 s.opts = tmpfs_opts(mode, uid, gid, TMPFS_SIZE)?;
                 s.ro_entries = true;
+                s.seal = false;
             }
             return Ok(());
         }
         let meta = std::fs::metadata(dir)?;
         let opts = match owner {
             Some((mode, uid, gid)) => tmpfs_opts(mode, uid, gid, TMPFS_SIZE)?,
+            // Only the runtime's user is mapped in the user namespace.
+            None if self.userns => tmpfs_opts(
+                meta.permissions().mode(),
+                rustix::process::getuid().as_raw(),
+                rustix::process::getgid().as_raw(),
+                SHADOW_SIZE,
+            )?,
             None => tmpfs_opts(
                 meta.permissions().mode(),
                 meta.uid(),
@@ -274,6 +313,7 @@ impl Plan {
             dir_c: cstr(dir)?,
             opts,
             ro_entries: owner.is_some(),
+            seal: self.userns && owner.is_none(),
             entries,
         });
         Ok(())
@@ -344,11 +384,7 @@ impl Plan {
                         MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH,
                     )?;
                     if s.ro_entries {
-                        mount_remount(
-                            e.full.as_c_str(),
-                            MountFlags::BIND | MountFlags::RDONLY,
-                            c"",
-                        )?;
+                        remount_ro(e.full.as_c_str())?;
                     }
                 }
             }
@@ -377,11 +413,30 @@ impl Plan {
                         MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH,
                     )?;
                     if *ro {
-                        mount_remount(
-                            b.target.as_c_str(),
-                            MountFlags::BIND | MountFlags::RDONLY,
-                            c"",
-                        )?;
+                        remount_ro(b.target.as_c_str())?;
+                    }
+                }
+                What::Path { src, dev, ino, ro } => {
+                    let tree = open_tree(
+                        CWD,
+                        src.as_c_str(),
+                        clone | OpenTreeFlags::AT_SYMLINK_NOFOLLOW,
+                    )?;
+                    let st = rustix::fs::fstat(&tree)?;
+                    if st.st_dev != *dev || st.st_ino != *ino {
+                        // Replaced since the runtime resolved it (a work
+                        // folder is the plugin's own).
+                        return Err(io::Error::other("mount source changed"));
+                    }
+                    move_mount(
+                        &tree,
+                        c"",
+                        CWD,
+                        b.target.as_c_str(),
+                        MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH,
+                    )?;
+                    if *ro {
+                        remount_ro(b.target.as_c_str())?;
                     }
                 }
                 What::Tmpfs(opts) => mount(
@@ -392,6 +447,13 @@ impl Plan {
                     opts.as_c_str(),
                 )?,
             }
+        }
+        for s in self.shadows.iter().filter(|s| s.seal) {
+            mount_remount(
+                s.dir_c.as_c_str(),
+                MountFlags::RDONLY | MountFlags::NOSUID | MountFlags::NODEV,
+                c"",
+            )?;
         }
         Ok(())
     }
@@ -408,7 +470,7 @@ impl Plan {
             .iter()
             .map(|b| {
                 let a = match b.what {
-                    What::Tree { ro: true, .. } => READ_RIGHTS,
+                    What::Tree { ro: true, .. } | What::Path { ro: true, .. } => READ_RIGHTS,
                     _ => u64::MAX,
                 };
                 (b.target.clone(), a)
@@ -426,6 +488,30 @@ impl Plan {
         }
         out
     }
+}
+
+/// Makes the bind mount at `target` read-only, keeping the flags it has:
+/// in a user namespace the source's nosuid/nodev/noexec are locked, and a
+/// remount that drops one is refused.
+fn remount_ro(target: &std::ffi::CStr) -> io::Result<()> {
+    use rustix::fs::StatVfsMountFlags as V;
+    use rustix::mount::{mount_remount, MountFlags as M};
+    let have = rustix::fs::statvfs(target)?.f_flag;
+    let mut flags = M::BIND | M::RDONLY;
+    for (v, m) in [
+        (V::NOSUID, M::NOSUID),
+        (V::NODEV, M::NODEV),
+        (V::NOEXEC, M::NOEXEC),
+        (V::NOATIME, M::NOATIME),
+        (V::NODIRATIME, M::NODIRATIME),
+        (V::RELATIME, M::RELATIME),
+    ] {
+        if have.contains(v) {
+            flags |= m;
+        }
+    }
+    mount_remount(target, flags, c"")?;
+    Ok(())
 }
 
 impl Drop for Plan {

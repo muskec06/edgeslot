@@ -1,0 +1,34 @@
+{
+ "step": "faz-9/03-kok-olmayan-gorunum",
+ "runtime_user": "nobody (65534)",
+ "features": {
+  "root": false,
+  "landlock_abi": 7,
+  "seccomp": true,
+  "user_namespace_mount": true,
+  "userns_limits": "max_user_namespaces=64276"
+ },
+ "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+ "image": "mirror.gcr.io/library/nginx:1.27-alpine",
+ "import_notes": [
+  "/etc/nginx/modules: a link out of the mounted folder, left out",
+  "/var/log/nginx/access.log -> /dev/stdout kept as a [[link]]",
+  "/var/log/nginx/error.log -> /dev/stderr kept as a [[link]]"
+ ],
+ "http_codes": [
+  404,
+  404
+ ],
+ "run": {
+  "state": "running",
+  "restarts": 0
+ },
+ "access_log_in_plugin_log": [
+  "127.0.0.1 - - [06/Dec/2026:05:15:59 +0000] \"GET /edgeslot-log-check-1649 HTTP/1.1\" 404 153 \"-\" \"Python-urllib/3.13\" \"-\""
+ ],
+ "error_log_in_plugin_log": [
+  "2026/12/06 05:15:59 [error] 1717#1717: *3 open() \"/etc/nginx/.slot/files/usr/share/nginx/html/edgeslot-log-check-1649\" failed (2: No such file or directory), client: 127.0.0.1, server: localhost, request: \"GET /edgeslot-log-check-1649 HTTP/1.1\", host: \"127.0.0.1:80\""
+ ],
+ "log_files_in_work_folder": [],
+ "passed": true
+}

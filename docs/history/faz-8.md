@@ -48,3 +48,10 @@
 - Karar: D-100
 - Açık/sorun: qemu-user Landlock/seccomp yok → node-exporter/promtail öykünmede yalnız bu yüzden geçti
 - Ek (yerel aarch64, GitHub arm64 koşucusu, bulut VM): tüm testler + root sandbox/mount testleri yeşil; nats/mosquitto/redis/nginx çalışıyor, postgres 1,0 s; Landlock ABI 8 + seccomp etkin (results/2026-12-05-*-aarch64-native*.json); lisans tescilliye çevrildi (D-101)
+
+### faz-8/06-faz8-kapisi — tamam (d9febb9)
+- Ne var: scripts/gate_faz8.py (mounts, pgmounts, try, pull, armv7, pgarmv7 + Faz 7 hızlı: oci, agent); faz raporu; docs/steps/faz-9/ taslağı
+- Sonraki adımın kullanacağı: docs/steps/faz-9/01-kapsam.md (kullanıcı kararıyla güncellenir)
+- Çalıştır: `python3 scripts/gate_faz8.py --out results/<ad>.json` (~17 dk; root + docker + qemu-user)
+- Ölçüm: 8/8 geçti (results/2026-12-05-gate-faz8.json); x86 13/20, --try 4/7, armv7 öykünme 4/4. Kart: ölçülmedi
+- Açık/sorun: kapı kararı: Devam (D-102); depo private yapılmalı
