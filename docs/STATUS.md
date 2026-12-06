@@ -33,7 +33,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsam](steps/faz-11/01-kapsam.md) | tamam | 3af18c9 |
-| [02-compose-ad-cozme](steps/faz-11/02-compose-ad-cozme.md) | tamam | (bu commit) |
+| [02-compose-ad-cozme](steps/faz-11/02-compose-ad-cozme.md) | tamam | 38d3a9c |
 | [03-kok-olmayan-dev](steps/faz-11/03-kok-olmayan-dev.md) | bekliyor |  |
 | [04-giris-betigi-env](steps/faz-11/04-giris-betigi-env.md) | bekliyor |  |
 | [05-arm-yerel-faz10](steps/faz-11/05-arm-yerel-faz10.md) | bekliyor |  |
@@ -63,7 +63,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Sonraki adımın kullanacağı: docs/steps/faz-11/02-compose-ad-cozme.md; compose.rs `services`/`import_all`, import.rs `[[mount]]` yazımı
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
 
-### faz-11/02-compose-ad-cozme — tamam (bu commit)
+### faz-11/02-compose-ad-cozme — tamam (38d3a9c)
 - Ne var: compose.rs `Service.aliases`, `ready_port`, `health_port`; import.rs `Options.hosts` (→ paket `files/etc/hosts` + `[[mount]]`), `Options.ready_port`; edge-stack telegraf.conf servis adlarıyla; compose_check `--mounts` + `wiring`
 - Sonraki adımın kullanacağı: —
 - Çalıştır: `sudo python3 scripts/compose_check.py --out results/<ad>.json` (root + ağ)
