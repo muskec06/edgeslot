@@ -73,6 +73,9 @@ pub struct Isolation {
     pub sandbox: crate::sandbox::Support,
     /// `net = "none"` plugins get an empty network namespace.
     pub netns: bool,
+    /// A runtime that is not root: each plugin runs as an id of the
+    /// user's subuid/subgid range (faz-10/04).
+    pub subids: Option<crate::subids::SubIds>,
 }
 
 impl Default for Config {
@@ -159,6 +162,8 @@ struct Slot {
     run_written: Option<(String, Instant)>,
     /// The running process is the manifest's `[init]` command.
     initializing: bool,
+    /// Offset of the plugin's id in the subuid range (faz-10/04).
+    subid: Option<u32>,
 }
 
 /// In `<state-dir>/<name>/`: the `[init]` command has succeeded.
@@ -293,7 +298,17 @@ impl Supervisor {
                 crate::sandbox::Support::default()
             },
             netns: cfg.sandbox && probe_net_namespace(),
+            subids: None,
         };
+        let mut isolation = isolation;
+        if !rustix::process::geteuid().is_root() && cfg.run_as == RunAs::Auto {
+            match crate::subids::usable() {
+                Ok(ids) => isolation.subids = Some(ids),
+                Err(e) => warnings.push(format!(
+                    "plugins run as the runtime's user, not one each ({e})"
+                )),
+            }
+        }
         if cfg.sandbox {
             let s = isolation.sandbox;
             if s.landlock_abi == 0 {
@@ -353,6 +368,11 @@ impl Supervisor {
                 Some(rustix::process::Gid::from_raw(gid)),
             )?;
         }
+        let subid = self
+            .isolation
+            .subids
+            .map(|ids| crate::subids::assign(&self.cfg.state_dir, &name, &ids))
+            .transpose()?;
         let prepared = limits::prepare(&self.mode, &name, &loaded.manifest.limits)
             .map_err(|e| io::Error::other(format!("{name}: limits: {e}")))?;
         Ok(Slot {
@@ -372,6 +392,7 @@ impl Supervisor {
             restarts_at_load: 0,
             run_written: None,
             initializing: false,
+            subid,
         })
     }
 
@@ -981,7 +1002,18 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
     let owner = env.isolation.uid.map(|u| (u, run_as_gid(cfg.run_as)));
     make_work_dirs(&work, &m.work_dirs, owner)?;
     link_slot(&work, &std::path::absolute(slot.loaded.dir())?)?;
-    let mounts = mount_plan(slot, &work, owner)?;
+    // A plugin id of the subuid range: the runtime cannot chown to it, the
+    // child does, in its user namespace (see `Handover`).
+    let sub = env
+        .isolation
+        .subids
+        .zip(slot.subid)
+        .map(|(ids, off)| (ids, off, ids.ids(off)));
+    let mounts = mount_plan(slot, &work, owner, sub.map(|s| s.2))?;
+    let handover = match sub {
+        Some((_, _, ids)) => Some(Handover::new(&work, m, ids, wr.try_clone()?)?),
+        None => None,
+    };
     let sandbox = sandbox_for(env, slot, &work, mounts.as_ref())?;
     let (rt_end, plugin_end) = edgeslot_proto::wire::pair()?;
     let control_fd = std::os::fd::AsRawFd::as_raw_fd(&plugin_end).to_string();
@@ -1018,14 +1050,22 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
         data_limit: slot.prepared.data_limit,
         control: plugin_end,
         hide_dev: env.isolation.dev_hidden,
-        ids: env.isolation.uid.map(|uid| (uid, run_as_gid(cfg.run_as))),
+        ids: env
+            .isolation
+            .uid
+            .map(|uid| (uid, run_as_gid(cfg.run_as)))
+            .or(sub.map(|s| s.2)),
         new_netns: env.isolation.netns && m.needs.net == Net::None,
         bind_low: m.needs.bind_low_ports,
-        userns: mounts
-            .as_ref()
-            .filter(|_| !rustix::process::geteuid().is_root())
-            .map(|_| userns_maps())
-            .transpose()?,
+        userns: match sub {
+            Some((ids, off, _)) => Some(UserNs::Mapped(crate::subids::map_helper(ids, off)?)),
+            None => mounts
+                .as_ref()
+                .filter(|_| !rustix::process::geteuid().is_root())
+                .map(|_| userns_maps().map(|(u, g)| UserNs::Own(u, g)))
+                .transpose()?,
+        },
+        handover,
         mounts,
         sandbox,
     };
@@ -1070,9 +1110,10 @@ struct ChildSetup {
     bind_low: bool,
     /// `[[mount]]`, applied in the child's mount namespace.
     mounts: Option<crate::mounts::Plan>,
-    /// A runtime that is not root: a user namespace for the mounts, with
-    /// these uid_map and gid_map lines (faz-9/03).
-    userns: Option<(CString, CString)>,
+    /// A runtime that is not root: a user namespace of the child's own.
+    userns: Option<UserNs>,
+    /// Folders and the output pipe given to the plugin's subuid there.
+    handover: Option<Handover>,
     sandbox: crate::sandbox::Prepared,
 }
 
@@ -1082,9 +1123,10 @@ impl ChildSetup {
         // SAFETY: the closure runs between fork and exec, where only
         // async-signal-safe operations are allowed. It performs raw syscalls
         // only (setsid, unshare, mount, open_tree, move_mount, mkdir, symlink,
-        // prctl, getppid, fcntl, open, write, close, setrlimit, set*id, capset) on
-        // data prepared before the fork (C string literals, integers); it
-        // does not allocate or take locks.
+        // prctl, getppid, fcntl, open, openat, read, write, close, fchown,
+        // fchmod, setrlimit, set*id, capset) on data prepared before the
+        // fork (C strings, descriptors, integers); it does not allocate or
+        // take locks.
         unsafe {
             cmd.pre_exec(move || self.run());
         }
@@ -1118,8 +1160,13 @@ impl ChildSetup {
                 },
             )?;
         }
-        if let Some((uid_map, gid_map)) = &self.userns {
-            enter_userns(uid_map, gid_map)?;
+        match &self.userns {
+            Some(UserNs::Own(uid_map, gid_map)) => enter_userns(uid_map, gid_map)?,
+            Some(UserNs::Mapped(ends)) => crate::subids::enter(ends)?,
+            None => {}
+        }
+        if let Some(h) = &self.handover {
+            h.give()?;
         }
         if self.hide_dev || self.mounts.is_some() {
             new_mount_ns()?;
@@ -1174,6 +1221,90 @@ impl ChildSetup {
         }
         // Last: the seccomp filter forbids several of the calls above.
         self.sandbox.apply()
+    }
+}
+
+/// How the child enters its user namespace.
+enum UserNs {
+    /// Only the runtime's user, mapped by the child itself: these uid_map
+    /// and gid_map lines (faz-9/03).
+    Own(CString, CString),
+    /// The runtime's user and the plugin's subuid, mapped by newuidmap.
+    Mapped(crate::subids::ChildEnds),
+}
+
+/// What a plugin with an id of its own (faz-10/04) gets from the runtime's
+/// user, in the child's user namespace: the work folder and the folders
+/// the runtime made in it (owner the plugin, group the runtime, 0770, so
+/// the runtime can still prepare them), and its output pipe.
+struct Handover {
+    work: CString,
+    /// Each folder as its path components below `work`.
+    dirs: Vec<Vec<CString>>,
+    uid: u32,
+    gid: u32,
+    runtime_gid: u32,
+    pipe: std::os::fd::OwnedFd,
+}
+
+impl Handover {
+    fn new(
+        work: &Path,
+        m: &crate::manifest::Manifest,
+        (uid, gid): (u32, u32),
+        pipe: std::os::fd::OwnedFd,
+    ) -> io::Result<Self> {
+        use std::os::unix::ffi::OsStrExt;
+        let c = |b: &[u8]| CString::new(b).map_err(io::Error::other);
+        let mut dirs = Vec::new();
+        let named = m
+            .work_dirs
+            .iter()
+            .chain(m.mount.iter().filter_map(|x| x.work.as_ref()));
+        for d in named {
+            let parts: Vec<&str> = d.split('/').filter(|p| !p.is_empty()).collect();
+            for n in 1..=parts.len() {
+                let chain = parts[..n]
+                    .iter()
+                    .map(|p| c(p.as_bytes()))
+                    .collect::<io::Result<Vec<_>>>()?;
+                if !dirs.contains(&chain) {
+                    dirs.push(chain);
+                }
+            }
+        }
+        Ok(Self {
+            work: c(std::path::absolute(work)?.as_os_str().as_bytes())?,
+            dirs,
+            uid,
+            gid,
+            runtime_gid: rustix::process::getgid().as_raw(),
+            pipe,
+        })
+    }
+
+    /// In the child, inside the namespace: raw syscalls only.
+    fn give(&self) -> io::Result<()> {
+        use rustix::fs::{fchmod, fchown, open, openat, Gid, Mode, OFlags, Uid};
+        let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY;
+        let (u, rg) = (Uid::from_raw(self.uid), Gid::from_raw(self.runtime_gid));
+        let own = |fd: &std::os::fd::OwnedFd| -> io::Result<()> {
+            fchown(fd, Some(u), Some(rg))?;
+            fchmod(fd, Mode::from_raw_mode(0o770))?;
+            Ok(())
+        };
+        let work = open(self.work.as_c_str(), flags, Mode::empty())?;
+        own(&work)?;
+        for chain in &self.dirs {
+            let mut cur = openat(&work, chain[0].as_c_str(), flags, Mode::empty())?;
+            for p in &chain[1..] {
+                cur = openat(&cur, p.as_c_str(), flags, Mode::empty())?;
+            }
+            own(&cur)?;
+        }
+        // As for root (faz-9/02): it may open its output again by name.
+        fchown(&self.pipe, Some(u), Some(Gid::from_raw(self.gid)))?;
+        Ok(())
     }
 }
 
@@ -1333,6 +1464,7 @@ fn mount_plan(
     slot: &Slot,
     work: &Path,
     owner: Option<(u32, u32)>,
+    subuid: Option<(u32, u32)>,
 ) -> io::Result<Option<crate::mounts::Plan>> {
     use crate::mounts::{Plan, Source};
     let m = &slot.loaded.manifest;
@@ -1358,7 +1490,12 @@ fn mount_plan(
         list.push((mt.target.clone(), src));
     }
     // Not root: applied in a user namespace of the child's own.
-    Plan::build(list, owner, !rustix::process::geteuid().is_root()).map(Some)
+    Plan::build(
+        list,
+        owner.or(subuid),
+        !rustix::process::geteuid().is_root(),
+    )
+    .map(Some)
 }
 
 /// The plugin's own folder as `.slot` in its work folder, so files a
@@ -1455,7 +1592,7 @@ pub fn features_json() -> String {
         .to_string_lossy()
         .into_owned();
     format!(
-        "{{\"kernel\": {release:?}, \"arch\": {:?}, \"root\": {}, \"landlock_abi\": {}, \"seccomp\": {}, \"mount_namespace\": {}, \"net_namespace\": {}, \"user_namespace_mount\": {}, \"userns_limits\": {:?}, \"cgroup_v2_memory\": {cgroup}, \"cgroup_note\": {:?}}}",
+        "{{\"kernel\": {release:?}, \"arch\": {:?}, \"root\": {}, \"landlock_abi\": {}, \"seccomp\": {}, \"mount_namespace\": {}, \"net_namespace\": {}, \"user_namespace_mount\": {}, \"userns_limits\": {:?}, \"subuid\": {:?}, \"cgroup_v2_memory\": {cgroup}, \"cgroup_note\": {:?}}}",
         std::env::consts::ARCH,
         rustix::process::getuid().is_root(),
         s.landlock_abi,
@@ -1464,8 +1601,26 @@ pub fn features_json() -> String {
         probe_net_namespace(),
         probe_userns_mount(),
         userns_limits(),
+        subuid_note(),
         why.unwrap_or_default(),
     )
+}
+
+/// Whether plugins of this (non-root) runtime get an id each.
+fn subuid_note() -> String {
+    if rustix::process::geteuid().is_root() {
+        return "not needed (root: plugins run as nobody)".into();
+    }
+    match crate::subids::usable() {
+        Ok(ids) => format!(
+            "plugins get uids {}+ / gids {}+ ({} ids, {}/newuidmap)",
+            ids.uid.0,
+            ids.gid.0,
+            ids.uid.1.min(ids.gid.1),
+            ids.tools
+        ),
+        Err(e) => format!("plugins run as the runtime's user: {e}"),
+    }
 }
 
 /// Kernel and distribution switches that limit unprivileged user

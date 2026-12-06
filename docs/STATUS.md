@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-10/04-kok-olmayan-kullanici
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-06-faz-9-faz-sonu.md
+**Sıradaki adım:** faz-10/05-veri-baglama
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-06-faz-10-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM)
 
 ## Fazlar
@@ -34,7 +34,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-10/01-kapsam.md) | tamam | b64751c |
 | [02-baslatma-sirasi](steps/faz-10/02-baslatma-sirasi.md) | tamam | db21fec |
 | [03-compose-ice-aktarma](steps/faz-10/03-compose-ice-aktarma.md) | tamam | 019b302 |
-| [04-kok-olmayan-kullanici](steps/faz-10/04-kok-olmayan-kullanici.md) | bekliyor |  |
+| [04-kok-olmayan-kullanici](steps/faz-10/04-kok-olmayan-kullanici.md) | tamam | (bu commit) |
 | [05-veri-baglama](steps/faz-10/05-veri-baglama.md) | bekliyor |  |
 | [06-faz10-kapisi](steps/faz-10/06-faz10-kapisi.md) | bekliyor |  |
 
@@ -49,11 +49,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-10/01-kapsam — tamam (b64751c)
-- Ne var: D-106 (kapı: devam, kapsam taslaktaki gibi); Faz 9 tablosu ve eski notlar docs/history/faz-9.md'de
-- Sonraki adımın kullanacağı: docs/steps/faz-10/02-baslatma-sirasi.md; manifest.rs `validate_set`, supervisor.rs `start_all`/`tick`
-- Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
 
 ### faz-10/02-baslatma-sirasi — tamam (db21fec)
 - Ne var: manifest.rs `after`, `ready_port`, `after_cycle` (validate_set); supervisor.rs `State::Waiting`, `start`, `deps_ready`, `slot_ready`; import `--after`, ilk TCP portu `ready_port`; `--init` busybox uygulama adı düzeltmesi; scripts/after_check.py
@@ -70,3 +65,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 konteyner): mosquitto + influxdb 1.8 + telegraf üçü çalışıyor, 0 yeniden başlatma; telegraf `mem` 2.5 s'de influx'ta, MQTT ile yayınlanan 21.5 influx'a ulaştı (results/2026-12-06-compose-edge-stack.json). Kart: ölçülmedi
 - Karar: D-108
 - Açık/sorun: servis adları ad çözmez (ortak host ağı) → not 127.0.0.1 der; bağlanan klasör taşınmaz (not)
+
+### faz-10/04-kok-olmayan-kullanici — tamam (bu commit)
+- Ne var: edgeslotd subids.rs (`find`, `assign`, `map_helper`, `enter`, `probe`, `usable`); supervisor.rs `Isolation.subids`, `Slot.subid`, `UserNs::{Own,Mapped}`, `Handover` (iş klasörü/work_dirs/boru ad alanında eklentiye); `features.subuid`; scripts/subuid_check.py
+- Sonraki adımın kullanacağı: `Handover` (05'in bağlanan veri klasörleri de eklentiye devredilmeli), `mount_plan(slot, work, owner, subuid)`
+- Çalıştır: `sudo python3 scripts/subuid_check.py --out results/<ad>.json` (geçici kullanıcı yaratıp siler)
+- Ölçüm (x86 konteyner): 3 eklenti 3 ayrı uid, /dev/stdout yeniden açılıyor, work_dirs yeniden başlatmada korunuyor, Landlock /tmp'yi engelliyor, a'nın uid'i b'nin dosyasını okuyamıyor, [[mount]] yazılabilir, çalışma zamanı kullanıcısı durum klasörünü silebiliyor (results/2026-12-06-subuid-plugins.json). Kart: ölçülmedi
+- Karar: D-109
+- Açık/sorun: kök olmayan yolda /dev gizlenmiyor; testte ETXTBSY yarışı yeniden denemeyle giderildi; ara rapor docs/reports/2026-12-06-faz-10-ara-1.md

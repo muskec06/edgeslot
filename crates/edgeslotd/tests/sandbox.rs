@@ -494,7 +494,7 @@ fn mounts_work_in_a_runtime_that_is_not_root() {
     let mut f = std::process::Command::new(&es);
     f.arg("features");
     nobody(&mut f);
-    let features = String::from_utf8_lossy(&f.output().unwrap().stdout).into_owned();
+    let features = String::from_utf8_lossy(&busy_retry(|| f.output()).stdout).into_owned();
     if !features.contains("\"user_namespace_mount\": true") {
         eprintln!("SKIP: user namespaces may not mount here: {features}");
         return;
@@ -540,7 +540,7 @@ fn mounts_work_in_a_runtime_that_is_not_root() {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
     nobody(&mut run);
-    let mut child = run.spawn().unwrap();
+    let mut child = busy_retry(|| run.spawn());
     let log = d.join("state/web/plugin.log");
     let end = Instant::now() + Duration::from_secs(10);
     let line = loop {
@@ -588,4 +588,19 @@ fn mount_targets_are_checked() {
         let diags: Vec<String> = manifest::validate(&file, &m).iter().map(ToString::to_string).collect();
         assert!(diags.iter().any(|x| x.contains(want)), "{extra}: {diags:?}");
     }
+}
+
+/// A binary copied in this multi-threaded test can be "busy" for a moment:
+/// a child forked by another test still holds the copy's write descriptor
+/// until it execs. Retry on ETXTBSY.
+fn busy_retry<T>(mut f: impl FnMut() -> std::io::Result<T>) -> T {
+    for _ in 0..100 {
+        match f() {
+            Err(e) if e.raw_os_error() == Some(26) => {
+                std::thread::sleep(std::time::Duration::from_millis(20))
+            }
+            r => return r.unwrap(),
+        }
+    }
+    panic!("binary stayed busy")
 }

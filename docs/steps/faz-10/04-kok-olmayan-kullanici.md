@@ -12,3 +12,5 @@
 **Bitti sayılır:** subuid'li makinede iki eklenti farklı uid'le çalışıyor ya da nedeni ölçülü yazılı.
 
 **Kapsam dışı:** Kökle ilgili mevcut yol.
+
+**Not (uygulama):** subuid'li kullanıcı x86 konteynerde betikle kuruldu (`scripts/subuid_check.py`, kullanıcıyı kendi yaratıp siler). Aralığı olmayan kullanıcıda (nobody) davranış değişmedi; mevcut kök olmayan testler bunu sınar. /dev gizleme kök olmayan yolda hâlâ yok (ayrı adım).

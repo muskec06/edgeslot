@@ -165,7 +165,20 @@ child and must be the inode the runtime resolved; shadows are owned by the
 runtime's user and made read-only once filled. Where user namespaces may
 not mount (`edgeslotd features`: `user_namespace_mount` false; see
 `userns_limits`, e.g. Ubuntu's `apparmor_restrict_unprivileged_userns=1`),
-the plugin does not start and the error says so. Ports below 1024 still
+the plugin does not start and the error says so.
+
+When the runtime's user has a range in `/etc/subuid` and `/etc/subgid`
+and `newuidmap`/`newgidmap` are installed (package `uidmap`), a runtime
+that is not root gives every plugin an id of that range (kept in
+`<state>/<name>/subid`), with or without mounts: the child enters a user
+namespace of its own, the helpers map the plugin's id and the runtime's
+own, the child hands the work folder, its `work_dirs` and its output pipe
+to the plugin's id (folders: owner the plugin, group the runtime, 0770, so
+the runtime can still prepare and delete them) and switches to that id
+before exec. Without a range, plugins run as the runtime's user as before;
+`edgeslotd features` (`subuid`) and the start warning say which applies
+(D-109). Files a plugin wrote as the runtime's user before it got an id
+stay the runtime's: give them over with `chown` once. Ports below 1024 still
 need root (`bind_low_ports`) or a lowered
 `net.ipv4.ip_unprivileged_port_start`. `edgeslot import --mounts` writes these tables
 for the folders the program's text names under `/etc`, `/var/log`,
