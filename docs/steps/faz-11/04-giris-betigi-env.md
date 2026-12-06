@@ -13,3 +13,5 @@
 **Bitti sayılır:** influxdb 2.7 önerilen `--env`lerle elle müdahalesiz çalışıyor; sayılar results/'ta.
 
 **Kapsam dışı:** Betiği çalıştırmak/öykünmek.
+
+**Not (uygulama):** import_batch ölçülmedi (`--try` yok, öneri üretmez; not yalnız metin). 05'in yan etkisi bulundu ve düzeltildi: `--mounts` ile postgres veri klasörü kendi yolunda olunca `--init` önerisi çıkmıyordu (import_try 5/7 → 6/7).

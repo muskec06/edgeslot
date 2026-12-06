@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-11/04-giris-betigi-env
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-06-faz-10-faz-sonu.md
+**Sıradaki adım:** faz-11/05-arm-yerel-faz10
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-06-faz-11-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86)
 
 ## Fazlar
@@ -35,7 +35,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-11/01-kapsam.md) | tamam | 3af18c9 |
 | [02-compose-ad-cozme](steps/faz-11/02-compose-ad-cozme.md) | tamam | 38d3a9c |
 | [03-kok-olmayan-dev](steps/faz-11/03-kok-olmayan-dev.md) | tamam | a881bed |
-| [04-giris-betigi-env](steps/faz-11/04-giris-betigi-env.md) | bekliyor |  |
+| [04-giris-betigi-env](steps/faz-11/04-giris-betigi-env.md) | tamam | (bu commit) |
 | [05-arm-yerel-faz10](steps/faz-11/05-arm-yerel-faz10.md) | bekliyor |  |
 | [06-faz11-kapisi](steps/faz-11/06-faz11-kapisi.md) | bekliyor |  |
 
@@ -50,11 +50,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-11/01-kapsam — tamam (3af18c9)
-- Ne var: D-111 (kapı: devam, kapsam taslaktaki gibi); Faz 10 tablosu ve eski notlar docs/history/faz-10.md'de
-- Sonraki adımın kullanacağı: docs/steps/faz-11/02-compose-ad-cozme.md; compose.rs `services`/`import_all`, import.rs `[[mount]]` yazımı
-- Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
 
 ### faz-11/02-compose-ad-cozme — tamam (38d3a9c)
 - Ne var: compose.rs `Service.aliases`, `ready_port`, `health_port`; import.rs `Options.hosts` (→ paket `files/etc/hosts` + `[[mount]]`), `Options.ready_port`; edge-stack telegraf.conf servis adlarıyla; compose_check `--mounts` + `wiring`
@@ -71,3 +66,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 konteyner, nobody): başlatma başına +385–559 µs medyan (results/2026-12-06-nonroot-dev-cost.json); subuid'li eklenti /dev/ptmx'i görmüyor, /dev/null aygıt (results/2026-12-06-subuid-private-dev.json). Kart: ölçülmedi
 - Karar: D-113
 - Açık/sorun: —
+
+### faz-11/04-giris-betigi-env — tamam (bu commit)
+- Ne var: import.rs `script_defaults`, `entry_script_env`, `Imported.script_env` (+ not); trial.rs `Context.script_env`/`volumes`, `volumes_of`, başarısız koşuda `--env` önerisi; import_try `--env` uygular, influxdb ADVICE kaldırıldı
+- Sonraki adımın kullanacağı: —
+- Çalıştır: `sudo python3 scripts/import_try.py --out results/<ad>.json` (root + ağ, ~10 dk)
+- Ölçüm (x86 konteyner): `--try` önerisiyle 6/7, elle tavsiye 0; influxdb yalnız önerilen `--env`lerle (results/2026-12-06-import-try-script-env.json). Kart: ölçülmedi
+- Karar: D-114
+- Açık/sorun: 05'in yan etkisi (`--mounts`'lu postgres'te `--init` önerisi yoktu) düzeltildi; ara rapor docs/reports/2026-12-06-faz-11-ara-1.md

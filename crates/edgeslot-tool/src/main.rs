@@ -537,6 +537,8 @@ fn try_import(r: &import::Imported, key: &edgeslotd::sign::Signer, secs: u64, mo
                 net: trial::net_of(&r.manifest),
                 mounts,
                 init_candidates: r.init_candidates.clone(),
+                script_env: r.script_env.clone(),
+                volumes: trial::volumes_of(&r.manifest),
             };
             for s in trial::suggest(&t, &ctx) {
                 eprintln!("suggest: {s}");

@@ -42,10 +42,9 @@ IMAGES = [
 CONFIGS = {"telegraf": "telegraf.conf", "fluent-bit": "fluent-bit.conf"}
 
 
-ADVICE = [
-    ("influxdb", "home folder", ["--arg", "--bolt-path=vol/var/lib/influxdb2/influxd.bolt",
-                                 "--arg", "--engine-path=vol/var/lib/influxdb2/engine"]),
-]
+# influxdb's data paths come as --env suggestions since faz-11/04 (the
+# dropped entrypoint script's defaults); no advice left to translate.
+ADVICE = []
 
 
 def options(suggestion, name=None):
@@ -59,6 +58,9 @@ def options(suggestion, name=None):
     m = re.match(r"--(read|write) (\S+?):", suggestion)
     if m:
         return ["--" + m.group(1), m.group(2)]
+    m = re.match(r"--env (\w+=\S+?):", suggestion)
+    if m:
+        return ["--env", m.group(1)]
     if suggestion.startswith("--mounts"):
         return ["--mounts"]
     m = re.match(r'--init "<command>".*the image has: ([\w.+-]+)', suggestion)

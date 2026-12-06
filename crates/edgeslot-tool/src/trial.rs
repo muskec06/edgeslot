@@ -39,6 +39,10 @@ pub struct Context {
     pub mounts: bool,
     /// See `Imported::init_candidates`.
     pub init_candidates: Vec<String>,
+    /// See `Imported::script_env`.
+    pub script_env: Vec<(String, String)>,
+    /// Image volumes mounted at their own paths (`--mounts`, faz-10/05).
+    pub volumes: Vec<String>,
 }
 
 /// Installs `pkg` (signed by `signer`) into a temporary root and runs it for
@@ -134,6 +138,18 @@ pub fn first_port(manifest: &str) -> Option<u16> {
 }
 
 /// `net` in the manifest text, `none` when it is not set.
+/// Targets of the manifest's `[[mount]]`s from `vol/...` work folders.
+pub fn volumes_of(manifest: &str) -> Vec<String> {
+    let Ok(m) = edgeslotd::manifest::parse(Path::new("slot.toml"), manifest) else {
+        return Vec::new();
+    };
+    m.mount
+        .iter()
+        .filter(|x| x.work.as_deref().is_some_and(|w| w.starts_with("vol/")))
+        .map(|x| x.target.clone())
+        .collect()
+}
+
 pub fn net_of(manifest: &str) -> String {
     manifest
         .lines()
@@ -208,7 +224,11 @@ pub fn suggest(t: &Trial, c: &Context) -> Vec<String> {
         }
         if l.contains("no such file or directory") {
             for p in paths_in(line) {
-                if p.contains("/work/vol/") {
+                let in_volume = c
+                    .volumes
+                    .iter()
+                    .any(|v| p.starts_with(&format!("{}/", v.trim_end_matches('/'))));
+                if p.contains("/work/vol/") || in_volume {
                     let cands = if c.init_candidates.is_empty() {
                         String::new()
                     } else {
@@ -238,6 +258,15 @@ pub fn suggest(t: &Trial, c: &Context) -> Vec<String> {
                  (in place of the image's, at the path the program reads)"
                     .into(),
             );
+        }
+    }
+    // A failed run: the defaults the dropped entrypoint script would have
+    // set (influxdb 2.7: INFLUXD_BOLT_PATH, ...), faz-11/04.
+    if !t.healthy() {
+        for (k, v) in &c.script_env {
+            add(format!(
+                "--env {k}={v}: a default of the image's entrypoint script, which the import dropped"
+            ));
         }
     }
     if let Some((p, false)) = t.port {
@@ -278,6 +307,38 @@ mod tests {
             net: "none".into(),
             ..Context::default()
         }
+    }
+
+    #[test]
+    fn a_failed_run_suggests_the_scripts_defaults() {
+        let c = Context {
+            script_env: vec![(
+                "INFLUXD_BOLT_PATH".into(),
+                "/var/lib/influxdb2/influxd.bolt".into(),
+            )],
+            ..ctx()
+        };
+        let s = suggest(&trial("mkdir /nonexistent: permission denied"), &c);
+        // A volume at its own path, empty on the first start: --init.
+        let c = Context {
+            volumes: vec!["/var/lib/postgresql/data".into()],
+            init_candidates: vec!["initdb".into()],
+            ..ctx()
+        };
+        let i = suggest(
+            &trial("could not access \"/var/lib/postgresql/data/postgresql.conf\": No such file or directory"),
+            &c,
+        );
+        assert!(
+            i.iter()
+                .any(|x| x.starts_with("--init") && x.contains("initdb")),
+            "{i:?}"
+        );
+        assert!(
+            s.iter()
+                .any(|x| x.starts_with("--env INFLUXD_BOLT_PATH=/var/lib/influxdb2/influxd.bolt:")),
+            "{s:?}"
+        );
     }
 
     #[test]

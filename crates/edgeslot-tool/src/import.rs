@@ -145,6 +145,10 @@ pub struct Imported {
     /// Programs on the image's PATH that look like first-start setup
     /// (`initdb`): what `--try` names for an empty data folder.
     pub init_candidates: Vec<String>,
+    /// Defaults the dropped entrypoint script gives variables the program
+    /// reads (faz-11/04), not set by the image or `--env`: what `--try`
+    /// suggests as `--env` when the trial fails.
+    pub script_env: Vec<(String, String)>,
 }
 
 /// Programs on the image's PATH named like a first-start command, not an
@@ -788,6 +792,93 @@ fn env_of(img: &Image) -> BTreeMap<String, String> {
         .filter_map(|e| e.as_str()?.split_once('='))
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect()
+}
+
+/// Variable defaults with a constant value in the shell scripts of the
+/// image's command line (the entrypoint script the import drops).
+fn entry_script_env(img: &Image) -> Vec<(String, String)> {
+    let c = &img.config["config"];
+    let mut out: Vec<(String, String)> = Vec::new();
+    for w in [&c["Entrypoint"], &c["Cmd"]]
+        .into_iter()
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        let Some((_, f)) = find(img, w) else { continue };
+        if !matches!(kind(&f), Ok(Kind::Script(_))) {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&f) else {
+            continue;
+        };
+        for (k, v) in script_defaults(&text) {
+            if !out.iter().any(|(x, _)| *x == k) {
+                out.push((k, v));
+            }
+        }
+    }
+    out
+}
+
+/// `${NAME:-value}`, `${NAME:=value}` (also without `:`) and table rows
+/// `"NAME | value"` in a shell script, when the value is a constant (no
+/// `$`, quote, backtick or space) and NAME looks like an environment
+/// variable (upper case).
+pub fn script_defaults(text: &str) -> Vec<(String, String)> {
+    let env_name = |n: &str| {
+        n.len() > 1
+            && n.starts_with(|c: char| c.is_ascii_uppercase())
+            && n.chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    };
+    let constant = |v: &str| {
+        !v.is_empty()
+            && !v
+                .chars()
+                .any(|c| c.is_whitespace() || "$`\"'{}()|;&<>\\".contains(c))
+    };
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |k: &str, v: &str| {
+        if env_name(k) && constant(v) && !out.iter().any(|(x, _)| x == k) {
+            out.push((k.to_string(), v.to_string()));
+        }
+    };
+    for line in text.lines() {
+        let line = line.trim_start();
+        if line.starts_with('#') {
+            continue;
+        }
+        let mut rest = line;
+        while let Some(i) = rest.find("${") {
+            rest = &rest[i + 2..];
+            let Some(end) = rest.find('}') else { break };
+            let inner = &rest[..end];
+            let name_end = inner
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(inner.len());
+            let (name, op) = inner.split_at(name_end);
+            let value = op
+                .strip_prefix(":-")
+                .or_else(|| op.strip_prefix(":="))
+                .or_else(|| op.strip_prefix('-'))
+                .or_else(|| op.strip_prefix('='));
+            if let Some(v) = value {
+                add(name, v);
+            }
+            rest = &rest[end..];
+        }
+        // A lookup table row: `[key]=" NAME | value"`.
+        if let Some(q) = line.find('"') {
+            let row = line[q + 1..].trim_end().trim_end_matches('"');
+            if let Some((k, v)) = row.split_once('|') {
+                if !v.contains('|') {
+                    add(k.trim(), v.trim());
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Follows the command line to the program: (path in image, file, its
@@ -1493,6 +1584,7 @@ fn container_package(
             "the plugin's user must be allowed to use the engine socket; it can start any container".into(),
         ],
         init_candidates: Vec::new(),
+        script_env: Vec::new(),
     })
 }
 
@@ -1749,6 +1841,18 @@ fn import_in(
     let c = &first.config["config"];
     let mut env: BTreeMap<String, String> = env_of(first);
     env.extend(o.env.iter().cloned());
+    // What the dropped entrypoint script would have set (faz-11/04).
+    let script_env: Vec<(String, String)> = entry_script_env(first)
+        .into_iter()
+        .filter(|(k, _)| !env.contains_key(k))
+        .collect();
+    if !script_env.is_empty() {
+        let list: Vec<String> = script_env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        notes.push(format!(
+            "the dropped entrypoint script gives defaults the program may need: {} (pass with --env NAME=value)",
+            list.join(", ")
+        ));
+    }
     env.retain(|k, _| {
         !matches!(k.as_str(), "PATH" | "HOME" | "TMPDIR" | "HOSTNAME")
             && !k.starts_with("EDGESLOT_")
@@ -2172,12 +2276,41 @@ fn import_in(
         manifest: t,
         notes,
         init_candidates: init_candidates(first),
+        script_env,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn defaults_of_an_entrypoint_script() {
+        let s = r#"#!/bin/sh
+# ${COMMENTED:-x}
+export PGDATA="${PGDATA:-/var/lib/postgresql/data}"
+: "${MODE:=edge}" "${port:=1}"
+CMD=${CMD-run}
+LOG="${LOG_DIR:-$HOME/log}"
+WITH_SPACE="${WS:-a b}"
+declare -rA TABLE=(
+    [bolt-path]=" INFLUXD_BOLT_PATH         | /var/lib/influxdb2/influxd.bolt"
+    [two]=" A_B | x | y"
+)
+"#;
+        assert_eq!(
+            script_defaults(s),
+            [
+                ("PGDATA".to_string(), "/var/lib/postgresql/data".to_string()),
+                ("MODE".into(), "edge".into()),
+                ("CMD".into(), "run".into()),
+                (
+                    "INFLUXD_BOLT_PATH".into(),
+                    "/var/lib/influxdb2/influxd.bolt".into()
+                ),
+            ]
+        );
+    }
 
     #[test]
     fn docker_hub_names() {

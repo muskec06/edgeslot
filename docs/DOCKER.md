@@ -118,7 +118,12 @@ their own paths as well, when they sit below a standard top folder
 (`/data`) stays relocated, since a missing one would need a tmpfs over `/`
 (faz-10/05, D-110). `--env NAME=value` sets a variable the dropped
 entrypoint script used to set (influxdb 2.7: `INFLUXD_BOLT_PATH`,
-`INFLUXD_ENGINE_PATH`). Measured on the x86 container
+`INFLUXD_ENGINE_PATH`). The import reads those defaults from the dropped
+script itself (`${NAME:-value}`, `${NAME:=value}` and `"NAME | value"`
+table rows, constant values only), lists them in a note and, when a
+`--try` run fails, suggests each as `--env NAME=value` (faz-11/04, D-114):
+with them `import_try.py` fixes influxdb 2.7 with no hand-written advice
+(6 of 7, results/2026-12-06-import-try-script-env.json). Measured on the x86 container
 (results/2026-12-06-postgres-mounts-data.json,
 results/2026-12-06-influxdb-mounts-data.json): postgres and influxdb run
 with no rewritten path, influxdb keeps its data across a restart; the 20
