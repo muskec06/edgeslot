@@ -33,3 +33,11 @@
 | [04-kok-olmayan-kullanici](steps/faz-10/04-kok-olmayan-kullanici.md) | tamam | 863e35f |
 | [05-veri-baglama](steps/faz-10/05-veri-baglama.md) | tamam | b15a5ce |
 | [06-faz10-kapisi](steps/faz-10/06-faz10-kapisi.md) | tamam | 3a44a4c |
+
+### faz-10/04-kok-olmayan-kullanici — tamam (863e35f)
+- Ne var: edgeslotd subids.rs (`find`, `assign`, `map_helper`, `enter`, `probe`, `usable`); supervisor.rs `Isolation.subids`, `Slot.subid`, `UserNs::{Own,Mapped}`, `Handover` (iş klasörü/work_dirs/boru ad alanında eklentiye); `features.subuid`; scripts/subuid_check.py
+- Sonraki adımın kullanacağı: `Handover` (05'in bağlanan veri klasörleri de eklentiye devredilmeli), `mount_plan(slot, work, owner, subuid)`
+- Çalıştır: `sudo python3 scripts/subuid_check.py --out results/<ad>.json` (geçici kullanıcı yaratıp siler)
+- Ölçüm (x86 konteyner): 3 eklenti 3 ayrı uid, /dev/stdout yeniden açılıyor, work_dirs yeniden başlatmada korunuyor, Landlock /tmp'yi engelliyor, a'nın uid'i b'nin dosyasını okuyamıyor, [[mount]] yazılabilir, çalışma zamanı kullanıcısı durum klasörünü silebiliyor (results/2026-12-06-subuid-plugins.json). Kart: ölçülmedi
+- Karar: D-109
+- Açık/sorun: kök olmayan yolda /dev gizlenmiyor; testte ETXTBSY yarışı yeniden denemeyle giderildi; ara rapor docs/reports/2026-12-06-faz-10-ara-1.md

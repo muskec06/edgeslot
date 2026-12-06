@@ -11,3 +11,5 @@
 **Bitti sayılır:** Kararlar DECISIONS'ta, STATUS tablosu kurulu.
 
 **Kapsam dışı:** Kod.
+
+**Karar (2026-12-06):** Devam (D-111); kapsam taslaktaki gibi.
