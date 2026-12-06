@@ -35,7 +35,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-baslatma-sirasi](steps/faz-10/02-baslatma-sirasi.md) | tamam | db21fec |
 | [03-compose-ice-aktarma](steps/faz-10/03-compose-ice-aktarma.md) | tamam | 019b302 |
 | [04-kok-olmayan-kullanici](steps/faz-10/04-kok-olmayan-kullanici.md) | tamam | 863e35f |
-| [05-veri-baglama](steps/faz-10/05-veri-baglama.md) | tamam | (bu commit) |
+| [05-veri-baglama](steps/faz-10/05-veri-baglama.md) | tamam | b15a5ce |
 | [06-faz10-kapisi](steps/faz-10/06-faz10-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -66,7 +66,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-109
 - Açık/sorun: kök olmayan yolda /dev gizlenmiyor; testte ETXTBSY yarışı yeniden denemeyle giderildi; ara rapor docs/reports/2026-12-06-faz-10-ara-1.md
 
-### faz-10/05-veri-baglama — tamam (bu commit)
+### faz-10/05-veri-baglama — tamam (b15a5ce)
 - Ne var: import.rs `--mounts` iken volume/veri klasörü `[[mount]] work = "vol/<yol>"` (`volume_mount_ok`); `import --env AD=değer`; scripts/influx_check.py; postgres_check `paths_rewritten`, `data_mount`
 - Sonraki adımın kullanacağı: `python3 scripts/influx_check.py`, `postgres_check.py --mounts` (kapı için)
 - Çalıştır: `sudo python3 scripts/influx_check.py --out results/<ad>.json` (root + ağ)
