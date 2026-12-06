@@ -12,3 +12,5 @@ portu açılmadan başlıyor ve geri çekilme döngüsüne giriyor. Manifestte b
 **Bitti sayılır:** influxdb + telegraf ikilisinde telegraf ilk denemede çalışıyor; döngü testle reddediliyor.
 
 **Kapsam dışı:** Ağ ad alanları arası yönlendirme.
+
+**Not (2026-12-06):** Ölçüm influxdb yerine mosquitto + telegraf (mqtt_consumer, broker yoksa telegraf başlangıçta durur) ile yapıldı; mosquitto ilk açılışta `--init "sleep 2"` ile hazırlanıyor.

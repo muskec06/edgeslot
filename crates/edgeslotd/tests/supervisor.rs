@@ -431,3 +431,100 @@ fn with_write(text: String, dir: &Path) -> String {
         format!("{text}\n[needs]\n{line}")
     }
 }
+
+#[test]
+fn a_plugin_waits_for_the_ones_in_its_after() {
+    let d = tmp("after");
+    let port = (20_000 + std::process::id() % 20_000) as u16;
+    let p = port.to_string();
+    let db = plugin(
+        &d,
+        "db",
+        &["listen", &p, "600"],
+        &format!("ready_port = {port}\n[needs]\nnet = \"local\"\n"),
+    );
+    let app = plugin(
+        &d,
+        "app",
+        &["connect-probe", &p],
+        "after = [\"db\"]\n[needs]\nnet = \"local\"\n",
+    );
+    // `app` comes first: the order of the set does not matter.
+    let (mut sup, _) = Supervisor::new(cfg(&d), vec![app, db]).unwrap();
+    sup.start_all();
+    let st = sup.status();
+    assert_eq!(get(&st, "app").state, State::Waiting, "{st:?}");
+    let log = sup.log_path("app");
+    let end = Instant::now() + Duration::from_secs(10);
+    let line = loop {
+        sup.tick();
+        let text = fs::read_to_string(&log).unwrap_or_default();
+        if let Some(l) = text.lines().find(|l| l.starts_with("probe ")) {
+            break l.to_string();
+        }
+        assert!(Instant::now() < end, "{:?}", sup.status());
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    // Started once the port was open: the first attempt connects.
+    assert_eq!(line, "probe connect=ok");
+    let st = sup.status();
+    let State::Running { pid: app_pid } = get(&st, "app").state else {
+        panic!("{st:?}");
+    };
+    assert_eq!(get(&st, "app").restarts, 0);
+    // A crash of `db` restarts `db` only.
+    let State::Running { pid: db_pid } = get(&st, "db").state else {
+        panic!("{st:?}");
+    };
+    rustix::process::kill_process_group(
+        rustix::process::Pid::from_raw(db_pid as i32).unwrap(),
+        rustix::process::Signal::KILL,
+    )
+    .unwrap();
+    let st = wait_until(&mut sup, |st| get(st, "db").restarts >= 1);
+    assert_eq!(
+        get(&st, "app").state,
+        State::Running { pid: app_pid },
+        "{st:?}"
+    );
+    sup.shutdown();
+}
+
+#[test]
+fn after_names_and_cycles_are_checked() {
+    let d = tmp("after-bad");
+    let set = |list: &[(&str, &str)]| -> Vec<String> {
+        let loaded: Vec<Loaded> = list
+            .iter()
+            .map(|(n, extra)| plugin(&d, n, &["sleep"], extra))
+            .collect();
+        manifest::validate_set(&loaded)
+            .0
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    let e = set(&[("a", "after = [\"ghost\"]\n")]);
+    assert!(
+        e.iter().any(|x| x.contains("no plugin named 'ghost'")),
+        "{e:?}"
+    );
+    let e = set(&[
+        ("a", "after = [\"b\"]\n"),
+        ("b", "after = [\"c\"]\n"),
+        ("c", "after = [\"a\"]\n"),
+    ]);
+    assert!(e.iter().any(|x| x.contains("a -> b -> c -> a")), "{e:?}");
+    let e = set(&[("a", ""), ("b", "after = [\"a\"]\n")]);
+    assert!(e.is_empty(), "{e:?}");
+    // Single-manifest checks.
+    let l = plugin(&d, "x", &["sleep"], "after = [\"x\"]\nready_port = 80\n");
+    let f: Vec<String> = manifest::validate(&l.file, &l.manifest)
+        .into_iter()
+        .map(|d| d.field)
+        .collect();
+    assert!(
+        f.contains(&"after[0]".to_string()) && f.contains(&"ready_port".to_string()),
+        "{f:?}"
+    );
+}

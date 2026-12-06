@@ -63,6 +63,17 @@ pub struct Manifest {
     /// inside the package's tar are not accepted.
     #[serde(default)]
     pub link: Vec<Link>,
+    /// Plugins that must be ready before this one starts (faz-10/02). A
+    /// restart after a crash does not wait, and a crash of one of them
+    /// does not restart this one.
+    #[serde(default)]
+    pub after: Vec<String>,
+    /// TCP port on 127.0.0.1 that is open once this plugin is ready, for
+    /// plugins `after` it that do not speak the protocol (an imported
+    /// server). Without it: ready on Hello when `health.ready_seconds` is
+    /// set, else once started.
+    #[serde(default)]
+    pub ready_port: Option<u16>,
 }
 
 /// One `[[link]]`: `path` (in the plugin's folder) points to `target`, a
@@ -487,6 +498,24 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
             }
         }
     }
+    for (i, a) in m.after.iter().enumerate() {
+        if *a == m.name {
+            out.push(diag(
+                file,
+                format!("after[{i}]"),
+                "a plugin cannot wait for itself",
+            ));
+        }
+    }
+    match m.ready_port {
+        Some(0) => out.push(diag(file, "ready_port", "must be 1-65535")),
+        Some(_) if m.needs.net == Net::None => out.push(diag(
+            file,
+            "ready_port",
+            "needs net = \"local\" or \"open\" (with net = \"none\" the port is in a network of its own)",
+        )),
+        _ => {}
+    }
     for (i, l) in m.link.iter().enumerate() {
         let key = format!("link[{i}]");
         if !rel_path_ok(&l.path) || l.path == "slot.toml" {
@@ -647,6 +676,39 @@ fn valid_topic(s: &str) -> bool {
 }
 
 /// Cross-manifest checks: names, device claims and topics.
+/// A cycle in the set's `after` lists (names, first repeated at the end).
+fn after_cycle(set: &[Loaded]) -> Option<Vec<String>> {
+    fn visit<'a>(
+        set: &'a [Loaded],
+        name: &'a str,
+        path: &mut Vec<&'a str>,
+        done: &mut Vec<&'a str>,
+    ) -> Option<Vec<String>> {
+        if let Some(at) = path.iter().position(|n| *n == name) {
+            let mut c: Vec<String> = path[at..].iter().map(|s| s.to_string()).collect();
+            c.push(name.to_string());
+            return Some(c);
+        }
+        if done.contains(&name) {
+            return None;
+        }
+        path.push(name);
+        if let Some(l) = set.iter().find(|l| l.manifest.name == name) {
+            for a in &l.manifest.after {
+                if let Some(c) = visit(set, a, path, done) {
+                    return Some(c);
+                }
+            }
+        }
+        path.pop();
+        done.push(name);
+        None
+    }
+    let mut done = Vec::new();
+    set.iter()
+        .find_map(|l| visit(set, &l.manifest.name, &mut Vec::new(), &mut done))
+}
+
 pub fn validate_set(set: &[Loaded]) -> (Vec<Diag>, Vec<Diag>) {
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
@@ -729,6 +791,30 @@ pub fn validate_set(set: &[Loaded]) -> (Vec<Diag>, Vec<Diag>) {
                 Some(_) => {}
             }
         }
+    }
+    // `after`: every name a plugin of the set; no cycle.
+    let names: Vec<&str> = set.iter().map(|l| l.manifest.name.as_str()).collect();
+    for l in set {
+        for (k, a) in l.manifest.after.iter().enumerate() {
+            if !names.contains(&a.as_str()) {
+                errors.push(diag(
+                    &l.file,
+                    format!("after[{k}]"),
+                    format!("no plugin named '{a}' in this set"),
+                ));
+            }
+        }
+    }
+    if let Some(cycle) = after_cycle(set) {
+        let l = set
+            .iter()
+            .find(|l| l.manifest.name == cycle[0])
+            .expect("in the set");
+        errors.push(diag(
+            &l.file,
+            "after",
+            format!("plugins wait for each other: {}", cycle.join(" -> ")),
+        ));
     }
     (errors, warnings)
 }

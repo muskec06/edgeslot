@@ -23,7 +23,7 @@ const USAGE: &str = "usage:
                   [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
                   [--container <container-run binary>]... [--engine-socket <path>] [--split] [--lib <file.so>]...
                   [--init <command-in-the-image>] [--mounts] [--try <seconds>]
-                  [--config <file>[:<path in the image>]]
+                  [--config <file>[:<path in the image>]] [--after <plugin>[,<plugin>]]
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
@@ -70,6 +70,7 @@ struct Opts {
     mounts: bool,
     try_secs: Option<u64>,
     config: Option<(PathBuf, Option<String>)>,
+    after: Vec<String>,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -108,6 +109,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         mounts: false,
         try_secs: None,
         config: None,
+        after: Vec::new(),
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -141,6 +143,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--split" => o.split = true,
             "--lib" => o.libs.push(val()?),
             "--mounts" => o.mounts = true,
+            "--after" => o.after.extend(val()?.split(',').map(String::from)),
             "--config" => {
                 let v = val()?;
                 o.config = Some(match v.split_once(':') {
@@ -348,6 +351,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 init: o.init.clone(),
                 mounts: o.mounts,
                 config: o.config.clone(),
+                after: o.after.clone(),
             };
             let key = signer(&o)?;
             let r = import::import(src, &out, &key, &opts)?;

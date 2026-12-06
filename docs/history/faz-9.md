@@ -39,3 +39,11 @@
 - Çalıştır: GitHub Actions → arm-native → Run workflow (depo public iken); artefakt `arm-native`
 - Ölçüm (bulut VM aarch64, kart değil): boşta 2,5 MB, açılış 4,7 ms, p99 12,9 µs; 5 servis porta 11–42 ms (Docker 77–111 ms), servis belleği eşit, disk %13–50 az (results/2026-12-06-*-aarch64-native.json)
 - Açık/sorun: koşucuda `apparmor_restrict_unprivileged_userns=1` → kök olmayan bağlama yok, eklenti reddediliyor (tasarlandığı gibi); bench `edgeslotd_bytes_x86_64` alanı yerel ikiliyi gösteriyor (label_note)
+
+### faz-9/05-config-yardimi — tamam (684ec29)
+- Ne var: import.rs `Options.config`, `config_flag`, `config_ext`, `mount_target_ok` (--mounts: config'te geçen yollar kendi yerine bağlı); main.rs `--config <dosya>[:<yol>]`; trial.rs öneriler `--config <file>` diye; scripts/configs/{telegraf,fluent-bit}.conf; import_try.py `CONFIGS`
+- Sonraki adımın kullanacağı: `scripts/import_try.py --out ..` (7 imaj), `scripts/nginx_log_check.py [--nonroot]` kapı için
+- Çalıştır: `python3 scripts/import_try.py --only telegraf,fluent-bit --out results/<ad>.json` (root + ağ)
+- Ölçüm (x86 konteyner): --try önerileriyle 6/7 düzeliyor (önce 4/7; telegraf, fluent-bit config ile); nginx --mounts 200 (kök ve nobody). results/2026-12-06-import-try-config.json, *-nginx-*.json. Kart: ölçülmedi
+- Karar: D-105
+- Açık/sorun: edgex-core-data yine yalnız tavsiye (secret store başka servis)

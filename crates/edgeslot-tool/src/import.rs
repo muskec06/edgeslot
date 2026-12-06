@@ -96,6 +96,8 @@ pub struct Options {
     /// in the image) in place of the image's (faz-9/05). Without a path:
     /// the one config the arguments carry, else the program's default.
     pub config: Option<(PathBuf, Option<String>)>,
+    /// Plugins this one waits for (`after`, faz-10/02).
+    pub after: Vec<String>,
 }
 
 /// One architecture of the image, unpacked.
@@ -1644,6 +1646,9 @@ fn import_in(
     }
     // The init command's program, from each image, next to its place there.
     let mut init_exec = None;
+    // A multicall program (busybox) reached through its applet's link
+    // (`sleep`) is told the applet as its first argument.
+    let mut init_applet: Option<String> = None;
     if let Some(words) = &o.init {
         let w = words.first().ok_or("--init: empty command")?;
         for img in &images {
@@ -1676,6 +1681,13 @@ fn import_in(
             fs::create_dir_all(to.parent().unwrap_or(&lib)).map_err(err(&to))?;
             fs::write(&to, &data).map_err(err(&to))?;
             init_exec = Some(format!("arch/${{ARCH}}{p}"));
+            let (cmd, real) = (
+                w.rsplit('/').next().unwrap_or(w),
+                p.rsplit('/').next().unwrap_or(&p),
+            );
+            if ["busybox", "toybox"].contains(&real) && cmd != real {
+                init_applet = Some(cmd.to_string());
+            }
         }
     }
     if kinds.len() > 1 {
@@ -1902,7 +1914,10 @@ fn import_in(
             ));
         }
     }
-    let mut init_args: Vec<String> = o.init.iter().flatten().skip(1).cloned().collect();
+    let mut init_args: Vec<String> = init_applet
+        .into_iter()
+        .chain(o.init.iter().flatten().skip(1).cloned())
+        .collect();
     for a in args_out
         .iter_mut()
         .chain(env.values_mut())
@@ -1977,6 +1992,19 @@ fn import_in(
         None if !ports.is_empty() => Some("open"),
         None => None,
     };
+    if !o.after.is_empty() {
+        t += &format!("after = [{}]\n", list(&o.after));
+    }
+    // The image's first TCP port: plugins `after` this one start once it
+    // is open.
+    let first_tcp = ports
+        .iter()
+        .find_map(|p| p.strip_suffix("/tcp")?.parse::<u16>().ok());
+    if let (Some(p), Some("local" | "open")) = (first_tcp, net) {
+        t += &format!(
+            "# open once the program is ready (for plugins `after` it)\nready_port = {p}\n"
+        );
+    }
     if net.is_some() || !o.read.is_empty() || !o.write.is_empty() {
         t += "\n[needs]\n";
         if !ports.is_empty() {

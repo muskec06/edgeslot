@@ -121,6 +121,7 @@ fn opts() -> Options {
         init: None,
         mounts: false,
         config: None,
+        after: Vec::new(),
     }
 }
 
@@ -175,6 +176,8 @@ fn static_program_behind_tini_and_an_entrypoint_script() {
         r.manifest
     );
     assert!(r.manifest.contains("net = \"open\""), "{}", r.manifest);
+    // Its first exposed port tells plugins `after` it that it is ready.
+    assert!(r.manifest.contains("ready_port = 4222"), "{}", r.manifest);
     assert!(
         r.manifest.contains("BROKER_MODE = \"edge\""),
         "{}",
@@ -536,8 +539,12 @@ fn a_port_below_1024_asks_for_low_ports_only() {
     // An explicit closed network keeps the port as a note, no capability.
     let mut o = opts();
     o.net = Some("none".into());
+    o.after = vec!["db".into()];
     let r = import(img.to_str().unwrap(), &d.join("web2.slot"), &signer, &o).unwrap();
     assert!(!r.manifest.contains("bind_low_ports"), "{}", r.manifest);
+    // No ready_port in a network of its own; `after` as given.
+    assert!(!r.manifest.contains("ready_port"), "{}", r.manifest);
+    assert!(r.manifest.contains("after = [\"db\"]"), "{}", r.manifest);
     assert!(
         r.notes.iter().any(|n| n.contains("bind_low_ports")),
         "{:?}",
@@ -688,6 +695,8 @@ fn an_init_command_is_packaged_next_to_its_place_in_the_image() {
         &elf(Some("/lib/ld-musl-x86_64.so.1")),
         true,
     );
+    write(&base, "bin/busybox", &elf(None), true);
+    std::os::unix::fs::symlink("busybox", base.join("bin/sleep")).unwrap();
     fs::create_dir_all(&top).unwrap();
     let img = save(&d, "init", &config("null", r#"["db"]"#), &base, &top);
     let mut o = opts();
@@ -717,6 +726,16 @@ fn an_init_command_is_packaged_next_to_its_place_in_the_image() {
     assert_eq!(
         fs::metadata(&f).unwrap().permissions().mode() & 0o777,
         0o755
+    );
+
+    // An applet of busybox: busybox is told which one.
+    o.init = Some(vec!["sleep".into(), "2".into()]);
+    let r = import(img.to_str().unwrap(), &d.join("bb.slot"), &signer, &o).unwrap();
+    assert!(
+        r.manifest
+            .contains("[init]\nexec = \"arch/${ARCH}/bin/busybox\"\nargs = [\"sleep\", \"2\"]\n"),
+        "{}",
+        r.manifest
     );
 
     o.init = Some(vec!["nope".into()]);

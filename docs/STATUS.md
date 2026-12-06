@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-10/02-baslatma-sirasi
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-10/03-compose-ice-aktarma
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-06-faz-9-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM)
 
@@ -31,8 +31,8 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-10/01-kapsam.md) | tamam | (bu commit) |
-| [02-baslatma-sirasi](steps/faz-10/02-baslatma-sirasi.md) | bekliyor |  |
+| [01-kapsam](steps/faz-10/01-kapsam.md) | tamam | b64751c |
+| [02-baslatma-sirasi](steps/faz-10/02-baslatma-sirasi.md) | tamam | (bu commit) |
 | [03-compose-ice-aktarma](steps/faz-10/03-compose-ice-aktarma.md) | bekliyor |  |
 | [04-kok-olmayan-kullanici](steps/faz-10/04-kok-olmayan-kullanici.md) | bekliyor |  |
 | [05-veri-baglama](steps/faz-10/05-veri-baglama.md) | bekliyor |  |
@@ -50,14 +50,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-9/05-config-yardimi — tamam (684ec29)
-- Ne var: import.rs `Options.config`, `config_flag`, `config_ext`, `mount_target_ok` (--mounts: config'te geçen yollar kendi yerine bağlı); main.rs `--config <dosya>[:<yol>]`; trial.rs öneriler `--config <file>` diye; scripts/configs/{telegraf,fluent-bit}.conf; import_try.py `CONFIGS`
-- Sonraki adımın kullanacağı: `scripts/import_try.py --out ..` (7 imaj), `scripts/nginx_log_check.py [--nonroot]` kapı için
-- Çalıştır: `python3 scripts/import_try.py --only telegraf,fluent-bit --out results/<ad>.json` (root + ağ)
-- Ölçüm (x86 konteyner): --try önerileriyle 6/7 düzeliyor (önce 4/7; telegraf, fluent-bit config ile); nginx --mounts 200 (kök ve nobody). results/2026-12-06-import-try-config.json, *-nginx-*.json. Kart: ölçülmedi
-- Karar: D-105
-- Açık/sorun: edgex-core-data yine yalnız tavsiye (secret store başka servis)
-
 ### faz-9/06-faz9-kapisi — tamam (bdabd6b)
 - Ne var: scripts/gate_faz9.py (links, nonroot, try, arm [results/'tan], pgmounts, pull); faz raporu docs/reports/2026-12-06-faz-9-faz-sonu.md; docs/steps/faz-10/ taslağı
 - Sonraki adımın kullanacağı: docs/steps/faz-10/01-kapsam.md (kullanıcı kararıyla güncellenir)
@@ -65,7 +57,15 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: 6/6 geçti (results/2026-12-06-gate-faz9.json); --try 6/7, nginx 200 + günlük (kök/nobody). Kart: ölçülmedi
 - Açık/sorun: kapı kararı: Devam (D-106)
 
-### faz-10/01-kapsam — tamam (bu commit)
+### faz-10/01-kapsam — tamam (b64751c)
 - Ne var: D-106 (kapı: devam, kapsam taslaktaki gibi); Faz 9 tablosu ve eski notlar docs/history/faz-9.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-10/02-baslatma-sirasi.md; manifest.rs `validate_set`, supervisor.rs `start_all`/`tick`
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
+
+### faz-10/02-baslatma-sirasi — tamam (bu commit)
+- Ne var: manifest.rs `after`, `ready_port`, `after_cycle` (validate_set); supervisor.rs `State::Waiting`, `start`, `deps_ready`, `slot_ready`; import `--after`, ilk TCP portu `ready_port`; `--init` busybox uygulama adı düzeltmesi; scripts/after_check.py
+- Sonraki adımın kullanacağı: `import::Options.after`, manifest `after`/`ready_port` (compose `depends_on` → `after`)
+- Çalıştır: `python3 scripts/after_check.py --out results/<ad>.json` (root + ağ)
+- Ölçüm (x86 konteyner): mosquitto ilk açılışta 2 s hazırlanırken telegraf `after` olmadan 4 yeniden başlatma, `after` ile 0 (3+3 tur; results/2026-12-06-after-mosquitto-telegraf.json). Kart: ölçülmedi
+- Karar: D-107
+- Açık/sorun: `--init` busybox bağlarında 127 ile düşüyordu (önceden var olan hata, düzeltildi)

@@ -173,6 +173,26 @@ fn main() {
             println!("echoed");
             forever();
         }
+        // listen <port> <delay-ms>: opens a TCP port after a delay and
+        // accepts forever (an imported server becoming ready).
+        "listen" => {
+            std::thread::sleep(Duration::from_millis(arg(2).parse().unwrap_or(0)));
+            let l =
+                std::net::TcpListener::bind(("127.0.0.1", arg(1).parse::<u16>().unwrap())).unwrap();
+            for c in l.incoming() {
+                drop(c);
+            }
+            forever();
+        }
+        // connect-probe <port>: one connection attempt at start.
+        "connect-probe" => {
+            let r = std::net::TcpStream::connect(("127.0.0.1", arg(1).parse::<u16>().unwrap()));
+            match r {
+                Ok(_) => println!("probe connect=ok"),
+                Err(e) => println!("probe connect=err{}", e.raw_os_error().unwrap_or(0)),
+            }
+            forever();
+        }
         "stdout-reopen" => {
             // Opens its stdout and stderr again by name, as a program
             // writing to an image's log link (/var/log/x -> /dev/stdout).

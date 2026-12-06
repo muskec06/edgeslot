@@ -121,6 +121,8 @@ pub enum State {
     /// Too many consecutive failures, or it could not be started.
     Failed(String),
     Stopped,
+    /// Not started yet: a plugin in its `after` is not ready.
+    Waiting,
 }
 
 /// Snapshot for status queries and tests.
@@ -165,6 +167,31 @@ pub const INIT_DONE: &str = "init.done";
 /// The run file is rewritten when the state changes, else at most this
 /// often (for RSS).
 pub const RUN_REFRESH: Duration = Duration::from_secs(60);
+
+/// Whether a plugin others wait for (`after`) is ready: done (a one-shot
+/// setup), or running its own program (not `[init]`) and then its
+/// `ready_port` open, else its Hello said when it must say one.
+fn slot_ready(s: &Slot) -> bool {
+    let m = &s.loaded.manifest;
+    match s.state {
+        State::Done => true,
+        State::Running { .. } if !s.initializing => match m.ready_port {
+            Some(p) => std::net::TcpStream::connect_timeout(
+                &([127, 0, 0, 1], p).into(),
+                Duration::from_millis(50),
+            )
+            .is_ok(),
+            None if m.health.ready_seconds > 0 => s.ready.load(Ordering::Relaxed),
+            None => true,
+        },
+        _ => false,
+    }
+}
+
+/// The run file's detail for a waiting plugin.
+fn self_waiting_for(after: &[String]) -> String {
+    format!("waiting for {}", after.join(", "))
+}
 
 /// Resident memory of `pid` in KiB (VmRSS), if it is still there.
 fn rss_kb(pid: u32) -> Option<u64> {
@@ -402,7 +429,7 @@ impl Supervisor {
         s.last_exit = None;
         s.trial = None;
         s.restarts_at_load = s.restarts;
-        self.spawn(i);
+        self.start(i);
         Ok(())
     }
 
@@ -411,7 +438,7 @@ impl Supervisor {
         self.compatible(&l, None)?;
         let slot = self.new_slot(l).map_err(|e| e.to_string())?;
         self.slots.push(slot);
-        self.spawn(self.slots.len() - 1);
+        self.start(self.slots.len() - 1);
         Ok(())
     }
 
@@ -581,11 +608,30 @@ impl Supervisor {
         self.isolation
     }
 
-    /// Starts every plugin.
+    /// Starts every plugin; one with `after` waits until those are ready.
     pub fn start_all(&mut self) {
         for i in 0..self.slots.len() {
-            self.spawn(i);
+            self.start(i);
         }
+    }
+
+    /// Spawns plugin `i` when the plugins in its `after` are ready, else
+    /// marks it waiting ([`tick`](Self::tick) starts it later).
+    fn start(&mut self, i: usize) {
+        if self.deps_ready(i) {
+            self.spawn(i);
+        } else {
+            self.slots[i].state = State::Waiting;
+        }
+    }
+
+    fn deps_ready(&self, i: usize) -> bool {
+        self.slots[i].loaded.manifest.after.iter().all(|a| {
+            self.slots
+                .iter()
+                .find(|s| s.loaded.manifest.name == *a)
+                .is_some_and(slot_ready)
+        })
     }
 
     /// Plugin log file.
@@ -640,6 +686,9 @@ impl Supervisor {
                 } else if slot.failures > 0 && now - slot.started >= self.cfg.stable_after {
                     slot.failures = 0;
                 }
+            }
+            if self.slots[i].state == State::Waiting && self.deps_ready(i) {
+                self.spawn(i);
             }
             let slot = &mut self.slots[i];
             if slot.state == State::Backoff && slot.restart_at.is_some_and(|t| now >= t) {
@@ -720,6 +769,7 @@ impl Supervisor {
                 State::Done => ("done", String::new()),
                 State::Failed(why) => ("failed", why.clone()),
                 State::Stopped => ("stopped", String::new()),
+                State::Waiting => ("waiting", self_waiting_for(&s.loaded.manifest.after)),
             };
             let pid = s.pid.map(|p| p.as_raw_nonzero().get() as u32);
             let opt = |v: Option<String>| v.unwrap_or_else(|| "null".into());

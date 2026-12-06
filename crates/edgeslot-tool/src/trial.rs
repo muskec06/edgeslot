@@ -109,6 +109,7 @@ fn run_in(
                 State::Done => "done".into(),
                 State::Failed(why) => format!("failed: {why}"),
                 State::Stopped => "stopped".into(),
+                State::Waiting => "waiting".into(),
             },
             s.restarts,
         ),
