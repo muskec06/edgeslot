@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-11/05-arm-yerel-faz10
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-11/06-faz11-kapisi
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-06-faz-11-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86)
 
@@ -36,7 +36,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-compose-ad-cozme](steps/faz-11/02-compose-ad-cozme.md) | tamam | 38d3a9c |
 | [03-kok-olmayan-dev](steps/faz-11/03-kok-olmayan-dev.md) | tamam | a881bed |
 | [04-giris-betigi-env](steps/faz-11/04-giris-betigi-env.md) | tamam | 8d4313a |
-| [05-arm-yerel-faz10](steps/faz-11/05-arm-yerel-faz10.md) | bekliyor |  |
+| [05-arm-yerel-faz10](steps/faz-11/05-arm-yerel-faz10.md) | tamam | (bu commit) |
 | [06-faz11-kapisi](steps/faz-11/06-faz11-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -50,14 +50,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-11/02-compose-ad-cozme — tamam (38d3a9c)
-- Ne var: compose.rs `Service.aliases`, `ready_port`, `health_port`; import.rs `Options.hosts` (→ paket `files/etc/hosts` + `[[mount]]`), `Options.ready_port`; edge-stack telegraf.conf servis adlarıyla; compose_check `--mounts` + `wiring`
-- Sonraki adımın kullanacağı: —
-- Çalıştır: `sudo python3 scripts/compose_check.py --out results/<ad>.json` (root + ağ)
-- Ölçüm (x86 konteyner): servis adlı edge-stack 3/3 çalışıyor, 0 yeniden başlatma, MQTT→influx 21.5, influx healthcheck → ready_port 8086 (results/2026-12-06-compose-service-names.json). Kart: ölçülmedi
-- Karar: D-112
-- Açık/sorun: healthcheck'siz serviste ready_port imajın ilk TCP portu (telegraf 8094 açılmayabilir)
 
 ### faz-11/03-kok-olmayan-dev — tamam (a881bed)
 - Ne var: supervisor.rs `userns_dev_ok`; kök olmayan yolda `dev_hidden` + her çocukta `UserNs::Own` (subuid yoksa); `features.private_dev`; tests/sandbox.rs `dev_is_private_in_a_runtime_that_is_not_root`; subuid_check `/dev` sınaması; scripts/userns_spawn_cost.py
@@ -74,3 +66,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 konteyner): `--try` önerisiyle 6/7, elle tavsiye 0; influxdb yalnız önerilen `--env`lerle (results/2026-12-06-import-try-script-env.json). Kart: ölçülmedi
 - Karar: D-114
 - Açık/sorun: 05'in yan etkisi (`--mounts`'lu postgres'te `--init` önerisi yoktu) düzeltildi; ara rapor docs/reports/2026-12-06-faz-11-ara-1.md
+
+### faz-11/05-arm-yerel-faz10 — tamam (bu commit)
+- Ne var: arm-native.yml'e compose/subuid/influx adımı (continue-on-error, artefakt); üç betiğe `--label`; edge-stack influxdb 1.11-alpine (çok mimarili)
+- Sonraki adımın kullanacağı: results/2026-12-06-{compose,subuid,influx}-aarch64-native.json (kapı bunları results/'tan okur)
+- Çalıştır: `gh api -X POST repos/muskec06/edgeslot/actions/workflows/arm-native.yml/dispatches -f ref=main` (depo public olmalı)
+- Ölçüm (aarch64 bulut VM, kart değil): compose 3/3 çalışıyor, MQTT→influx 21.5; influx 2.7 --mounts veri yeniden başlatmada duruyor; subuid: AppArmor kısıtında (apparmor_restrict_unprivileged_userns=1) eski davranışa düşüyor, iki uyarı, /dev görünür, [[mount]]lı eklenti başlamıyor. Kart: ölçülmedi
+- Karar: —
+- Açık/sorun: Ubuntu 24.04 varsayılanında subuid/özel /dev kök olmayan yolda çalışmaz (AppArmor profili gerekir; belgede)

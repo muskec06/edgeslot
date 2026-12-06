@@ -182,7 +182,12 @@ gives every plugin a private `/dev` there (only null, zero, full, random,
 urandom, a private `/dev/shm` and the fd links), with or without a subuid
 range: the child maps the runtime's own user in a namespace of its own
 (about 0.4–0.6 ms more per start on the x86 container; faz-11/03, D-113).
-`edgeslotd features` reports it as `private_dev`. Files a plugin wrote as the runtime's user before it got an id
+`edgeslotd features` reports it as `private_dev`. On Ubuntu 24.04 with
+`apparmor_restrict_unprivileged_userns=1` (GitHub's arm64 runner, measured
+in faz-11/05) the helpers write the maps but the child may not switch ids
+there: the runtime falls back to plugins running as its own user with
+`/dev` visible, says so in two start warnings and in `features.subuid`,
+and plugins with `[[mount]]` do not start. Files a plugin wrote as the runtime's user before it got an id
 stay the runtime's: give them over with `chown` once. Ports below 1024 still
 need root (`bind_low_ports`) or a lowered
 `net.ipv4.ip_unprivileged_port_start`. `edgeslot import --mounts` writes these tables
