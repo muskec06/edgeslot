@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-13/06-faz13-kapisi
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-07-faz-13-ara-1.md
+**Sıradaki adım:** kapı kararı bekleniyor (devam / yön değiştir / dur); sonra faz-14/01-kapsam
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-07-faz-13-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM)
 
 ## Fazlar
@@ -39,7 +39,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-giris-betigi-kurulumu](steps/faz-13/03-giris-betigi-kurulumu.md) | tamam | (c1e73b3) |
 | [04-devices](steps/faz-13/04-devices.md) | tamam | (c503ef1) |
 | [05-arm-yerel-faz13](steps/faz-13/05-arm-yerel-faz13.md) | tamam | (3ab97bf) |
-| [06-faz13-kapisi](steps/faz-13/06-faz13-kapisi.md) | bekliyor |  |
+| [06-faz13-kapisi](steps/faz-13/06-faz13-kapisi.md) | tamam | (bu commit) |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -52,14 +52,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-13/03-giris-betigi-kurulumu — tamam (c1e73b3)
-- Ne var: import.rs Options `script_paths` (compose açar): volume altındaki betik yol varsayılanları [env]'e; `entry_scripts()`; betiğin okuduğu `DOCKER_*` değişkenleri için not; compose_survey.py `--mirror` (Docker Hub 429 için), daemon günlüğü, soket izni yığın başına
-- Sonraki adımın kullanacağı: `Options.script_paths`; results/2026-12-07-compose-survey-script-paths.json
-- Çalıştır: `sudo python3 scripts/compose_survey.py --container --mirror mirror.gcr.io --secs 90 --out results/<ad>.json`
-- Ölçüm (x86 konteyner, podman): 6 servisten 5'i çalışıyor; influxdb 2.7 /health pass (kurulum yapılmamış: setup allowed), grafana 3000; zigbee2mqtt bu koşuda çekilemedi (mirror 429). Kart: ölçülmedi
-- Karar: D-121
-- Açık/sorun: Docker Hub anonim çekme sınırına takıldı (429); influx ilk kurulumu elle
 
 ### faz-13/04-devices — tamam (c503ef1)
 - Ne var: manifest.rs `Serial.at`, `serial_at_ok`, `MAX_SERIAL_AT`; supervisor.rs `DevNode`, `private_dev_mounts` (open_tree + move_mount), düğüm grubu ek grup; sandbox.rs `DEV_NODE_RIGHTS`; compose.rs `device()`; import.rs `Options.serial`, `serial_line`
@@ -75,3 +67,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `sudo python3 scripts/serial_at_check.py --out results/<ad>.json`
 - Ölçüm: serial-at x86 kapsayıcı ve aarch64 bulut VM geçti ("hello-serial" 0,01 s, x86); survey aarch64 VM: 6 servisten 4 aktarıldı, 3 çalışıyor (influxdb 8086, iki mosquitto). Kart: ölçülmedi
 - Açık/sorun: VM'de grafana container-run `/run/podman/podman.sock: Permission denied` (x86'da çalışıyordu; soket dizini izni olabilir); node-red ve zigbee2mqtt Docker Hub 429 (mirror.gcr.io library dışını önbelleklemiyor)
+
+### faz-13/06-faz13-kapisi — tamam (bu commit)
+- Ne var: scripts/gate_faz13.py (survey --container --mirror, serial, ready, profile, arm; podman API servisini kendisi başlatır); docs/steps/faz-14/01..06 taslak; rapor docs/reports/2026-12-07-faz-13-faz-sonu.md
+- Sonraki adımın kullanacağı: results/2026-12-07-gate-faz13.json; faz-14 adım dosyaları
+- Çalıştır: `sudo python3 scripts/gate_faz13.py --out results/<tarih>-gate-faz13.json`
+- Ölçüm (x86 kapsayıcı): 5/5 geçti; survey 5 aktarıldı 5 çalışıyor (grafana, node-red podman; influxdb, iki mosquitto yerel); seri 0,01 s; after_timeout 60,02 s. ARM: VM sonuçları etiketli. Kart: ölçülmedi
+- Açık/sorun: Faz 14 tablosu kapı kararından sonra 01-kapsam'da kurulur
