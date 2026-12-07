@@ -20,3 +20,12 @@
 - Ölçüm (x86 kapsayıcı, podman): node-red bağlı klasördeki akışla "seeded" yanıtladı (3,0 s; ikinci koşu), container'ın yazdığı .config dosyaları ikinci açılışta duruyor. Kart: ölçülmedi
 - Karar: D-125
 - Açık/sorun: paket bağlantı (symlink) taşımıyor; yürütme biti kopyada düşer (0666); zigbee2mqtt container yolunda `devices` reddi sürüyor
+
+### faz-14/04-imaj-kaynagi — tamam (a8ddb71)
+- Ne var: oci.rs `Client::send` 429/503 bekle-yeniden-dene (`BUSY_RETRIES`=4, `BUSY_WAIT_MAX`=60 s), tükenince sınırı anan hata; import.rs `blob_cache()`, `blob_cached`, `manifest_cached` (`EDGESLOT_BLOB_CACHE`); compose_survey.py önbelleği varsayılan açar
+- Sonraki adımın kullanacağı: `EDGESLOT_BLOB_CACHE`; `EDGESLOT_REGISTRY_AUTH` (zaten vardı, token isteğinde de kullanılır)
+- Çalıştır: `cargo test -p edgeslot-tool --test oci image_pulls`
+- Ölçüm: sahte kayıt (x86): 3 kez 429 sonrası aktarım tamam; önbellekle ikinci aktarım 0 blob GET (ilk 2). Kart: ölçülmedi
+- Karar: D-126
+- Ek: supervisor.rs spawn ETXTBSY'de 10 ms aralıkla en çok 50 kez yeniden dener (sandbox testindeki yarış)
+- Açık/sorun: Docker Hub manifest isteklerini sayar (etiket isteği yine gider); container yolunun çekmesi podman'ın (registries.conf); önbellek budanmaz

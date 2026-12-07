@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-14/06-faz14-kapisi
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-07-faz-14-ara-1.md
+**Sıradaki adım:** kapı kararı bekleniyor (devam / yön değiştir / dur); sonra faz-15/01-kapsam
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-07-faz-14-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM)
 
 ## Fazlar
@@ -40,7 +40,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-container-bagli-dosya](steps/faz-14/03-container-bagli-dosya.md) | tamam | (fa627a2) |
 | [04-imaj-kaynagi](steps/faz-14/04-imaj-kaynagi.md) | tamam | (a8ddb71) |
 | [05-arm-yerel-faz14](steps/faz-14/05-arm-yerel-faz14.md) | tamam | (4b1eae8) |
-| [06-faz14-kapisi](steps/faz-14/06-faz14-kapisi.md) | bekliyor |  |
+| [06-faz14-kapisi](steps/faz-14/06-faz14-kapisi.md) | tamam | (bu commit) |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -54,18 +54,16 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-14/04-imaj-kaynagi — tamam (a8ddb71)
-- Ne var: oci.rs `Client::send` 429/503 bekle-yeniden-dene (`BUSY_RETRIES`=4, `BUSY_WAIT_MAX`=60 s), tükenince sınırı anan hata; import.rs `blob_cache()`, `blob_cached`, `manifest_cached` (`EDGESLOT_BLOB_CACHE`); compose_survey.py önbelleği varsayılan açar
-- Sonraki adımın kullanacağı: `EDGESLOT_BLOB_CACHE`; `EDGESLOT_REGISTRY_AUTH` (zaten vardı, token isteğinde de kullanılır)
-- Çalıştır: `cargo test -p edgeslot-tool --test oci image_pulls`
-- Ölçüm: sahte kayıt (x86): 3 kez 429 sonrası aktarım tamam; önbellekle ikinci aktarım 0 blob GET (ilk 2). Kart: ölçülmedi
-- Karar: D-126
-- Ek: supervisor.rs spawn ETXTBSY'de 10 ms aralıkla en çok 50 kez yeniden dener (sandbox testindeki yarış)
-- Açık/sorun: Docker Hub manifest isteklerini sayar (etiket isteği yine gider); container yolunun çekmesi podman'ın (registries.conf); önbellek budanmaz
-
 ### faz-14/05-arm-yerel-faz14 — tamam (4b1eae8)
 - Ne var: arm-native.yml "Faz 14 checks" (container_binds_check.py, oci image_pulls testi; continue-on-error, `--label`, artefakt)
 - Sonraki adımın kullanacağı: results/2026-12-07-container-binds-aarch64-native.json, results/2026-12-07-compose-survey-container-faz14-aarch64-native.json, results/2026-12-07-blob-cache-aarch64-native.txt
 - Çalıştır: `gh api -X POST repos/muskec06/edgeslot/actions/workflows/arm-native.yml/dispatches -f ref=main`
 - Ölçüm (aarch64 bulut VM, kart değil): bağlı klasörlü node-red "seeded" 3,0 s, iki açılışta da; survey podman yolu 6 servisten 5 aktarıldı 5 çalışıyor (grafana, node-red container; influxdb, iki mosquitto yerel); 429/önbellek testi geçti; seri aygıt geçti. Kart: ölçülmedi
 - Açık/sorun: zigbee2mqtt container yolunda `devices` reddi (D-122)
+
+### faz-14/06-faz14-kapisi — tamam (bu commit)
+- Ne var: scripts/gate_faz14.py (binds, survey --container --mirror, units: engine + image_pulls, serial, profile, arm); docs/steps/faz-15/01..06 taslak; rapor docs/reports/2026-12-07-faz-14-faz-sonu.md
+- Sonraki adımın kullanacağı: results/2026-12-07-gate-faz14.json; faz-15 adım dosyaları
+- Çalıştır: `sudo python3 scripts/gate_faz14.py --out results/<tarih>-gate-faz14.json`
+- Ölçüm (x86 kapsayıcı): 6/6 geçti; survey 5 aktarıldı 5 çalışıyor (grafana, node-red podman); bağlı klasör "seeded" 15,2 s / 3,0 s; seri 0,01 s. ARM: VM sonuçları etiketli ve geçti. Kart: ölçülmedi
+- Açık/sorun: Faz 15 tablosu kapı kararından sonra 01-kapsam'da kurulur
