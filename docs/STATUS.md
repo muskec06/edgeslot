@@ -34,7 +34,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-13/01-kapsam.md) | tamam | (bu commit) |
+| [01-kapsam](steps/faz-13/01-kapsam.md) | tamam | (10d45ef) |
 | [02-compose-container](steps/faz-13/02-compose-container.md) | bekliyor |  |
 | [03-giris-betigi-kurulumu](steps/faz-13/03-giris-betigi-kurulumu.md) | bekliyor |  |
 | [04-devices](steps/faz-13/04-devices.md) | bekliyor |  |
@@ -67,7 +67,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: 6/6 geçti (results/2026-12-07-gate-faz12.json). Kart: ölçülmedi
 - Açık/sorun: kapı kararı: Devam (D-119)
 
-### faz-13/01-kapsam — tamam (bu commit)
+### faz-13/01-kapsam — tamam (10d45ef)
 - Ne var: D-119 (kapı: devam, kapsam taslaktaki gibi); Faz 12 tablosu ve eski notlar docs/history/faz-12.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-13/02-compose-container.md; compose.rs `import_each`, import.rs `--container` yolu
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
