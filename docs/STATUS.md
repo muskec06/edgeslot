@@ -36,7 +36,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-12/01-kapsam.md) | tamam | e7ba71f |
 | [02-hazir-isareti](steps/faz-12/02-hazir-isareti.md) | tamam | (2afd528) |
 | [03-apparmor-profili](steps/faz-12/03-apparmor-profili.md) | tamam | (4d64315) |
-| [04-gercek-compose](steps/faz-12/04-gercek-compose.md) | tamam | (bu commit) |
+| [04-gercek-compose](steps/faz-12/04-gercek-compose.md) | tamam | (e9eff14) |
 | [05-arm-yerel-faz11](steps/faz-12/05-arm-yerel-faz11.md) | bekliyor |  |
 | [06-faz12-kapisi](steps/faz-12/06-faz12-kapisi.md) | bekliyor |  |
 
@@ -67,7 +67,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-117
 - Açık/sorun: profil ikili yoluna bağlı; ilk CI koşusu betikler ikiliyi kopyaladığı için etkisizdi (düzeltildi)
 
-### faz-12/04-gercek-compose — tamam (bu commit)
+### faz-12/04-gercek-compose — tamam (e9eff14)
 - Ne var: scripts/compose/survey/{nodered,grafana-influx,zigbee}; scripts/compose_survey.py; compose.rs `import_each` (servis başına sonuç), tek dosyalı bağlı klasör → config; import.rs `is_interpreter` (`node index.js` yorumlanan, D-080)
 - Sonraki adımın kullanacağı: `compose::import_each`; results/2026-12-07-compose-survey.json
 - Çalıştır: `sudo python3 scripts/compose_survey.py --out results/<ad>.json` (~5 dk; root + ağ)
