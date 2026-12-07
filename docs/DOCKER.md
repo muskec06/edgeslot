@@ -70,8 +70,12 @@ per address: log in with `EDGESLOT_REGISTRY_AUTH=user:token` (also used
 for the token request) or pull through a mirror (`mirror.gcr.io/library/...`).
 `EDGESLOT_BLOB_CACHE=<folder>` keeps downloaded blobs and manifests by
 digest, checked by hash on reuse: a second import of the same image asks
-the registry only for its tag (D-126). The cache is not pruned; remove the
-folder to reclaim it. The container path's pulls are the engine's (podman
+the registry only for its tag (D-126). A cache hit marks the entry used;
+`edgeslot cache prune [--dir <folder>] [--max-mb N] [--older-than 7d]`
+removes the least recently used entries first, those unused for the given
+age and then more until the cache fits in N MB. With
+`EDGESLOT_BLOB_CACHE_MAX_MB=N` every import prunes to that size on its
+own (D-130). The container path's pulls are the engine's (podman
 `registries.conf`).
 
 It takes every architecture of a multi-architecture image that Edgeslot

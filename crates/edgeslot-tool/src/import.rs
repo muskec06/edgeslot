@@ -527,7 +527,72 @@ fn cache_hit(cache: &Path, digest: &str) -> Option<PathBuf> {
     let hex = digest.strip_prefix("sha256:")?;
     let p = blob_path(cache, digest).ok()?;
     let (sha, _) = crate::fetch::file_sha(&p).ok()?;
-    (sha == hex).then_some(p)
+    if sha != hex {
+        return None;
+    }
+    // A hit counts as use: pruning removes the least recently used first.
+    let _ = fs::File::options()
+        .write(true)
+        .open(&p)
+        .and_then(|f| f.set_modified(std::time::SystemTime::now()));
+    Some(p)
+}
+
+/// Removes cached blobs and manifests (faz-15/04, D-130), least recently
+/// used first: every entry unused for `older_than`, then more until the
+/// cache holds at most `max_bytes`. (files removed, bytes freed)
+pub fn prune_cache(
+    cache: &Path,
+    max_bytes: Option<u64>,
+    older_than: Option<std::time::Duration>,
+) -> Result<(usize, u64), String> {
+    let dir = cache.join("blobs/sha256");
+    let mut entries = Vec::new();
+    let rd = match fs::read_dir(&dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((0, 0)),
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    for e in rd.flatten() {
+        let Ok(md) = e.metadata() else { continue };
+        if !md.is_file() {
+            continue;
+        }
+        let used = md.modified().unwrap_or(std::time::UNIX_EPOCH);
+        entries.push((used, md.len(), e.path()));
+    }
+    entries.sort();
+    let mut total: u64 = entries.iter().map(|(_, n, _)| n).sum();
+    let now = std::time::SystemTime::now();
+    let (mut files, mut freed) = (0, 0);
+    for (used, n, p) in entries {
+        let stale = older_than.is_some_and(|d| now.duration_since(used).unwrap_or_default() >= d);
+        let over = max_bytes.is_some_and(|m| total > m);
+        if !stale && !over {
+            continue;
+        }
+        fs::remove_file(&p).map_err(err(&p))?;
+        total -= n;
+        files += 1;
+        freed += n;
+    }
+    Ok((files, freed))
+}
+
+/// `EDGESLOT_BLOB_CACHE_MAX_MB`: the size the cache is pruned to after
+/// each import.
+fn auto_prune(cache: &Path) {
+    let Some(mb) = std::env::var("EDGESLOT_BLOB_CACHE_MAX_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+    else {
+        return;
+    };
+    match prune_cache(cache, Some(mb * 1024 * 1024), None) {
+        Ok((0, _)) => {}
+        Ok((n, b)) => eprintln!("import: blob cache pruned: {n} entries, {} KB", b / 1024),
+        Err(e) => eprintln!("import: blob cache prune: {e}"),
+    }
 }
 
 /// Keeps `file` (content `digest`) in `cache`; a failure only costs a
@@ -638,6 +703,9 @@ fn from_registry(r: &str, work: &Path, want: &[String]) -> Result<Vec<Image>, St
             continue;
         }
         images.push(image_from_layers(work, a, config, &layers)?);
+    }
+    if let Some(d) = cache.as_deref() {
+        auto_prune(d);
     }
     if images.is_empty() {
         return Err(format!(

@@ -621,5 +621,53 @@ fn image_pulls_wait_out_429_and_reuse_cached_blobs() {
         assert!(imgs[0].root.join("usr/bin/app").is_file());
         assert_eq!(reg.lock().unwrap().blob_gets - before, gets, "import {i}");
     }
+    // Pruning (faz-15/04): entries the import used stay, the least
+    // recently used go first.
+    let blobs = cache.join("blobs/sha256");
+    let ago = |s: u64| std::time::SystemTime::now() - std::time::Duration::from_secs(s);
+    let age_all = |t| {
+        for e in fs::read_dir(&blobs).unwrap().flatten() {
+            let f = fs::File::options().write(true).open(e.path()).unwrap();
+            f.set_modified(t).unwrap();
+        }
+    };
+    age_all(ago(2 * 86400));
+    let used: u64 = fs::read_dir(&blobs)
+        .unwrap()
+        .flatten()
+        .map(|e| e.metadata().unwrap().len())
+        .sum();
+    let stale = blobs.join("f".repeat(64));
+    fs::write(&stale, vec![0u8; 4096]).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&stale)
+        .unwrap()
+        .set_modified(ago(3600))
+        .unwrap();
+    let w = d.join("w5");
+    fs::create_dir_all(&w).unwrap();
+    edgeslot_tool::import::load(&src, &w, &want).unwrap();
+    let kept: Vec<_> = fs::read_dir(&blobs)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    let (n, b) = edgeslot_tool::import::prune_cache(&cache, Some(used), None).unwrap();
+    assert_eq!((n, b), (1, 4096));
+    assert!(!stale.exists());
+    assert!(kept.iter().filter(|p| **p != stale).all(|p| p.exists()));
+    // Nothing unused for a minute: an age limit keeps everything.
+    let (n, _) =
+        edgeslot_tool::import::prune_cache(&cache, None, Some(std::time::Duration::from_secs(60)))
+            .unwrap();
+    assert_eq!(n, 0);
+    // EDGESLOT_BLOB_CACHE_MAX_MB prunes after an import.
+    std::env::set_var("EDGESLOT_BLOB_CACHE_MAX_MB", "0");
+    let w = d.join("w6");
+    fs::create_dir_all(&w).unwrap();
+    edgeslot_tool::import::load(&src, &w, &want).unwrap();
+    std::env::remove_var("EDGESLOT_BLOB_CACHE_MAX_MB");
+    assert_eq!(fs::read_dir(&blobs).unwrap().count(), 0);
     std::env::remove_var("EDGESLOT_BLOB_CACHE");
 }

@@ -28,6 +28,7 @@ const USAGE: &str = "usage:
                   [--container <container-run> [--engine-socket <path>]]
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
+  edgeslot cache prune [--dir <blob-cache>] [--max-mb N] [--older-than <N[s|m|h|d]>]
 
 A repository is a folder (served by any static HTTP server, or read
 directly) holding pkgs/*.slot, an index and its signature. Downloads are
@@ -465,6 +466,35 @@ fn run(args: &[String]) -> Result<(), String> {
             );
             Ok(())
         }
+        ["cache", "prune", ..] => {
+            let mut dir = std::env::var_os("EDGESLOT_BLOB_CACHE")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from);
+            let (mut max, mut older) = (None, None);
+            let mut it = args[2..].iter();
+            while let Some(a) = it.next() {
+                let mut val = || it.next().ok_or(format!("{a} needs a value"));
+                match a.as_str() {
+                    "--dir" => dir = Some(PathBuf::from(val()?)),
+                    "--max-mb" => {
+                        let v = val()?;
+                        let mb: u64 = v
+                            .parse()
+                            .map_err(|_| format!("--max-mb {v}: not a number"))?;
+                        max = Some(mb * 1024 * 1024);
+                    }
+                    "--older-than" => older = Some(age(val()?)?),
+                    _ => return Err(USAGE.into()),
+                }
+            }
+            let dir = dir.ok_or("no cache: give --dir or set EDGESLOT_BLOB_CACHE")?;
+            if max.is_none() && older.is_none() {
+                return Err("give --max-mb and/or --older-than".into());
+            }
+            let (n, b) = import::prune_cache(&dir, max, older)?;
+            println!("{}: removed {n} entries, {} KB", dir.display(), b / 1024);
+            Ok(())
+        }
         ["push", ..] => {
             let o = parse(&args[1..])?;
             let [file, r] = &o.pos[..] else {
@@ -526,6 +556,23 @@ fn install_file(path: &Path, root: &Path, trust: &Trust) -> Result<(), String> {
             .unwrap_or_default()
     );
     Ok(())
+}
+
+/// `30`, `30s`, `10m`, `2h`, `7d`.
+fn age(v: &str) -> Result<std::time::Duration, String> {
+    let (n, unit) = match v.char_indices().last() {
+        Some((i, c)) if c.is_ascii_alphabetic() => (&v[..i], c),
+        _ => (v, 's'),
+    };
+    let n: u64 = n.parse().map_err(|_| format!("{v}: not an age"))?;
+    let secs = match unit {
+        's' => 1,
+        'm' => 60,
+        'h' => 3600,
+        'd' => 86400,
+        _ => return Err(format!("{v}: unit is s, m, h or d")),
+    };
+    Ok(std::time::Duration::from_secs(n * secs))
 }
 
 fn main() {
