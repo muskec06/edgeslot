@@ -1,0 +1,14 @@
+{
+ "step": "faz-13/04-devices",
+ "image": "mirror.gcr.io/library/busybox:1.36",
+ "host_device": "pty slave (root:dialout 0660)",
+ "at": "/dev/ttyACM0",
+ "import_rc": 0,
+ "import_notes": [],
+ "read_after_s": 0.01,
+ "daemon_errors": [],
+ "serial_line": "serial = [{ path = \"/dev/pts/0\", at = \"/dev/ttyACM0\" }]",
+ "read": "hello-serial",
+ "passed": true,
+ "machine": "x86_64 container (6.18.44-fc-v1300); board: ölçülmedi"
+}

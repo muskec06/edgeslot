@@ -388,7 +388,11 @@ fn device(v: &Value, sv: &mut Service) -> Result<(), String> {
         _ => return Err("devices: a string or a mapping".into()),
     };
     let name = host.rsplit('/').next().unwrap_or_default();
-    let serial = host.starts_with("/dev/serial/") || name.starts_with("tty");
+    // A pty (`/dev/pts/N`, e.g. socat's virtual port) is one too.
+    let serial = ["/dev/serial/", "/dev/pts/"]
+        .iter()
+        .any(|p| host.starts_with(p))
+        || name.starts_with("tty");
     if !serial {
         sv.notes.push(format!(
             "device {host}: only serial ports are mapped; declare it in [needs] (i2c, gpio)"
@@ -473,7 +477,7 @@ mod tests {
 
     #[test]
     fn serial_devices_map_to_serial_at() {
-        let y = "services:\n  modbus:\n    image: x\n    devices:\n      - /dev/ttyUSB0:/dev/ttyACM0\n      - /dev/serial/by-id/usb-a\n      - /dev/i2c-1\n      - source: /dev/ttyS1\n        target: /dev/null\n";
+        let y = "services:\n  modbus:\n    image: x\n    devices:\n      - /dev/ttyUSB0:/dev/ttyACM0\n      - /dev/serial/by-id/usb-a\n      - /dev/pts/3:/dev/ttyS9\n      - /dev/i2c-1\n      - source: /dev/ttyS1\n        target: /dev/null\n";
         let v = crate::yaml::parse(y).unwrap();
         let sv = &services(&v, Path::new(".")).unwrap()[0];
         assert_eq!(
@@ -484,6 +488,7 @@ mod tests {
                     "/dev/serial/by-id/usb-a".to_string(),
                     "/dev/serial/by-id/usb-a".to_string()
                 ),
+                ("/dev/pts/3".to_string(), "/dev/ttyS9".to_string()),
             ]
         );
         assert!(
