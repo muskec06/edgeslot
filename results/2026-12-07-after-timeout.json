@@ -1,0 +1,28 @@
+{
+ "step": "faz-12/02-hazir-isareti",
+ "machine": "x86_64 container (6.18.44-fc-v1252); board: ölçülmedi",
+ "images": [
+  "mirror.gcr.io/library/eclipse-mosquitto:2",
+  "mirror.gcr.io/library/telegraf:1.32-alpine"
+ ],
+ "after_timeout_default_s": 60,
+ "cases": [
+  {
+   "telegraf_ready_port": "image_port",
+   "ready_port_in_manifest": 8094,
+   "mosquitto_detail_at_5s": "waiting: waiting for telegraf (5 s of 60 s)",
+   "port_1883_s": 60.06,
+   "timeout_warning": [
+    "edgeslotd: warning: mosquitto: telegraf not ready after 60 s (after_timeout); starting anyway"
+   ]
+  },
+  {
+   "telegraf_ready_port": "none",
+   "ready_port_in_manifest": null,
+   "mosquitto_detail_at_5s": null,
+   "port_1883_s": 0.05,
+   "timeout_warning": []
+  }
+ ],
+ "passed": true
+}

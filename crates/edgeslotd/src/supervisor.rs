@@ -164,6 +164,8 @@ struct Slot {
     initializing: bool,
     /// Offset of the plugin's id in the subuid range (faz-10/04).
     subid: Option<u32>,
+    /// Since when it waits for its `after` (faz-12/02).
+    waiting_since: Option<Instant>,
 }
 
 /// In `<state-dir>/<name>/`: the `[init]` command has succeeded.
@@ -193,9 +195,30 @@ fn slot_ready(s: &Slot) -> bool {
     }
 }
 
-/// The run file's detail for a waiting plugin.
-fn self_waiting_for(after: &[String]) -> String {
-    format!("waiting for {}", after.join(", "))
+/// The run file's detail for a waiting plugin: what it waits for, how
+/// long already and its limit.
+fn self_waiting_for(s: &Slot) -> String {
+    let m = &s.loaded.manifest;
+    let secs = s.waiting_since.map_or(0, |t| t.elapsed().as_secs());
+    match after_timeout(m) {
+        Some(t) => format!(
+            "waiting for {} ({secs} s of {} s)",
+            m.after.join(", "),
+            t.as_secs()
+        ),
+        None => format!("waiting for {} ({secs} s)", m.after.join(", ")),
+    }
+}
+
+/// `after_timeout` as a duration; `None`: no limit.
+fn after_timeout(m: &crate::manifest::Manifest) -> Option<Duration> {
+    match m
+        .after_timeout
+        .unwrap_or(crate::manifest::AFTER_TIMEOUT_DEFAULT)
+    {
+        0 => None,
+        s => Some(Duration::from_secs(u64::from(s))),
+    }
 }
 
 /// Resident memory of `pid` in KiB (VmRSS), if it is still there.
@@ -395,6 +418,7 @@ impl Supervisor {
             run_written: None,
             initializing: false,
             subid,
+            waiting_since: None,
         })
     }
 
@@ -645,6 +669,7 @@ impl Supervisor {
             self.spawn(i);
         } else {
             self.slots[i].state = State::Waiting;
+            self.slots[i].waiting_since = Some(Instant::now());
         }
     }
 
@@ -710,8 +735,35 @@ impl Supervisor {
                     slot.failures = 0;
                 }
             }
-            if self.slots[i].state == State::Waiting && self.deps_ready(i) {
-                self.spawn(i);
+            if self.slots[i].state == State::Waiting {
+                let s = &self.slots[i];
+                let timed_out = after_timeout(&s.loaded.manifest)
+                    .zip(s.waiting_since)
+                    .is_some_and(|(t, since)| now - since >= t);
+                if self.deps_ready(i) {
+                    self.spawn(i);
+                } else if timed_out {
+                    let m = &self.slots[i].loaded.manifest;
+                    let late: Vec<&str> = m
+                        .after
+                        .iter()
+                        .filter(|a| {
+                            !self
+                                .slots
+                                .iter()
+                                .find(|x| x.loaded.manifest.name == **a)
+                                .is_some_and(slot_ready)
+                        })
+                        .map(String::as_str)
+                        .collect();
+                    eprintln!(
+                        "edgeslotd: warning: {}: {} not ready after {} s (after_timeout); starting anyway",
+                        m.name,
+                        late.join(", "),
+                        m.after_timeout.unwrap_or(crate::manifest::AFTER_TIMEOUT_DEFAULT)
+                    );
+                    self.spawn(i);
+                }
             }
             let slot = &mut self.slots[i];
             if slot.state == State::Backoff && slot.restart_at.is_some_and(|t| now >= t) {
@@ -776,8 +828,13 @@ impl Supervisor {
                 continue;
             }
             let restarts = s.restarts - s.restarts_at_load;
+            // A waiting plugin's detail counts seconds: rewrite every 5 s.
+            let waited = match s.state {
+                State::Waiting => s.waiting_since.map_or(0, |t| t.elapsed().as_secs() / 5),
+                _ => 0,
+            };
             let key = format!(
-                "{:?} {restarts} {:?} {}",
+                "{:?} {restarts} {:?} {} {waited}",
                 s.state, s.last_exit, s.loaded.manifest.version
             );
             if s.run_written
@@ -792,7 +849,7 @@ impl Supervisor {
                 State::Done => ("done", String::new()),
                 State::Failed(why) => ("failed", why.clone()),
                 State::Stopped => ("stopped", String::new()),
-                State::Waiting => ("waiting", self_waiting_for(&s.loaded.manifest.after)),
+                State::Waiting => ("waiting", self_waiting_for(s)),
             };
             let pid = s.pid.map(|p| p.as_raw_nonzero().get() as u32);
             let opt = |v: Option<String>| v.unwrap_or_else(|| "null".into());

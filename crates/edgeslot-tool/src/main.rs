@@ -23,7 +23,7 @@ const USAGE: &str = "usage:
                   [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
                   [--container <container-run binary>]... [--engine-socket <path>] [--split] [--lib <file.so>]...
                   [--init <command-in-the-image>] [--mounts] [--try <seconds>]
-                  [--config <file>[:<path in the image>]] [--after <plugin>[,<plugin>]] [--env NAME=value]
+                  [--config <file>[:<path in the image>]] [--after <plugin>[,<plugin>]] [--env NAME=value] [--ready-port <port>|none]
   edgeslot import-compose <docker-compose.yml> -o <folder> --sign <name.key> [--arch a,b] [--split] [--mounts]
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
@@ -72,6 +72,8 @@ struct Opts {
     try_secs: Option<u64>,
     config: Option<(PathBuf, Option<String>)>,
     after: Vec<String>,
+    /// `--ready-port`: Some(None) is `none`.
+    ready_port: Option<Option<u16>>,
     env: Vec<(String, String)>,
 }
 
@@ -112,6 +114,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         try_secs: None,
         config: None,
         after: Vec::new(),
+        ready_port: None,
         env: Vec::new(),
     };
     let mut it = args.iter();
@@ -147,6 +150,14 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--lib" => o.libs.push(val()?),
             "--mounts" => o.mounts = true,
             "--after" => o.after.extend(val()?.split(',').map(String::from)),
+            "--ready-port" => {
+                let v = val()?;
+                o.ready_port = Some(if v == "none" {
+                    None
+                } else {
+                    Some(v.parse().map_err(|_| "--ready-port: a port or none")?)
+                });
+            }
             "--env" => {
                 let v = val()?;
                 let (k, x) = v.split_once('=').ok_or("--env: NAME=value")?;
@@ -399,7 +410,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 entrypoint: None,
                 cmd: None,
                 hosts: Vec::new(),
-                ready_port: None,
+                ready_port: o.ready_port.flatten(),
+                no_image_ready_port: o.ready_port.is_some(),
             };
             let key = signer(&o)?;
             let r = import::import(src, &out, &key, &opts)?;

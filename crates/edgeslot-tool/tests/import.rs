@@ -129,6 +129,7 @@ fn opts() -> Options {
         cmd: None,
         hosts: Vec::new(),
         ready_port: None,
+        no_image_ready_port: false,
     }
 }
 
@@ -984,6 +985,10 @@ volumes:
     assert!(r[0].0.notes.iter().any(|n| n.contains("14222:4222")));
     assert_eq!(w.name, "worker-1");
     assert_eq!(w.after, ["broker"]);
+    // Ready: the published port; the worker publishes none, so no
+    // ready_port from the image's (4222) that it may never open.
+    assert_eq!(b.ready_port, Some(4222), "{}", r[0].1.manifest);
+    assert_eq!(w.ready_port, None, "{}", r[1].1.manifest);
     assert!(
         w.args.contains(&"--image-default".to_string()),
         "{}",

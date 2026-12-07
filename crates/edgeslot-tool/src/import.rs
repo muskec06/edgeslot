@@ -115,6 +115,10 @@ pub struct Options {
     /// The port that says the program is ready, in place of the image's
     /// first TCP port (compose `healthcheck`).
     pub ready_port: Option<u16>,
+    /// Do not fall back to the image's first TCP port for `ready_port`
+    /// (compose: only a healthcheck or a published port says ready;
+    /// faz-12/02).
+    pub no_image_ready_port: bool,
 }
 
 /// One architecture of the image, unpacked.
@@ -2185,6 +2189,9 @@ fn import_in(
     // The image's first TCP port: plugins `after` this one start once it
     // is open.
     let first_tcp = o.ready_port.or_else(|| {
+        if o.no_image_ready_port {
+            return None;
+        }
         ports
             .iter()
             .find_map(|p| p.strip_suffix("/tcp")?.parse::<u16>().ok())

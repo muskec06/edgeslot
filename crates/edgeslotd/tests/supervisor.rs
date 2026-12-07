@@ -491,6 +491,43 @@ fn a_plugin_waits_for_the_ones_in_its_after() {
 }
 
 #[test]
+fn a_dependency_that_never_gets_ready_holds_only_until_after_timeout() {
+    let d = tmp("after-timeout");
+    // `db`'s ready_port is never opened (an image port the program leaves off).
+    let port = (40_000 + std::process::id() % 20_000) as u16;
+    let db = plugin(
+        &d,
+        "db",
+        &["sleep"],
+        &format!("ready_port = {port}\n[needs]\nnet = \"local\"\n"),
+    );
+    let quick = plugin(
+        &d,
+        "quick",
+        &["sleep"],
+        "after = [\"db\"]\nafter_timeout = 1\n",
+    );
+    let patient = plugin(
+        &d,
+        "patient",
+        &["sleep"],
+        "after = [\"db\"]\nafter_timeout = 0\n",
+    );
+    let (mut sup, _) = Supervisor::new(cfg(&d), vec![quick, patient, db]).unwrap();
+    sup.start_all();
+    assert_eq!(get(&sup.status(), "quick").state, State::Waiting);
+    let t0 = Instant::now();
+    let st = wait_until(&mut sup, |st| {
+        matches!(get(st, "quick").state, State::Running { .. })
+    });
+    let waited = t0.elapsed();
+    assert!(waited >= Duration::from_millis(900), "{waited:?}");
+    assert!(waited < Duration::from_secs(4), "{waited:?}");
+    assert_eq!(get(&st, "patient").state, State::Waiting, "{st:?}");
+    sup.shutdown();
+}
+
+#[test]
 fn after_names_and_cycles_are_checked() {
     let d = tmp("after-bad");
     let set = |list: &[(&str, &str)]| -> Vec<String> {

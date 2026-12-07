@@ -74,7 +74,16 @@ pub struct Manifest {
     /// set, else once started.
     #[serde(default)]
     pub ready_port: Option<u16>,
+    /// Seconds to wait for the plugins in `after` before starting anyway,
+    /// with a warning (faz-12/02); 0 waits for ever. Default
+    /// [`AFTER_TIMEOUT_DEFAULT`].
+    #[serde(default)]
+    pub after_timeout: Option<u32>,
 }
+
+/// Default of `after_timeout`: a dependency that never says it is ready
+/// (a port the program does not open) must not hold the rest for ever.
+pub const AFTER_TIMEOUT_DEFAULT: u32 = 60;
 
 /// One `[[link]]`: `path` (in the plugin's folder) points to `target`, a
 /// relative path that stays inside the plugin's folder, or one of

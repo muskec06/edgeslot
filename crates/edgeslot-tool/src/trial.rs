@@ -273,7 +273,8 @@ pub fn suggest(t: &Trial, c: &Context) -> Vec<String> {
         if t.state == "running" && t.restarts == 0 {
             add(format!(
                 "--config <file>: port {p} (exposed by the image) did not open; the image's \
-                 default config may leave it off: give a config that enables it"
+                 default config may leave it off: give a config that enables it, or \
+                 --ready-port <port>|none so plugins `after` it do not wait for it"
             ));
         }
     }

@@ -175,7 +175,10 @@ pub fn import_all(
         o.volumes = sv.volumes.clone();
         o.ports = sv.ports.clone();
         o.config = sv.config.clone().map(|(f, at)| (f, Some(at)));
-        o.ready_port = sv.ready_port;
+        // Ready: the healthcheck's port, else the first published one; an
+        // image port nobody publishes may never open (telegraf's 8094).
+        o.ready_port = sv.ready_port.or(sv.ports.first().copied());
+        o.no_image_ready_port = true;
         o.hosts = hosts.clone();
         let slot = out_dir.join(format!("{}.slot", sv.name));
         let r = import(&sv.image, &slot, signer, &o)

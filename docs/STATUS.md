@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-12/02-hazir-isareti
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-12/03-apparmor-profili
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-06-faz-11-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM)
 
@@ -34,7 +34,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsam](steps/faz-12/01-kapsam.md) | tamam | e7ba71f |
-| [02-hazir-isareti](steps/faz-12/02-hazir-isareti.md) | bekliyor |  |
+| [02-hazir-isareti](steps/faz-12/02-hazir-isareti.md) | tamam | (bu commit) |
 | [03-apparmor-profili](steps/faz-12/03-apparmor-profili.md) | bekliyor |  |
 | [04-gercek-compose](steps/faz-12/04-gercek-compose.md) | bekliyor |  |
 | [05-arm-yerel-faz11](steps/faz-12/05-arm-yerel-faz11.md) | bekliyor |  |
@@ -52,14 +52,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-11/05-arm-yerel-faz10 — tamam (deebd46)
-- Ne var: arm-native.yml'e compose/subuid/influx adımı (continue-on-error, artefakt); üç betiğe `--label`; edge-stack influxdb 1.11-alpine (çok mimarili)
-- Sonraki adımın kullanacağı: results/2026-12-06-{compose,subuid,influx}-aarch64-native.json (kapı bunları results/'tan okur)
-- Çalıştır: `gh api -X POST repos/muskec06/edgeslot/actions/workflows/arm-native.yml/dispatches -f ref=main` (depo public olmalı)
-- Ölçüm (aarch64 bulut VM, kart değil): compose 3/3 çalışıyor, MQTT→influx 21.5; influx 2.7 --mounts veri yeniden başlatmada duruyor; subuid: AppArmor kısıtında (apparmor_restrict_unprivileged_userns=1) eski davranışa düşüyor, iki uyarı, /dev görünür, [[mount]]lı eklenti başlamıyor. Kart: ölçülmedi
-- Karar: —
-- Açık/sorun: Ubuntu 24.04 varsayılanında subuid/özel /dev kök olmayan yolda çalışmaz (AppArmor profili gerekir; belgede); deebd46 check FAIL iken push edildi (betik hatası: `| tail` çıkış kodu): neden tests/rollback.rs `bad_versions_roll_back_good_one_stays` zamanlama kararsızlığı (yük altında 37 s), aynı ağaçta yeniden check OK
-
 ### faz-11/06-faz11-kapisi — tamam (61b4b04)
 - Ne var: scripts/gate_faz11.py (compose, subuid, try, arm [results/'tan], influx, pgmounts, nonroot); faz raporu docs/reports/2026-12-06-faz-11-faz-sonu.md; docs/steps/faz-12/ taslağı; Faz 11 tablosu docs/history/faz-11.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-12/01-kapsam.md (kullanıcı kararıyla güncellenir)
@@ -71,3 +63,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ne var: D-115 (kapı: devam, kapsam taslaktaki gibi); Faz 11 tablosu ve eski notlar docs/history/faz-11.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-12/02-hazir-isareti.md; supervisor.rs `deps_ready`/`slot_ready`, import.rs `ready_port`
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
+
+### faz-12/02-hazir-isareti — tamam (bu commit)
+- Ne var: manifest `after_timeout` (varsayılan 60 s, 0 = sonsuz); supervisor.rs `Slot.waiting_since`, `after_timeout()`, süre dolunca uyarı + başlat; run dosyası "waiting for X (N s of T s)" (5 s'de bir); import `--ready-port <port>|none`; compose ready_port yalnız healthcheck/yayımlanan port; `--try` port açılmazsa `--ready-port` önerir
+- Sonraki adımın kullanacağı: `Manifest.after_timeout`, `AFTER_TIMEOUT_DEFAULT`
+- Çalıştır: `sudo python3 scripts/after_timeout_check.py --out results/<ad>.json` (~70 s; root + ağ)
+- Ölçüm (x86 konteyner): ready_port 8094 açılmayan telegraf'a bağlı mosquitto 60,06 s'de başladı (uyarıyla); `--ready-port none` ile 0,05 s. Kart: ölçülmedi
+- Karar: D-116

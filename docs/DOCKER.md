@@ -238,7 +238,7 @@ case with `_` and `.` as `-`), each through `edgeslot import`. Mapped keys:
 | `volumes` named / anonymous | a folder in the work folder |
 | `volumes` bound file | the service's `--config` at its target path (one per service) |
 | `depends_on` | `after` (list or mapping) |
-| `healthcheck` | the port its test probes (`localhost:8086`, `nc -z host 1883`) as `ready_port` |
+| `healthcheck` | the port its test probes (`localhost:8086`, `nc -z host 1883`) as `ready_port`; without one, the first published port; with neither, no `ready_port` (an exposed port the program may never open is not used) |
 
 Everything else (`networks`, `healthcheck`, `deploy`, ...) and a bound
 folder are printed as notes. Services share the host network. With
