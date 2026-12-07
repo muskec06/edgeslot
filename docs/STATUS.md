@@ -35,7 +35,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-14/01-kapsam.md) | tamam | (bu commit) |
+| [01-kapsam](steps/faz-14/01-kapsam.md) | tamam | (d3a5009) |
 | [02-container-soket](steps/faz-14/02-container-soket.md) | bekliyor |  |
 | [03-container-bagli-dosya](steps/faz-14/03-container-bagli-dosya.md) | bekliyor |  |
 | [04-imaj-kaynagi](steps/faz-14/04-imaj-kaynagi.md) | bekliyor |  |
@@ -54,7 +54,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-14/01-kapsam — tamam (bu commit)
+### faz-14/01-kapsam — tamam (d3a5009)
 - Ne var: D-123 (kapı: devam, kapsam taslaktaki gibi); Faz 13 tablosu ve notları docs/history/faz-13.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-14/02-container-soket.md; results/2026-12-07-compose-survey-container-aarch64-native.json (grafana `Permission denied`)
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
