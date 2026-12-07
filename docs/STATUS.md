@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-14/01-kapsam (kapı kararı 2026-12-07: "Devam (taslak)"; 01 bunu DECISIONS'a yazar)
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-14/02-container-soket
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-07-faz-13-faz-sonu.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM)
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM)
 
 ## Fazlar
 
@@ -26,20 +26,21 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 10 | Başlatma sırası, compose, ayrı kullanıcı, veri bağlama | 6 | tamam (x86; kart ölçülmedi) |
 | 11 | Compose adları, kök olmayan /dev, giriş betiği env, ARM ölçümü | 6 | tamam (x86 + aarch64 VM; kart ölçülmedi) |
 | 12 | Hazır işareti, AppArmor profili, gerçek compose, ARM ölçümü | 6 | tamam (x86 + aarch64 VM; kart ölçülmedi) |
-| 13 | Compose podman yolu, giriş betiği kurulumu, devices, ARM ölçümü | 6 | aktif (D-119) |
+| 13 | Compose podman yolu, giriş betiği kurulumu, devices, ARM ölçümü | 6 | tamam (x86 + aarch64 VM; kart ölçülmedi) |
+| 14 | Container soket izni, bağlı dosyalar, imaj çekme sınırı, ARM ölçümü | 6 | aktif (D-123) |
 
-## Faz 13
+## Faz 14
 
-**Compose'ta podman yolu, giriş betiği kurulumu, `devices`, ARM ölçümü (D-119). Kart yok (D-049). Lisans tescilli (D-101).**
+**Container soket izni, container'a bağlı dosyalar, imaj çekme sınırı, ARM ölçümü (D-123). Kart yok (D-049). Lisans tescilli (D-101).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-13/01-kapsam.md) | tamam | (10d45ef) |
-| [02-compose-container](steps/faz-13/02-compose-container.md) | tamam | (d6e69ea) |
-| [03-giris-betigi-kurulumu](steps/faz-13/03-giris-betigi-kurulumu.md) | tamam | (c1e73b3) |
-| [04-devices](steps/faz-13/04-devices.md) | tamam | (c503ef1) |
-| [05-arm-yerel-faz13](steps/faz-13/05-arm-yerel-faz13.md) | tamam | (3ab97bf) |
-| [06-faz13-kapisi](steps/faz-13/06-faz13-kapisi.md) | tamam | (3ba5502) |
+| [01-kapsam](steps/faz-14/01-kapsam.md) | tamam | (bu commit) |
+| [02-container-soket](steps/faz-14/02-container-soket.md) | bekliyor |  |
+| [03-container-bagli-dosya](steps/faz-14/03-container-bagli-dosya.md) | bekliyor |  |
+| [04-imaj-kaynagi](steps/faz-14/04-imaj-kaynagi.md) | bekliyor |  |
+| [05-arm-yerel-faz14](steps/faz-14/05-arm-yerel-faz14.md) | bekliyor |  |
+| [06-faz14-kapisi](steps/faz-14/06-faz14-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -53,24 +54,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-13/04-devices — tamam (c503ef1)
-- Ne var: manifest.rs `Serial.at`, `serial_at_ok`, `MAX_SERIAL_AT`; supervisor.rs `DevNode`, `private_dev_mounts` (open_tree + move_mount), düğüm grubu ek grup; sandbox.rs `DEV_NODE_RIGHTS`; compose.rs `device()`; import.rs `Options.serial`, `serial_line`
-- Sonraki adımın kullanacağı: `[needs] serial = [{ path, at }]`; compose `devices: - /dev/ttyUSB0:/dev/ttyACM0`
-- Çalıştır: `cargo test -p edgeslotd --test devices a_serial_port_at`
-- Ölçüm: yok (pty sahte arka uç, x86). Kart: ölçülmedi
-- Karar: D-122 (fd değil, özel /dev'e düğüm; i2c/gpio not; container yolunda ret)
-- Açık/sorun: kök olmayan çalışma zamanında düğümün grubu eklentiye eklenmez (konak kullanıcısı dialout'ta olmalı); USB tak/çıkar kapsam dışı
-
-### faz-13/05-arm-yerel-faz13 — tamam (3ab97bf)
-- Ne var: scripts/serial_at_check.py (compose `devices` pty → import-compose → çalışma zamanı → master okur); arm-native.yml "Faz 13 checks" (podman API servisi, `--container --mirror`); compose.rs `/dev/pts/` seri sayılır
-- Sonraki adımın kullanacağı: results/2026-12-07-serial-at{,-aarch64-native}.json, results/2026-12-07-compose-survey-container-aarch64-native.json
-- Çalıştır: `sudo python3 scripts/serial_at_check.py --out results/<ad>.json`
-- Ölçüm: serial-at x86 kapsayıcı ve aarch64 bulut VM geçti ("hello-serial" 0,01 s, x86); survey aarch64 VM: 6 servisten 4 aktarıldı, 3 çalışıyor (influxdb 8086, iki mosquitto). Kart: ölçülmedi
-- Açık/sorun: VM'de grafana container-run `/run/podman/podman.sock: Permission denied` (x86'da çalışıyordu; soket dizini izni olabilir); node-red ve zigbee2mqtt Docker Hub 429 (mirror.gcr.io library dışını önbelleklemiyor)
-
-### faz-13/06-faz13-kapisi — tamam (3ba5502)
-- Ne var: scripts/gate_faz13.py (survey --container --mirror, serial, ready, profile, arm; podman API servisini kendisi başlatır); docs/steps/faz-14/01..06 taslak; rapor docs/reports/2026-12-07-faz-13-faz-sonu.md
-- Sonraki adımın kullanacağı: results/2026-12-07-gate-faz13.json; faz-14 adım dosyaları
-- Çalıştır: `sudo python3 scripts/gate_faz13.py --out results/<tarih>-gate-faz13.json`
-- Ölçüm (x86 kapsayıcı): 5/5 geçti; survey 5 aktarıldı 5 çalışıyor (grafana, node-red podman; influxdb, iki mosquitto yerel); seri 0,01 s; after_timeout 60,02 s. ARM: VM sonuçları etiketli. Kart: ölçülmedi
-- Açık/sorun: Faz 14 tablosu kapı kararından sonra 01-kapsam'da kurulur
+### faz-14/01-kapsam — tamam (bu commit)
+- Ne var: D-123 (kapı: devam, kapsam taslaktaki gibi); Faz 13 tablosu ve notları docs/history/faz-13.md'de
+- Sonraki adımın kullanacağı: docs/steps/faz-14/02-container-soket.md; results/2026-12-07-compose-survey-container-aarch64-native.json (grafana `Permission denied`)
+- Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
