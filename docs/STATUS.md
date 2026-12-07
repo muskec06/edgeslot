@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-13/03-giris-betigi-kurulumu
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-13/04-devices
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-07-faz-12-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM)
 
@@ -36,7 +36,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsam](steps/faz-13/01-kapsam.md) | tamam | (10d45ef) |
 | [02-compose-container](steps/faz-13/02-compose-container.md) | tamam | (d6e69ea) |
-| [03-giris-betigi-kurulumu](steps/faz-13/03-giris-betigi-kurulumu.md) | bekliyor |  |
+| [03-giris-betigi-kurulumu](steps/faz-13/03-giris-betigi-kurulumu.md) | tamam | (bu commit) |
 | [04-devices](steps/faz-13/04-devices.md) | bekliyor |  |
 | [05-arm-yerel-faz13](steps/faz-13/05-arm-yerel-faz13.md) | bekliyor |  |
 | [06-faz13-kapisi](steps/faz-13/06-faz13-kapisi.md) | bekliyor |  |
@@ -53,13 +53,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-12/06-faz12-kapisi — tamam (52fb0e5)
-- Ne var: scripts/gate_faz12.py (ready, survey, compose, subuid, profile, arm [results/'tan]); faz raporu docs/reports/2026-12-07-faz-12-faz-sonu.md; docs/steps/faz-13/ taslağı; Faz 12 tablosu docs/history/faz-12.md'de
-- Sonraki adımın kullanacağı: docs/steps/faz-13/01-kapsam.md (kullanıcı kararıyla güncellenir)
-- Çalıştır: `sudo python3 scripts/gate_faz12.py --out results/<ad>.json` (~6 dk; root + ağ)
-- Ölçüm: 6/6 geçti (results/2026-12-07-gate-faz12.json). Kart: ölçülmedi
-- Açık/sorun: kapı kararı: Devam (D-119)
-
 ### faz-13/01-kapsam — tamam (10d45ef)
 - Ne var: D-119 (kapı: devam, kapsam taslaktaki gibi); Faz 12 tablosu ve eski notlar docs/history/faz-12.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-13/02-compose-container.md; compose.rs `import_each`, import.rs `--container` yolu
@@ -72,3 +65,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 konteyner, podman 4.9.3): 6/6 aktarıldı, 4 çalışıyor; node-red 1880, grafana 3000 podman'dan; zigbee2mqtt adaptör yok (/dev/ttyACM0), influxdb 2.7 giriş betiği. Kart: ölçülmedi
 - Karar: D-120
 - Açık/sorun: grafana influxdb'yi after_timeout (60 s) kadar bekliyor; container'a bağlı dosya/klasör taşınmıyor
+
+### faz-13/03-giris-betigi-kurulumu — tamam (bu commit)
+- Ne var: import.rs Options `script_paths` (compose açar): volume altındaki betik yol varsayılanları [env]'e; `entry_scripts()`; betiğin okuduğu `DOCKER_*` değişkenleri için not; compose_survey.py `--mirror` (Docker Hub 429 için), daemon günlüğü, soket izni yığın başına
+- Sonraki adımın kullanacağı: `Options.script_paths`; results/2026-12-07-compose-survey-script-paths.json
+- Çalıştır: `sudo python3 scripts/compose_survey.py --container --mirror mirror.gcr.io --secs 90 --out results/<ad>.json`
+- Ölçüm (x86 konteyner, podman): 6 servisten 5'i çalışıyor; influxdb 2.7 /health pass (kurulum yapılmamış: setup allowed), grafana 3000; zigbee2mqtt bu koşuda çekilemedi (mirror 429). Kart: ölçülmedi
+- Karar: D-121
+- Açık/sorun: Docker Hub anonim çekme sınırına takıldı (429); influx ilk kurulumu elle

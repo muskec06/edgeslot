@@ -263,7 +263,18 @@ files and folders are not carried there. The survey with podman 4.9.3
 (x86 container): 6 of 6 services imported, 4 running; node-red and
 grafana serve from podman, zigbee2mqtt stops for want of its adapter,
 influxdb 2.7 for its dropped entrypoint script
-(`results/2026-12-07-compose-survey-container.json`). Services share the host network. With
+(`results/2026-12-07-compose-survey-container.json`).
+
+import-compose also applies the dropped entrypoint script's defaults that
+are paths in one of the service's volumes (influxdb 2.7:
+`INFLUXD_BOLT_PATH=/var/lib/influxdb2/influxd.bolt`, faz-13/03, D-121);
+other defaults stay suggestions (D-114). Variables only that script reads
+(`DOCKER_INFLUXDB_INIT_*`, a first-run setup) are named in a note: do
+that setup once by hand (influxdb: `influx setup`). With both, the survey
+(x86 container, podman, images through mirror.gcr.io) runs 5 of 6
+services: influxdb 2.7 answers `/health` and grafana starts after it
+(`results/2026-12-07-compose-survey-script-paths.json`; zigbee2mqtt was
+not pulled there, HTTP 429). Services share the host network. With
 `--mounts` every package gets an `/etc/hosts` of its own, mounted at its
 path, where the service names (and `container_name`, `hostname`) resolve
 to 127.0.0.1, so `tcp://broker:1883` works unchanged (faz-11/02, D-112);

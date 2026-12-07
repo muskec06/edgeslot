@@ -119,6 +119,10 @@ pub struct Options {
     /// (compose: only a healthcheck or a published port says ready;
     /// faz-12/02).
     pub no_image_ready_port: bool,
+    /// Apply the dropped entrypoint script's defaults that are paths in a
+    /// volume (`INFLUXD_BOLT_PATH=/var/lib/influxdb2/influxd.bolt`), as
+    /// the script would have (import-compose; faz-13/03, D-121).
+    pub script_paths: bool,
 }
 
 /// One architecture of the image, unpacked.
@@ -798,24 +802,26 @@ fn env_of(img: &Image) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// Variable defaults with a constant value in the shell scripts of the
-/// image's command line (the entrypoint script the import drops).
-fn entry_script_env(img: &Image) -> Vec<(String, String)> {
+/// The shell scripts of the image's command line (the entrypoint script
+/// the import drops).
+fn entry_scripts(img: &Image) -> Vec<String> {
     let c = &img.config["config"];
-    let mut out: Vec<(String, String)> = Vec::new();
-    for w in [&c["Entrypoint"], &c["Cmd"]]
+    [&c["Entrypoint"], &c["Cmd"]]
         .into_iter()
         .filter_map(Value::as_array)
         .flatten()
         .filter_map(Value::as_str)
-    {
-        let Some((_, f)) = find(img, w) else { continue };
-        if !matches!(kind(&f), Ok(Kind::Script(_))) {
-            continue;
-        }
-        let Ok(text) = fs::read_to_string(&f) else {
-            continue;
-        };
+        .filter_map(|w| find(img, w))
+        .filter(|(_, f)| matches!(kind(f), Ok(Kind::Script(_))))
+        .filter_map(|(_, f)| fs::read_to_string(f).ok())
+        .collect()
+}
+
+/// Variable defaults with a constant value in the shell scripts of the
+/// image's command line (the entrypoint script the import drops).
+fn entry_script_env(img: &Image) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for text in entry_scripts(img) {
         for (k, v) in script_defaults(&text) {
             if !out.iter().any(|(x, _)| *x == k) {
                 out.push((k, v));
@@ -1912,17 +1918,10 @@ fn import_in(
     let mut env: BTreeMap<String, String> = env_of(first);
     env.extend(o.env.iter().cloned());
     // What the dropped entrypoint script would have set (faz-11/04).
-    let script_env: Vec<(String, String)> = entry_script_env(first)
+    let mut script_env: Vec<(String, String)> = entry_script_env(first)
         .into_iter()
         .filter(|(k, _)| !env.contains_key(k))
         .collect();
-    if !script_env.is_empty() {
-        let list: Vec<String> = script_env.iter().map(|(k, v)| format!("{k}={v}")).collect();
-        notes.push(format!(
-            "the dropped entrypoint script gives defaults the program may need: {} (pass with --env NAME=value)",
-            list.join(", ")
-        ));
-    }
     env.retain(|k, _| {
         !matches!(k.as_str(), "PATH" | "HOME" | "TMPDIR" | "HOSTNAME")
             && !k.starts_with("EDGESLOT_")
@@ -1961,6 +1960,50 @@ fn import_in(
         if !volumes.contains(v) {
             volumes.push(v.clone());
         }
+    }
+    // The script's defaults that are paths in a volume: where the script
+    // would have put the data (import-compose, D-121).
+    if o.script_paths {
+        let in_volume = |v: &str| {
+            v.starts_with('/')
+                && volumes.iter().any(|t| {
+                    let t = t.trim_end_matches('/');
+                    v == t || v.starts_with(&format!("{t}/"))
+                })
+        };
+        let (apply, keep): (Vec<_>, Vec<_>) = script_env.drain(..).partition(|(_, v)| in_volume(v));
+        script_env = keep;
+        if !apply.is_empty() {
+            let list: Vec<String> = apply.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            notes.push(format!(
+                "applied the dropped entrypoint script's defaults that are paths in a volume: {}",
+                list.join(", ")
+            ));
+            env.extend(apply);
+        }
+    }
+    if !script_env.is_empty() {
+        let list: Vec<String> = script_env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        notes.push(format!(
+            "the dropped entrypoint script gives defaults the program may need: {} (pass with --env NAME=value)",
+            list.join(", ")
+        ));
+    }
+    // Variables only the dropped script reads (a first-run setup such as
+    // DOCKER_INFLUXDB_INIT_*): the program never sees them.
+    let scripts = entry_scripts(first);
+    let setup: Vec<&str> = o
+        .env
+        .iter()
+        .map(|(k, _)| k.as_str())
+        .filter(|k| k.starts_with("DOCKER_"))
+        .filter(|k| scripts.iter().any(|t| t.contains(k)))
+        .collect();
+    if !setup.is_empty() {
+        notes.push(format!(
+            "{} are read by the dropped entrypoint script (a first-run setup), not by the program: do that setup once by hand",
+            setup.join(", ")
+        ));
     }
     // With --mounts: the folders the program was built to use, at their
     // own paths in the plugin's mount namespace.

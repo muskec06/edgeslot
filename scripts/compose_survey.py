@@ -50,6 +50,23 @@ def port_open(p):
         return False
 
 
+def mirrored(text, mirror):
+    """`image: x` lines with Docker Hub references through the mirror."""
+    out = []
+    for line in text.splitlines():
+        k, sep, v = line.partition("image:")
+        ref = v.strip().strip("\"'")
+        if sep and not k.strip() and ref:
+            first = ref.split("/")[0]
+            if "/" not in ref:
+                ref = f"{mirror}/library/{ref}"
+            elif "." not in first and ":" not in first and first != "localhost":
+                ref = f"{mirror}/{ref}"
+            line = f"{k}image: {ref}"
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
 def published(compose_text):
     """service -> published container ports, from the compose file (rough)."""
     out, svc, in_ports = {}, None, False
@@ -75,6 +92,8 @@ def main():
     ap.add_argument("--label", default="container")
     ap.add_argument("--only", help="comma-separated stack names")
     ap.add_argument("--container", action="store_true", help="interpreted images in podman (faz-13/02)")
+    ap.add_argument("--mirror", help="pull Docker Hub images through this mirror (e.g. mirror.gcr.io), "
+                    "for Docker Hub's anonymous pull limit; the compose files are copied, not changed")
     a = ap.parse_args()
     if not a.bin_dir:
         subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool",
@@ -100,7 +119,15 @@ def main():
         os.makedirs(os.path.join(w, "trust"))
         shutil.copy(os.path.join(w, "k.pub"), os.path.join(w, "trust"))
         for st in stacks:
+            if a.container:
+                os.chmod(sock, 0o666)  # the engine may have made it anew
             compose = os.path.join(SURVEY, st, "docker-compose.yml")
+            if a.mirror:
+                copy = os.path.join(w, f"{st}-compose")
+                shutil.copytree(os.path.join(SURVEY, st), copy)
+                compose = os.path.join(copy, "docker-compose.yml")
+                text = open(compose).read()
+                open(compose, "w").write(mirrored(text, a.mirror))
             ports = published(open(compose).read())
             out = os.path.join(w, st)
             t0 = time.monotonic()
@@ -132,13 +159,18 @@ def main():
                 subprocess.run([es, "install", os.path.join(out, p), "--root", root,
                                 "--trust", os.path.join(w, "trust")], check=True, capture_output=True)
             if pkgs:
+                dlog = open(os.path.join(w, f"{st}-daemon.log"), "w")
                 d = subprocess.Popen([es, "run", root, "--state-dir", state],
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                     stdout=subprocess.DEVNULL, stderr=dlog)
                 time.sleep(a.secs)
                 for p in pkgs:
                     n = p[:-5]
                     sv = services.setdefault(n, {"notes": []})
-                    run = json.load(open(os.path.join(root, n, "run.json")))
+                    try:
+                        run = json.load(open(os.path.join(root, n, "run.json")))
+                    except (OSError, ValueError):
+                        run = {"state": None}
+                        sv["daemon_tail"] = open(os.path.join(w, f"{st}-daemon.log")).read().splitlines()[-6:]
                     sv.update({"kind": kinds.get(n), "state": run.get("state"), "restarts": run.get("restarts"),
                                "rss_kb": run.get("rss_kb"),
                                "ports": {str(x): port_open(x) for x in ports.get(n, [])}})
@@ -156,6 +188,8 @@ def main():
                 sv["serves"] = bool(sv.get("ports")) and all(sv["ports"].values()) and sv.get("restarts") == 0
                 sv["imported"] = "error" not in sv
             report[st] = {"import_seconds": import_s, "import_rc": imp.returncode, "services": services}
+            if not services:
+                report[st]["import_error"] = imp.stderr.strip()[-400:]
             print(st, {n: (s.get("imported"), s.get("state"), s.get("restarts"), s.get("ports")) for n, s in services.items()},
                   file=sys.stderr)
     finally:
@@ -171,7 +205,7 @@ def main():
     allsv = [sv for st in report.values() for sv in st["services"].values()]
     res = {"step": "faz-12/04-gercek-compose",
            "machine": f"{os.uname().machine} {a.label} ({os.uname().release}); board: ölçülmedi",
-           "runtime": "root", "container_fallback": a.container, "secs": a.secs, "stacks": report,
+           "runtime": "root", "container_fallback": a.container, "mirror": a.mirror, "secs": a.secs, "stacks": report,
            "services": len(allsv), "imported": sum(s["imported"] for s in allsv),
            "running_no_restart": sum(s.get("state") == "running" and s.get("restarts") == 0 for s in allsv),
            "serving_all_ports": sum(s["serves"] for s in allsv), "causes": causes}

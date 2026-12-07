@@ -197,6 +197,7 @@ pub fn import_each(
         // image port nobody publishes may never open (telegraf's 8094).
         o.ready_port = sv.ready_port.or(sv.ports.first().copied());
         o.no_image_ready_port = true;
+        o.script_paths = true;
         o.hosts = hosts.clone();
         let slot = out_dir.join(format!("{}.slot", sv.name));
         // `base.container`: only the services that do not convert run in

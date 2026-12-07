@@ -130,6 +130,7 @@ fn opts() -> Options {
         hosts: Vec::new(),
         ready_port: None,
         no_image_ready_port: false,
+        script_paths: false,
     }
 }
 
@@ -1207,4 +1208,56 @@ fn one_service_that_cannot_be_imported_does_not_stop_the_others() {
     assert!(!out.join("web.slot").exists());
     // import_all still stops at the first error.
     assert!(edgeslot_tool::compose::import_all(&compose, &d.join("o2"), &signer, &opts()).is_err());
+}
+
+#[test]
+fn script_defaults_that_are_volume_paths_apply_for_compose() {
+    let d = scratch("script-paths");
+    let (signer, _) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(
+        &base,
+        "usr/local/bin/docker-entrypoint.sh",
+        b"#!/bin/sh\n: ${DB_PATH:=/data/db.bolt}\n: ${LOG_LEVEL:=info}\n\
+          [ \"$DOCKER_DB_INIT_MODE\" = setup ] && db setup\nexec \"$@\"\n",
+        true,
+    );
+    write(&base, "usr/local/bin/db", &elf(None), true);
+    fs::create_dir_all(&top).unwrap();
+    let img = save(
+        &d,
+        "db",
+        &config(r#"["docker-entrypoint.sh"]"#, r#"["db"]"#),
+        &base,
+        &top,
+    );
+    let mut o = opts();
+    o.env = vec![("DOCKER_DB_INIT_MODE".into(), "setup".into())];
+    // A plain import only suggests them (D-114).
+    let r = import(img.to_str().unwrap(), &d.join("a.slot"), &signer, &o).unwrap();
+    assert!(!r.manifest.contains("DB_PATH = "), "{}", r.manifest);
+    assert_eq!(r.script_env.len(), 2, "{:?}", r.script_env);
+    // import-compose applies the one in the image's volume (/data) only.
+    o.script_paths = true;
+    let r = import(img.to_str().unwrap(), &d.join("b.slot"), &signer, &o).unwrap();
+    let m = edgeslotd::manifest::parse(&d.join("slot.toml"), &r.manifest).unwrap();
+    assert!(
+        m.env
+            .get("DB_PATH")
+            .is_some_and(|v| v.ends_with("/data/db.bolt")),
+        "{}",
+        r.manifest
+    );
+    assert!(!m.env.contains_key("LOG_LEVEL"), "{}", r.manifest);
+    assert_eq!(
+        r.script_env,
+        [("LOG_LEVEL".to_string(), "info".to_string())]
+    );
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.contains("DOCKER_DB_INIT_MODE are read by the dropped entrypoint script")),
+        "{:?}",
+        r.notes
+    );
 }
