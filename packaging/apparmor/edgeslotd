@@ -1,0 +1,19 @@
+# AppArmor profile for edgeslotd (faz-12/03, D-117).
+#
+# Ubuntu 23.10+ (kernel.apparmor_restrict_unprivileged_userns=1) moves a
+# program that creates a user namespace without a profile allowing it into
+# `unprivileged_userns`, which denies every capability there: a runtime
+# that is not root then cannot give plugins an id of their own, a private
+# /dev or [[mount]]s. This profile only adds `userns`; it confines nothing
+# else (the same form as Ubuntu's own profiles for crun, buildah, chrome):
+# edgeslotd confines each plugin itself with Landlock, seccomp and
+# namespaces. scripts/install.sh installs and loads it.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile edgeslotd /{usr/local/bin/edgeslotd,var/lib/edgeslot/runtime/edgeslotd/*/edgeslotd} flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/edgeslotd>
+}

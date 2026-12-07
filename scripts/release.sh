@@ -84,6 +84,8 @@ done
 
 pub="${key%.key}.pub"
 [ -f "$pub" ] && cp "$pub" "$out/"
+# The AppArmor profile install.sh loads where it exists (faz-12/03).
+cp packaging/apparmor/edgeslotd "$out/apparmor-edgeslotd"
 
 # Third-party licenses, from the lock file (no network).
 cargo metadata --format-version 1 --locked --offline --filter-platform x86_64-unknown-linux-musl |

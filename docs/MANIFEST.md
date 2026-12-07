@@ -188,7 +188,7 @@ range: the child maps the runtime's own user in a namespace of its own
 in faz-11/05) the helpers write the maps but the child may not switch ids
 there: the runtime falls back to plugins running as its own user with
 `/dev` visible, says so in two start warnings and in `features.subuid`,
-and plugins with `[[mount]]` do not start. Files a plugin wrote as the runtime's user before it got an id
+and plugins with `[[mount]]` do not start. `scripts/install.sh` installs and loads the AppArmor profile `packaging/apparmor/edgeslotd` where `/etc/apparmor.d` exists: it allows `userns` for the installed `edgeslotd` and confines nothing else (Ubuntu's own form for crun or chrome; D-117). For a binary elsewhere, `sudo sh scripts/apparmor_load.sh <path>` loads it as `edgeslotd-local`. Files a plugin wrote as the runtime's user before it got an id
 stay the runtime's: give them over with `chown` once. Ports below 1024 still
 need root (`bind_low_ports`) or a lowered
 `net.ipv4.ip_unprivileged_port_start`. `edgeslot import --mounts` writes these tables

@@ -32,6 +32,7 @@ check install "[ $rc = 0 ] && [ -x '$rt' ] && '$rt' --version | grep -q '^edgesl
 check trusted_key "ls '$P/etc/edgeslot/trusted/'*.pub >/dev/null 2>&1"
 check examples_installed "[ -L '$lib/slots/meter/current' ] && [ -L '$lib/slots/uplink/current' ] && [ -x '$P/usr/local/bin/modbus-sim' ]"
 check bin_link "[ \"\$(readlink '$P/usr/local/bin/edgeslotd')\" = /var/lib/edgeslot/runtime/edgeslotd/current/edgeslotd ]"
+check apparmor_profile "grep -q '^profile edgeslotd ' '$P/etc/apparmor.d/edgeslotd'"
 
 # A release whose binary does not match SHA256SUMS: nothing installed.
 mkdir "$t/bad"
@@ -73,7 +74,7 @@ sh "$installer" --uninstall --purge --prefix "$P3" >"$t/purge3.log" 2>&1
 check purge_removes_agent "[ ! -e '$P3/var/cache/edgeslot' ] && [ ! -e '$P3/usr/local/bin/edgeslot' ]"
 
 sh "$installer" --uninstall --prefix "$P" >"$t/un.log" 2>&1
-check uninstall_keeps_plugins "[ ! -e '$lib/runtime' ] && [ ! -e '$P/usr/local/bin/edgeslotd' ] && [ ! -e '$tool' ] && [ -L '$lib/slots/meter/current' ] && [ -d '$P/etc/edgeslot/trusted' ]"
+check uninstall_keeps_plugins "[ ! -e '$lib/runtime' ] && [ ! -e '$P/usr/local/bin/edgeslotd' ] && [ ! -e '$tool' ] && [ ! -e '$P/etc/apparmor.d/edgeslotd' ] && [ -L '$lib/slots/meter/current' ] && [ -d '$P/etc/edgeslot/trusted' ]"
 sh "$installer" --uninstall --purge --prefix "$P" >"$t/purge.log" 2>&1
 check purge "[ ! -e '$lib' ] && [ ! -e '$P/etc/edgeslot' ]"
 

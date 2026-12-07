@@ -1,6 +1,6 @@
 # Native aarch64 run (faz-8/05; bench, Docker comparison and the
 # runtime that is not root added in faz-9/04; compose, subuid and data
-# mounts in faz-11/05): the test suite and the imported images on
+# mounts in faz-11/05; the AppArmor profile in faz-12/03): the test suite and the imported images on
 # GitHub's arm64 runner instead of qemu-user. Started by hand only
 # (Actions -> arm-native -> Run workflow): the free arm64 runners serve
 # public repositories. armv7 still needs emulation there (no AArch32 on
@@ -51,6 +51,16 @@ jobs:
           sudo python3 scripts/subuid_check.py --bin-dir target/release --label "$L" --out subuid-aarch64-native.json || true
           sudo python3 scripts/influx_check.py --bin-dir target/release --label "$L" --out influx-aarch64-native.json || true
           for f in compose subuid influx; do echo "== $f"; grep '"passed"' $f-aarch64-native.json || true; done
+      - name: AppArmor profile (faz-12/03), runtime that is not root, native aarch64
+        continue-on-error: true
+        run: |
+          L="cloud VM aarch64 (GitHub ubuntu-24.04-arm), AppArmor profile edgeslotd-local"
+          sysctl kernel.apparmor_restrict_unprivileged_userns | tee apparmor-sysctl.txt || true
+          sudo sh scripts/apparmor_load.sh target/release/edgeslotd
+          sudo python3 scripts/subuid_check.py --bin-dir target/release --label "$L" --out subuid-apparmor-aarch64-native.json || true
+          sudo python3 scripts/nginx_log_check.py --bin-dir target/release --nonroot --label "$L" --out nginx-nonroot-apparmor-aarch64-native.json || true
+          sudo sh scripts/apparmor_load.sh --remove
+          for f in subuid-apparmor nginx-nonroot-apparmor; do echo "== $f"; grep '"passed"' $f-aarch64-native.json || true; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -65,3 +75,6 @@ jobs:
             compose-aarch64-native.json
             subuid-aarch64-native.json
             influx-aarch64-native.json
+            apparmor-sysctl.txt
+            subuid-apparmor-aarch64-native.json
+            nginx-nonroot-apparmor-aarch64-native.json

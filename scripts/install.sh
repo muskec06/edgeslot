@@ -13,6 +13,8 @@
 # plain /etc/init.d script. The `edgeslot` repository tool goes to
 # /usr/local/bin too; with --repo it also runs one update round (installs
 # the --want packages from the channel) and sets up the update agent as a second service.
+# Where /etc/apparmor.d exists it installs and loads the edgeslotd AppArmor
+# profile (user namespaces for a runtime that is not root, D-117).
 # --prefix installs under another root and never touches services (tests,
 # images). POSIX sh: works with busybox.
 set -eu
@@ -46,11 +48,14 @@ tool="$prefix/usr/local/bin/edgeslot"
 cache="$prefix/var/cache/edgeslot"
 agent_unit="$prefix/etc/systemd/system/edgeslot-agent.service"
 agent_initd="$prefix/etc/init.d/edgeslot-agent"
+aa_profile="$prefix/etc/apparmor.d/edgeslotd"
 say() { echo "install.sh: $*"; }
 die() { echo "install.sh: $*" >&2; exit 1; }
 
 has_systemd() { [ -z "$prefix" ] && [ -d /run/systemd/system ]; }
 has_openrc() { [ -z "$prefix" ] && command -v openrc-run >/dev/null 2>&1; }
+# AppArmor loaded and its parser installed (not under --prefix).
+has_apparmor() { [ -z "$prefix" ] && [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null 2>&1; }
 
 stop_service() {
     [ "$service" = 1 ] || return 0
@@ -65,7 +70,8 @@ stop_service() {
 
 if [ "$uninstall" = 1 ]; then
     stop_service
-    rm -f "$unit" "$initd" "$bin" "$tool" "$agent_unit" "$agent_initd"
+    if [ -f "$aa_profile" ] && has_apparmor; then apparmor_parser -R "$aa_profile" 2>/dev/null || true; fi
+    rm -f "$unit" "$initd" "$bin" "$tool" "$agent_unit" "$agent_initd" "$aa_profile"
     rm -rf "$lib/runtime"
     if [ "$purge" = 1 ]; then
         rm -rf "$lib" "$etc" "$cache"
@@ -141,6 +147,22 @@ current="$lib/runtime/edgeslotd/current/edgeslotd"
 ln -sf "${current#"$prefix"}" "$bin"
 if [ -f "$work/$toolfile" ]; then
     cp "$work/$toolfile" "$tool.new" && chmod 755 "$tool.new" && mv "$tool.new" "$tool"
+fi
+
+# The AppArmor profile that lets a runtime that is not root use user
+# namespaces where Ubuntu restricts them (D-117): installed where
+# /etc/apparmor.d exists (always under --prefix), loaded where AppArmor runs.
+if grep -q "^[0-9a-f]*  apparmor-edgeslotd\$" "$work/SHA256SUMS" && { [ -n "$prefix" ] || [ -d /etc/apparmor.d ]; }; then
+    fetch_checked apparmor-edgeslotd
+    mkdir -p "$(dirname "$aa_profile")"
+    cp "$work/apparmor-edgeslotd" "$aa_profile"
+    if has_apparmor; then
+        if apparmor_parser -r "$aa_profile"; then
+            say "AppArmor profile edgeslotd loaded (user namespaces allowed)"
+        else
+            say "AppArmor profile $aa_profile did not load; a runtime that is not root may lack plugin ids"
+        fi
+    fi
 fi
 
 if [ "$examples" = 1 ]; then
