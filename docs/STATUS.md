@@ -39,7 +39,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-15/01-kapsam.md) | tamam | (c0388af) |
 | [02-container-aygit](steps/faz-15/02-container-aygit.md) | tamam | (dea54e9) |
 | [03-motor-soket-grubu](steps/faz-15/03-motor-soket-grubu.md) | tamam | (705585e) |
-| [04-onbellek-budama](steps/faz-15/04-onbellek-budama.md) | tamam | (bu commit) |
+| [04-onbellek-budama](steps/faz-15/04-onbellek-budama.md) | tamam | (ba09b5d) |
 | [05-arm-yerel-faz15](steps/faz-15/05-arm-yerel-faz15.md) | bekliyor |  |
 | [06-faz15-kapisi](steps/faz-15/06-faz15-kapisi.md) | bekliyor |  |
 
@@ -70,7 +70,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 kapsayıcı, podman, soket root:edgeslot-engine 0660): survey 6 aktarıldı 5 çalışıyor (grafana, node-red podman); zigbee2mqtt artık paketleniyor, adaptör yok: "cannot start: /dev/ttyUSB0: No such file" (detail); binds "seeded" 3,0/2,0 s. Kart: ölçülmedi
 - Karar: D-129
 
-### faz-15/04-onbellek-budama — tamam (bu commit)
+### faz-15/04-onbellek-budama — tamam (ba09b5d)
 - Ne var: import.rs `prune_cache(dir, max_bytes, older_than)` (mtime'a göre en eski önce), `cache_hit` mtime yeniler, `auto_prune` (`EDGESLOT_BLOB_CACHE_MAX_MB`); main.rs `cache prune` + `age()`; tests/oci.rs budama bölümü
 - Sonraki adımın kullanacağı: `edgeslot cache prune --dir <önbellek> --max-mb N`
 - Çalıştır: `cargo test -p edgeslot-tool --test oci image_pulls`
