@@ -1,0 +1,57 @@
+{
+ "step": "faz-10/04-kok-olmayan-kullanici",
+ "machine": "aarch64 cloud VM aarch64 (GitHub ubuntu-24.04-arm) (7.0.0-1020-azure); board: ölçülmedi",
+ "runtime_user": "edgeslot-sub uid 1002, subuid 231072+65536",
+ "features_subuid": "plugins run as the runtime's user: a child cannot take uid 231072: Operation not permitted (os error 1)",
+ "landlock_abi": 8,
+ "uids": {
+  "a": "1002",
+  "b": "1002",
+  "c": null
+ },
+ "gids": {
+  "a": "1002",
+  "b": "1002",
+  "c": null
+ },
+ "work_owner": {
+  "a": "1002:1002 0o755",
+  "b": "1002:1002 0o755"
+ },
+ "reopen_stdout": {
+  "a": true,
+  "b": true
+ },
+ "a_runs_after_restart": "2",
+ "a_escape_tmp": "no",
+ "a_uid_reads_b_secret": true,
+ "c_mount_write": false,
+ "b_dev": "visible",
+ "b_dev_null": "ok",
+ "runs": {
+  "a": {
+   "state": "running",
+   "restarts": 1
+  },
+  "b": {
+   "state": "running",
+   "restarts": 0
+  },
+  "c": {
+   "state": "failed",
+   "restarts": 0
+  }
+ },
+ "runtime_cleans_state": true,
+ "runtime_warnings": [
+  "warning: cannot create mount namespaces (needs root/CAP_SYS_ADMIN, or user namespaces that may mount); plugins can see /dev",
+  "warning: plugins run as the runtime's user, not one each (a child cannot take uid 231072: Operation not permitted (os error 1))"
+ ],
+ "passed": false,
+ "logs": {
+  "a": "uid=1002\ngid=1002\nreopen\nreopen=ok\nruns=1\nescape=no\nuid=1002\ngid=1002\nreopen\nreopen=ok\nruns=2\nescape=no\n",
+  "b": "uid=1002\ngid=1002\nreopen\nreopen=ok\ndev=visible\nnull=ok\n",
+  "c": ""
+ },
+ "runtime_err": "warning: cannot create mount namespaces (needs root/CAP_SYS_ADMIN, or user namespaces that may mount); plugins can see /dev\nwarning: plugins run as the runtime's user, not one each (a child cannot take uid 231072: Operation not permitted (os error 1))\nedgeslotd: a Running { pid: 8753 } (restarts 0)\nedgeslotd: b Running { pid: 8757 } (restarts 0)\nedgeslotd: c Failed(\"cannot start: [[mount]] needs a runtime running as root, or user namespaces that may mount (see `edgeslotd features`: user_namespace_mount, userns_limits)\") (restarts 0)\nedgeslotd: a Backoff (restarts 0)\nedgeslotd: a Running { pid: 8768 } (restarts 1)\nedgeslotd: stopping\n"
+}

@@ -321,4 +321,4 @@ there (`results/2026-12-06-bench-aarch64-native.json`): idle edgeslotd
 2.5 MB RSS with one plugin, start 4.7 ms; 1 KB messages p99 12.9 µs. On
 that runner a runtime that is not root cannot mount (Ubuntu's
 `apparmor_restrict_unprivileged_userns=1`): `edgeslotd features` reports
-`user_namespace_mount: false` and the plugin is refused, as designed.
+`user_namespace_mount: false` and the plugin is refused, as designed. With the AppArmor profile `scripts/install.sh` loads (D-117), the same runner mounts and serves nginx (`results/2026-12-07-nginx-nonroot-apparmor-aarch64-native.json`).

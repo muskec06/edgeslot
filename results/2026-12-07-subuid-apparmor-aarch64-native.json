@@ -1,0 +1,48 @@
+{
+ "step": "faz-10/04-kok-olmayan-kullanici",
+ "machine": "aarch64 cloud VM aarch64 (GitHub ubuntu-24.04-arm), AppArmor profile edgeslotd-local (7.0.0-1020-azure); board: ölçülmedi",
+ "runtime_user": "edgeslot-sub uid 1002, subuid 231072+65536",
+ "features_subuid": "plugins get uids 231072+ / gids 231072+ (65536 ids, /usr/bin/newuidmap)",
+ "landlock_abi": 8,
+ "uids": {
+  "a": "231072",
+  "b": "231073",
+  "c": "231074"
+ },
+ "gids": {
+  "a": "231072",
+  "b": "231073",
+  "c": "231074"
+ },
+ "work_owner": {
+  "a": "231072:1002 0o770",
+  "b": "231073:1002 0o770"
+ },
+ "reopen_stdout": {
+  "a": true,
+  "b": true
+ },
+ "a_runs_after_restart": "2",
+ "a_escape_tmp": "no",
+ "a_uid_reads_b_secret": false,
+ "c_mount_write": true,
+ "b_dev": "hidden",
+ "b_dev_null": "ok",
+ "runs": {
+  "a": {
+   "state": "running",
+   "restarts": 1
+  },
+  "b": {
+   "state": "running",
+   "restarts": 0
+  },
+  "c": {
+   "state": "running",
+   "restarts": 0
+  }
+ },
+ "runtime_cleans_state": true,
+ "runtime_warnings": [],
+ "passed": true
+}
