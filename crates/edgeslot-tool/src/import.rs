@@ -947,9 +947,37 @@ fn program(
                 "{p} is a {shell} script, not a program: an interpreted image (D-080): name the program with --exec, or run the image in podman with --container"
             ));
         }
+        if is_interpreter(&base) {
+            // node index.js: the program is the script tree under the
+            // image's WorkingDir, which the package does not carry.
+            let script = words[i + 1..].iter().find(|w| !w.starts_with('-'));
+            let in_image = |w: &String| {
+                let rel = if w.contains('/') {
+                    w.clone()
+                } else {
+                    format!("./{w}")
+                };
+                find(img, &rel).is_some()
+            };
+            if script.is_some_and(in_image) {
+                return Err(format!(
+                    "{p} runs {} from the image: an interpreted image (D-080): its script tree is not carried; run the image in podman with --container, or name a program with --exec",
+                    script.map_or("", String::as_str)
+                ));
+            }
+        }
         return Ok((p, f, words[i + 1..].to_vec(), notes));
     }
     Err("the image config has no command; name the program with --exec".into())
+}
+
+/// Language runtimes whose real program is a script in the image.
+fn is_interpreter(base: &str) -> bool {
+    let b = base.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    matches!(
+        b,
+        "node" | "nodejs" | "python" | "ruby" | "perl" | "php" | "java" | "deno" | "bun"
+    )
 }
 
 /// Shared libraries a dynamic program needs, from the image (recursively):

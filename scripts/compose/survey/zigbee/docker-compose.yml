@@ -1,0 +1,29 @@
+version: "3.8"
+services:
+  mqtt:
+    image: eclipse-mosquitto:2.0
+    restart: unless-stopped
+    volumes:
+      - "./mosquitto/config:/mosquitto/config"
+      - "./mosquitto-data:/mosquitto/data"
+    ports:
+      - "1883:1883"
+    command: "mosquitto -c /mosquitto-no-auth.conf"
+
+  zigbee2mqtt:
+    container_name: zigbee2mqtt
+    image: koenkk/zigbee2mqtt:1.42.0
+    restart: unless-stopped
+    volumes:
+      - ./zigbee2mqtt-data:/app/data
+      - /run/udev:/run/udev:ro
+    ports:
+      - 8080:8080
+    environment:
+      - TZ=Europe/Istanbul
+      - ZIGBEE2MQTT_CONFIG_MQTT_SERVER=mqtt://mqtt:1883
+      - ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED=true
+    devices:
+      - /dev/ttyUSB0:/dev/ttyACM0
+    depends_on:
+      - mqtt

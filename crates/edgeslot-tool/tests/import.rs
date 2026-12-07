@@ -399,6 +399,20 @@ fn old_glibc_and_interpreted_images_are_refused_by_class() {
         .unwrap();
     assert!(e.contains("interpreted"), "{e}");
     assert!(!d.join("a.slot").exists() && !d.join("b.slot").exists());
+    // `node /app/run.js`: node is a program, but the real one is the
+    // script tree, which the package would not carry (faz-12/04).
+    write(&base, "usr/local/bin/node", &elf(None), true);
+    let node2 = save(
+        &d,
+        "node2",
+        &config("null", r#"["node","/app/run.js"]"#),
+        &base,
+        &top,
+    );
+    let e = import(node2.to_str().unwrap(), &d.join("c.slot"), &signer, &opts())
+        .err()
+        .unwrap();
+    assert!(e.contains("script tree is not carried"), "{e}");
 }
 
 #[test]
@@ -1096,4 +1110,71 @@ fn mounts_put_volumes_at_their_own_path() {
     let r = import(img.to_str().unwrap(), &d.join("db2.slot"), &signer, &opts()).unwrap();
     assert!(r.manifest.contains("vol/var/lib/db/data"), "{}", r.manifest);
     assert!(!r.manifest.contains("[[mount]]"), "{}", r.manifest);
+}
+
+#[test]
+fn one_service_that_cannot_be_imported_does_not_stop_the_others() {
+    let d = scratch("compose-each");
+    let (signer, _) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(&base, "usr/bin/app", &elf(None), true);
+    write(&base, "etc/app/app.conf", b"image = true\n", false);
+    write(&base, "usr/local/bin/node", &elf(None), true);
+    write(&base, "app/index.js", b"//\n", false);
+    fs::create_dir_all(&top).unwrap();
+    let app = save(&d, "app", &config("null", r#"["app"]"#), &base, &top);
+    let node = save(
+        &d,
+        "node",
+        &config("null", r#"["node","app/index.js"]"#),
+        &base,
+        &top,
+    );
+    // A config folder with one file, as mosquitto/config usually is.
+    fs::create_dir_all(d.join("conf")).unwrap();
+    fs::write(d.join("conf/app.conf"), "image = false\n").unwrap();
+    let compose = d.join("docker-compose.yml");
+    fs::write(
+        &compose,
+        format!(
+            "services:\n  app:\n    image: {}\n    volumes:\n      - ./conf:/etc/app\n  web:\n    image: {}\n",
+            app.display(),
+            node.display()
+        ),
+    )
+    .unwrap();
+    let out = d.join("out");
+    let r = edgeslot_tool::compose::import_each(&compose, &out, &signer, &opts()).unwrap();
+    assert_eq!(r.len(), 2);
+    let (sv, ok) = &r[0];
+    let ok = ok.as_ref().unwrap();
+    assert!(
+        sv.notes
+            .iter()
+            .any(|n| n.contains("app.conf is carried as the config")),
+        "{:?}",
+        sv.notes
+    );
+    let dest = d.join("x");
+    package::extract(
+        &out.join("app.slot"),
+        &dest,
+        Some("x86_64"),
+        &Trust::AllowUnsigned,
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(dest.join("files/etc/app/app.conf")).unwrap(),
+        "image = false\n",
+        "{}",
+        ok.manifest
+    );
+    let e = r[1].1.as_ref().err().unwrap();
+    assert!(
+        e.starts_with("service web: ") && e.contains("script tree"),
+        "{e}"
+    );
+    assert!(!out.join("web.slot").exists());
+    // import_all still stops at the first error.
+    assert!(edgeslot_tool::compose::import_all(&compose, &d.join("o2"), &signer, &opts()).is_err());
 }

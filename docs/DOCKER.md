@@ -237,11 +237,21 @@ case with `_` and `.` as `-`), each through `edgeslot import`. Mapped keys:
 | `ports` | the container port; a different published port is a note (no port mapping) |
 | `volumes` named / anonymous | a folder in the work folder |
 | `volumes` bound file | the service's `--config` at its target path (one per service) |
+| `volumes` bound folder with one file | that file as the `--config`, at its place under the target (`./mosquitto/config:/mosquitto/config`) |
 | `depends_on` | `after` (list or mapping) |
 | `healthcheck` | the port its test probes (`localhost:8086`, `nc -z host 1883`) as `ready_port`; without one, the first published port; with neither, no `ready_port` (an exposed port the program may never open is not used) |
 
-Everything else (`networks`, `healthcheck`, `deploy`, ...) and a bound
-folder are printed as notes. Services share the host network. With
+Everything else (`networks`, `healthcheck`, `deploy`, `devices`, `user`, ...)
+and a bound folder with more files are printed as notes. A service that
+cannot be imported does not stop the others: their packages are made, the
+errors are printed and the command exits non-zero. An image whose program
+is a language runtime running a script of the image (`node index.js`,
+the node-red, zigbee2mqtt and similar images) is refused as interpreted
+(D-080): its script tree is not carried; for an entrypoint shell script
+the error suggests naming the program with `entrypoint:` in the compose
+file. Field-style stacks (`scripts/compose/survey/`, faz-12/04, x86
+container): 3 of 6 services imported, 2 running (both mosquitto);
+`results/2026-12-07-compose-survey.json` lists the causes. Services share the host network. With
 `--mounts` every package gets an `/etc/hosts` of its own, mounted at its
 path, where the service names (and `container_name`, `hostname`) resolve
 to 127.0.0.1, so `tcp://broker:1883` works unchanged (faz-11/02, D-112);

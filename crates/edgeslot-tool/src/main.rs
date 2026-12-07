@@ -361,7 +361,20 @@ fn run(args: &[String]) -> Result<(), String> {
                 ..import::Options::default()
             };
             let key = signer(&o)?;
-            let done = edgeslot_tool::compose::import_all(Path::new(file), &out, &key, &base)?;
+            let all = edgeslot_tool::compose::import_each(Path::new(file), &out, &key, &base)?;
+            let mut failed = Vec::new();
+            let mut done = Vec::new();
+            for (sv, r) in all {
+                match r {
+                    Ok(r) => done.push((sv, r)),
+                    Err(e) => {
+                        for n in &sv.notes {
+                            eprintln!("note: {}: {n}", sv.name);
+                        }
+                        failed.push(e);
+                    }
+                }
+            }
             for (sv, r) in &done {
                 for n in sv.notes.iter().chain(&r.notes) {
                     eprintln!("note: {}: {n}", sv.name);
@@ -378,6 +391,16 @@ fn run(args: &[String]) -> Result<(), String> {
                         .collect::<Vec<_>>()
                         .join(" ")
                 );
+            }
+            for e in &failed {
+                eprintln!("edgeslot: {e}");
+            }
+            if !failed.is_empty() {
+                return Err(format!(
+                    "{} of {} services not imported",
+                    failed.len(),
+                    failed.len() + done.len()
+                ));
             }
             Ok(())
         }

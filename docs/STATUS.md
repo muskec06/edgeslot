@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-12/04-gercek-compose
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-06-faz-11-faz-sonu.md
+**Sıradaki adım:** faz-12/05-arm-yerel-faz11
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-07-faz-12-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM)
 
 ## Fazlar
@@ -36,7 +36,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-12/01-kapsam.md) | tamam | e7ba71f |
 | [02-hazir-isareti](steps/faz-12/02-hazir-isareti.md) | tamam | (2afd528) |
 | [03-apparmor-profili](steps/faz-12/03-apparmor-profili.md) | tamam | (4d64315) |
-| [04-gercek-compose](steps/faz-12/04-gercek-compose.md) | bekliyor |  |
+| [04-gercek-compose](steps/faz-12/04-gercek-compose.md) | tamam | (bu commit) |
 | [05-arm-yerel-faz11](steps/faz-12/05-arm-yerel-faz11.md) | bekliyor |  |
 | [06-faz12-kapisi](steps/faz-12/06-faz12-kapisi.md) | bekliyor |  |
 
@@ -52,11 +52,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-12/01-kapsam — tamam (e7ba71f)
-- Ne var: D-115 (kapı: devam, kapsam taslaktaki gibi); Faz 11 tablosu ve eski notlar docs/history/faz-11.md'de
-- Sonraki adımın kullanacağı: docs/steps/faz-12/02-hazir-isareti.md; supervisor.rs `deps_ready`/`slot_ready`, import.rs `ready_port`
-- Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
-
 ### faz-12/02-hazir-isareti — tamam (2afd528)
 - Ne var: manifest `after_timeout` (varsayılan 60 s, 0 = sonsuz); supervisor.rs `Slot.waiting_since`, `after_timeout()`, süre dolunca uyarı + başlat; run dosyası "waiting for X (N s of T s)" (5 s'de bir); import `--ready-port <port>|none`; compose ready_port yalnız healthcheck/yayımlanan port; `--try` port açılmazsa `--ready-port` önerir
 - Sonraki adımın kullanacağı: `Manifest.after_timeout`, `AFTER_TIMEOUT_DEFAULT`
@@ -71,3 +66,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (aarch64 bulut VM, apparmor_restrict_unprivileged_userns=1): profilsiz subuid düşüyor (uid 1002, /dev görünür); profille subuid_check geçti (uid 231072–74, /dev gizli, [[mount]] yazılabilir), nginx --nonroot 200/404. Kart: ölçülmedi
 - Karar: D-117
 - Açık/sorun: profil ikili yoluna bağlı; ilk CI koşusu betikler ikiliyi kopyaladığı için etkisizdi (düzeltildi)
+
+### faz-12/04-gercek-compose — tamam (bu commit)
+- Ne var: scripts/compose/survey/{nodered,grafana-influx,zigbee}; scripts/compose_survey.py; compose.rs `import_each` (servis başına sonuç), tek dosyalı bağlı klasör → config; import.rs `is_interpreter` (`node index.js` yorumlanan, D-080)
+- Sonraki adımın kullanacağı: `compose::import_each`; results/2026-12-07-compose-survey.json
+- Çalıştır: `sudo python3 scripts/compose_survey.py --out results/<ad>.json` (~5 dk; root + ağ)
+- Ölçüm (x86 konteyner): 6 servis; 3 aktarıldı, 2 çalışıyor (iki mosquitto); düşme: yorumlanan imaj 3 (node-red, zigbee2mqtt, grafana), influxdb 2.7 giriş betiği kurulumu 1. Kart: ölçülmedi
+- Karar: D-118; ara rapor docs/reports/2026-12-07-faz-12-ara-1.md
+- Açık/sorun: yorumlanan imajlar için compose'ta podman yolu, giriş betiği varsayılanları ve `devices` eşleme → Faz 13 adayı

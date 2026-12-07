@@ -143,13 +143,31 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
 }
 
 /// Imports every service into `<out_dir>/<name>.slot`; `base` carries the
-/// options common to all (signing arch, `--mounts`).
+/// options common to all (signing arch, `--mounts`). The first service that
+/// cannot be imported is the error; see [`import_each`].
 pub fn import_all(
     path: &Path,
     out_dir: &Path,
     signer: &Signer,
     base: &Options,
 ) -> Result<Vec<(Service, Imported)>, String> {
+    import_each(path, out_dir, signer, base)?
+        .into_iter()
+        .map(|(sv, r)| r.map(|r| (sv, r)))
+        .collect()
+}
+
+/// One service of [`import_each`]: its package or why there is none.
+pub type Each = (Service, Result<Imported, String>);
+
+/// [`import_all`], but one service that cannot be imported does not stop
+/// the others (faz-12/04): each service with its package or its error.
+pub fn import_each(
+    path: &Path,
+    out_dir: &Path,
+    signer: &Signer,
+    base: &Options,
+) -> Result<Vec<Each>, String> {
     let mut list = read(path)?;
     fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let mut hosts: Vec<String> = Vec::new();
@@ -181,8 +199,14 @@ pub fn import_all(
         o.no_image_ready_port = true;
         o.hosts = hosts.clone();
         let slot = out_dir.join(format!("{}.slot", sv.name));
-        let r = import(&sv.image, &slot, signer, &o)
-            .map_err(|e| format!("service {}: {e}", sv.name))?;
+        let r = import(&sv.image, &slot, signer, &o).map_err(|e| {
+            let hint = if e.contains("script, not a program") {
+                "; in the compose file, name the program with `entrypoint: [<program>, <args>]` (Docker runs it the same way)"
+            } else {
+                ""
+            };
+            format!("service {}: {e}{hint}", sv.name)
+        });
         out.push((sv, r));
     }
     Ok(out)
@@ -345,6 +369,17 @@ fn volume(v: &Value, dir: &Path, sv: &mut Service) -> Result<(), String> {
                 sv.notes.push(format!(
                     "{src}:{target}: one bound file per service is carried (the config); add it to the image"
                 ));
+            } else if let (Some(f), None) = (single_file(&local), &sv.config) {
+                // A config folder with one file (mosquitto/config): that
+                // file is the config, at its place under the target.
+                let name = f.file_name().unwrap_or_default().to_string_lossy();
+                sv.notes.push(format!(
+                    "{src}:{target}: a bound folder with one file: {name} is carried as the config"
+                ));
+                sv.config = Some((
+                    f.clone(),
+                    format!("{}/{name}", target.trim_end_matches('/')),
+                ));
             } else {
                 sv.notes.push(format!(
                     "{src}:{target}: a bound folder is not carried; give its files with --config or put them in the image"
@@ -359,6 +394,13 @@ fn volume(v: &Value, dir: &Path, sv: &mut Service) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The only entry of a folder, when it is a regular file.
+fn single_file(dir: &Path) -> Option<PathBuf> {
+    let mut it = fs::read_dir(dir).ok()?.flatten();
+    let f = it.next()?.path();
+    (it.next().is_none() && f.is_file()).then_some(f)
 }
 
 #[cfg(test)]
