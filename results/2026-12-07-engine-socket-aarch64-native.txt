@@ -1,0 +1,10 @@
+ls: cannot access '/run/podman/podman.sock': Permission denied
+drwxr-xr-x 33 root root 980 Dec  7 12:24 /run
+drwx------  2 root root  60 Dec  7 12:48 /run/podman
+active
+inactive
+uid=65534(nobody) gid=65534(nogroup) groups=65534(nogroup)
+   crun
+   podman
+   runc
+   /usr/bin/podman (10228) podman
