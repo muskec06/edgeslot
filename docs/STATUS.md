@@ -38,7 +38,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsam](steps/faz-15/01-kapsam.md) | tamam | (c0388af) |
 | [02-container-aygit](steps/faz-15/02-container-aygit.md) | tamam | (dea54e9) |
-| [03-motor-soket-grubu](steps/faz-15/03-motor-soket-grubu.md) | tamam | (bu commit) |
+| [03-motor-soket-grubu](steps/faz-15/03-motor-soket-grubu.md) | tamam | (705585e) |
 | [04-onbellek-budama](steps/faz-15/04-onbellek-budama.md) | bekliyor |  |
 | [05-arm-yerel-faz15](steps/faz-15/05-arm-yerel-faz15.md) | bekliyor |  |
 | [06-faz15-kapisi](steps/faz-15/06-faz15-kapisi.md) | bekliyor |  |
@@ -68,7 +68,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-128
 - Açık/sorun: gerçek USB adaptörle container'a veri yazımı denenmedi (kart yok)
 
-### faz-15/03-motor-soket-grubu — tamam (bu commit)
+### faz-15/03-motor-soket-grubu — tamam (705585e)
 - Ne var: install.sh `--engine-group` (grup + podman.socket.d/edgeslot.conf, kaldırmada silinir); test_install_sh.sh engine_group_dropin/removed; scripts/engine_sock.py `group_socket()` (survey, binds, device betikleri 666 yerine); compose_survey.py run.json `detail`
 - Sonraki adımın kullanacağı: `engine_sock.group_socket`; README/DOCKER.md `--engine-group`
 - Çalıştır: `sh scripts/test_install_sh.sh <dist>` (check.sh içinde)
