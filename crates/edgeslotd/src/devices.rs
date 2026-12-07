@@ -43,7 +43,8 @@ fn ctx(what: String) -> impl FnOnce(io::Error) -> io::Error {
 /// Opens everything in `needs`, in manifest order.
 pub fn open_all(p: &dyn DeviceProvider, needs: &Needs) -> io::Result<Vec<Opened>> {
     let mut out = Vec::new();
-    for s in &needs.serial {
+    // A port with `at` is opened by the program itself, by name.
+    for s in needs.serial.iter().filter(|s| s.at.is_none()) {
         out.push(
             p.open_serial(s)
                 .map_err(ctx(format!("serial {}", s.path)))?,
@@ -415,6 +416,7 @@ mod tests {
         fake.add_serial("/dev/ttyX").unwrap();
         let path = fake.serial_slave_path("/dev/ttyX").unwrap();
         let s = Serial {
+            at: None,
             path: path.to_str().unwrap().into(),
             baud: 19200,
         };

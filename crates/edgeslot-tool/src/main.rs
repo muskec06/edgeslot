@@ -439,6 +439,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 ready_port: o.ready_port.flatten(),
                 no_image_ready_port: o.ready_port.is_some(),
                 script_paths: false,
+                serial: Vec::new(),
             };
             let key = signer(&o)?;
             let r = import::import(src, &out, &key, &opts)?;

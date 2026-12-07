@@ -1073,7 +1073,44 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
         Some((_, _, ids)) => Some(Handover::new(&work, m, ids, wr.try_clone()?)?),
         None => None,
     };
-    let sandbox = sandbox_for(env, slot, &work, mounts.as_ref())?;
+    let mut sandbox = sandbox_for(env, slot, &work, mounts.as_ref())?;
+    // Ports a program opens by name (`serial.at`): bound into the private
+    // /dev, readable and writable there only (faz-13/04).
+    let at: Vec<(&str, &str)> = m
+        .needs
+        .serial
+        .iter()
+        .filter_map(|s| s.at.as_deref().map(|a| (s.path.as_str(), a)))
+        .collect();
+    if !at.is_empty() && !env.isolation.dev_hidden {
+        return Err(io::Error::other(
+            "serial `at` needs a private /dev (root, or user namespaces that may mount)",
+        ));
+    }
+    let dev_nodes = at
+        .iter()
+        .map(|(src, at)| DevNode::new(src, at))
+        .collect::<io::Result<Vec<_>>>()?;
+    for (_, a) in &at {
+        sandbox.mount_rules.push((
+            CString::new(*a).map_err(io::Error::other)?,
+            crate::sandbox::DEV_NODE_RIGHTS,
+        ));
+    }
+    // A root runtime runs the plugin as another user: give it the group of
+    // each such port (dialout), not the node's owner. Root's group never.
+    let mut groups = Vec::new();
+    if env.isolation.uid.is_some() {
+        for (src, _) in &at {
+            let gid = rustix::fs::stat(*src)
+                .map_err(|e| io::Error::other(format!("serial {src}: {e}")))?
+                .st_gid;
+            let g = rustix::process::Gid::from_raw(gid);
+            if gid != 0 && !groups.contains(&g) {
+                groups.push(g);
+            }
+        }
+    }
     let (rt_end, plugin_end) = edgeslot_proto::wire::pair()?;
     let control_fd = std::os::fd::AsRawFd::as_raw_fd(&plugin_end).to_string();
 
@@ -1116,6 +1153,8 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
             .or(sub.map(|s| s.2)),
         new_netns: env.isolation.netns && m.needs.net == Net::None,
         bind_low: m.needs.bind_low_ports,
+        dev_nodes,
+        groups,
         userns: match sub {
             Some((ids, off, _)) => Some(UserNs::Mapped(crate::subids::map_helper(ids, off)?)),
             // A private /dev or mounts without root: a user namespace that
@@ -1177,7 +1216,38 @@ struct ChildSetup {
     userns: Option<UserNs>,
     /// Folders and the output pipe given to the plugin's subuid there.
     handover: Option<Handover>,
+    /// `serial` ports with `at`, put in the private /dev (faz-13/04).
+    dev_nodes: Vec<DevNode>,
+    /// Supplementary groups after the uid change: the groups of those
+    /// ports' nodes (a runtime running as root).
+    groups: Vec<rustix::process::Gid>,
     sandbox: crate::sandbox::Prepared,
+}
+
+/// A device node bound into the private /dev: the host's `src` at
+/// `target`, with the folders `dirs` made first.
+struct DevNode {
+    src: CString,
+    target: CString,
+    dirs: Vec<CString>,
+}
+
+impl DevNode {
+    fn new(src: &str, at: &str) -> io::Result<Self> {
+        let c = |p: &str| CString::new(p).map_err(io::Error::other);
+        let mut dirs = Vec::new();
+        let mut cur = String::from("/dev");
+        let comps: Vec<&str> = at.trim_start_matches("/dev/").split('/').collect();
+        for d in &comps[..comps.len().saturating_sub(1)] {
+            cur = format!("{cur}/{d}");
+            dirs.push(c(&cur)?);
+        }
+        Ok(DevNode {
+            src: c(src)?,
+            target: c(at)?,
+            dirs,
+        })
+    }
 }
 
 impl ChildSetup {
@@ -1235,7 +1305,7 @@ impl ChildSetup {
             new_mount_ns()?;
         }
         if self.hide_dev {
-            private_dev_mounts()?;
+            private_dev_mounts(&self.dev_nodes)?;
         }
         if let Some(p) = &self.mounts {
             p.apply()?;
@@ -1256,7 +1326,7 @@ impl ChildSetup {
                 // can be put back below.
                 rustix::thread::set_keep_capabilities(true)?;
             }
-            rustix::thread::set_thread_groups(&[])?;
+            rustix::thread::set_thread_groups(&self.groups)?;
             rustix::thread::set_thread_gid(rustix::process::Gid::from_raw(gid))?;
             rustix::thread::set_thread_uid(rustix::process::Uid::from_raw(uid))?;
             if self.bind_low {
@@ -1384,7 +1454,7 @@ const KEEP_DEV: [&std::ffi::CStr; 5] = [
 /// holding only [`KEEP_DEV`], /dev/shm and the /dev/fd links.
 fn private_dev() -> io::Result<()> {
     new_mount_ns()?;
-    private_dev_mounts()
+    private_dev_mounts(&[])
 }
 
 /// `uid_map` and `gid_map` lines mapping the runtime's own user only.
@@ -1429,8 +1499,9 @@ fn new_mount_ns() -> io::Result<()> {
     Ok(())
 }
 
-/// The /dev part of [`private_dev`], inside a namespace made already.
-fn private_dev_mounts() -> io::Result<()> {
+/// The /dev part of [`private_dev`], inside a namespace made already;
+/// `nodes` are the ports with `serial.at`.
+fn private_dev_mounts(nodes: &[DevNode]) -> io::Result<()> {
     use rustix::fs::{Mode, OFlags, CWD};
     use rustix::mount::*;
     let mut keep: [Option<std::os::fd::OwnedFd>; 5] = [None, None, None, None, None];
@@ -1441,6 +1512,17 @@ fn private_dev_mounts() -> io::Result<()> {
             OpenTreeFlags::OPEN_TREE_CLONE | OpenTreeFlags::OPEN_TREE_CLOEXEC,
         )
         .ok();
+    }
+    // Copies of the declared ports, taken before the tmpfs hides them;
+    // a missing port fails the start (as a missing device does).
+    let mut ports: [Option<std::os::fd::OwnedFd>; crate::manifest::MAX_SERIAL_AT] =
+        Default::default();
+    for (slot, n) in ports.iter_mut().zip(nodes) {
+        *slot = Some(open_tree(
+            CWD,
+            n.src.as_c_str(),
+            OpenTreeFlags::OPEN_TREE_CLONE | OpenTreeFlags::OPEN_TREE_CLOEXEC,
+        )?);
     }
     mount(
         c"tmpfs",
@@ -1480,6 +1562,27 @@ fn private_dev_mounts() -> io::Result<()> {
         (c"/proc/self/fd/2", c"/dev/stderr"),
     ] {
         rustix::fs::symlink(target, link)?;
+    }
+    for (tree, n) in ports.iter().zip(nodes) {
+        let Some(tree) = tree else { continue };
+        for d in &n.dirs {
+            match rustix::fs::mkdir(d.as_c_str(), Mode::from_raw_mode(0o755)) {
+                Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        drop(rustix::fs::open(
+            n.target.as_c_str(),
+            OFlags::CREATE | OFlags::WRONLY | OFlags::CLOEXEC,
+            Mode::from_raw_mode(0o600),
+        )?);
+        move_mount(
+            tree,
+            c"",
+            CWD,
+            n.target.as_c_str(),
+            MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH,
+        )?;
     }
     Ok(())
 }

@@ -239,9 +239,10 @@ case with `_` and `.` as `-`), each through `edgeslot import`. Mapped keys:
 | `volumes` bound file | the service's `--config` at its target path (one per service) |
 | `volumes` bound folder with one file | that file as the `--config`, at its place under the target (`./mosquitto/config:/mosquitto/config`) |
 | `depends_on` | `after` (list or mapping) |
+| `devices` serial port (`tty*`, `/dev/serial/...`) | `[needs] serial = [{ path, at }]`: the host device at the container path (D-122); other devices (i2c, gpio) are notes; with `--container` the service is refused |
 | `healthcheck` | the port its test probes (`localhost:8086`, `nc -z host 1883`) as `ready_port`; without one, the first published port; with neither, no `ready_port` (an exposed port the program may never open is not used) |
 
-Everything else (`networks`, `healthcheck`, `deploy`, `devices`, `user`, ...)
+Everything else (`networks`, `deploy`, `user`, ...)
 and a bound folder with more files are printed as notes. A service that
 cannot be imported does not stop the others: their packages are made, the
 errors are printed and the command exits non-zero. An image whose program

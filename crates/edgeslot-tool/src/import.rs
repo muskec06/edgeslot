@@ -123,6 +123,10 @@ pub struct Options {
     /// volume (`INFLUXD_BOLT_PATH=/var/lib/influxdb2/influxd.bolt`), as
     /// the script would have (import-compose; faz-13/03, D-121).
     pub script_paths: bool,
+    /// Serial ports the program opens itself, as Docker passes them:
+    /// (host device, path in the plugin's /dev) — compose `devices`
+    /// (faz-13/04, D-122). The runtime sets no baud rate.
+    pub serial: Vec<(String, String)>,
 }
 
 /// One architecture of the image, unpacked.
@@ -1478,6 +1482,18 @@ fn config_ext(p: &str) -> bool {
         .any(|x| p.ends_with(x))
 }
 
+/// `serial = [...]` for [`Options::serial`] (empty when there are none).
+fn serial_line(list: &[(String, String)]) -> String {
+    if list.is_empty() {
+        return String::new();
+    }
+    let items: Vec<String> = list
+        .iter()
+        .map(|(path, at)| format!("{{ path = {}, at = {} }}", toml_str(path), toml_str(at)))
+        .collect();
+    format!("serial = [{}]\n", items.join(", "))
+}
+
 fn toml_str(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_default()
 }
@@ -1545,6 +1561,9 @@ fn container_package(
         return Err(
             "--container needs a registry reference: the engine pulls the image itself".into(),
         );
+    }
+    if !o.serial.is_empty() {
+        return Err("devices are not passed to a container plugin (D-122)".into());
     }
     // The engine's own spelling of Docker Hub (podman refuses short names
     // without a terminal).
@@ -2310,8 +2329,9 @@ fn import_in(
             "# open once the program is ready (for plugins `after` it)\nready_port = {p}\n"
         );
     }
-    if net.is_some() || !o.read.is_empty() || !o.write.is_empty() {
+    if net.is_some() || !o.read.is_empty() || !o.write.is_empty() || !o.serial.is_empty() {
         t += "\n[needs]\n";
+        t += &serial_line(&o.serial);
         if !ports.is_empty() {
             t += &format!("# image ports: {}\n", ports.join(", "));
         }

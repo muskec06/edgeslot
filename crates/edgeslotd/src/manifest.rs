@@ -238,7 +238,50 @@ pub struct Needs {
 #[serde(deny_unknown_fields)]
 pub struct Serial {
     pub path: String,
+    /// Speed of the configured fd; 0 (or left out) only with `at`.
+    #[serde(default)]
     pub baud: u32,
+    /// The port also appears at this path in the plugin's private /dev,
+    /// for a program that opens it by name (an imported image): the
+    /// runtime then passes no fd and does not configure it (faz-13/04).
+    #[serde(default)]
+    pub at: Option<String>,
+}
+
+/// At most this many `serial` entries with `at` per plugin.
+pub const MAX_SERIAL_AT: usize = 8;
+
+/// Paths of the private /dev the runtime makes itself (not for `at`).
+const DEV_OWN: [&str; 9] = [
+    "/dev/null",
+    "/dev/zero",
+    "/dev/full",
+    "/dev/random",
+    "/dev/urandom",
+    "/dev/shm",
+    "/dev/fd",
+    "/dev/stdin",
+    "/dev/stdout",
+];
+
+/// A path for `serial.at`: under /dev/, plain components, not one the
+/// runtime makes.
+pub fn serial_at_ok(p: &str) -> bool {
+    let Some(rest) = p.strip_prefix("/dev/") else {
+        return false;
+    };
+    let plain = rest.split('/').all(|c| {
+        !c.is_empty()
+            && c != "."
+            && c != ".."
+            && c.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-:".contains(&b))
+    });
+    plain
+        && p != "/dev/stderr"
+        && !DEV_OWN
+            .iter()
+            .any(|o| p == *o || p.starts_with(&format!("{o}/")))
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -598,8 +641,23 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
         if !s.path.starts_with("/dev/") {
             out.push(diag(file, format!("{f}.path"), "must be under /dev/"));
         }
-        if s.baud == 0 {
+        if s.baud == 0 && s.at.is_none() {
             out.push(diag(file, format!("{f}.baud"), "must be > 0"));
+        }
+        if let Some(at) = &s.at {
+            if !serial_at_ok(at) {
+                out.push(diag(
+                    file,
+                    format!("{f}.at"),
+                    "must be a path under /dev/ (plain names) other than the runtime's own nodes",
+                ));
+            }
+            if m.needs.serial[..i]
+                .iter()
+                .any(|x| x.at.as_ref() == Some(at))
+            {
+                out.push(diag(file, format!("{f}.at"), format!("{at} listed twice")));
+            }
         }
         if seen.contains(&&s.path) {
             out.push(diag(
@@ -609,6 +667,13 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
             ));
         }
         seen.push(&s.path);
+    }
+    if m.needs.serial.iter().filter(|s| s.at.is_some()).count() > MAX_SERIAL_AT {
+        out.push(diag(
+            file,
+            "needs.serial",
+            format!("at most {MAX_SERIAL_AT} entries with `at`"),
+        ));
     }
     for (i, b) in m.needs.i2c.iter().enumerate() {
         let f = format!("needs.i2c[{i}]");
@@ -930,7 +995,10 @@ pub fn summary(l: &Loaded) -> String {
     s += &format!("  limits   memory {mem}, cpu {cpu}\n");
     let mut needs = Vec::new();
     for x in &m.needs.serial {
-        needs.push(format!("serial {}@{}", x.path, x.baud));
+        needs.push(match &x.at {
+            Some(at) => format!("serial {} at {at}", x.path),
+            None => format!("serial {}@{}", x.path, x.baud),
+        });
     }
     for x in &m.needs.i2c {
         let addrs: Vec<String> = x.addresses.iter().map(|a| format!("0x{a:02x}")).collect();
@@ -1211,5 +1279,33 @@ record_size = 0
         assert!(s.contains("serial /dev/ttyUSB0@9600"), "{s}");
         assert!(s.contains("i2c-1 [0x48,0x49]"), "{s}");
         assert!(s.contains("net local"), "{s}");
+    }
+
+    #[test]
+    fn serial_at_takes_plain_paths_under_dev() {
+        let t = "name='a'\nversion='1'\nexec='x'\n[needs]\nserial=[\
+                 {path='/dev/ttyUSB0', at='/dev/ttyACM0'},\
+                 {path='/dev/ttyUSB1', at='/dev/null'},\
+                 {path='/dev/ttyUSB2', at='/dev/../etc/x'},\
+                 {path='/dev/ttyUSB3', at='/dev/ttyACM0'},\
+                 {path='/dev/ttyUSB4'}]\n";
+        let m = parse(p(), t).unwrap();
+        let fields: Vec<String> = validate(p(), &m).into_iter().map(|d| d.field).collect();
+        assert!(
+            !fields.iter().any(|f| f.starts_with("needs.serial[0]")),
+            "{fields:?}"
+        );
+        for f in [
+            "needs.serial[1].at",
+            "needs.serial[2].at",
+            "needs.serial[3].at",
+            "needs.serial[4].baud",
+        ] {
+            assert!(fields.iter().any(|x| x == f), "missing {f} in {fields:?}");
+        }
+        assert!(serial_at_ok(
+            "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
+        ));
+        assert!(!serial_at_ok("/dev/shm/x") && !serial_at_ok("/dev/fd") && !serial_at_ok("/tmp/x"));
     }
 }

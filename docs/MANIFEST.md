@@ -78,7 +78,7 @@ Two plugins cannot claim the same serial port, I2C address or GPIO line.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `serial` | list of `{ path, baud }` | Serial ports. `path` under `/dev/`, `baud` > 0. The fd arrives configured: raw mode, the given speed, exclusive. |
+| `serial` | list of `{ path, baud, at }` | Serial ports. `path` under `/dev/`, `baud` > 0. The fd arrives configured: raw mode, the given speed, exclusive. With `at` (a path under `/dev/`, at most 8): no fd; the device appears at `at` in the plugin's private `/dev` and the program opens and configures it itself, as in Docker (`baud` may be left out). Needs a private `/dev` (root, or user namespaces that may mount); a root runtime adds the device's group to the plugin's. |
 | `i2c` | list of `{ bus, addresses }` | I2C bus number and the 7-bit addresses the plugin may talk to (not empty). |
 | `gpio` | list of `{ chip, lines, direction }` | A gpio chip name (`gpiochip0`), line offsets (not empty), `direction` `"input"` (default) or `"output"`. The fd is a line request for exactly those lines. |
 | `connect` | list of `"host:port"` | TCP peers. The runtime connects on the plugin's behalf and passes the socket, so the plugin needs no network access of its own. |

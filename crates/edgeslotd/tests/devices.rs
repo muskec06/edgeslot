@@ -244,3 +244,81 @@ fn with_write(text: String, dir: &Path) -> String {
         format!("{text}\n[needs]\n{line}")
     }
 }
+
+/// A port a program opens by name (`serial.at`, faz-13/04): a pty's slave
+/// appears at /dev/ttyACM0 in the plugin's private /dev, and only there;
+/// what the plugin writes reaches the master. Run as root, the plugin
+/// (nobody) gets the node's group (tty) for it.
+#[test]
+fn a_serial_port_at_a_path_is_opened_by_name() {
+    use rustix::pty::{grantpt, openpt, ptsname, unlockpt, OpenptFlags};
+    let d = tmp("serial-at");
+    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    grantpt(&master).unwrap();
+    unlockpt(&master).unwrap();
+    let slave = ptsname(&master, Vec::new()).unwrap();
+    let slave = slave.to_str().unwrap().to_string();
+    // As a real port is: root:dialout 0660 (this container's devpts makes
+    // root:root 0600 nodes).
+    if rustix::process::geteuid().is_root() {
+        use std::os::unix::fs::PermissionsExt;
+        std::os::unix::fs::chown(&slave, Some(0), Some(20)).unwrap();
+        fs::set_permissions(&slave, fs::Permissions::from_mode(0o660)).unwrap();
+    }
+    // Raw on the slave side, so the bytes pass unchanged.
+    let s = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&slave)
+        .unwrap();
+    edgeslotd::devices::configure_tty(&s, 9600).unwrap();
+    let mut p = plugin(
+        &d,
+        "z2m",
+        &[],
+        &format!(
+            "[needs]\nserial = [{{ path = {slave:?}, at = \"/dev/serial/by-id/usb-dongle\" }}]\n"
+        ),
+    );
+    p.manifest.exec = "/bin/sh".into();
+    p.manifest.args = vec![
+        "-c".into(),
+        "echo hello > /dev/serial/by-id/usb-dongle && echo wrote; \
+         ls /dev | tr '\\n' ' '; echo; \
+         if [ -e /dev/ptmx ]; then echo ptmx-visible; fi; sleep 5"
+            .into(),
+    ];
+    let mut c = cfg(&d);
+    c.run_as = RunAs::Auto;
+    let (mut sup, _) = Supervisor::with_devices(c, vec![p], Arc::new(FakeDevices::new())).unwrap();
+    let iso = sup.isolation();
+    sup.start_all();
+    if !iso.dev_hidden {
+        // No private /dev here: the plugin is refused, not given /dev.
+        let end = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < end {
+            sup.tick();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            !fs::read_to_string(sup.log_path("z2m"))
+                .unwrap_or_default()
+                .contains("wrote"),
+            "{:?}",
+            sup.status()
+        );
+        sup.shutdown();
+        return;
+    }
+    let log = wait_log(&mut sup, "z2m", "wrote");
+    assert!(
+        log.contains("serial "),
+        "only the port's folder is new: {log}"
+    );
+    assert!(!log.contains("ptmx-visible"), "{log}");
+    let mut m = fs::File::from(master);
+    let mut buf = [0u8; 16];
+    let n = m.read(&mut buf).unwrap();
+    assert_eq!(&buf[..n], b"hello\n");
+    sup.shutdown();
+}

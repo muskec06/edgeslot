@@ -90,6 +90,9 @@ pub const DEV_RW: [&str; 6] = [
     "/dev/shm",
 ];
 
+/// Rights on a `serial.at` node in the private /dev (faz-13/04).
+pub const DEV_NODE_RIGHTS: u64 = FS_READ_FILE | FS_WRITE_FILE | FS_TRUNCATE;
+
 // ---- Landlock ----------------------------------------------------------
 
 const LL_CREATE_RULESET_VERSION: u32 = 1;

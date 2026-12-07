@@ -131,6 +131,7 @@ fn opts() -> Options {
         ready_port: None,
         no_image_ready_port: false,
         script_paths: false,
+        serial: vec![],
     }
 }
 
@@ -1260,4 +1261,24 @@ fn script_defaults_that_are_volume_paths_apply_for_compose() {
         "{:?}",
         r.notes
     );
+}
+
+#[test]
+fn compose_serial_devices_become_serial_at() {
+    let d = scratch("serial-at");
+    let (signer, _) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(&base, "usr/bin/reader", &elf(None), true);
+    fs::create_dir_all(&top).unwrap();
+    let img = save(&d, "reader", &config("null", r#"["reader"]"#), &base, &top);
+    let mut o = opts();
+    o.serial = vec![("/dev/ttyUSB0".into(), "/dev/ttyACM0".into())];
+    let r = import(img.to_str().unwrap(), &d.join("a.slot"), &signer, &o).unwrap();
+    let file = d.join("slot.toml");
+    let m = edgeslotd::manifest::parse(&file, &r.manifest).unwrap();
+    assert_eq!(m.needs.serial.len(), 1, "{}", r.manifest);
+    assert_eq!(m.needs.serial[0].path, "/dev/ttyUSB0");
+    assert_eq!(m.needs.serial[0].at.as_deref(), Some("/dev/ttyACM0"));
+    let bad = edgeslotd::manifest::validate(&file, &m);
+    assert!(bad.is_empty(), "{bad:?}\n{}", r.manifest);
 }

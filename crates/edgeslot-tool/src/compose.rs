@@ -28,6 +28,8 @@ pub struct Service {
     pub after: Vec<String>,
     pub volumes: Vec<String>,
     pub ports: Vec<u16>,
+    /// `devices` that are serial ports: (host device, path in the plugin).
+    pub serial: Vec<(String, String)>,
     /// A bound file: (local file, path in the image).
     pub config: Option<(PathBuf, String)>,
     /// The port of its `healthcheck` test, as `ready_port`.
@@ -111,8 +113,12 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
         for vol in s["volumes"].as_array().into_iter().flatten() {
             volume(vol, dir, &mut sv).map_err(err)?;
         }
+        for dev in s["devices"].as_array().into_iter().flatten() {
+            device(dev, &mut sv).map_err(err)?;
+        }
         for (k, _) in s.as_object().into_iter().flatten() {
             let handled = [
+                "devices",
                 "image",
                 "build",
                 "command",
@@ -192,6 +198,7 @@ pub fn import_each(
         o.after = sv.after.clone();
         o.volumes = sv.volumes.clone();
         o.ports = sv.ports.clone();
+        o.serial = sv.serial.clone();
         o.config = sv.config.clone().map(|(f, at)| (f, Some(at)));
         // Ready: the healthcheck's port, else the first published one; an
         // image port nobody publishes may never open (telegraf's 8094).
@@ -357,6 +364,47 @@ fn port(v: &Value) -> Result<(Option<u16>, u16), String> {
     Ok((published, num(container)?))
 }
 
+/// One `devices` entry: a serial port becomes `serial` with `at`, the path
+/// the program opens, as Docker passes it (faz-13/04, D-122); any other
+/// device gets a note.
+fn device(v: &Value, sv: &mut Service) -> Result<(), String> {
+    let (host, target) = match v {
+        Value::String(s) => {
+            let parts: Vec<&str> = s.split(':').collect();
+            match parts.as_slice() {
+                [h] => (h.to_string(), h.to_string()),
+                [h, t] | [h, t, _] => (h.to_string(), t.to_string()),
+                _ => return Err(format!("devices: {s}")),
+            }
+        }
+        Value::Object(m) => {
+            let h = m
+                .get("source")
+                .and_then(Value::as_str)
+                .ok_or("devices: source")?;
+            let t = m.get("target").and_then(Value::as_str).unwrap_or(h);
+            (h.to_string(), t.to_string())
+        }
+        _ => return Err("devices: a string or a mapping".into()),
+    };
+    let name = host.rsplit('/').next().unwrap_or_default();
+    let serial = host.starts_with("/dev/serial/") || name.starts_with("tty");
+    if !serial {
+        sv.notes.push(format!(
+            "device {host}: only serial ports are mapped; declare it in [needs] (i2c, gpio)"
+        ));
+    } else if !edgeslotd::manifest::serial_at_ok(&target) {
+        sv.notes.push(format!(
+            "device {host}:{target}: not a path the plugin's /dev can hold"
+        ));
+    } else if sv.serial.iter().any(|(_, t)| *t == target) {
+        return Err(format!("devices: {target} twice"));
+    } else {
+        sv.serial.push((host, target));
+    }
+    Ok(())
+}
+
 fn volume(v: &Value, dir: &Path, sv: &mut Service) -> Result<(), String> {
     let (source, target) = match v {
         Value::String(s) => {
@@ -422,6 +470,36 @@ fn single_file(dir: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serial_devices_map_to_serial_at() {
+        let y = "services:\n  modbus:\n    image: x\n    devices:\n      - /dev/ttyUSB0:/dev/ttyACM0\n      - /dev/serial/by-id/usb-a\n      - /dev/i2c-1\n      - source: /dev/ttyS1\n        target: /dev/null\n";
+        let v = crate::yaml::parse(y).unwrap();
+        let sv = &services(&v, Path::new(".")).unwrap()[0];
+        assert_eq!(
+            sv.serial,
+            [
+                ("/dev/ttyUSB0".to_string(), "/dev/ttyACM0".to_string()),
+                (
+                    "/dev/serial/by-id/usb-a".to_string(),
+                    "/dev/serial/by-id/usb-a".to_string()
+                ),
+            ]
+        );
+        assert!(
+            sv.notes.iter().any(|n| n.contains("/dev/i2c-1")),
+            "{:?}",
+            sv.notes
+        );
+        assert!(
+            sv.notes.iter().any(|n| n.contains("/dev/null")),
+            "{:?}",
+            sv.notes
+        );
+        assert!(!sv.notes.iter().any(|n| n.contains("`devices`")));
+        let twice = "services:\n  m:\n    image: x\n    devices: [/dev/ttyUSB0, /dev/ttyUSB1:/dev/ttyUSB0]\n";
+        assert!(services(&crate::yaml::parse(twice).unwrap(), Path::new(".")).is_err());
+    }
 
     #[test]
     fn services_map_to_import_options() {
