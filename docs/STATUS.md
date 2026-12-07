@@ -37,7 +37,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsam](steps/faz-15/01-kapsam.md) | tamam | (c0388af) |
-| [02-container-aygit](steps/faz-15/02-container-aygit.md) | tamam | (bu commit) |
+| [02-container-aygit](steps/faz-15/02-container-aygit.md) | tamam | (dea54e9) |
 | [03-motor-soket-grubu](steps/faz-15/03-motor-soket-grubu.md) | bekliyor |  |
 | [04-onbellek-budama](steps/faz-15/04-onbellek-budama.md) | bekliyor |  |
 | [05-arm-yerel-faz15](steps/faz-15/05-arm-yerel-faz15.md) | bekliyor |  |
@@ -60,7 +60,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Sonraki adımın kullanacağı: docs/steps/faz-15/02-container-aygit.md; import.rs `container_package` serial reddi, container-run `create`
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
 
-### faz-15/02-container-aygit — tamam (bu commit)
+### faz-15/02-container-aygit — tamam (dea54e9)
 - Ne var: import.rs `container_package` `serial` reddi kalktı: `--device <konak>:<at>` + `[needs] serial` (at); container-run `--device` (HostConfig.Devices), özel /dev'de olmayan düğümü reddeder; scripts/container_device_check.py
 - Sonraki adımın kullanacağı: `--device`; results/2026-12-07-container-device.json
 - Çalıştır: `sudo python3 scripts/container_device_check.py --out results/<ad>.json` (podman API soketi)
