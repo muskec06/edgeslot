@@ -33,3 +33,11 @@
 | [04-giris-betigi-env](steps/faz-11/04-giris-betigi-env.md) | tamam | 8d4313a |
 | [05-arm-yerel-faz10](steps/faz-11/05-arm-yerel-faz10.md) | tamam | deebd46 |
 | [06-faz11-kapisi](steps/faz-11/06-faz11-kapisi.md) | tamam | 61b4b04 |
+
+### faz-11/04-giris-betigi-env — tamam (8d4313a)
+- Ne var: import.rs `script_defaults`, `entry_script_env`, `Imported.script_env` (+ not); trial.rs `Context.script_env`/`volumes`, `volumes_of`, başarısız koşuda `--env` önerisi; import_try `--env` uygular, influxdb ADVICE kaldırıldı
+- Sonraki adımın kullanacağı: —
+- Çalıştır: `sudo python3 scripts/import_try.py --out results/<ad>.json` (root + ağ, ~10 dk)
+- Ölçüm (x86 konteyner): `--try` önerisiyle 6/7, elle tavsiye 0; influxdb yalnız önerilen `--env`lerle (results/2026-12-06-import-try-script-env.json). Kart: ölçülmedi
+- Karar: D-114
+- Açık/sorun: 05'in yan etkisi (`--mounts`'lu postgres'te `--init` önerisi yoktu) düzeltildi; ara rapor docs/reports/2026-12-06-faz-11-ara-1.md
