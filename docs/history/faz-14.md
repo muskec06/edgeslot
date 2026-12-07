@@ -1,4 +1,17 @@
-# Faz 14 — eski devir notları
+# Faz 14
+
+**Container soket izni, container'a bağlı dosyalar, imaj çekme sınırı, ARM ölçümü (D-123). Kart yok (D-049). Lisans tescilli (D-101).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-kapsam](steps/faz-14/01-kapsam.md) | tamam | (d3a5009) |
+| [02-container-soket](steps/faz-14/02-container-soket.md) | tamam | (5e10641) |
+| [03-container-bagli-dosya](steps/faz-14/03-container-bagli-dosya.md) | tamam | (fa627a2) |
+| [04-imaj-kaynagi](steps/faz-14/04-imaj-kaynagi.md) | tamam | (a8ddb71) |
+| [05-arm-yerel-faz14](steps/faz-14/05-arm-yerel-faz14.md) | tamam | (4b1eae8) |
+| [06-faz14-kapisi](steps/faz-14/06-faz14-kapisi.md) | tamam | (c44c6c8) |
+
+## Devir notları
 
 ### faz-14/01-kapsam — tamam (d3a5009)
 - Ne var: D-123 (kapı: devam, kapsam taslaktaki gibi); Faz 13 tablosu ve notları docs/history/faz-13.md'de
@@ -29,3 +42,17 @@
 - Karar: D-126
 - Ek: supervisor.rs spawn ETXTBSY'de 10 ms aralıkla en çok 50 kez yeniden dener (sandbox testindeki yarış)
 - Açık/sorun: Docker Hub manifest isteklerini sayar (etiket isteği yine gider); container yolunun çekmesi podman'ın (registries.conf); önbellek budanmaz
+
+### faz-14/05-arm-yerel-faz14 — tamam (4b1eae8)
+- Ne var: arm-native.yml "Faz 14 checks" (container_binds_check.py, oci image_pulls testi; continue-on-error, `--label`, artefakt)
+- Sonraki adımın kullanacağı: results/2026-12-07-container-binds-aarch64-native.json, results/2026-12-07-compose-survey-container-faz14-aarch64-native.json, results/2026-12-07-blob-cache-aarch64-native.txt
+- Çalıştır: `gh api -X POST repos/muskec06/edgeslot/actions/workflows/arm-native.yml/dispatches -f ref=main`
+- Ölçüm (aarch64 bulut VM, kart değil): bağlı klasörlü node-red "seeded" 3,0 s, iki açılışta da; survey podman yolu 6 servisten 5 aktarıldı 5 çalışıyor (grafana, node-red container; influxdb, iki mosquitto yerel); 429/önbellek testi geçti; seri aygıt geçti. Kart: ölçülmedi
+- Açık/sorun: zigbee2mqtt container yolunda `devices` reddi (D-122)
+
+### faz-14/06-faz14-kapisi — tamam (c44c6c8)
+- Ne var: scripts/gate_faz14.py (binds, survey --container --mirror, units: engine + image_pulls, serial, profile, arm); docs/steps/faz-15/01..06 taslak; rapor docs/reports/2026-12-07-faz-14-faz-sonu.md
+- Sonraki adımın kullanacağı: results/2026-12-07-gate-faz14.json; faz-15 adım dosyaları
+- Çalıştır: `sudo python3 scripts/gate_faz14.py --out results/<tarih>-gate-faz14.json`
+- Ölçüm (x86 kapsayıcı): 6/6 geçti; survey 5 aktarıldı 5 çalışıyor (grafana, node-red podman); bağlı klasör "seeded" 15,2 s / 3,0 s; seri 0,01 s. ARM: VM sonuçları etiketli ve geçti. Kart: ölçülmedi
+- Açık/sorun: Faz 15 tablosu kapı kararından sonra 01-kapsam'da kurulur
