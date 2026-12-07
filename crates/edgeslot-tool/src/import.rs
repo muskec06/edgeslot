@@ -1595,12 +1595,9 @@ fn container_package(
         .engine_socket
         .clone()
         .unwrap_or_else(|| "/run/podman/podman.sock".into());
-    let mut args = vec![
-        "--socket".to_string(),
-        socket.clone(),
-        "--image".into(),
-        reference.clone(),
-    ];
+    // The socket is `[needs] engine`: the runtime binds it for the plugin
+    // and container-run finds it in EDGESLOT_ENGINE_SOCKET (D-124).
+    let mut args = vec!["--image".to_string(), reference.clone()];
     for (k, v) in &o.env {
         args.extend(["--env".into(), format!("{k}={v}")]);
     }
@@ -1633,7 +1630,7 @@ fn container_package(
     let list = |v: &[String]| v.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", ");
     let mut t = format!(
         "# {src} run by the container engine through container-run (`edgeslot import --container`).\n\
-         # The plugin's user needs access to {socket}: that is access to the engine.\n"
+         # The plugin's user needs write access to {socket} (its group): that is access to the engine.\n"
     );
     t += &format!(
         "name = {}\nversion = {}\nexec = \"container-run\"\nargs = [{}]\n",
@@ -1651,17 +1648,16 @@ fn container_package(
             "# open once the program is ready (for plugins `after` it)\nready_port = {p}\n"
         );
     }
-    if !o.read.is_empty() || !o.write.is_empty() || ready.is_some() {
-        t += "\n[needs]\n";
-        if ready.is_some() {
-            t += "net = \"local\"\n";
-        }
-        if !o.read.is_empty() {
-            t += &format!("read = [{}]\n", list(&o.read));
-        }
-        if !o.write.is_empty() {
-            t += &format!("write = [{}]\n", list(&o.write));
-        }
+    t += "\n[needs]\n";
+    t += &format!("engine = {}\n", toml_str(&socket));
+    if ready.is_some() {
+        t += "net = \"local\"\n";
+    }
+    if !o.read.is_empty() {
+        t += &format!("read = [{}]\n", list(&o.read));
+    }
+    if !o.write.is_empty() {
+        t += &format!("write = [{}]\n", list(&o.write));
     }
     let pkg = work.join("pkg");
     fs::create_dir_all(&pkg).map_err(err(&pkg))?;

@@ -232,7 +232,18 @@ pub struct Needs {
     /// (and nothing else) after the uid change. Only with `net = "open"`.
     #[serde(default)]
     pub bind_low_ports: bool,
+    /// A container engine's API socket (container-run, faz-14/02, D-124).
+    /// With a private /dev the runtime binds it at [`ENGINE_AT`], so the
+    /// plugin reaches it whatever the modes of its folders (podman keeps
+    /// /run/podman 0700); the plugin finds it in `EDGESLOT_ENGINE_SOCKET`.
+    #[serde(default)]
+    pub engine: Option<String>,
 }
+
+/// Where a declared engine socket appears in the plugin's private /dev.
+pub const ENGINE_AT: &str = "/dev/engine.sock";
+/// The variable that tells the plugin where its engine socket is.
+pub const ENGINE_ENV: &str = "EDGESLOT_ENGINE_SOCKET";
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -252,7 +263,8 @@ pub struct Serial {
 pub const MAX_SERIAL_AT: usize = 8;
 
 /// Paths of the private /dev the runtime makes itself (not for `at`).
-const DEV_OWN: [&str; 9] = [
+const DEV_OWN: [&str; 10] = [
+    ENGINE_AT,
     "/dev/null",
     "/dev/zero",
     "/dev/full",
@@ -668,6 +680,20 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
         }
         seen.push(&s.path);
     }
+    if let Some(e) = &m.needs.engine {
+        let plain = e.starts_with('/')
+            && !e.starts_with("/dev/")
+            && e[1..]
+                .split('/')
+                .all(|c| !c.is_empty() && c != "." && c != "..");
+        if !plain {
+            out.push(diag(
+                file,
+                "needs.engine",
+                format!("{e}: an absolute path outside /dev, without `.` or `..`"),
+            ));
+        }
+    }
     if m.needs.serial.iter().filter(|s| s.at.is_some()).count() > MAX_SERIAL_AT {
         out.push(diag(
             file,
@@ -1000,6 +1026,9 @@ pub fn summary(l: &Loaded) -> String {
             None => format!("serial {}@{}", x.path, x.baud),
         });
     }
+    if let Some(e) = &m.needs.engine {
+        needs.push(format!("engine {e}"));
+    }
     for x in &m.needs.i2c {
         let addrs: Vec<String> = x.addresses.iter().map(|a| format!("0x{a:02x}")).collect();
         needs.push(format!("i2c-{} [{}]", x.bus, addrs.join(",")));
@@ -1307,5 +1336,20 @@ record_size = 0
             "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
         ));
         assert!(!serial_at_ok("/dev/shm/x") && !serial_at_ok("/dev/fd") && !serial_at_ok("/tmp/x"));
+    }
+
+    #[test]
+    fn engine_is_an_absolute_path_outside_dev() {
+        let fields = |e: &str| -> Vec<String> {
+            let t = format!("name='a'\nversion='1'\nexec='x'\n[needs]\nengine={e:?}\n");
+            validate(p(), &parse(p(), &t).unwrap())
+                .into_iter()
+                .map(|d| d.field)
+                .collect()
+        };
+        assert!(fields("/run/podman/podman.sock").is_empty());
+        for bad in ["run/x.sock", "/dev/engine.sock", "/run/../etc/x", "/run//x"] {
+            assert_eq!(fields(bad), ["needs.engine"], "{bad}");
+        }
     }
 }

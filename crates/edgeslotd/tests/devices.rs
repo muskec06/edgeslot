@@ -322,3 +322,51 @@ fn a_serial_port_at_a_path_is_opened_by_name() {
     assert_eq!(&buf[..n], b"hello\n");
     sup.shutdown();
 }
+
+#[test]
+fn an_engine_socket_in_a_closed_folder_is_reachable() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixListener;
+    let d = tmp("engine");
+    // Like podman's /run/podman: a folder only its owner may search.
+    let closed = d.join("run-engine");
+    fs::create_dir_all(&closed).unwrap();
+    let sock = closed.join("engine.sock");
+    let l = UnixListener::bind(&sock).unwrap();
+    fs::set_permissions(&sock, fs::Permissions::from_mode(0o666)).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut p = plugin(
+        &d,
+        "engine-user",
+        &[],
+        &format!("[needs]\nengine = {:?}\n", sock.to_str().unwrap()),
+    );
+    p.manifest.exec = "/usr/bin/python3".into();
+    p.manifest.args = vec![
+        "-c".into(),
+        "import os, socket\n\
+         p = os.environ['EDGESLOT_ENGINE_SOCKET']\n\
+         s = socket.socket(socket.AF_UNIX)\n\
+         s.connect(p)\n\
+         s.sendall(b'ping')\n\
+         print('connected', p, flush=True)\n"
+            .into(),
+    ];
+    let mut c = cfg(&d);
+    c.run_as = RunAs::Auto;
+    let (mut sup, _) = Supervisor::with_devices(c, vec![p], Arc::new(FakeDevices::new())).unwrap();
+    let iso = sup.isolation();
+    sup.start_all();
+    let log = wait_log(&mut sup, "engine-user", "connected");
+    let at = if iso.dev_hidden {
+        edgeslotd::manifest::ENGINE_AT.to_string()
+    } else {
+        sock.display().to_string()
+    };
+    assert!(log.contains(&format!("connected {at}")), "{log}");
+    let (mut conn, _) = l.accept().unwrap();
+    let mut buf = [0u8; 4];
+    conn.read_exact(&mut buf).unwrap();
+    assert_eq!(&buf, b"ping");
+    sup.shutdown();
+}

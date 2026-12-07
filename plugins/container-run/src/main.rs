@@ -17,7 +17,8 @@
 //!            [--env K=V]... [--network host|none|<name>] [--pull missing|always|never]
 //!            [--volume <name or path>:<path in the container>[:ro]]...
 //!            [--entrypoint <word>]... [--add-host <name>:<ip>]... [-- <command>...]
-//! Defaults: --socket /run/podman/podman.sock, --name edgeslot-$EDGESLOT_PLUGIN,
+//! Defaults: --socket $EDGESLOT_ENGINE_SOCKET (the runtime sets it for
+//! `[needs] engine`), else /run/podman/podman.sock, --name edgeslot-$EDGESLOT_PLUGIN,
 //! --network host, --pull missing.
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -46,7 +47,9 @@ struct Opts {
 
 fn parse(args: Vec<String>) -> Result<Opts, String> {
     let mut o = Opts {
-        socket: "/run/podman/podman.sock".into(),
+        // The runtime's binding of `needs.engine` (D-124), else podman's.
+        socket: std::env::var("EDGESLOT_ENGINE_SOCKET")
+            .unwrap_or_else(|_| "/run/podman/podman.sock".into()),
         image: String::new(),
         name: format!(
             "edgeslot-{}",

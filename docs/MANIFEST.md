@@ -85,6 +85,7 @@ Two plugins cannot claim the same serial port, I2C address or GPIO line.
 | `read` | list of absolute paths | Extra paths the plugin may read (Landlock). System folders are always readable. |
 | `write` | list of absolute paths | Extra paths the plugin may write. Its own work folder (`$HOME`) is always writable. |
 | `net` | `"none"`, `"local"`, `"open"` | The plugin's own sockets. `none` (default): no IPv4/IPv6 sockets, and as root an empty network namespace. `open`: normal networking. `local` is currently the same as `open`; prefer `connect`. |
+| `engine` | absolute path | A container engine's API socket (container-run). With a private `/dev` the runtime binds it at `/dev/engine.sock`, so folder modes on the way (podman keeps `/run/podman` 0700) do not matter; the plugin reads the path from `EDGESLOT_ENGINE_SOCKET`. The socket's own mode still applies: a root runtime adds the socket's group (not root's) to the plugin's, so give the socket a group (podman.socket `SocketGroup=`). Access to the engine is access to the host. |
 | `bind_low_ports` | bool | Bind ports below 1024 (`false` by default). The plugin keeps `CAP_NET_BIND_SERVICE` as an ambient capability after the runtime switches to its user, and no other capability. Only with `net = "open"`. `edgeslot import` sets it for an image that exposes such a port. |
 
 ## `[[publish]]` and `[[subscribe]]`: topics

@@ -1087,10 +1087,19 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
             "serial `at` needs a private /dev (root, or user namespaces that may mount)",
         ));
     }
-    let dev_nodes = at
+    let mut dev_nodes = at
         .iter()
         .map(|(src, at)| DevNode::new(src, at))
         .collect::<io::Result<Vec<_>>>()?;
+    // The engine socket (D-124): bound into the private /dev, where no
+    // folder mode stands between the plugin and it; else its own path.
+    let engine_env = match &m.needs.engine {
+        Some(e) if env.isolation.dev_hidden => {
+            dev_nodes.push(DevNode::new(e, crate::manifest::ENGINE_AT)?);
+            Some(crate::manifest::ENGINE_AT.to_string())
+        }
+        other => other.clone(),
+    };
     for (_, a) in &at {
         sandbox.mount_rules.push((
             CString::new(*a).map_err(io::Error::other)?,
@@ -1101,9 +1110,9 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
     // each such port (dialout), not the node's owner. Root's group never.
     let mut groups = Vec::new();
     if env.isolation.uid.is_some() {
-        for (src, _) in &at {
-            let gid = rustix::fs::stat(*src)
-                .map_err(|e| io::Error::other(format!("serial {src}: {e}")))?
+        for src in at.iter().map(|(s, _)| *s).chain(m.needs.engine.as_deref()) {
+            let gid = rustix::fs::stat(src)
+                .map_err(|e| io::Error::other(format!("{src}: {e}")))?
                 .st_gid;
             let g = rustix::process::Gid::from_raw(gid);
             if gid != 0 && !groups.contains(&g) {
@@ -1136,6 +1145,7 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
         .env("TMPDIR", &work)
         .env(edgeslot_proto::PLUGIN_NAME_ENV, &m.name)
         .env(edgeslot_proto::CONTROL_FD_ENV, control_fd)
+        .envs(engine_env.iter().map(|e| (crate::manifest::ENGINE_ENV, e)))
         .current_dir(&work)
         .stdin(Stdio::null())
         .stdout(Stdio::from(wr))
@@ -1515,7 +1525,7 @@ fn private_dev_mounts(nodes: &[DevNode]) -> io::Result<()> {
     }
     // Copies of the declared ports, taken before the tmpfs hides them;
     // a missing port fails the start (as a missing device does).
-    let mut ports: [Option<std::os::fd::OwnedFd>; crate::manifest::MAX_SERIAL_AT] =
+    let mut ports: [Option<std::os::fd::OwnedFd>; crate::manifest::MAX_SERIAL_AT + 1] =
         Default::default();
     for (slot, n) in ports.iter_mut().zip(nodes) {
         *slot = Some(open_tree(

@@ -433,10 +433,16 @@ fn interpreted_image_as_a_container_package() {
         ("node-red", "4.0.5", "container")
     );
     assert!(
-        r.manifest.contains(r#"args = ["--socket", "/run/podman/podman.sock", "--image", "docker.io/nodered/node-red:4.0.5", "--", "npm", "start"]"#),
+        r.manifest.contains(
+            r#"args = ["--image", "docker.io/nodered/node-red:4.0.5", "--", "npm", "start"]"#
+        ),
         "{}",
         r.manifest
     );
+    // The socket is declared, not an argument: the runtime binds it (D-124).
+    let m = edgeslotd::manifest::parse(&d.join("slot.toml"), &r.manifest).unwrap();
+    assert_eq!(m.needs.engine.as_deref(), Some("/run/podman/podman.sock"));
+    assert!(edgeslotd::manifest::validate(&d.join("slot.toml"), &m).is_empty());
     let dest = d.join("x");
     package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
     assert!(dest.join("container-run").exists());
