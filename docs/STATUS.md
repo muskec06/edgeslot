@@ -39,7 +39,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-giris-betigi-kurulumu](steps/faz-13/03-giris-betigi-kurulumu.md) | tamam | (c1e73b3) |
 | [04-devices](steps/faz-13/04-devices.md) | tamam | (c503ef1) |
 | [05-arm-yerel-faz13](steps/faz-13/05-arm-yerel-faz13.md) | tamam | (3ab97bf) |
-| [06-faz13-kapisi](steps/faz-13/06-faz13-kapisi.md) | tamam | (bu commit) |
+| [06-faz13-kapisi](steps/faz-13/06-faz13-kapisi.md) | tamam | (3ba5502) |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -68,7 +68,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: serial-at x86 kapsayıcı ve aarch64 bulut VM geçti ("hello-serial" 0,01 s, x86); survey aarch64 VM: 6 servisten 4 aktarıldı, 3 çalışıyor (influxdb 8086, iki mosquitto). Kart: ölçülmedi
 - Açık/sorun: VM'de grafana container-run `/run/podman/podman.sock: Permission denied` (x86'da çalışıyordu; soket dizini izni olabilir); node-red ve zigbee2mqtt Docker Hub 429 (mirror.gcr.io library dışını önbelleklemiyor)
 
-### faz-13/06-faz13-kapisi — tamam (bu commit)
+### faz-13/06-faz13-kapisi — tamam (3ba5502)
 - Ne var: scripts/gate_faz13.py (survey --container --mirror, serial, ready, profile, arm; podman API servisini kendisi başlatır); docs/steps/faz-14/01..06 taslak; rapor docs/reports/2026-12-07-faz-13-faz-sonu.md
 - Sonraki adımın kullanacağı: results/2026-12-07-gate-faz13.json; faz-14 adım dosyaları
 - Çalıştır: `sudo python3 scripts/gate_faz13.py --out results/<tarih>-gate-faz13.json`
