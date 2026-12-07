@@ -37,7 +37,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-13/01-kapsam.md) | tamam | (10d45ef) |
 | [02-compose-container](steps/faz-13/02-compose-container.md) | tamam | (d6e69ea) |
 | [03-giris-betigi-kurulumu](steps/faz-13/03-giris-betigi-kurulumu.md) | tamam | (c1e73b3) |
-| [04-devices](steps/faz-13/04-devices.md) | tamam | (bu commit) |
+| [04-devices](steps/faz-13/04-devices.md) | tamam | (c503ef1) |
 | [05-arm-yerel-faz13](steps/faz-13/05-arm-yerel-faz13.md) | bekliyor |  |
 | [06-faz13-kapisi](steps/faz-13/06-faz13-kapisi.md) | bekliyor |  |
 
@@ -69,7 +69,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-121
 - Açık/sorun: Docker Hub anonim çekme sınırına takıldı (429); influx ilk kurulumu elle
 
-### faz-13/04-devices — tamam (bu commit)
+### faz-13/04-devices — tamam (c503ef1)
 - Ne var: manifest.rs `Serial.at`, `serial_at_ok`, `MAX_SERIAL_AT`; supervisor.rs `DevNode`, `private_dev_mounts` (open_tree + move_mount), düğüm grubu ek grup; sandbox.rs `DEV_NODE_RIGHTS`; compose.rs `device()`; import.rs `Options.serial`, `serial_line`
 - Sonraki adımın kullanacağı: `[needs] serial = [{ path, at }]`; compose `devices: - /dev/ttyUSB0:/dev/ttyACM0`
 - Çalıştır: `cargo test -p edgeslotd --test devices a_serial_port_at`
