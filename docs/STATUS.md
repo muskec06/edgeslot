@@ -34,7 +34,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsam](steps/faz-12/01-kapsam.md) | tamam | e7ba71f |
-| [02-hazir-isareti](steps/faz-12/02-hazir-isareti.md) | tamam | (bu commit) |
+| [02-hazir-isareti](steps/faz-12/02-hazir-isareti.md) | tamam | (2afd528) |
 | [03-apparmor-profili](steps/faz-12/03-apparmor-profili.md) | bekliyor |  |
 | [04-gercek-compose](steps/faz-12/04-gercek-compose.md) | bekliyor |  |
 | [05-arm-yerel-faz11](steps/faz-12/05-arm-yerel-faz11.md) | bekliyor |  |
@@ -64,7 +64,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Sonraki adımın kullanacağı: docs/steps/faz-12/02-hazir-isareti.md; supervisor.rs `deps_ready`/`slot_ready`, import.rs `ready_port`
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
 
-### faz-12/02-hazir-isareti — tamam (bu commit)
+### faz-12/02-hazir-isareti — tamam (2afd528)
 - Ne var: manifest `after_timeout` (varsayılan 60 s, 0 = sonsuz); supervisor.rs `Slot.waiting_since`, `after_timeout()`, süre dolunca uyarı + başlat; run dosyası "waiting for X (N s of T s)" (5 s'de bir); import `--ready-port <port>|none`; compose ready_port yalnız healthcheck/yayımlanan port; `--try` port açılmazsa `--ready-port` önerir
 - Sonraki adımın kullanacağı: `Manifest.after_timeout`, `AFTER_TIMEOUT_DEFAULT`
 - Çalıştır: `sudo python3 scripts/after_timeout_check.py --out results/<ad>.json` (~70 s; root + ağ)
