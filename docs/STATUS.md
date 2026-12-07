@@ -37,7 +37,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsam](steps/faz-14/01-kapsam.md) | tamam | (d3a5009) |
 | [02-container-soket](steps/faz-14/02-container-soket.md) | tamam | (5e10641) |
-| [03-container-bagli-dosya](steps/faz-14/03-container-bagli-dosya.md) | tamam | (bu commit) |
+| [03-container-bagli-dosya](steps/faz-14/03-container-bagli-dosya.md) | tamam | (fa627a2) |
 | [04-imaj-kaynagi](steps/faz-14/04-imaj-kaynagi.md) | bekliyor |  |
 | [05-arm-yerel-faz14](steps/faz-14/05-arm-yerel-faz14.md) | bekliyor |  |
 | [06-faz14-kapisi](steps/faz-14/06-faz14-kapisi.md) | bekliyor |  |
@@ -62,7 +62,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-124
 - Açık/sorun: soketin kendi modu operatörde (survey 666 yapıyor; gerçek kurulumda SocketGroup); node-red VM'de 429
 
-### faz-14/03-container-bagli-dosya — tamam (bu commit)
+### faz-14/03-container-bagli-dosya — tamam (fa627a2)
 - Ne var: compose.rs `Service.binds` (yalnız `./` kaynaklar, `:ro`/`read_only`); import.rs `Options.binds`, `copy_local`, container paketi `binds/<n>` + `--seed`; container-run `--seed ${SLOT_DIR}/binds/<n>:<yol>` → `seed()` (ilk açılışta $HOME/seed/<n>'e kopya, bind)
 - Sonraki adımın kullanacağı: `Options.binds`; scripts/container_binds_check.py
 - Çalıştır: `sudo python3 scripts/container_binds_check.py --out results/<ad>.json` (podman API soketi)
