@@ -36,7 +36,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-15/01-kapsam.md) | tamam | (bu commit) |
+| [01-kapsam](steps/faz-15/01-kapsam.md) | tamam | (c0388af) |
 | [02-container-aygit](steps/faz-15/02-container-aygit.md) | bekliyor |  |
 | [03-motor-soket-grubu](steps/faz-15/03-motor-soket-grubu.md) | bekliyor |  |
 | [04-onbellek-budama](steps/faz-15/04-onbellek-budama.md) | bekliyor |  |
@@ -55,7 +55,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-15/01-kapsam — tamam (bu commit)
+### faz-15/01-kapsam — tamam (c0388af)
 - Ne var: D-127 (kapı: devam, kapsam taslaktaki gibi); Faz 14 tablosu ve notları docs/history/faz-14.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-15/02-container-aygit.md; import.rs `container_package` serial reddi, container-run `create`
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
