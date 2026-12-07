@@ -1,0 +1,41 @@
+{
+ "step": "faz-14/03-container-bagli-dosya",
+ "image": "nodered/node-red:4.0",
+ "bind": "./nr-data:/data",
+ "import_rc": 0,
+ "import_notes": [
+  "note: node-red: /tmp/es-binds-s6_4aumj/compose/./nr-data:/data: carried; copied into the work folder at the first start, kept after"
+ ],
+ "runs": [
+  {
+   "start": 1,
+   "answer": "seeded",
+   "seconds": 3.0,
+   "seed_files": [
+    "0/.config.nodes.json",
+    "0/.config.runtime.json",
+    "0/.config.runtime.json.backup",
+    "0/flows.json",
+    "0/package.json",
+    "0/settings.js"
+   ],
+   "daemon_errors": []
+  },
+  {
+   "start": 2,
+   "answer": "seeded",
+   "seconds": 3.0,
+   "seed_files": [
+    "0/.config.nodes.json",
+    "0/.config.runtime.json",
+    "0/.config.runtime.json.backup",
+    "0/flows.json",
+    "0/package.json",
+    "0/settings.js"
+   ],
+   "daemon_errors": []
+  }
+ ],
+ "passed": true,
+ "machine": "aarch64 cloud VM aarch64 (GitHub ubuntu-24.04-arm) (7.0.0-1020-azure); board: ölçülmedi"
+}

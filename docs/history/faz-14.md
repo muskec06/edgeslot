@@ -12,3 +12,11 @@
 - Ölçüm: neden aarch64 VM'de bulundu: /run/podman root 0700 (results/2026-12-07-engine-socket-aarch64-native.txt); düzeltmeyle VM survey 4 aktarıldı 4 çalışıyor, grafana 3000 podman'dan (önce 3). Kart: ölçülmedi
 - Karar: D-124
 - Açık/sorun: soketin kendi modu operatörde (survey 666 yapıyor; gerçek kurulumda SocketGroup); node-red VM'de 429
+
+### faz-14/03-container-bagli-dosya — tamam (fa627a2)
+- Ne var: compose.rs `Service.binds` (yalnız `./` kaynaklar, `:ro`/`read_only`); import.rs `Options.binds`, `copy_local`, container paketi `binds/<n>` + `--seed`; container-run `--seed ${SLOT_DIR}/binds/<n>:<yol>` → `seed()` (ilk açılışta $HOME/seed/<n>'e kopya, bind)
+- Sonraki adımın kullanacağı: `Options.binds`; scripts/container_binds_check.py
+- Çalıştır: `sudo python3 scripts/container_binds_check.py --out results/<ad>.json` (podman API soketi)
+- Ölçüm (x86 kapsayıcı, podman): node-red bağlı klasördeki akışla "seeded" yanıtladı (3,0 s; ikinci koşu), container'ın yazdığı .config dosyaları ikinci açılışta duruyor. Kart: ölçülmedi
+- Karar: D-125
+- Açık/sorun: paket bağlantı (symlink) taşımıyor; yürütme biti kopyada düşer (0666); zigbee2mqtt container yolunda `devices` reddi sürüyor
