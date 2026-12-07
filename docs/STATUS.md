@@ -38,7 +38,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-14/01-kapsam.md) | tamam | (d3a5009) |
 | [02-container-soket](steps/faz-14/02-container-soket.md) | tamam | (5e10641) |
 | [03-container-bagli-dosya](steps/faz-14/03-container-bagli-dosya.md) | tamam | (fa627a2) |
-| [04-imaj-kaynagi](steps/faz-14/04-imaj-kaynagi.md) | tamam | (bu commit) |
+| [04-imaj-kaynagi](steps/faz-14/04-imaj-kaynagi.md) | tamam | (a8ddb71) |
 | [05-arm-yerel-faz14](steps/faz-14/05-arm-yerel-faz14.md) | bekliyor |  |
 | [06-faz14-kapisi](steps/faz-14/06-faz14-kapisi.md) | bekliyor |  |
 
@@ -62,7 +62,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-125
 - Açık/sorun: paket bağlantı (symlink) taşımıyor; yürütme biti kopyada düşer (0666); zigbee2mqtt container yolunda `devices` reddi sürüyor
 
-### faz-14/04-imaj-kaynagi — tamam (bu commit)
+### faz-14/04-imaj-kaynagi — tamam (a8ddb71)
 - Ne var: oci.rs `Client::send` 429/503 bekle-yeniden-dene (`BUSY_RETRIES`=4, `BUSY_WAIT_MAX`=60 s), tükenince sınırı anan hata; import.rs `blob_cache()`, `blob_cached`, `manifest_cached` (`EDGESLOT_BLOB_CACHE`); compose_survey.py önbelleği varsayılan açar
 - Sonraki adımın kullanacağı: `EDGESLOT_BLOB_CACHE`; `EDGESLOT_REGISTRY_AUTH` (zaten vardı, token isteğinde de kullanılır)
 - Çalıştır: `cargo test -p edgeslot-tool --test oci image_pulls`
