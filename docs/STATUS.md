@@ -35,7 +35,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsam](steps/faz-13/01-kapsam.md) | tamam | (10d45ef) |
-| [02-compose-container](steps/faz-13/02-compose-container.md) | tamam | (bu commit) |
+| [02-compose-container](steps/faz-13/02-compose-container.md) | tamam | (d6e69ea) |
 | [03-giris-betigi-kurulumu](steps/faz-13/03-giris-betigi-kurulumu.md) | bekliyor |  |
 | [04-devices](steps/faz-13/04-devices.md) | bekliyor |  |
 | [05-arm-yerel-faz13](steps/faz-13/05-arm-yerel-faz13.md) | bekliyor |  |
@@ -65,7 +65,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Sonraki adımın kullanacağı: docs/steps/faz-13/02-compose-container.md; compose.rs `import_each`, import.rs `--container` yolu
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
 
-### faz-13/02-compose-container — tamam (bu commit)
+### faz-13/02-compose-container — tamam (d6e69ea)
 - Ne var: compose.rs `import_each` yorumlanan hatada `base.container` ile yeniden dener; import.rs `container_package` env/volume/entrypoint/cmd/after/ready_port/hosts; container-run `--volume`, `--entrypoint`, `--add-host`; import-compose `--container`, `--engine-socket`; compose_survey.py `--container`
 - Sonraki adımın kullanacağı: `import-compose --container <container-run>`; results/2026-12-07-compose-survey-container.json
 - Çalıştır: `sudo python3 scripts/compose_survey.py --container --secs 90 --out results/<ad>.json` (podman API soketi gerekir)
