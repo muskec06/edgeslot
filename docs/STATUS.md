@@ -39,7 +39,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-container-soket](steps/faz-14/02-container-soket.md) | tamam | (5e10641) |
 | [03-container-bagli-dosya](steps/faz-14/03-container-bagli-dosya.md) | tamam | (fa627a2) |
 | [04-imaj-kaynagi](steps/faz-14/04-imaj-kaynagi.md) | tamam | (a8ddb71) |
-| [05-arm-yerel-faz14](steps/faz-14/05-arm-yerel-faz14.md) | tamam | (bu commit) |
+| [05-arm-yerel-faz14](steps/faz-14/05-arm-yerel-faz14.md) | tamam | (4b1eae8) |
 | [06-faz14-kapisi](steps/faz-14/06-faz14-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -63,7 +63,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ek: supervisor.rs spawn ETXTBSY'de 10 ms aralıkla en çok 50 kez yeniden dener (sandbox testindeki yarış)
 - Açık/sorun: Docker Hub manifest isteklerini sayar (etiket isteği yine gider); container yolunun çekmesi podman'ın (registries.conf); önbellek budanmaz
 
-### faz-14/05-arm-yerel-faz14 — tamam (bu commit)
+### faz-14/05-arm-yerel-faz14 — tamam (4b1eae8)
 - Ne var: arm-native.yml "Faz 14 checks" (container_binds_check.py, oci image_pulls testi; continue-on-error, `--label`, artefakt)
 - Sonraki adımın kullanacağı: results/2026-12-07-container-binds-aarch64-native.json, results/2026-12-07-compose-survey-container-faz14-aarch64-native.json, results/2026-12-07-blob-cache-aarch64-native.txt
 - Çalıştır: `gh api -X POST repos/muskec06/edgeslot/actions/workflows/arm-native.yml/dispatches -f ref=main`
