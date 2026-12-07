@@ -186,8 +186,80 @@ impl<R: BufRead> Read for Chunked<R> {
     }
 }
 
+/// This process's (uid, gid, supplementary groups), from /proc.
+fn creds() -> Option<(u32, u32, Vec<u32>)> {
+    let st = std::fs::read_to_string("/proc/self/status").ok()?;
+    let field = |k: &str| -> Option<Vec<u32>> {
+        let l = st.lines().find(|l| l.starts_with(k))?;
+        Some(
+            l[k.len()..]
+                .split_whitespace()
+                .filter_map(|n| n.parse().ok())
+                .collect(),
+        )
+    };
+    let (u, g) = (field("Uid:")?, field("Gid:")?);
+    Some((*u.get(1)?, *g.get(1)?, field("Groups:").unwrap_or_default()))
+}
+
+/// Which part of `socket`'s path the engine socket is denied by: the first
+/// folder this process cannot search, or the socket it cannot write
+/// (faz-14/02).
+fn denied(socket: &str) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let (uid, gid, groups) = creds()?;
+    let allowed = |m: &std::fs::Metadata, bit: u32| {
+        let mode = m.mode();
+        if uid == 0 {
+            return true;
+        }
+        if m.uid() == uid {
+            mode & (bit << 6) != 0
+        } else if m.gid() == gid || groups.contains(&m.gid()) {
+            mode & (bit << 3) != 0
+        } else {
+            mode & bit != 0
+        }
+    };
+    let who = format!("uid {uid} gid {gid} groups {groups:?}");
+    let path = std::path::Path::new(socket);
+    let mut dirs: Vec<&std::path::Path> = path.ancestors().skip(1).collect();
+    dirs.reverse();
+    for d in dirs {
+        let m = std::fs::metadata(d).ok()?;
+        if !allowed(&m, 0o1) {
+            return Some(format!(
+                "{who} cannot search {} ({}:{} {:o})",
+                d.display(),
+                m.uid(),
+                m.gid(),
+                m.mode() & 0o7777
+            ));
+        }
+    }
+    let m = std::fs::metadata(path).ok()?;
+    if !allowed(&m, 0o2) {
+        return Some(format!(
+            "{who} cannot write the socket ({}:{} {:o}); give its group to the plugin or widen its mode",
+            m.uid(),
+            m.gid(),
+            m.mode() & 0o7777
+        ));
+    }
+    Some(format!(
+        "{who} has the file permissions: a security module (AppArmor, SELinux) or the engine refused"
+    ))
+}
+
 fn request(socket: &str, method: &str, path: &str, body: Option<&str>) -> Result<Response, String> {
-    let mut s = UnixStream::connect(socket).map_err(|e| format!("{socket}: {e}"))?;
+    let mut s = UnixStream::connect(socket).map_err(|e| {
+        if e.kind() == io::ErrorKind::PermissionDenied {
+            if let Some(why) = denied(socket) {
+                return format!("{socket}: {e}: {why}");
+            }
+        }
+        format!("{socket}: {e}")
+    })?;
     let body = body.unwrap_or("");
     let head = format!(
         "{method} {API}{path} HTTP/1.1\r\nHost: engine\r\nConnection: close\r\n\

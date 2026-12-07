@@ -76,6 +76,8 @@ jobs:
           sudo mkdir -p /run/podman
           (sudo podman system service --time=0 unix:///run/podman/podman.sock > podman-service.log 2>&1 &)
           for i in $(seq 30); do [ -S /run/podman/podman.sock ] && break; sleep 1; done
+          { ls -ld /run /run/podman /run/podman/podman.sock; systemctl is-active podman.socket podman.service; id nobody; sudo aa-status 2>/dev/null | grep -iE "podman|crun|runc|edgeslot" ; } > engine-socket.txt 2>&1 || true
+          cat engine-socket.txt
           sudo python3 scripts/compose_survey.py --bin-dir target/release --container --mirror mirror.gcr.io --secs 90 --label "$L" --out compose-survey-container-aarch64-native.json || true
           for f in serial-at compose-survey-container; do echo "== $f"; grep -E '"passed"|"imported"|"running_no_restart"' $f-aarch64-native.json || true; done
       - uses: actions/upload-artifact@v4
@@ -100,3 +102,4 @@ jobs:
             serial-at-aarch64-native.json
             compose-survey-container-aarch64-native.json
             podman-service.log
+            engine-socket.txt

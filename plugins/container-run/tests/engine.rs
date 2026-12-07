@@ -221,3 +221,41 @@ fn an_unreachable_engine_is_an_error() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("/nonexistent/engine.sock"));
 }
+
+#[test]
+fn a_denied_engine_socket_names_the_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
+    let dir = std::env::temp_dir().join(format!("cr-denied-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let inner = dir.join("engine");
+    std::fs::create_dir_all(&inner).unwrap();
+    let sock = inner.join("engine.sock");
+    let _l = UnixListener::bind(&sock).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // A copy anyone may run: the build folder may not be searchable by nobody.
+    let bin = dir.join("container-run");
+    std::fs::copy(env!("CARGO_BIN_EXE_container-run"), &bin).unwrap();
+    let mut c = Command::new(&bin);
+    c.args(["--socket", sock.to_str().unwrap(), "--image", "x"]);
+    let root = std::fs::read_to_string("/proc/self/status")
+        .unwrap()
+        .lines()
+        .any(|l| l.starts_with("Uid:") && l.split_whitespace().nth(2) == Some("0"));
+    if root {
+        // Root passes any mode: run as nobody against a root-only folder.
+        std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o700)).unwrap();
+        c.uid(65534).gid(65534);
+    } else {
+        std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let out = c.output().unwrap();
+    std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(
+        err.contains("cannot search") && err.contains("/engine ("),
+        "{err}"
+    );
+}
