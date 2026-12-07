@@ -16,10 +16,12 @@
 //! Usage: container-run --image <ref> [--socket <path>] [--name <container>]
 //!            [--env K=V]... [--network host|none|<name>] [--pull missing|always|never]
 //!            [--volume <name or path>:<path in the container>[:ro]]...
-//!            [--entrypoint <word>]... [--add-host <name>:<ip>]... [-- <command>...]
+//!            [--entrypoint <word>]... [--add-host <name>:<ip>]...
+//!            [--seed <path>:<path in the container>[:ro]]... [-- <command>...]
 //! Defaults: --socket $EDGESLOT_ENGINE_SOCKET (the runtime sets it for
 //! `[needs] engine`), else /run/podman/podman.sock, --name edgeslot-$EDGESLOT_PLUGIN,
 //! --network host, --pull missing.
+use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
@@ -30,6 +32,7 @@ use std::time::Duration;
 
 const API: &str = "/v1.41";
 
+#[derive(Clone)]
 struct Opts {
     socket: String,
     image: String,
@@ -43,6 +46,9 @@ struct Opts {
     /// HostConfig.ExtraHosts: compose service names (`mosquitto:127.0.0.1`).
     hosts: Vec<String>,
     cmd: Option<Vec<String>>,
+    /// `--seed <path in the plugin's folder>:<path in the container>[:ro]`
+    /// (the package writes `${SLOT_DIR}/binds/<n>`).
+    seeds: Vec<String>,
 }
 
 fn parse(args: Vec<String>) -> Result<Opts, String> {
@@ -62,6 +68,7 @@ fn parse(args: Vec<String>) -> Result<Opts, String> {
         entrypoint: vec![],
         hosts: vec![],
         cmd: None,
+        seeds: vec![],
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -84,6 +91,15 @@ fn parse(args: Vec<String>) -> Result<Opts, String> {
             }
             "--entrypoint" => o.entrypoint.push(val()?),
             "--add-host" => o.hosts.push(val()?),
+            "--seed" => {
+                let v = val()?;
+                if v.split(':').count() < 2 || !v.starts_with('/') {
+                    return Err(format!(
+                        "--seed {v}: <absolute path>:<path in the container>[:ro]"
+                    ));
+                }
+                o.seeds.push(v);
+            }
             "--" => {
                 o.cmd = Some(it.collect());
                 break;
@@ -426,11 +442,65 @@ fn relay(mut r: impl Read) {
     }
 }
 
+/// The `n`th `--seed`: the package's copy (in the plugin's folder) is
+/// copied into the work folder once (`$HOME/seed/<n>`), so the container
+/// may change it and finds its changes after a restart, as with a compose
+/// bind mount; a copy the package left out (an empty folder) is an empty
+/// folder. Returns the bind (faz-14/03, D-125).
+fn seed(n: usize, sd: &str) -> Result<String, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut parts = sd.splitn(3, ':');
+    let (from, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let ro = parts.next().map_or(String::new(), |m| format!(":{m}"));
+    let home = std::env::var("HOME").map_err(|_| "--seed: HOME is not set".to_string())?;
+    let src = std::path::Path::new(from);
+    let mut dst = std::path::Path::new(&home).join("seed").join(n.to_string());
+    if src.is_file() {
+        dst = dst.join(src.file_name().unwrap_or_default());
+    }
+    if !dst.exists() {
+        let e = |p: &std::path::Path| {
+            let p = p.display().to_string();
+            move |e: io::Error| format!("--seed {p}: {e}")
+        };
+        // The container's user is not the plugin's: let it write, as a
+        // bound folder of the compose folder would.
+        let open = |p: &std::path::Path, m| fs::set_permissions(p, fs::Permissions::from_mode(m));
+        if src.is_file() {
+            let parent = dst.parent().unwrap_or(&dst);
+            fs::create_dir_all(parent).map_err(e(parent))?;
+            fs::copy(src, &dst).map_err(e(src))?;
+            open(&dst, 0o666).map_err(e(&dst))?;
+        } else {
+            let mut stack = vec![(src.to_path_buf(), dst.clone())];
+            while let Some((from, to)) = stack.pop() {
+                fs::create_dir_all(&to).map_err(e(&to))?;
+                open(&to, 0o777).map_err(e(&to))?;
+                for f in fs::read_dir(&from).into_iter().flatten().flatten() {
+                    let (a, b) = (f.path(), to.join(f.file_name()));
+                    if a.is_dir() {
+                        stack.push((a, b));
+                    } else {
+                        fs::copy(&a, &b).map_err(e(&a))?;
+                        open(&b, 0o666).map_err(e(&b))?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(format!("{}:{target}{ro}", dst.display()))
+}
+
 fn run(o: &Opts) -> Result<u8, String> {
     let stop = Arc::new(AtomicBool::new(false));
     for sig in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
         signal_hook::flag::register(sig, Arc::clone(&stop)).map_err(|e| e.to_string())?;
     }
+    let mut o = o.clone();
+    for (n, sd) in std::mem::take(&mut o.seeds).iter().enumerate() {
+        o.volumes.push(seed(n, sd)?);
+    }
+    let o = &o;
     ensure_image(o)?;
     let id = create(o)?;
     let short = &id[..id.len().min(12)];

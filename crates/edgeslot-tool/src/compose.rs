@@ -28,6 +28,9 @@ pub struct Service {
     pub after: Vec<String>,
     pub volumes: Vec<String>,
     pub ports: Vec<u16>,
+    /// Bound files and folders of the compose folder (`./x:/path[:ro]`),
+    /// for the container path: (local path, target, read-only) (faz-14/03).
+    pub binds: Vec<(PathBuf, String, bool)>,
     /// `devices` that are serial ports: (host device, path in the plugin).
     pub serial: Vec<(String, String)>,
     /// A bound file: (local file, path in the image).
@@ -199,6 +202,7 @@ pub fn import_each(
         o.volumes = sv.volumes.clone();
         o.ports = sv.ports.clone();
         o.serial = sv.serial.clone();
+        o.binds = sv.binds.clone();
         o.config = sv.config.clone().map(|(f, at)| (f, Some(at)));
         // Ready: the healthcheck's port, else the first published one; an
         // image port nobody publishes may never open (telegraf's 8094).
@@ -220,6 +224,15 @@ pub fn import_each(
                 ));
                 o.container = base.container.clone();
                 r = import(&sv.image, &slot, signer, &o);
+                // The bound files travel whole on this path (D-125): the
+                // native path's notes about them do not apply.
+                if r.is_ok() && !sv.binds.is_empty() {
+                    sv.notes.retain(|n| {
+                        !n.contains("carried as the config")
+                            && !n.contains("bound folder is not carried")
+                            && !n.contains("one bound file per service")
+                    });
+                }
             }
         }
         let r = r.map_err(|e| {
@@ -410,12 +423,17 @@ fn device(v: &Value, sv: &mut Service) -> Result<(), String> {
 }
 
 fn volume(v: &Value, dir: &Path, sv: &mut Service) -> Result<(), String> {
-    let (source, target) = match v {
+    let (source, target, ro) = match v {
         Value::String(s) => {
             let parts: Vec<&str> = s.split(':').collect();
             match parts.as_slice() {
-                [t] => (None, t.to_string()),
-                [src, t] | [src, t, _] => (Some(src.to_string()), t.to_string()),
+                [t] => (None, t.to_string(), false),
+                [src, t] => (Some(src.to_string()), t.to_string(), false),
+                [src, t, m] => (
+                    Some(src.to_string()),
+                    t.to_string(),
+                    m.split(',').any(|x| x == "ro"),
+                ),
                 _ => return Err(format!("volumes: {s}")),
             }
         }
@@ -425,9 +443,15 @@ fn volume(v: &Value, dir: &Path, sv: &mut Service) -> Result<(), String> {
                 .and_then(Value::as_str)
                 .ok_or("volumes: target")?
                 .to_string(),
+            m.get("read_only").and_then(Value::as_str) == Some("true"),
         ),
         _ => return Err("volumes: a string or a mapping".into()),
     };
+    // A path of the compose folder: carried whole on the container path
+    // (a missing one is an empty folder, as Docker makes it).
+    if let Some(src) = source.as_deref().filter(|s| s.starts_with('.')) {
+        sv.binds.push((dir.join(src), target.clone(), ro));
+    }
     match source {
         Some(src) if src.starts_with(['.', '/', '~']) => {
             let local = dir.join(&src);
@@ -502,6 +526,20 @@ mod tests {
             sv.notes
         );
         assert!(!sv.notes.iter().any(|n| n.contains("`devices`")));
+        let y = "services:\n  a:\n    image: x\n    volumes:\n      - ./data:/data\n      - ./c.conf:/etc/c.conf:ro\n      - /run/udev:/run/udev\n      - named:/v\n      - type: bind\n        source: ./b\n        target: /b\n        read_only: true\n";
+        let sv = &services(&crate::yaml::parse(y).unwrap(), Path::new("/c")).unwrap()[0];
+        assert_eq!(
+            sv.binds,
+            [
+                (PathBuf::from("/c/./data"), "/data".to_string(), false),
+                (
+                    PathBuf::from("/c/./c.conf"),
+                    "/etc/c.conf".to_string(),
+                    true
+                ),
+                (PathBuf::from("/c/./b"), "/b".to_string(), true),
+            ]
+        );
         let twice = "services:\n  m:\n    image: x\n    devices: [/dev/ttyUSB0, /dev/ttyUSB1:/dev/ttyUSB0]\n";
         assert!(services(&crate::yaml::parse(twice).unwrap(), Path::new(".")).is_err());
     }

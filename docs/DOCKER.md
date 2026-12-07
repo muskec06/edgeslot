@@ -260,7 +260,14 @@ D-120): its `environment`, named volumes (engine volumes
 `edgeslot-<service>-<path>`, kept across restarts), `entrypoint`/`command`,
 `depends_on` and first published port (`ready_port`) go along, and the
 service names resolve to 127.0.0.1 in the container (`--add-host`). Bound
-files and folders are not carried there. The survey with podman 4.9.3
+files and folders of the compose folder (`./data:/data[:ro]`; a missing one
+is an empty folder) are carried in the package (`binds/<n>`); container-run
+(`--seed ${SLOT_DIR}/binds/<n>:<path>`) copies each into the work folder (`$HOME/seed/<n>`) at the first
+start, made writable for the container's user, and binds it from there, so
+what the container writes stays across restarts and updates (D-125). Host
+paths (`/run/udev:/run/udev`) are not carried. Check:
+`sudo python3 scripts/container_binds_check.py` (node-red serves a flow of
+the bound folder; `results/2026-12-07-container-binds.json`, x86). The survey with podman 4.9.3
 (x86 container): 6 of 6 services imported, 4 running; node-red and
 grafana serve from podman, zigbee2mqtt stops for want of its adapter,
 influxdb 2.7 for its dropped entrypoint script

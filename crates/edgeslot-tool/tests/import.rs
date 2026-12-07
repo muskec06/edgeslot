@@ -132,6 +132,7 @@ fn opts() -> Options {
         no_image_ready_port: false,
         script_paths: false,
         serial: vec![],
+        binds: vec![],
     }
 }
 
@@ -1287,4 +1288,53 @@ fn compose_serial_devices_become_serial_at() {
     assert_eq!(m.needs.serial[0].at.as_deref(), Some("/dev/ttyACM0"));
     let bad = edgeslotd::manifest::validate(&file, &m);
     assert!(bad.is_empty(), "{bad:?}\n{}", r.manifest);
+}
+
+#[test]
+fn bound_files_and_folders_are_carried_for_the_container_path() {
+    let d = scratch("container-binds");
+    let (signer, trust) = keys(&d);
+    write(&d, "container-run", &elf(None), true);
+    write(&d, "compose/data/flows.json", b"[]", false);
+    write(&d, "compose/data/lib/x.js", b"1", false);
+    write(&d, "compose/app.conf", b"a=1\n", false);
+    let mut o = opts();
+    o.container = vec![d.join("container-run")];
+    o.binds = vec![
+        (d.join("compose/data"), "/data".into(), false),
+        (d.join("compose/app.conf"), "/etc/app.conf".into(), true),
+        (d.join("compose/missing"), "/cache".into(), false),
+    ];
+    let out = d.join("nr.slot");
+    let r = import("nodered/node-red:4.0.5", &out, &signer, &o).unwrap();
+    let a = edgeslotd::manifest::parse(&d.join("slot.toml"), &r.manifest)
+        .unwrap()
+        .args
+        .join(" ");
+    for want in [
+        "--seed ${SLOT_DIR}/binds/0:/data",
+        "--seed ${SLOT_DIR}/binds/1/app.conf:/etc/app.conf:ro",
+        "--seed ${SLOT_DIR}/binds/2:/cache",
+    ] {
+        assert!(a.contains(want), "{want} in {a}");
+    }
+    assert!(
+        r.notes.iter().any(|n| n.contains("carried")),
+        "{:?}",
+        r.notes
+    );
+    let dest = d.join("x");
+    package::extract(&out, &dest, Some("x86_64"), &trust).unwrap();
+    assert_eq!(
+        fs::read_to_string(dest.join("binds/0/flows.json")).unwrap(),
+        "[]"
+    );
+    assert_eq!(
+        fs::read_to_string(dest.join("binds/0/lib/x.js")).unwrap(),
+        "1"
+    );
+    assert_eq!(
+        fs::read_to_string(dest.join("binds/1/app.conf")).unwrap(),
+        "a=1\n"
+    );
 }

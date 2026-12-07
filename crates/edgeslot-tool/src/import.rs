@@ -127,6 +127,11 @@ pub struct Options {
     /// (host device, path in the plugin's /dev) — compose `devices`
     /// (faz-13/04, D-122). The runtime sets no baud rate.
     pub serial: Vec<(String, String)>,
+    /// Local files and folders the container sees at a path (compose
+    /// `./x:/path[:ro]`): carried in the package, copied into the work
+    /// folder at the first start and bound from there (container path
+    /// only; faz-14/03, D-125).
+    pub binds: Vec<(PathBuf, String, bool)>,
 }
 
 /// One architecture of the image, unpacked.
@@ -245,6 +250,26 @@ fn pack_out(
         files.push(file);
     }
     Ok((arches, files))
+}
+
+/// Copies the folder `from` (files and folders; a package holds no links)
+/// to `to`; a missing `from` is an empty folder.
+fn copy_local(from: &Path, to: &Path) -> Result<(), String> {
+    fs::create_dir_all(to).map_err(err(to))?;
+    let Ok(rd) = fs::read_dir(from) else {
+        return Ok(());
+    };
+    for e in rd {
+        let e = e.map_err(err(from))?;
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        let ty = e.file_type().map_err(err(&src))?;
+        if ty.is_dir() {
+            copy_local(&src, &dst)?;
+        } else if ty.is_file() {
+            fs::copy(&src, &dst).map_err(err(&src))?;
+        }
+    }
+    Ok(())
 }
 
 fn err<E: std::fmt::Display>(p: &Path) -> impl Fn(E) -> String + '_ {
@@ -1611,6 +1636,30 @@ fn container_package(
             .collect();
         args.extend(["--volume".into(), format!("edgeslot-{name}-{id}:{t}")]);
     }
+    let pkg = work.join("pkg");
+    fs::create_dir_all(&pkg).map_err(err(&pkg))?;
+    let mut carried = Vec::new();
+    for (i, (local, target, ro)) in o.binds.iter().enumerate() {
+        let dir = pkg.join("binds").join(i.to_string());
+        let rel = if local.is_file() {
+            let n = local.file_name().ok_or("a bound file without a name")?;
+            fs::create_dir_all(&dir).map_err(err(&dir))?;
+            fs::copy(local, dir.join(n)).map_err(err(local))?;
+            format!("binds/{i}/{}", n.to_string_lossy())
+        } else {
+            copy_local(local, &dir)?;
+            format!("binds/{i}")
+        };
+        let mode = if *ro { ":ro" } else { "" };
+        args.extend([
+            "--seed".into(),
+            format!("${{SLOT_DIR}}/{rel}:{target}{mode}"),
+        ]);
+        carried.push(format!(
+            "{}:{target}: carried; copied into the work folder at the first start, kept after",
+            local.display()
+        ));
+    }
     for w in o.entrypoint.iter().flatten() {
         args.extend(["--entrypoint".into(), w.clone()]);
     }
@@ -1659,10 +1708,16 @@ fn container_package(
     if !o.write.is_empty() {
         t += &format!("write = [{}]\n", list(&o.write));
     }
-    let pkg = work.join("pkg");
-    fs::create_dir_all(&pkg).map_err(err(&pkg))?;
     fs::write(pkg.join("slot.toml"), &t).map_err(err(&pkg))?;
     let (arches, files) = pack_out(&pkg, &bins, out, signer, o.split, work)?;
+    let mut notes = vec![
+        format!(
+            "the image is pulled and run by the engine at {socket} on the device (network: host)"
+        ),
+        "the plugin's user must be allowed to use the engine socket; it can start any container"
+            .into(),
+    ];
+    notes.extend(carried);
     Ok(Imported {
         name,
         version,
@@ -1670,10 +1725,7 @@ fn container_package(
         files,
         kind: "container".into(),
         manifest: t,
-        notes: vec![
-            format!("the image is pulled and run by the engine at {socket} on the device (network: host)"),
-            "the plugin's user must be allowed to use the engine socket; it can start any container".into(),
-        ],
+        notes,
         init_candidates: Vec::new(),
         script_env: Vec::new(),
     })

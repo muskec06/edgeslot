@@ -249,7 +249,17 @@ fn a_denied_engine_socket_names_the_folder() {
     } else {
         std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o000)).unwrap();
     }
-    let out = c.output().unwrap();
+    // A test forking meanwhile may hold the fresh copy open for writing a
+    // moment (ETXTBSY).
+    let out = (0..50)
+        .find_map(|_| match c.output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                thread::sleep(Duration::from_millis(20));
+                None
+            }
+            r => Some(r.unwrap()),
+        })
+        .expect("the copy stays busy");
     std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o755)).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     let err = String::from_utf8_lossy(&out.stderr);
@@ -257,5 +267,72 @@ fn a_denied_engine_socket_names_the_folder() {
     assert!(
         err.contains("cannot search") && err.contains("/engine ("),
         "{err}"
+    );
+}
+
+#[test]
+fn seeds_are_copied_once_into_the_work_folder_and_bound() {
+    let e = engine("seed", Some(0));
+    let base = e.socket.parent().unwrap().to_path_buf();
+    let (pdir, home) = (base.join("plugin"), base.join("home"));
+    std::fs::create_dir_all(pdir.join("binds/0/sub")).unwrap();
+    std::fs::write(pdir.join("binds/0/sub/flows.json"), "[]").unwrap();
+    std::fs::create_dir_all(pdir.join("binds/1")).unwrap();
+    std::fs::write(pdir.join("binds/1/app.conf"), "a=1\n").unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_container-run"))
+            .env("EDGESLOT_PLUGIN", "flows")
+            .env("HOME", &home)
+            .args([
+                "--socket",
+                e.socket.to_str().unwrap(),
+                "--image",
+                "nodered/node-red:4",
+            ])
+            .arg("--seed")
+            .arg(format!("{}:/data", pdir.join("binds/0").display()))
+            .arg("--seed")
+            .arg(format!(
+                "{}:/etc/app.conf:ro",
+                pdir.join("binds/1/app.conf").display()
+            ))
+            // Not in the package (an empty folder): made empty.
+            .arg("--seed")
+            .arg(format!("{}:/cache", pdir.join("binds/2").display()))
+            .output()
+            .unwrap()
+    };
+    let out = run();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let seed = home.join("seed");
+    assert_eq!(
+        std::fs::read_to_string(seed.join("0/sub/flows.json")).unwrap(),
+        "[]"
+    );
+    assert!(seed.join("2").is_dir(), "a missing seed is an empty folder");
+    let log = e.log.lock().unwrap().clone();
+    let create = log
+        .iter()
+        .find(|l| l.starts_with("POST /containers/create"))
+        .unwrap();
+    for b in [
+        format!("{}:/data", seed.join("0").display()),
+        format!("{}:/etc/app.conf:ro", seed.join("1/app.conf").display()),
+        format!("{}:/cache", seed.join("2").display()),
+    ] {
+        assert!(create.contains(&b), "{b} in {create}");
+    }
+    // The container's change survives a restart: the seed is not copied again.
+    std::fs::write(seed.join("0/sub/flows.json"), "[1]").unwrap();
+    assert_eq!(run().status.code(), Some(0));
+    assert_eq!(
+        std::fs::read_to_string(seed.join("0/sub/flows.json")).unwrap(),
+        "[1]"
     );
 }
