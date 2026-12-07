@@ -35,7 +35,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsam](steps/faz-12/01-kapsam.md) | tamam | e7ba71f |
 | [02-hazir-isareti](steps/faz-12/02-hazir-isareti.md) | tamam | (2afd528) |
-| [03-apparmor-profili](steps/faz-12/03-apparmor-profili.md) | tamam | (bu commit) |
+| [03-apparmor-profili](steps/faz-12/03-apparmor-profili.md) | tamam | (4d64315) |
 | [04-gercek-compose](steps/faz-12/04-gercek-compose.md) | bekliyor |  |
 | [05-arm-yerel-faz11](steps/faz-12/05-arm-yerel-faz11.md) | bekliyor |  |
 | [06-faz12-kapisi](steps/faz-12/06-faz12-kapisi.md) | bekliyor |  |
@@ -64,7 +64,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 konteyner): ready_port 8094 açılmayan telegraf'a bağlı mosquitto 60,06 s'de başladı (uyarıyla); `--ready-port none` ile 0,05 s. Kart: ölçülmedi
 - Karar: D-116
 
-### faz-12/03-apparmor-profili — tamam (bu commit)
+### faz-12/03-apparmor-profili — tamam (4d64315)
 - Ne var: packaging/apparmor/edgeslotd (yalnız `userns`); release.sh `apparmor-edgeslotd`; install.sh kurar/yükler/kaldırır (test_install_sh denetler); scripts/apparmor_load.sh (derleme klasörü ikilisi için `edgeslotd-local`); subuid_check/nginx_log_check `--apparmor`; arm-native adımı
 - Sonraki adımın kullanacağı: `--apparmor` bayrağı (ikili kopyasına yükler); profil yolu /var/lib/edgeslot/runtime/edgeslotd/*/edgeslotd
 - Çalıştır: `gh api -X POST repos/muskec06/edgeslot/actions/workflows/arm-native.yml/dispatches -f ref=main`
