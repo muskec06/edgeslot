@@ -2,7 +2,7 @@
 # runtime that is not root added in faz-9/04; compose, subuid and data
 # mounts in faz-11/05; the AppArmor profile in faz-12/03; after_timeout and the compose
 # survey in faz-12/05; the compose podman path, script paths and serial
-# devices in faz-13/05): the test suite and the imported images on
+# devices in faz-13/05; bound folders and the blob cache in faz-14/05): the test suite and the imported images on
 # GitHub's arm64 runner instead of qemu-user. Started by hand only
 # (Actions -> arm-native -> Run workflow): the free arm64 runners serve
 # public repositories. armv7 still needs emulation there (no AArch32 on
@@ -80,6 +80,13 @@ jobs:
           cat engine-socket.txt
           sudo python3 scripts/compose_survey.py --bin-dir target/release --container --mirror mirror.gcr.io --secs 90 --label "$L" --out compose-survey-container-aarch64-native.json || true
           for f in serial-at compose-survey-container; do echo "== $f"; grep -E '"passed"|"imported"|"running_no_restart"' $f-aarch64-native.json || true; done
+      - name: Faz 14 checks (bound folders on the container path, blob cache), native aarch64
+        continue-on-error: true
+        run: |
+          L="cloud VM aarch64 (GitHub ubuntu-24.04-arm)"
+          sudo python3 scripts/container_binds_check.py --bin-dir target/release --label "$L" --out container-binds-aarch64-native.json || true
+          cargo test -q -p edgeslot-tool --test oci image_pulls > blob-cache-aarch64-native.txt 2>&1 || true
+          grep -E '"passed"|"answer"' container-binds-aarch64-native.json || true; tail -3 blob-cache-aarch64-native.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -103,3 +110,5 @@ jobs:
             compose-survey-container-aarch64-native.json
             podman-service.log
             engine-socket.txt
+            container-binds-aarch64-native.json
+            blob-cache-aarch64-native.txt
