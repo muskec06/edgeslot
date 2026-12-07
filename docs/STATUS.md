@@ -38,7 +38,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-compose-container](steps/faz-13/02-compose-container.md) | tamam | (d6e69ea) |
 | [03-giris-betigi-kurulumu](steps/faz-13/03-giris-betigi-kurulumu.md) | tamam | (c1e73b3) |
 | [04-devices](steps/faz-13/04-devices.md) | tamam | (c503ef1) |
-| [05-arm-yerel-faz13](steps/faz-13/05-arm-yerel-faz13.md) | tamam | (bu commit) |
+| [05-arm-yerel-faz13](steps/faz-13/05-arm-yerel-faz13.md) | tamam | (3ab97bf) |
 | [06-faz13-kapisi](steps/faz-13/06-faz13-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -69,7 +69,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-122 (fd değil, özel /dev'e düğüm; i2c/gpio not; container yolunda ret)
 - Açık/sorun: kök olmayan çalışma zamanında düğümün grubu eklentiye eklenmez (konak kullanıcısı dialout'ta olmalı); USB tak/çıkar kapsam dışı
 
-### faz-13/05-arm-yerel-faz13 — tamam (bu commit)
+### faz-13/05-arm-yerel-faz13 — tamam (3ab97bf)
 - Ne var: scripts/serial_at_check.py (compose `devices` pty → import-compose → çalışma zamanı → master okur); arm-native.yml "Faz 13 checks" (podman API servisi, `--container --mirror`); compose.rs `/dev/pts/` seri sayılır
 - Sonraki adımın kullanacağı: results/2026-12-07-serial-at{,-aarch64-native}.json, results/2026-12-07-compose-survey-container-aarch64-native.json
 - Çalıştır: `sudo python3 scripts/serial_at_check.py --out results/<ad>.json`
