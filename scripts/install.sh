@@ -4,6 +4,7 @@
 #   sh install.sh --from <dist folder or URL> [--key <release.pub>]
 #                 [--prefix <dir>] [--no-service] [--with-examples]
 #                 [--repo <url|folder> [--want a,b] [--repo-key <file.pub>] [--channel C] [--every <s>]]
+#                 [--engine-group]
 #   sh install.sh --uninstall [--purge] [--prefix <dir>]
 #
 # Picks this machine's architecture, checks the binary against SHA256SUMS,
@@ -15,12 +16,16 @@
 # the --want packages from the channel) and sets up the update agent as a second service.
 # Where /etc/apparmor.d exists it installs and loads the edgeslotd AppArmor
 # profile (user namespaces for a runtime that is not root, D-117).
+# --engine-group lets container plugins (container-run) use podman's API
+# socket: a group edgeslot-engine and a podman.socket drop-in
+# (SocketGroup=edgeslot-engine, SocketMode=0660); the runtime gives a
+# plugin that declares the socket (`[needs] engine`) that group (D-129).
 # --prefix installs under another root and never touches services (tests,
 # images). POSIX sh: works with busybox.
 set -eu
 
 from="" key="" prefix="" service=1 examples=0 uninstall=0 purge=0
-repo="" wanted="" repo_key="" channel="stable" every=300
+repo="" wanted="" repo_key="" channel="stable" every=300 engine_group=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --from) from="$2"; shift 2 ;;
@@ -35,6 +40,7 @@ while [ $# -gt 0 ]; do
         --repo-key) repo_key="$2"; shift 2 ;;
         --channel) channel="$2"; shift 2 ;;
         --every) every="$2"; shift 2 ;;
+        --engine-group) engine_group=1; shift ;;
         *) echo "install.sh: unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -49,6 +55,7 @@ cache="$prefix/var/cache/edgeslot"
 agent_unit="$prefix/etc/systemd/system/edgeslot-agent.service"
 agent_initd="$prefix/etc/init.d/edgeslot-agent"
 aa_profile="$prefix/etc/apparmor.d/edgeslotd"
+engine_dropin="$prefix/etc/systemd/system/podman.socket.d/edgeslot.conf"
 say() { echo "install.sh: $*"; }
 die() { echo "install.sh: $*" >&2; exit 1; }
 
@@ -72,6 +79,12 @@ if [ "$uninstall" = 1 ]; then
     stop_service
     if [ -f "$aa_profile" ] && has_apparmor; then apparmor_parser -R "$aa_profile" 2>/dev/null || true; fi
     rm -f "$unit" "$initd" "$bin" "$tool" "$agent_unit" "$agent_initd" "$aa_profile"
+    if [ -f "$engine_dropin" ]; then
+        rm -f "$engine_dropin"
+        rmdir "$(dirname "$engine_dropin")" 2>/dev/null || true
+        if has_systemd; then systemctl daemon-reload; systemctl try-restart podman.socket 2>/dev/null || true; fi
+        say "podman.socket drop-in removed (group edgeslot-engine kept)"
+    fi
     rm -rf "$lib/runtime"
     if [ "$purge" = 1 ]; then
         rm -rf "$lib" "$etc" "$cache"
@@ -163,6 +176,22 @@ if grep -q "^[0-9a-f]*  apparmor-edgeslotd\$" "$work/SHA256SUMS" && { [ -n "$pre
             say "AppArmor profile $aa_profile did not load; a runtime that is not root may lack plugin ids"
         fi
     fi
+fi
+
+# Container plugins and podman's socket (D-129): a group for the socket,
+# which the runtime gives the plugins that declare it.
+if [ "$engine_group" = 1 ]; then
+    if [ -z "$prefix" ] && ! grep -q '^edgeslot-engine:' /etc/group; then
+        if command -v groupadd >/dev/null 2>&1; then groupadd -r edgeslot-engine
+        else addgroup -S edgeslot-engine; fi
+    fi
+    mkdir -p "$(dirname "$engine_dropin")"
+    printf '[Socket]\nSocketGroup=edgeslot-engine\nSocketMode=0660\n' >"$engine_dropin"
+    if has_systemd; then
+        systemctl daemon-reload
+        systemctl try-restart podman.socket 2>/dev/null || true
+    fi
+    say "podman.socket: group edgeslot-engine, mode 0660 (container plugins)"
 fi
 
 if [ "$examples" = 1 ]; then

@@ -21,6 +21,8 @@ import tempfile
 import time
 import urllib.request
 
+import engine_sock  # scripts/engine_sock.py
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOCK = "/run/podman/podman.sock"
 FLOWS = [
@@ -53,7 +55,7 @@ def main():
     es, tool = os.path.join(bins, "edgeslotd"), os.path.join(bins, "edgeslot")
     if not os.path.exists(SOCK):
         sys.exit(f"container_binds_check: {SOCK} missing: start `podman system service --time=0`")
-    os.chmod(SOCK, 0o666)
+    engine_sock.group_socket(SOCK)
     arch = os.uname().machine
     w = tempfile.mkdtemp(prefix="es-binds-")
     os.chmod(w, 0o755)

@@ -1,0 +1,198 @@
+{
+ "step": "faz-12/04-gercek-compose",
+ "machine": "x86_64 container (6.18.44-fc-v1300); board: ölçülmedi",
+ "runtime": "root",
+ "container_fallback": true,
+ "mirror": "mirror.gcr.io",
+ "secs": 90,
+ "stacks": {
+  "grafana-influx": {
+   "import_seconds": 29.3,
+   "import_rc": 0,
+   "services": {
+    "grafana": {
+     "notes": [
+      "`user` is not mapped",
+      "an interpreted image: run by the container engine through container-run (/run.sh is a bash script, not a program)",
+      "the image is pulled and run by the engine at /run/podman/podman.sock on the device (network: host)",
+      "the plugin's user must be allowed to use the engine socket; it can start any container"
+     ],
+     "kind": "container",
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 2380,
+     "ports": {
+      "3000": true
+     },
+     "log_tail": [
+      "logger=grafana-apiserver t=2026-12-07T18:37:36.5913003Z level=info msg=\"Adding GroupVersion iam.grafana.app v0alpha1 to ResourceManager\"",
+      "logger=grafana-apiserver t=2026-12-07T18:37:36.592199259Z level=info msg=\"Adding GroupVersion playlist.grafana.app v0alpha1 to ResourceManager\"",
+      "logger=infra.usagestats t=2026-12-07T18:38:25.441588033Z level=info msg=\"Usage stats are ready to report\"",
+      "logger=plugin.signature.key_retriever t=2026-12-07T18:38:36.514539989Z level=error msg=\"Error downloading plugin manifest keys\" error=\"Get \\\"https://grafana.com/api/plugins/ci/keys\\\": tls: failed to v"
+     ],
+     "serves": true,
+     "imported": true
+    },
+    "influxdb": {
+     "notes": [
+      "dropped the entrypoint script /entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+      "applied the dropped entrypoint script's defaults that are paths in a volume: INFLUXD_BOLT_PATH=/var/lib/influxdb2/influxd.bolt, INFLUXD_ENGINE_PATH=/var/lib/influxdb2/engine",
+      "the dropped entrypoint script gives defaults the program may need: INFLUXD_LOG_LEVEL=info, INFLUXD_HTTP_BIND_ADDRESS=:8086 (pass with --env NAME=value)",
+      "DOCKER_INFLUXDB_INIT_ADMIN_TOKEN, DOCKER_INFLUXDB_INIT_BUCKET, DOCKER_INFLUXDB_INIT_MODE, DOCKER_INFLUXDB_INIT_ORG, DOCKER_INFLUXDB_INIT_PASSWORD, DOCKER_INFLUXDB_INIT_USERNAME are read by the dropped entrypoint script (a first-run setup), not by the program: do that setup once by hand",
+      "/run is a private tmpfs",
+      "/run/haproxy is a private tmpfs",
+      "/run/nscd is a private tmpfs",
+      "/run/secrets is a private tmpfs",
+      "/var/lib/mesos is the work folder's img/var/lib/mesos, mounted writable",
+      "/var/lib/puppet is the work folder's img/var/lib/puppet, mounted writable",
+      "/var/log/apache is the work folder's img/var/log/apache, mounted writable",
+      "[[mount]] needs a runtime running as root, or user namespaces that may mount",
+      "/etc/influxdb2 is the work folder's vol/etc/influxdb2, mounted writable",
+      "/var/lib/influxdb2 is the work folder's vol/var/lib/influxdb2, mounted writable",
+      "/etc/hosts is the package's files/etc/hosts, mounted read-only: grafana, influxdb resolve to 127.0.0.1"
+     ],
+     "kind": "native",
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 108392,
+     "ports": {
+      "8086": true
+     },
+     "log_tail": [
+      "ts=2026-12-07T18:37:33.467153Z lvl=info msg=\"Starting query controller\" log_id=170SaZMW000 service=storage-reads concurrency_quota=1024 initial_memory_bytes_quota_per_query=9223372036854775807 memory_",
+      "ts=2026-12-07T18:37:33.469458Z lvl=info msg=\"Configuring InfluxQL statement executor (zeros indicate unlimited).\" log_id=170SaZMW000 max_select_point=0 max_select_series=0 max_select_buckets=0",
+      "ts=2026-12-07T18:37:33.473888Z lvl=info msg=Starting log_id=170SaZMW000 service=telemetry interval=8h",
+      "ts=2026-12-07T18:37:33.473991Z lvl=info msg=Listening log_id=170SaZMW000 service=tcp-listener transport=http addr=:8086 port=8086"
+     ],
+     "serves": true,
+     "imported": true
+    }
+   }
+  },
+  "nodered": {
+   "import_seconds": 23.4,
+   "import_rc": 0,
+   "services": {
+    "mosquitto": {
+     "notes": [
+      "./mosquitto/config:/mosquitto/config: a bound folder with one file: mosquitto.conf is carried as the config",
+      "`networks` is not mapped",
+      "dropped the entrypoint script /docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+      "/usr/sbin/mosquitto looks for /usr/share/mosquitto next to its folder: they are in the package under arch/<arch>/ with the program",
+      "/mosquitto/config/mosquitto.conf from the image is in the package as files/mosquitto/config/mosquitto.conf",
+      "arch/${ARCH}/usr/sbin/mosquitto runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+      "/tmp/es-survey-i4vhlldp/nodered-compose/./mosquitto/config/mosquitto.conf: the operator's config, in the package as files/mosquitto/config/mosquitto.conf (in place of the image's /mosquitto/config/mosquitto.conf)",
+      "/etc/hosts is the package's files/etc/hosts, mounted read-only: mosquitto, node-red resolve to 127.0.0.1",
+      "[[mount]] needs a runtime running as root, or user namespaces that may mount",
+      "mosquitto.conf: paths rewritten to the work folder (vol/..., .slot/...)"
+     ],
+     "kind": "native",
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 7624,
+     "ports": {
+      "1883": true,
+      "9001": false
+     },
+     "log_tail": [
+      "1796668769: Warning: Address family not supported by protocol",
+      "1796668769: mosquitto version 2.1.4 running",
+      "1796668769: New connection from 127.0.0.1:51436 on port 1883.",
+      "1796668769: Client 127.0.0.1 [127.0.0.1:51436] disconnected: connection closed by client."
+     ],
+     "serves": false,
+     "imported": true
+    },
+    "node-red": {
+     "notes": [
+      "`networks` is not mapped",
+      "an interpreted image: run by the container engine through container-run (/usr/src/node-red/entrypoint.sh is a bash script, not a program)",
+      "the image is pulled and run by the engine at /run/podman/podman.sock on the device (network: host)",
+      "the plugin's user must be allowed to use the engine socket; it can start any container"
+     ],
+     "kind": "container",
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 2356,
+     "ports": {
+      "1880": true
+     },
+     "log_tail": [
+      "7 Dec 21:39:30 - [info] Server now running at http://127.0.0.1:1880/",
+      "7 Dec 21:39:30 - [warn] Encrypted credentials not found",
+      "7 Dec 21:39:30 - [info] Starting flows",
+      "7 Dec 21:39:30 - [info] Started flows"
+     ],
+     "serves": true,
+     "imported": true
+    }
+   }
+  },
+  "zigbee": {
+   "import_seconds": 8.6,
+   "import_rc": 0,
+   "services": {
+    "mqtt": {
+     "notes": [
+      "./mosquitto/config:/mosquitto/config: a bound folder with one file: mosquitto.conf is carried as the config",
+      "./mosquitto-data:/mosquitto/data: a bound folder is not carried; give its files with --config or put them in the image",
+      "dropped the entrypoint script /docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+      "/mosquitto-no-auth.conf from the image is in the package as files/mosquitto-no-auth.conf",
+      "mosquitto runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+      "/tmp/es-survey-i4vhlldp/zigbee-compose/./mosquitto/config/mosquitto.conf: the operator's config, in the package as files/mosquitto/config/mosquitto.conf (in place of the image's /mosquitto/config/mosquitto.conf)",
+      "files/mosquitto/config/mosquitto.conf: the program shows no --config flag; pass it with --arg",
+      "/etc/hosts is the package's files/etc/hosts, mounted read-only: mqtt, zigbee2mqtt resolve to 127.0.0.1",
+      "[[mount]] needs a runtime running as root, or user namespaces that may mount",
+      "mosquitto.conf: paths rewritten to the work folder (vol/..., .slot/...)"
+     ],
+     "kind": "native",
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 4320,
+     "ports": {
+      "1883": true
+     },
+     "log_tail": [
+      "1796668870: Warning: Address family not supported by protocol",
+      "1796668870: mosquitto version 2.0.23 running",
+      "1796668870: New connection from 127.0.0.1:56526 on port 1883.",
+      "1796668870: Client <unknown> closed its connection."
+     ],
+     "serves": true,
+     "imported": true
+    },
+    "zigbee2mqtt": {
+     "notes": [
+      "an interpreted image: run by the container engine through container-run (/usr/bin/node runs index.js from the image)",
+      "the image is pulled and run by the engine at /run/podman/podman.sock on the device (network: host)",
+      "the plugin's user must be allowed to use the engine socket; it can start any container",
+      "/tmp/es-survey-i4vhlldp/zigbee-compose/./zigbee2mqtt-data:/app/data: carried; copied into the work folder at the first start, kept after"
+     ],
+     "kind": "container",
+     "state": "failed",
+     "restarts": 0,
+     "rss_kb": null,
+     "ports": {
+      "8080": false
+     },
+     "log_tail": [],
+     "serves": false,
+     "imported": true
+    }
+   }
+  }
+ },
+ "services": 6,
+ "imported": 6,
+ "running_no_restart": 5,
+ "serving_all_ports": 4,
+ "causes": {
+  "interpreted entrypoint": 3,
+  "user not applied": 1,
+  "run in the container engine": 3,
+  "entrypoint script dropped": 3,
+  "bound folder carried as config": 2,
+  "networks ignored": 2,
+  "bound folder not carried": 1
+ }
+}

@@ -49,7 +49,7 @@ UNITS = [["-p", "edgeslotd", "--test", "devices", "engine"],
 def explained(sv):
     if sv.get("state") == "running" and sv.get("restarts") == 0:
         return True
-    return bool(sv.get("error") or sv.get("log_tail"))
+    return bool(sv.get("error") or sv.get("log_tail") or sv.get("detail"))
 
 
 def services(r):

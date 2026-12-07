@@ -9,8 +9,8 @@ errors are counted by cause.
 
 With --container (faz-13/02) the services whose image does not convert run
 in podman through container-run (`import-compose --container`): needs the
-podman API service on /run/podman/podman.sock (made usable by the plugins'
-user with chmod 666 here, a test shortcut); their images are pulled before
+podman API service on /run/podman/podman.sock (given group edgeslot-engine,
+mode 0660, as `install.sh --engine-group` does; D-129); their images are pulled before
 the run, and the engine volumes they made are removed after it.
 
 Usage: sudo python3 scripts/compose_survey.py [--out results/<file>.json] [--bin-dir target/release] [--secs 45] [--container]
@@ -26,6 +26,8 @@ import sys
 import tempfile
 import time
 import tomllib
+
+import engine_sock  # scripts/engine_sock.py
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SURVEY = os.path.join(ROOT, "scripts", "compose", "survey")
@@ -110,7 +112,7 @@ def main():
     if a.container:
         if not os.path.exists(sock):
             sys.exit(f"compose_survey: {sock} missing: start `podman system service --time=0`")
-        os.chmod(sock, 0o666)
+        engine_sock.group_socket(sock)
         extra = ["--container", os.path.join(bins, "container-run")]
     engine_volumes = []
     w = tempfile.mkdtemp(prefix="es-survey-")
@@ -122,7 +124,7 @@ def main():
         shutil.copy(os.path.join(w, "k.pub"), os.path.join(w, "trust"))
         for st in stacks:
             if a.container:
-                os.chmod(sock, 0o666)  # the engine may have made it anew
+                engine_sock.group_socket(sock)  # the engine may have made it anew
             compose = os.path.join(SURVEY, st, "docker-compose.yml")
             if a.mirror:
                 copy = os.path.join(w, f"{st}-compose")
@@ -174,7 +176,7 @@ def main():
                         run = {"state": None}
                         sv["daemon_tail"] = open(os.path.join(w, f"{st}-daemon.log")).read().splitlines()[-6:]
                     sv.update({"kind": kinds.get(n), "state": run.get("state"), "restarts": run.get("restarts"),
-                               "rss_kb": run.get("rss_kb"),
+                               "rss_kb": run.get("rss_kb"), "detail": run.get("detail"),
                                "ports": {str(x): port_open(x) for x in ports.get(n, [])}})
                     try:
                         log = open(os.path.join(state, n, "plugin.log"), errors="replace").read().splitlines()

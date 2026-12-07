@@ -162,6 +162,7 @@ From a release folder or URL (`scripts/release.sh` output):
 ```sh
 sh install.sh --from <dist folder or URL> --key release.pub [--with-examples]
 sh install.sh --from <dist> --repo http://repo.example/edge/ --want meter [--channel canary]
+sh install.sh --from <dist> --engine-group   # podman socket for container plugins (group edgeslot-engine)
 sh install.sh --uninstall [--purge]
 ```
 

@@ -337,8 +337,10 @@ The package declares the socket as `[needs] engine` (D-124): with a
 private `/dev` the runtime binds it at `/dev/engine.sock`, so a folder
 only root may search (podman keeps `/run/podman` 0700) does not stop
 the plugin, and a root runtime adds the socket's group to the plugin's.
-The socket's own mode is the operator's: for podman.socket a drop-in
-with `SocketGroup=<group>` and `SocketMode=0660`. When the engine still
+The socket's own mode is the operator's: `install.sh --engine-group`
+adds a group `edgeslot-engine` and a podman.socket drop-in
+(`SocketGroup=edgeslot-engine`, `SocketMode=0660`; D-129), so only the
+plugins that declare the socket reach the engine. When the engine still
 refuses, container-run says which folder or socket mode is in the way.
 
 `python3 scripts/container_plugin.py` (raw data:

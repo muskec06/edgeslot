@@ -1,0 +1,76 @@
+{
+ "step": "faz-12/04-gercek-compose",
+ "machine": "x86_64 container (6.18.44-fc-v1300); board: ölçülmedi",
+ "runtime": "root",
+ "container_fallback": true,
+ "mirror": "mirror.gcr.io",
+ "secs": 30,
+ "stacks": {
+  "zigbee": {
+   "import_seconds": 4.3,
+   "import_rc": 0,
+   "services": {
+    "mqtt": {
+     "notes": [
+      "./mosquitto/config:/mosquitto/config: a bound folder with one file: mosquitto.conf is carried as the config",
+      "./mosquitto-data:/mosquitto/data: a bound folder is not carried; give its files with --config or put them in the image",
+      "dropped the entrypoint script /docker-entrypoint.sh: check what it sets up (env defaults, config files, chown) and add it to args/env",
+      "/mosquitto-no-auth.conf from the image is in the package as files/mosquitto-no-auth.conf",
+      "mosquitto runs directly: its interpreter is patched to the bundled loader (.slot/arch/<arch>/ld), libraries come from LD_LIBRARY_PATH (inherited by programs it starts)",
+      "/tmp/es-survey-a3rmdll2/zigbee-compose/./mosquitto/config/mosquitto.conf: the operator's config, in the package as files/mosquitto/config/mosquitto.conf (in place of the image's /mosquitto/config/mosquitto.conf)",
+      "files/mosquitto/config/mosquitto.conf: the program shows no --config flag; pass it with --arg",
+      "/etc/hosts is the package's files/etc/hosts, mounted read-only: mqtt, zigbee2mqtt resolve to 127.0.0.1",
+      "[[mount]] needs a runtime running as root, or user namespaces that may mount",
+      "mosquitto.conf: paths rewritten to the work folder (vol/..., .slot/...)"
+     ],
+     "kind": "native",
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 1092,
+     "detail": "",
+     "ports": {
+      "1883": true
+     },
+     "log_tail": [
+      "1796668992: Warning: Address family not supported by protocol",
+      "1796668992: mosquitto version 2.0.23 running",
+      "1796668992: New connection from 127.0.0.1:44234 on port 1883.",
+      "1796668992: Client <unknown> closed its connection."
+     ],
+     "serves": true,
+     "imported": true
+    },
+    "zigbee2mqtt": {
+     "notes": [
+      "an interpreted image: run by the container engine through container-run (/usr/bin/node runs index.js from the image)",
+      "the image is pulled and run by the engine at /run/podman/podman.sock on the device (network: host)",
+      "the plugin's user must be allowed to use the engine socket; it can start any container",
+      "/tmp/es-survey-a3rmdll2/zigbee-compose/./zigbee2mqtt-data:/app/data: carried; copied into the work folder at the first start, kept after"
+     ],
+     "kind": "container",
+     "state": "failed",
+     "restarts": 0,
+     "rss_kb": null,
+     "detail": "cannot start: /dev/ttyUSB0: No such file or directory (os error 2)",
+     "ports": {
+      "8080": false
+     },
+     "log_tail": [],
+     "serves": false,
+     "imported": true
+    }
+   }
+  }
+ },
+ "services": 2,
+ "imported": 2,
+ "running_no_restart": 1,
+ "serving_all_ports": 1,
+ "causes": {
+  "bound folder not carried": 1,
+  "bound folder carried as config": 1,
+  "entrypoint script dropped": 1,
+  "interpreted entrypoint": 1,
+  "run in the container engine": 1
+ }
+}

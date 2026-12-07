@@ -34,6 +34,15 @@ check examples_installed "[ -L '$lib/slots/meter/current' ] && [ -L '$lib/slots/
 check bin_link "[ \"\$(readlink '$P/usr/local/bin/edgeslotd')\" = /var/lib/edgeslot/runtime/edgeslotd/current/edgeslotd ]"
 check apparmor_profile "grep -q '^profile edgeslotd ' '$P/etc/apparmor.d/edgeslotd'"
 
+# --engine-group: the podman.socket drop-in (D-129), removed on uninstall.
+P4="$t/root4"
+sh "$installer" --from "$dist" --prefix "$P4" --engine-group >"$t/engine.log" 2>&1
+rc=$?
+dropin="$P4/etc/systemd/system/podman.socket.d/edgeslot.conf"
+check engine_group_dropin "[ $rc = 0 ] && grep -qx 'SocketGroup=edgeslot-engine' '$dropin' && grep -qx 'SocketMode=0660' '$dropin'"
+sh "$installer" --uninstall --purge --prefix "$P4" >>"$t/engine.log" 2>&1
+check engine_group_removed "[ ! -e '$dropin' ]"
+
 # A release whose binary does not match SHA256SUMS: nothing installed.
 mkdir "$t/bad"
 cp "$dist"/* "$t/bad/"
@@ -79,7 +88,7 @@ sh "$installer" --uninstall --purge --prefix "$P" >"$t/purge.log" 2>&1
 check purge "[ ! -e '$lib' ] && [ ! -e '$P/etc/edgeslot' ]"
 
 if [ "$fails" != 0 ]; then
-    for f in install bad again daemon repo agent; do
+    for f in install bad again daemon repo agent engine; do
         echo "--- $f.log"
         tail -n 15 "$t/$f.log" 2>/dev/null | sed 's/^/log: /'
     done
