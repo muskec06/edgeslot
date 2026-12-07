@@ -1,0 +1,90 @@
+{
+ "bench": "gate-faz12",
+ "host": "x86_64 6.18.44-fc-v1252 (development container)",
+ "board": "not measured (D-049)",
+ "note": "x86 and cloud VM aarch64 numbers are not board numbers",
+ "passed": true,
+ "runs": {
+  "ready": {
+   "passed": true,
+   "seconds": 101,
+   "cases": [
+    [
+     "image_port",
+     60.06
+    ],
+    [
+     "none",
+     0.05
+    ]
+   ]
+  },
+  "survey": {
+   "passed": true,
+   "seconds": 222,
+   "services": 6,
+   "imported": 3,
+   "running_no_restart": 2,
+   "causes": {
+    "interpreted entrypoint": 3,
+    "user not applied": 1,
+    "entrypoint script dropped": 3,
+    "networks ignored": 2,
+    "bound folder carried as config": 2,
+    "bound folder not carried": 2,
+    "devices not mapped": 1
+   }
+  },
+  "compose": {
+   "passed": true,
+   "seconds": 42,
+   "runs": {
+    "influxdb": {
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 6192
+    },
+    "mosquitto": {
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 1764
+    },
+    "telegraf": {
+     "state": "running",
+     "restarts": 0,
+     "rss_kb": 129140
+    }
+   },
+   "mqtt_value_in_influx": 21.5
+  },
+  "subuid": {
+   "passed": true,
+   "seconds": 1,
+   "uids": {
+    "a": "100000",
+    "b": "100001",
+    "c": "100002"
+   },
+   "b_dev": "hidden"
+  },
+  "profile": {
+   "passed": true,
+   "seconds": 0,
+   "parser": "Cache read/write disabled: interface file missing. (Kernel needs AppArmor 2.4 compatibility patch.)"
+  },
+  "arm": {
+   "seconds": 0,
+   "files": [
+    "results/2026-12-07-after-timeout-aarch64-native.json",
+    "results/2026-12-07-compose-survey-aarch64-native.json",
+    "results/2026-12-07-subuid-apparmor-aarch64-native.json",
+    "results/2026-12-07-nginx-nonroot-apparmor-aarch64-native.json"
+   ],
+   "after-timeout": true,
+   "compose-survey": true,
+   "subuid-apparmor": true,
+   "nginx-nonroot-apparmor": true,
+   "passed": true
+  }
+ }
+}

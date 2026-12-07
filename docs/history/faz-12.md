@@ -1,3 +1,17 @@
+# Faz 12 — tablo ve eski devir notları
+
+## Faz 12
+
+**Hazır işareti, AppArmor profili, gerçek compose dosyaları, ARM ölçümü (D-115). Kart yok (D-049). Lisans tescilli (D-101).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-kapsam](../steps/faz-12/01-kapsam.md) | tamam | e7ba71f |
+| [02-hazir-isareti](../steps/faz-12/02-hazir-isareti.md) | tamam | 2afd528 |
+| [03-apparmor-profili](../steps/faz-12/03-apparmor-profili.md) | tamam | 4d64315 |
+| [04-gercek-compose](../steps/faz-12/04-gercek-compose.md) | tamam | e9eff14 |
+| [05-arm-yerel-faz11](../steps/faz-12/05-arm-yerel-faz11.md) | tamam | 0466c58 |
+| [06-faz12-kapisi](../steps/faz-12/06-faz12-kapisi.md) | tamam | (bu commit) |
 
 ### faz-12/01-kapsam — tamam (e7ba71f)
 - Ne var: D-115 (kapı: devam, kapsam taslaktaki gibi); Faz 11 tablosu ve eski notlar docs/history/faz-11.md'de
@@ -10,3 +24,11 @@
 - Çalıştır: `sudo python3 scripts/after_timeout_check.py --out results/<ad>.json` (~70 s; root + ağ)
 - Ölçüm (x86 konteyner): ready_port 8094 açılmayan telegraf'a bağlı mosquitto 60,06 s'de başladı (uyarıyla); `--ready-port none` ile 0,05 s. Kart: ölçülmedi
 - Karar: D-116
+
+### faz-12/03-apparmor-profili — tamam (4d64315)
+- Ne var: packaging/apparmor/edgeslotd (yalnız `userns`); release.sh `apparmor-edgeslotd`; install.sh kurar/yükler/kaldırır (test_install_sh denetler); scripts/apparmor_load.sh (derleme klasörü ikilisi için `edgeslotd-local`); subuid_check/nginx_log_check `--apparmor`; arm-native adımı
+- Sonraki adımın kullanacağı: `--apparmor` bayrağı (ikili kopyasına yükler); profil yolu /var/lib/edgeslot/runtime/edgeslotd/*/edgeslotd
+- Çalıştır: `gh api -X POST repos/muskec06/edgeslot/actions/workflows/arm-native.yml/dispatches -f ref=main`
+- Ölçüm (aarch64 bulut VM, apparmor_restrict_unprivileged_userns=1): profilsiz subuid düşüyor (uid 1002, /dev görünür); profille subuid_check geçti (uid 231072–74, /dev gizli, [[mount]] yazılabilir), nginx --nonroot 200/404. Kart: ölçülmedi
+- Karar: D-117
+- Açık/sorun: profil ikili yoluna bağlı; ilk CI koşusu betikler ikiliyi kopyaladığı için etkisizdi (düzeltildi)
