@@ -32,3 +32,11 @@
 - Ölçüm (aarch64 bulut VM, apparmor_restrict_unprivileged_userns=1): profilsiz subuid düşüyor (uid 1002, /dev görünür); profille subuid_check geçti (uid 231072–74, /dev gizli, [[mount]] yazılabilir), nginx --nonroot 200/404. Kart: ölçülmedi
 - Karar: D-117
 - Açık/sorun: profil ikili yoluna bağlı; ilk CI koşusu betikler ikiliyi kopyaladığı için etkisizdi (düzeltildi)
+
+### faz-12/04-gercek-compose — tamam (e9eff14)
+- Ne var: scripts/compose/survey/{nodered,grafana-influx,zigbee}; scripts/compose_survey.py; compose.rs `import_each` (servis başına sonuç), tek dosyalı bağlı klasör → config; import.rs `is_interpreter` (`node index.js` yorumlanan, D-080)
+- Sonraki adımın kullanacağı: `compose::import_each`; results/2026-12-07-compose-survey.json
+- Çalıştır: `sudo python3 scripts/compose_survey.py --out results/<ad>.json` (~5 dk; root + ağ)
+- Ölçüm (x86 konteyner): 6 servis; 3 aktarıldı, 2 çalışıyor (iki mosquitto); düşme: yorumlanan imaj 3 (node-red, zigbee2mqtt, grafana), influxdb 2.7 giriş betiği kurulumu 1. Kart: ölçülmedi
+- Karar: D-118; ara rapor docs/reports/2026-12-07-faz-12-ara-1.md
+- Açık/sorun: yorumlanan imajlar için compose'ta podman yolu, giriş betiği varsayılanları ve `devices` eşleme → Faz 13 adayı
