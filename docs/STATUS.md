@@ -40,7 +40,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-container-bagli-dosya](steps/faz-14/03-container-bagli-dosya.md) | tamam | (fa627a2) |
 | [04-imaj-kaynagi](steps/faz-14/04-imaj-kaynagi.md) | tamam | (a8ddb71) |
 | [05-arm-yerel-faz14](steps/faz-14/05-arm-yerel-faz14.md) | tamam | (4b1eae8) |
-| [06-faz14-kapisi](steps/faz-14/06-faz14-kapisi.md) | tamam | (bu commit) |
+| [06-faz14-kapisi](steps/faz-14/06-faz14-kapisi.md) | tamam | (c44c6c8) |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -61,7 +61,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (aarch64 bulut VM, kart değil): bağlı klasörlü node-red "seeded" 3,0 s, iki açılışta da; survey podman yolu 6 servisten 5 aktarıldı 5 çalışıyor (grafana, node-red container; influxdb, iki mosquitto yerel); 429/önbellek testi geçti; seri aygıt geçti. Kart: ölçülmedi
 - Açık/sorun: zigbee2mqtt container yolunda `devices` reddi (D-122)
 
-### faz-14/06-faz14-kapisi — tamam (bu commit)
+### faz-14/06-faz14-kapisi — tamam (c44c6c8)
 - Ne var: scripts/gate_faz14.py (binds, survey --container --mirror, units: engine + image_pulls, serial, profile, arm); docs/steps/faz-15/01..06 taslak; rapor docs/reports/2026-12-07-faz-14-faz-sonu.md
 - Sonraki adımın kullanacağı: results/2026-12-07-gate-faz14.json; faz-15 adım dosyaları
 - Çalıştır: `sudo python3 scripts/gate_faz14.py --out results/<tarih>-gate-faz14.json`
