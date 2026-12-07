@@ -36,7 +36,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsam](steps/faz-13/01-kapsam.md) | tamam | (10d45ef) |
 | [02-compose-container](steps/faz-13/02-compose-container.md) | tamam | (d6e69ea) |
-| [03-giris-betigi-kurulumu](steps/faz-13/03-giris-betigi-kurulumu.md) | tamam | (bu commit) |
+| [03-giris-betigi-kurulumu](steps/faz-13/03-giris-betigi-kurulumu.md) | tamam | (c1e73b3) |
 | [04-devices](steps/faz-13/04-devices.md) | bekliyor |  |
 | [05-arm-yerel-faz13](steps/faz-13/05-arm-yerel-faz13.md) | bekliyor |  |
 | [06-faz13-kapisi](steps/faz-13/06-faz13-kapisi.md) | bekliyor |  |
@@ -66,7 +66,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-120
 - Açık/sorun: grafana influxdb'yi after_timeout (60 s) kadar bekliyor; container'a bağlı dosya/klasör taşınmıyor
 
-### faz-13/03-giris-betigi-kurulumu — tamam (bu commit)
+### faz-13/03-giris-betigi-kurulumu — tamam (c1e73b3)
 - Ne var: import.rs Options `script_paths` (compose açar): volume altındaki betik yol varsayılanları [env]'e; `entry_scripts()`; betiğin okuduğu `DOCKER_*` değişkenleri için not; compose_survey.py `--mirror` (Docker Hub 429 için), daemon günlüğü, soket izni yığın başına
 - Sonraki adımın kullanacağı: `Options.script_paths`; results/2026-12-07-compose-survey-script-paths.json
 - Çalıştır: `sudo python3 scripts/compose_survey.py --container --mirror mirror.gcr.io --secs 90 --out results/<ad>.json`
