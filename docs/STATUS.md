@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-15/02-container-aygit
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-15/03-motor-soket-grubu
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-07-faz-14-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM)
 
@@ -37,7 +37,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsam](steps/faz-15/01-kapsam.md) | tamam | (c0388af) |
-| [02-container-aygit](steps/faz-15/02-container-aygit.md) | bekliyor |  |
+| [02-container-aygit](steps/faz-15/02-container-aygit.md) | tamam | (bu commit) |
 | [03-motor-soket-grubu](steps/faz-15/03-motor-soket-grubu.md) | bekliyor |  |
 | [04-onbellek-budama](steps/faz-15/04-onbellek-budama.md) | bekliyor |  |
 | [05-arm-yerel-faz15](steps/faz-15/05-arm-yerel-faz15.md) | bekliyor |  |
@@ -59,3 +59,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ne var: D-127 (kapı: devam, kapsam taslaktaki gibi); Faz 14 tablosu ve notları docs/history/faz-14.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-15/02-container-aygit.md; import.rs `container_package` serial reddi, container-run `create`
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
+
+### faz-15/02-container-aygit — tamam (bu commit)
+- Ne var: import.rs `container_package` `serial` reddi kalktı: `--device <konak>:<at>` + `[needs] serial` (at); container-run `--device` (HostConfig.Devices), özel /dev'de olmayan düğümü reddeder; scripts/container_device_check.py
+- Sonraki adımın kullanacağı: `--device`; results/2026-12-07-container-device.json
+- Çalıştır: `sudo python3 scripts/container_device_check.py --out results/<ad>.json` (podman API soketi)
+- Ölçüm (x86 kapsayıcı, podman): node-red container'ında /dev/ttyACM0 = pty düğümü (88:0, dialout 660), 1880 1,0 s. pty başka devpts'te yazılamıyor (EIO); veri yolu yerel serial_at_check ile sınandı. Kart/USB: ölçülmedi
+- Karar: D-128
+- Açık/sorun: gerçek USB adaptörle container'a veri yazımı denenmedi (kart yok)

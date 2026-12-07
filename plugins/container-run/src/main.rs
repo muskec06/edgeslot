@@ -17,7 +17,8 @@
 //!            [--env K=V]... [--network host|none|<name>] [--pull missing|always|never]
 //!            [--volume <name or path>:<path in the container>[:ro]]...
 //!            [--entrypoint <word>]... [--add-host <name>:<ip>]...
-//!            [--seed <path>:<path in the container>[:ro]]... [-- <command>...]
+//!            [--seed <path>:<path in the container>[:ro]]... [--device <host>:<path>]...
+//!            [-- <command>...]
 //! Defaults: --socket $EDGESLOT_ENGINE_SOCKET (the runtime sets it for
 //! `[needs] engine`), else /run/podman/podman.sock, --name edgeslot-$EDGESLOT_PLUGIN,
 //! --network host, --pull missing.
@@ -49,6 +50,8 @@ struct Opts {
     /// `--seed <path in the plugin's folder>:<path in the container>[:ro]`
     /// (the package writes `${SLOT_DIR}/binds/<n>`).
     seeds: Vec<String>,
+    /// HostConfig.Devices: (host device, path in the container).
+    devices: Vec<(String, String)>,
 }
 
 fn parse(args: Vec<String>) -> Result<Opts, String> {
@@ -69,6 +72,7 @@ fn parse(args: Vec<String>) -> Result<Opts, String> {
         hosts: vec![],
         cmd: None,
         seeds: vec![],
+        devices: vec![],
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -91,6 +95,19 @@ fn parse(args: Vec<String>) -> Result<Opts, String> {
             }
             "--entrypoint" => o.entrypoint.push(val()?),
             "--add-host" => o.hosts.push(val()?),
+            "--device" => {
+                let v = val()?;
+                match v.split_once(':') {
+                    Some((h, c)) if h.starts_with("/dev/") && c.starts_with("/dev/") => {
+                        o.devices.push((h.into(), c.into()))
+                    }
+                    _ => {
+                        return Err(format!(
+                            "--device {v}: <host device>:<path in the container>"
+                        ))
+                    }
+                }
+            }
             "--seed" => {
                 let v = val()?;
                 if v.split(':').count() < 2 || !v.starts_with('/') {
@@ -397,6 +414,22 @@ fn create(o: &Opts) -> Result<String, String> {
         js_list(&o.volumes),
         js_list(&o.hosts)
     );
+    if !o.devices.is_empty() {
+        let list: Vec<String> = o
+            .devices
+            .iter()
+            .map(|(h, c)| {
+                format!(
+                    "{{\"PathOnHost\":{},\"PathInContainer\":{},\"CgroupPermissions\":\"rwm\"}}",
+                    js(h),
+                    js(c)
+                )
+            })
+            .collect();
+        // HostConfig is the last object opened: put Devices inside it.
+        body.pop();
+        body += &format!(",\"Devices\":[{}]}}", list.join(","));
+    }
     if !o.entrypoint.is_empty() {
         body += &format!(",\"Entrypoint\":{}", js_list(&o.entrypoint));
     }
@@ -499,6 +532,17 @@ fn run(o: &Opts) -> Result<u8, String> {
     let mut o = o.clone();
     for (n, sd) in std::mem::take(&mut o.seeds).iter().enumerate() {
         o.volumes.push(seed(n, sd)?);
+    }
+    // The runtime binds a declared port at its path in the plugin's own
+    // /dev (`serial.at`); absent there, the manifest did not grant it
+    // (faz-15/02, D-128).
+    for (host, c) in &o.devices {
+        if !std::path::Path::new(c).exists() {
+            return Err(format!(
+                "--device {host}:{c}: {c} is not in this plugin's /dev: declare it in \
+                 [needs] serial = [{{ path = \"{host}\", at = \"{c}\" }}]"
+            ));
+        }
     }
     let o = &o;
     ensure_image(o)?;

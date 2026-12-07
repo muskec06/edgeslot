@@ -1338,3 +1338,29 @@ fn bound_files_and_folders_are_carried_for_the_container_path() {
         "a=1\n"
     );
 }
+
+#[test]
+fn serial_devices_are_declared_for_the_container_path() {
+    let d = scratch("container-serial");
+    let (signer, _) = keys(&d);
+    write(&d, "container-run", &elf(None), true);
+    let mut o = opts();
+    o.container = vec![d.join("container-run")];
+    o.serial = vec![("/dev/ttyUSB0".into(), "/dev/ttyACM0".into())];
+    let r = import("koenkk/zigbee2mqtt:2", &d.join("z.slot"), &signer, &o).unwrap();
+    let file = d.join("slot.toml");
+    let m = edgeslotd::manifest::parse(&file, &r.manifest).unwrap();
+    assert!(
+        m.args
+            .join(" ")
+            .contains("--device /dev/ttyUSB0:/dev/ttyACM0"),
+        "{}",
+        r.manifest
+    );
+    assert_eq!(m.needs.serial[0].at.as_deref(), Some("/dev/ttyACM0"));
+    assert!(
+        edgeslotd::manifest::validate(&file, &m).is_empty(),
+        "{}",
+        r.manifest
+    );
+}

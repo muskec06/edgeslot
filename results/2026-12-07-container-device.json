@@ -1,0 +1,17 @@
+{
+ "step": "faz-15/02-container-aygit",
+ "image": "nodered/node-red:4.0",
+ "host_device": "pty slave (root:dialout 0660)",
+ "at": "/dev/ttyACM0",
+ "import_rc": 0,
+ "import_errors": [],
+ "serial_line": "serial = [{ path = \"/dev/pts/0\", at = \"/dev/ttyACM0\" }]",
+ "port_1880_s": 1.0,
+ "in_container": "88:0 dialout 660\nsh: can't create /dev/ttyACM0: I/O error",
+ "host_node": "88:0",
+ "daemon_errors": [],
+ "read": "",
+ "read_note": "a pty slave cannot be written outside its devpts; a USB adapter can (board: ölçülmedi)",
+ "passed": true,
+ "machine": "x86_64 container (6.18.44-fc-v1300); board: ölçülmedi"
+}

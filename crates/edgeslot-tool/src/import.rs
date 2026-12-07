@@ -1652,9 +1652,6 @@ fn container_package(
             "--container needs a registry reference: the engine pulls the image itself".into(),
         );
     }
-    if !o.serial.is_empty() {
-        return Err("devices are not passed to a container plugin (D-122)".into());
-    }
     // The engine's own spelling of Docker Hub (podman refuses short names
     // without a terminal).
     let full = registry_ref(src);
@@ -1725,6 +1722,12 @@ fn container_package(
             local.display()
         ));
     }
+    // Serial ports (faz-15/02, D-128): declared as `serial.at`, so the
+    // runtime puts the node in the plugin's /dev only when the manifest
+    // grants it; container-run hands it to the engine only then.
+    for (host, at) in &o.serial {
+        args.extend(["--device".into(), format!("{host}:{at}")]);
+    }
     for w in o.entrypoint.iter().flatten() {
         args.extend(["--entrypoint".into(), w.clone()]);
     }
@@ -1764,6 +1767,7 @@ fn container_package(
     }
     t += "\n[needs]\n";
     t += &format!("engine = {}\n", toml_str(&socket));
+    t += &serial_line(&o.serial);
     if ready.is_some() {
         t += "net = \"local\"\n";
     }
