@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-13/05-arm-yerel-faz13
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-13/06-faz13-kapisi
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-07-faz-13-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM)
 
@@ -38,7 +38,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-compose-container](steps/faz-13/02-compose-container.md) | tamam | (d6e69ea) |
 | [03-giris-betigi-kurulumu](steps/faz-13/03-giris-betigi-kurulumu.md) | tamam | (c1e73b3) |
 | [04-devices](steps/faz-13/04-devices.md) | tamam | (c503ef1) |
-| [05-arm-yerel-faz13](steps/faz-13/05-arm-yerel-faz13.md) | bekliyor |  |
+| [05-arm-yerel-faz13](steps/faz-13/05-arm-yerel-faz13.md) | tamam | (bu commit) |
 | [06-faz13-kapisi](steps/faz-13/06-faz13-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -52,14 +52,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-13/02-compose-container — tamam (d6e69ea)
-- Ne var: compose.rs `import_each` yorumlanan hatada `base.container` ile yeniden dener; import.rs `container_package` env/volume/entrypoint/cmd/after/ready_port/hosts; container-run `--volume`, `--entrypoint`, `--add-host`; import-compose `--container`, `--engine-socket`; compose_survey.py `--container`
-- Sonraki adımın kullanacağı: `import-compose --container <container-run>`; results/2026-12-07-compose-survey-container.json
-- Çalıştır: `sudo python3 scripts/compose_survey.py --container --secs 90 --out results/<ad>.json` (podman API soketi gerekir)
-- Ölçüm (x86 konteyner, podman 4.9.3): 6/6 aktarıldı, 4 çalışıyor; node-red 1880, grafana 3000 podman'dan; zigbee2mqtt adaptör yok (/dev/ttyACM0), influxdb 2.7 giriş betiği. Kart: ölçülmedi
-- Karar: D-120
-- Açık/sorun: grafana influxdb'yi after_timeout (60 s) kadar bekliyor; container'a bağlı dosya/klasör taşınmıyor
 
 ### faz-13/03-giris-betigi-kurulumu — tamam (c1e73b3)
 - Ne var: import.rs Options `script_paths` (compose açar): volume altındaki betik yol varsayılanları [env]'e; `entry_scripts()`; betiğin okuduğu `DOCKER_*` değişkenleri için not; compose_survey.py `--mirror` (Docker Hub 429 için), daemon günlüğü, soket izni yığın başına
@@ -76,3 +68,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (pty sahte arka uç, x86). Kart: ölçülmedi
 - Karar: D-122 (fd değil, özel /dev'e düğüm; i2c/gpio not; container yolunda ret)
 - Açık/sorun: kök olmayan çalışma zamanında düğümün grubu eklentiye eklenmez (konak kullanıcısı dialout'ta olmalı); USB tak/çıkar kapsam dışı
+
+### faz-13/05-arm-yerel-faz13 — tamam (bu commit)
+- Ne var: scripts/serial_at_check.py (compose `devices` pty → import-compose → çalışma zamanı → master okur); arm-native.yml "Faz 13 checks" (podman API servisi, `--container --mirror`); compose.rs `/dev/pts/` seri sayılır
+- Sonraki adımın kullanacağı: results/2026-12-07-serial-at{,-aarch64-native}.json, results/2026-12-07-compose-survey-container-aarch64-native.json
+- Çalıştır: `sudo python3 scripts/serial_at_check.py --out results/<ad>.json`
+- Ölçüm: serial-at x86 kapsayıcı ve aarch64 bulut VM geçti ("hello-serial" 0,01 s, x86); survey aarch64 VM: 6 servisten 4 aktarıldı, 3 çalışıyor (influxdb 8086, iki mosquitto). Kart: ölçülmedi
+- Açık/sorun: VM'de grafana container-run `/run/podman/podman.sock: Permission denied` (x86'da çalışıyordu; soket dizini izni olabilir); node-red ve zigbee2mqtt Docker Hub 429 (mirror.gcr.io library dışını önbelleklemiyor)
