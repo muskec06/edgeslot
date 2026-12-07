@@ -37,7 +37,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-hazir-isareti](steps/faz-12/02-hazir-isareti.md) | tamam | (2afd528) |
 | [03-apparmor-profili](steps/faz-12/03-apparmor-profili.md) | tamam | (4d64315) |
 | [04-gercek-compose](steps/faz-12/04-gercek-compose.md) | tamam | (e9eff14) |
-| [05-arm-yerel-faz11](steps/faz-12/05-arm-yerel-faz11.md) | tamam | (bu commit) |
+| [05-arm-yerel-faz11](steps/faz-12/05-arm-yerel-faz11.md) | tamam | (0466c58) |
 | [06-faz12-kapisi](steps/faz-12/06-faz12-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -68,7 +68,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-118; ara rapor docs/reports/2026-12-07-faz-12-ara-1.md
 - Açık/sorun: yorumlanan imajlar için compose'ta podman yolu, giriş betiği varsayılanları ve `devices` eşleme → Faz 13 adayı
 
-### faz-12/05-arm-yerel-faz11 — tamam (bu commit)
+### faz-12/05-arm-yerel-faz11 — tamam (0466c58)
 - Ne var: arm-native.yml'e "Faz 12 checks" adımı (after_timeout_check, compose_survey; continue-on-error, `--label`, artefakt)
 - Sonraki adımın kullanacağı: results/2026-12-07-{after-timeout,compose-survey,subuid-apparmor,nginx-nonroot-apparmor}-aarch64-native.json
 - Çalıştır: `gh api -X POST repos/muskec06/edgeslot/actions/workflows/arm-native.yml/dispatches -f ref=main`
