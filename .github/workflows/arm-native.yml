@@ -56,10 +56,8 @@ jobs:
         run: |
           L="cloud VM aarch64 (GitHub ubuntu-24.04-arm), AppArmor profile edgeslotd-local"
           sysctl kernel.apparmor_restrict_unprivileged_userns | tee apparmor-sysctl.txt || true
-          sudo sh scripts/apparmor_load.sh target/release/edgeslotd
-          sudo python3 scripts/subuid_check.py --bin-dir target/release --label "$L" --out subuid-apparmor-aarch64-native.json || true
-          sudo python3 scripts/nginx_log_check.py --bin-dir target/release --nonroot --label "$L" --out nginx-nonroot-apparmor-aarch64-native.json || true
-          sudo sh scripts/apparmor_load.sh --remove
+          sudo python3 scripts/subuid_check.py --bin-dir target/release --apparmor --label "$L" --out subuid-apparmor-aarch64-native.json || true
+          sudo python3 scripts/nginx_log_check.py --bin-dir target/release --nonroot --apparmor --label "$L" --out nginx-nonroot-apparmor-aarch64-native.json || true
           for f in subuid-apparmor nginx-nonroot-apparmor; do echo "== $f"; grep '"passed"' $f-aarch64-native.json || true; done
       - uses: actions/upload-artifact@v4
         if: always()

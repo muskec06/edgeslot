@@ -45,6 +45,8 @@ def main():
     ap.add_argument("--port", type=int, default=80)
     ap.add_argument("--nonroot", action="store_true")
     ap.add_argument("--label", help="what the machine is (default: <arch> container)")
+    ap.add_argument("--apparmor", action="store_true",
+                    help="load packaging/apparmor/edgeslotd for the copied binary (faz-12/03)")
     a = ap.parse_args()
     if not a.bin_dir:
         subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"],
@@ -60,6 +62,8 @@ def main():
     if a.nonroot:
         shutil.copy(es, os.path.join(w, "edgeslotd"))
         es = os.path.join(w, "edgeslotd")
+        if a.apparmor:
+            subprocess.run(["sh", os.path.join(ROOT, "scripts", "apparmor_load.sh"), es], check=True)
 
         def drop():
             os.setgroups([])
@@ -102,6 +106,8 @@ def main():
         access = [l for l in log.splitlines() if f'"GET {marker} HTTP/1.1" ' in l and "request:" not in l]
         errors = [l for l in log.splitlines() if marker in l and "request:" in l]
     finally:
+        if a.apparmor:
+            subprocess.run(["sh", os.path.join(ROOT, "scripts", "apparmor_load.sh"), "--remove"])
         if d:
             d.terminate()
             try:

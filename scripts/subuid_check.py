@@ -105,6 +105,8 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
     ap.add_argument("--label", help="the machine, e.g. a cloud VM (default: this container)")
+    ap.add_argument("--apparmor", action="store_true",
+                    help="load packaging/apparmor/edgeslotd for the copied binary (faz-12/03)")
     a = ap.parse_args()
     if os.geteuid() != 0:
         raise SystemExit("run as root (it makes a user and starts the runtime as that user)")
@@ -121,6 +123,8 @@ def main():
     try:
         es = os.path.join(w, "edgeslotd")
         shutil.copy(es_src, es)
+        if a.apparmor:
+            subprocess.run(["sh", os.path.join(ROOT, "scripts", "apparmor_load.sh"), es], check=True)
         plugins, state = os.path.join(w, "plugins"), os.path.join(w, "state")
         for name, script, extra in [
             ("a", A, 'work_dirs = ["data/db"]\n'),
@@ -186,6 +190,8 @@ def main():
             res["logs"] = {p: logs[p][-600:] for p in "abc"}
             res["runtime_err"] = err[-1500:]
     finally:
+        if a.apparmor:
+            subprocess.run(["sh", os.path.join(ROOT, "scripts", "apparmor_load.sh"), "--remove"])
         if d:
             d.terminate()
             d.wait(timeout=20)
