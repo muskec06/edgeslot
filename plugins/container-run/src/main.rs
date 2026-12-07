@@ -15,7 +15,8 @@
 //!
 //! Usage: container-run --image <ref> [--socket <path>] [--name <container>]
 //!            [--env K=V]... [--network host|none|<name>] [--pull missing|always|never]
-//!            [-- <command>...]
+//!            [--volume <name or path>:<path in the container>[:ro]]...
+//!            [--entrypoint <word>]... [--add-host <name>:<ip>]... [-- <command>...]
 //! Defaults: --socket /run/podman/podman.sock, --name edgeslot-$EDGESLOT_PLUGIN,
 //! --network host, --pull missing.
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -35,6 +36,11 @@ struct Opts {
     env: Vec<String>,
     network: String,
     pull: String,
+    /// HostConfig.Binds: a named volume (kept by the engine) or a path.
+    volumes: Vec<String>,
+    entrypoint: Vec<String>,
+    /// HostConfig.ExtraHosts: compose service names (`mosquitto:127.0.0.1`).
+    hosts: Vec<String>,
     cmd: Option<Vec<String>>,
 }
 
@@ -49,6 +55,9 @@ fn parse(args: Vec<String>) -> Result<Opts, String> {
         env: vec![],
         network: "host".into(),
         pull: "missing".into(),
+        volumes: vec![],
+        entrypoint: vec![],
+        hosts: vec![],
         cmd: None,
     };
     let mut it = args.into_iter();
@@ -61,6 +70,17 @@ fn parse(args: Vec<String>) -> Result<Opts, String> {
             "--env" => o.env.push(val()?),
             "--network" => o.network = val()?,
             "--pull" => o.pull = val()?,
+            "--volume" => {
+                let v = val()?;
+                if v.split(':').count() < 2 {
+                    return Err(format!(
+                        "--volume {v}: <source>:<path in the container>[:ro]"
+                    ));
+                }
+                o.volumes.push(v);
+            }
+            "--entrypoint" => o.entrypoint.push(val()?),
+            "--add-host" => o.hosts.push(val()?),
             "--" => {
                 o.cmd = Some(it.collect());
                 break;
@@ -279,11 +299,16 @@ fn create(o: &Opts) -> Result<String, String> {
     )
     .and_then(Response::text);
     let mut body = format!(
-        "{{\"Image\":{},\"Env\":{},\"HostConfig\":{{\"NetworkMode\":{}}}",
+        "{{\"Image\":{},\"Env\":{},\"HostConfig\":{{\"NetworkMode\":{},\"Binds\":{},\"ExtraHosts\":{}}}",
         js(&o.image),
         js_list(&o.env),
-        js(&o.network)
+        js(&o.network),
+        js_list(&o.volumes),
+        js_list(&o.hosts)
     );
+    if !o.entrypoint.is_empty() {
+        body += &format!(",\"Entrypoint\":{}", js_list(&o.entrypoint));
+    }
     if let Some(c) = &o.cmd {
         body += &format!(",\"Cmd\":{}", js_list(c));
     }
@@ -452,6 +477,24 @@ mod tests {
         .unwrap();
         assert_eq!(o.cmd.unwrap(), ["node", "x.js"]);
         assert_eq!(o.env, ["K=V"]);
+        let o = parse(
+            [
+                "--image",
+                "a",
+                "--volume",
+                "data:/data",
+                "--entrypoint",
+                "/bin/x",
+            ]
+            .map(String::from)
+            .to_vec(),
+        )
+        .unwrap();
+        assert_eq!(
+            (o.volumes, o.entrypoint),
+            (vec!["data:/data".into()], vec!["/bin/x".into()])
+        );
+        assert!(parse(["--image", "a", "--volume", "x"].map(String::from).to_vec()).is_err());
         assert!(parse(vec![]).is_err());
         assert!(parse(["--image", "a", "--pull", "x"].map(String::from).to_vec()).is_err());
     }

@@ -199,9 +199,24 @@ pub fn import_each(
         o.no_image_ready_port = true;
         o.hosts = hosts.clone();
         let slot = out_dir.join(format!("{}.slot", sv.name));
-        let r = import(&sv.image, &slot, signer, &o).map_err(|e| {
+        // `base.container`: only the services that do not convert run in
+        // the container engine (faz-13/02).
+        o.container = Vec::new();
+        let mut r = import(&sv.image, &slot, signer, &o);
+        let mut sv = sv;
+        if let Err(e) = &r {
+            if e.contains("an interpreted image") && !base.container.is_empty() {
+                sv.notes.push(format!(
+                    "an interpreted image: run by the container engine through container-run ({})",
+                    e.split(':').next().unwrap_or("")
+                ));
+                o.container = base.container.clone();
+                r = import(&sv.image, &slot, signer, &o);
+            }
+        }
+        let r = r.map_err(|e| {
             let hint = if e.contains("script, not a program") {
-                "; in the compose file, name the program with `entrypoint: [<program>, <args>]` (Docker runs it the same way)"
+                "; in the compose file, name the program with `entrypoint: [<program>, <args>]` (Docker runs it the same way), or give --container <container-run>"
             } else {
                 ""
             };

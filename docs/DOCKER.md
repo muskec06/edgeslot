@@ -251,7 +251,19 @@ the node-red, zigbee2mqtt and similar images) is refused as interpreted
 the error suggests naming the program with `entrypoint:` in the compose
 file. Field-style stacks (`scripts/compose/survey/`, faz-12/04, x86
 container): 3 of 6 services imported, 2 running (both mosquitto);
-`results/2026-12-07-compose-survey.json` lists the causes. Services share the host network. With
+`results/2026-12-07-compose-survey.json` lists the causes.
+
+With `--container <container-run>` (and `--engine-socket`), a service whose
+image does not convert becomes a container-run package instead (faz-13/02,
+D-120): its `environment`, named volumes (engine volumes
+`edgeslot-<service>-<path>`, kept across restarts), `entrypoint`/`command`,
+`depends_on` and first published port (`ready_port`) go along, and the
+service names resolve to 127.0.0.1 in the container (`--add-host`). Bound
+files and folders are not carried there. The survey with podman 4.9.3
+(x86 container): 6 of 6 services imported, 4 running; node-red and
+grafana serve from podman, zigbee2mqtt stops for want of its adapter,
+influxdb 2.7 for its dropped entrypoint script
+(`results/2026-12-07-compose-survey-container.json`). Services share the host network. With
 `--mounts` every package gets an `/etc/hosts` of its own, mounted at its
 path, where the service names (and `container_name`, `hostname`) resolve
 to 127.0.0.1, so `tcp://broker:1883` works unchanged (faz-11/02, D-112);
@@ -282,6 +294,9 @@ only the 0.4 MB plugin, the engine pulls the image.
 edgeslot import nodered/node-red:4.0.5 -o node-red.slot --sign release.key \
     --container dist/container-run-0.0.1-x86_64 [--engine-socket /run/podman/podman.sock] [--arg ...]
 ```
+
+container-run also takes `--volume <name or path>:<path>[:ro]`,
+`--entrypoint <word>` and `--add-host <name>:<ip>` (faz-13/02).
 
 Access to the engine's socket is access to the engine (it can start any
 container, as root for a rootful engine): give the plugin's user that

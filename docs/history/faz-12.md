@@ -40,3 +40,10 @@
 - Ölçüm (x86 konteyner): 6 servis; 3 aktarıldı, 2 çalışıyor (iki mosquitto); düşme: yorumlanan imaj 3 (node-red, zigbee2mqtt, grafana), influxdb 2.7 giriş betiği kurulumu 1. Kart: ölçülmedi
 - Karar: D-118; ara rapor docs/reports/2026-12-07-faz-12-ara-1.md
 - Açık/sorun: yorumlanan imajlar için compose'ta podman yolu, giriş betiği varsayılanları ve `devices` eşleme → Faz 13 adayı
+
+### faz-12/05-arm-yerel-faz11 — tamam (0466c58)
+- Ne var: arm-native.yml'e "Faz 12 checks" adımı (after_timeout_check, compose_survey; continue-on-error, `--label`, artefakt)
+- Sonraki adımın kullanacağı: results/2026-12-07-{after-timeout,compose-survey,subuid-apparmor,nginx-nonroot-apparmor}-aarch64-native.json
+- Çalıştır: `gh api -X POST repos/muskec06/edgeslot/actions/workflows/arm-native.yml/dispatches -f ref=main`
+- Ölçüm (aarch64 bulut VM, kart değil): after_timeout 60,09 s (`--ready-port none` 0,05 s); compose taraması 6 servis, 3 aktarıldı, 2 çalışıyor (x86 ile aynı); profilli subuid ve nginx --nonroot geçti; compose/influx geçti. Kart: ölçülmedi
+- Açık/sorun: run dosyası 5. saniyede bir kez "0 s" gösterdi (5 s'lik yenileme sınırında okundu; ayrıntı 5 s'de bir yenilenir)

@@ -7,7 +7,13 @@ root for a while, then per service: imported or why not, run state and
 restarts, which published ports accept, and the import notes. The notes and
 errors are counted by cause.
 
-Usage: sudo python3 scripts/compose_survey.py [--out results/<file>.json] [--bin-dir target/release] [--secs 45]
+With --container (faz-13/02) the services whose image does not convert run
+in podman through container-run (`import-compose --container`): needs the
+podman API service on /run/podman/podman.sock (made usable by the plugins'
+user with chmod 666 here, a test shortcut); their images are pulled before
+the run, and the engine volumes they made are removed after it.
+
+Usage: sudo python3 scripts/compose_survey.py [--out results/<file>.json] [--bin-dir target/release] [--secs 45] [--container]
 Needs root and network for the pulls. This machine's arch; board: not measured.
 """
 import argparse
@@ -19,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SURVEY = os.path.join(ROOT, "scripts", "compose", "survey")
@@ -30,6 +37,7 @@ CAUSES = [
     ("entrypoint script dropped", "dropped the entrypoint script"),
     ("user not applied", "`user`"),
     ("networks ignored", "networks"),
+    ("run in the container engine", "run by the container engine"),
     ("not in the image", "not in the image"),
 ]
 
@@ -66,15 +74,24 @@ def main():
     ap.add_argument("--secs", type=int, default=45)
     ap.add_argument("--label", default="container")
     ap.add_argument("--only", help="comma-separated stack names")
+    ap.add_argument("--container", action="store_true", help="interpreted images in podman (faz-13/02)")
     a = ap.parse_args()
     if not a.bin_dir:
-        subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"],
+        subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool",
+                        "-p", "container-run"],
                        cwd=ROOT, check=True)
     bins = os.path.abspath(a.bin_dir or os.path.join(ROOT, "target", "release"))
     es, tool = os.path.join(bins, "edgeslotd"), os.path.join(bins, "edgeslot")
     stacks = sorted(d for d in os.listdir(SURVEY) if os.path.isdir(os.path.join(SURVEY, d)))
     if a.only:
         stacks = [s for s in stacks if s in a.only.split(",")]
+    extra, sock = [], "/run/podman/podman.sock"
+    if a.container:
+        if not os.path.exists(sock):
+            sys.exit(f"compose_survey: {sock} missing: start `podman system service --time=0`")
+        os.chmod(sock, 0o666)
+        extra = ["--container", os.path.join(bins, "container-run")]
+    engine_volumes = []
     w = tempfile.mkdtemp(prefix="es-survey-")
     os.chmod(w, 0o755)
     report = {}
@@ -88,7 +105,7 @@ def main():
             out = os.path.join(w, st)
             t0 = time.monotonic()
             imp = subprocess.run([tool, "import-compose", compose, "-o", out, "--sign", os.path.join(w, "k.key"),
-                                  "--arch", os.uname().machine, "--mounts"],
+                                  "--arch", os.uname().machine, "--mounts", *extra],
                                  capture_output=True, text=True, timeout=2400)
             import_s = round(time.monotonic() - t0, 1)
             services = {}
@@ -101,6 +118,16 @@ def main():
                     services.setdefault(name, {"notes": []})["error"] = e
             pkgs = sorted(p for p in os.listdir(out) if p.endswith(".slot")) if os.path.isdir(out) else []
             root, state = os.path.join(w, f"{st}-slots"), os.path.join(w, f"{st}-state")
+            kinds = {}
+            for p in pkgs:
+                m = tomllib.loads(subprocess.run(["tar", "-xOf", os.path.join(out, p), "slot.toml"],
+                                                 capture_output=True, text=True).stdout)
+                kinds[p[:-5]] = "container" if m.get("exec") == "container-run" else "native"
+                if kinds[p[:-5]] == "container":
+                    args = m.get("args", [])
+                    img = args[args.index("--image") + 1]
+                    subprocess.run(["podman", "pull", "-q", img], capture_output=True, timeout=1800)
+                    engine_volumes += [args[i + 1].split(":")[0] for i, x in enumerate(args) if x == "--volume"]
             for p in pkgs:
                 subprocess.run([es, "install", os.path.join(out, p), "--root", root,
                                 "--trust", os.path.join(w, "trust")], check=True, capture_output=True)
@@ -112,7 +139,7 @@ def main():
                     n = p[:-5]
                     sv = services.setdefault(n, {"notes": []})
                     run = json.load(open(os.path.join(root, n, "run.json")))
-                    sv.update({"state": run.get("state"), "restarts": run.get("restarts"),
+                    sv.update({"kind": kinds.get(n), "state": run.get("state"), "restarts": run.get("restarts"),
                                "rss_kb": run.get("rss_kb"),
                                "ports": {str(x): port_open(x) for x in ports.get(n, [])}})
                     try:
@@ -133,6 +160,8 @@ def main():
                   file=sys.stderr)
     finally:
         shutil.rmtree(w, ignore_errors=True)
+        for v in engine_volumes:
+            subprocess.run(["podman", "volume", "rm", "-f", v], capture_output=True)
     causes = {}
     for st in report.values():
         for sv in st["services"].values():
@@ -142,7 +171,7 @@ def main():
     allsv = [sv for st in report.values() for sv in st["services"].values()]
     res = {"step": "faz-12/04-gercek-compose",
            "machine": f"{os.uname().machine} {a.label} ({os.uname().release}); board: ölçülmedi",
-           "runtime": "root", "secs": a.secs, "stacks": report,
+           "runtime": "root", "container_fallback": a.container, "secs": a.secs, "stacks": report,
            "services": len(allsv), "imported": sum(s["imported"] for s in allsv),
            "running_no_restart": sum(s.get("state") == "running" and s.get("restarts") == 0 for s in allsv),
            "serving_all_ports": sum(s["serves"] for s in allsv), "causes": causes}

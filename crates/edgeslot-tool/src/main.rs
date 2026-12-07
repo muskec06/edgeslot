@@ -25,6 +25,7 @@ const USAGE: &str = "usage:
                   [--init <command-in-the-image>] [--mounts] [--try <seconds>]
                   [--config <file>[:<path in the image>]] [--after <plugin>[,<plugin>]] [--env NAME=value] [--ready-port <port>|none]
   edgeslot import-compose <docker-compose.yml> -o <folder> --sign <name.key> [--arch a,b] [--split] [--mounts]
+                  [--container <container-run> [--engine-socket <path>]]
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
 
@@ -358,6 +359,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 arches: o.arch.clone(),
                 split: o.split,
                 mounts: o.mounts,
+                container: o.container.clone(),
+                engine_socket: o.engine_socket.clone(),
                 ..import::Options::default()
             };
             let key = signer(&o)?;

@@ -440,6 +440,36 @@ fn interpreted_image_as_a_container_package() {
     assert!(dest.join("container-run").exists());
     // A docker save file cannot be handed to the engine.
     assert!(import(out.to_str().unwrap(), &d.join("y.slot"), &signer, &o).is_err());
+    // What import-compose hands over (faz-13/02): env, named volumes,
+    // entrypoint/command, service names, after and the published port.
+    let mut o = opts();
+    o.container = vec![d.join("container-run")];
+    o.name = Some("node-red".into());
+    o.env = vec![("TZ".into(), "Europe/Istanbul".into())];
+    o.volumes = vec!["/data".into()];
+    o.entrypoint = Some(vec!["node".into(), "red.js".into()]);
+    o.hosts = vec!["mosquitto".into()];
+    o.after = vec!["mosquitto".into()];
+    o.ports = vec![1880];
+    let r = import("nodered/node-red:4.0.5", &d.join("c.slot"), &signer, &o).unwrap();
+    let m = edgeslotd::manifest::parse(&d.join("slot.toml"), &r.manifest).unwrap();
+    let a = m.args.join(" ");
+    for want in [
+        "--env TZ=Europe/Istanbul",
+        "--volume edgeslot-node-red-data:/data",
+        "--entrypoint node --entrypoint red.js",
+        "--add-host mosquitto:127.0.0.1",
+    ] {
+        assert!(a.contains(want), "{want}: {a}");
+    }
+    assert!(
+        a.ends_with(" --"),
+        "a new entrypoint drops the image's command: {a}"
+    );
+    assert_eq!(
+        (m.after, m.ready_port),
+        (vec!["mosquitto".to_string()], Some(1880))
+    );
 }
 
 #[test]

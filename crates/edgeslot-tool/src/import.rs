@@ -1576,9 +1576,34 @@ fn container_package(
         "--image".into(),
         reference.clone(),
     ];
-    if let Some(a) = &o.args {
+    for (k, v) in &o.env {
+        args.extend(["--env".into(), format!("{k}={v}")]);
+    }
+    // Named volumes of the engine, one per target: kept across restarts
+    // and updates of the plugin, as the compose volume would be.
+    for t in &o.volumes {
+        let id: String = t
+            .trim_matches('/')
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        args.extend(["--volume".into(), format!("edgeslot-{name}-{id}:{t}")]);
+    }
+    for w in o.entrypoint.iter().flatten() {
+        args.extend(["--entrypoint".into(), w.clone()]);
+    }
+    for h in &o.hosts {
+        args.extend(["--add-host".into(), format!("{h}:127.0.0.1")]);
+    }
+    // compose's `entrypoint` drops the image's command, as in Docker.
+    let cmd = o
+        .args
+        .clone()
+        .or_else(|| o.cmd.clone())
+        .or_else(|| o.entrypoint.as_ref().map(|_| Vec::new()));
+    if let Some(a) = cmd {
         args.push("--".into());
-        args.extend(a.iter().cloned());
+        args.extend(a);
     }
     let list = |v: &[String]| v.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", ");
     let mut t = format!(
@@ -1591,8 +1616,21 @@ fn container_package(
         toml_str(&version),
         list(&args)
     );
-    if !o.read.is_empty() || !o.write.is_empty() {
+    if !o.after.is_empty() {
+        t += &format!("after = [{}]\n", list(&o.after));
+    }
+    // The container shares the host network: its port is the plugin's.
+    let ready = o.ready_port.or_else(|| o.ports.first().copied());
+    if let Some(p) = ready {
+        t += &format!(
+            "# open once the program is ready (for plugins `after` it)\nready_port = {p}\n"
+        );
+    }
+    if !o.read.is_empty() || !o.write.is_empty() || ready.is_some() {
         t += "\n[needs]\n";
+        if ready.is_some() {
+            t += "net = \"local\"\n";
+        }
         if !o.read.is_empty() {
             t += &format!("read = [{}]\n", list(&o.read));
         }
