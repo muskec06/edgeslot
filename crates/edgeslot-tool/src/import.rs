@@ -513,10 +513,72 @@ fn from_save(file: &Path, work: &Path, want: &[String]) -> Result<Vec<Image>, St
     Ok(images)
 }
 
+/// The folder of downloaded blobs and manifests kept by digest across
+/// imports (`EDGESLOT_BLOB_CACHE`, faz-14/04, D-126): a second import of
+/// the same image asks the registry only for its tag.
+fn blob_cache() -> Option<PathBuf> {
+    std::env::var_os("EDGESLOT_BLOB_CACHE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The cached copy of `digest` in `cache`, when its content still matches.
+fn cache_hit(cache: &Path, digest: &str) -> Option<PathBuf> {
+    let hex = digest.strip_prefix("sha256:")?;
+    let p = blob_path(cache, digest).ok()?;
+    let (sha, _) = crate::fetch::file_sha(&p).ok()?;
+    (sha == hex).then_some(p)
+}
+
+/// Keeps `file` (content `digest`) in `cache`; a failure only costs a
+/// download next time.
+fn cache_put(cache: &Path, digest: &str, file: &Path) {
+    let Ok(p) = blob_path(cache, digest) else {
+        return;
+    };
+    let tmp = p.with_extension("tmp");
+    let _ = fs::create_dir_all(p.parent().unwrap_or(cache))
+        .and_then(|_| fs::copy(file, &tmp))
+        .and_then(|_| fs::rename(&tmp, &p));
+}
+
+fn blob_cached(c: &mut Client, cache: Option<&Path>, digest: &str, p: &Path) -> Result<(), String> {
+    if let Some(hit) = cache.and_then(|d| cache_hit(d, digest)) {
+        fs::copy(&hit, p).map_err(err(p))?;
+        return Ok(());
+    }
+    c.blob_to(digest, p)?;
+    if let Some(d) = cache {
+        cache_put(d, digest, p);
+    }
+    Ok(())
+}
+
+/// A manifest by digest (immutable), from the cache when it holds it.
+fn manifest_cached(c: &mut Client, cache: Option<&Path>, digest: &str) -> Result<Vec<u8>, String> {
+    if let Some(hit) = cache.and_then(|d| cache_hit(d, digest)) {
+        return fs::read(&hit).map_err(err(&hit));
+    }
+    let (_, b) = c.manifest_any(digest)?;
+    if let Some(d) = cache.filter(|_| {
+        digest.strip_prefix("sha256:")
+            == Some(&edgeslotd::sha256::hex(&edgeslotd::sha256::digest(&b)))
+    }) {
+        if let Ok(p) = blob_path(d, digest) {
+            let tmp = p.with_extension("tmp");
+            let _ = fs::create_dir_all(p.parent().unwrap_or(d))
+                .and_then(|_| fs::write(&tmp, &b))
+                .and_then(|_| fs::rename(&tmp, &p));
+        }
+    }
+    Ok(b)
+}
+
 fn from_registry(r: &str, work: &Path, want: &[String]) -> Result<Vec<Image>, String> {
     let reference = Reference::parse(&registry_ref(r))?;
     let tag = reference.tag.clone();
     let mut c = Client::new(reference);
+    let cache = blob_cache();
     let blobs = work.join("blobs/sha256");
     fs::create_dir_all(&blobs).map_err(err(&blobs))?;
     let (kind, body) = c.manifest_any(&tag)?;
@@ -540,8 +602,11 @@ fn from_registry(r: &str, work: &Path, want: &[String]) -> Result<Vec<Image>, St
             if !wanted(a, want) || manifests.iter().any(|(x, _)| *x == a) {
                 continue;
             }
-            let (_, b) =
-                c.manifest_any(m["digest"].as_str().ok_or("index entry without digest")?)?;
+            let b = manifest_cached(
+                &mut c,
+                cache.as_deref(),
+                m["digest"].as_str().ok_or("index entry without digest")?,
+            )?;
             manifests.push((a, serde_json::from_slice(&b).map_err(|e| e.to_string())?));
         }
     } else {
@@ -553,14 +618,14 @@ fn from_registry(r: &str, work: &Path, want: &[String]) -> Result<Vec<Image>, St
             .as_str()
             .ok_or("manifest without config")?;
         let cp = blob_path(work, cd)?;
-        c.blob_to(cd, &cp)?;
+        blob_cached(&mut c, cache.as_deref(), cd, &cp)?;
         let config = read_json(&cp)?;
         let mut layers = Vec::new();
         for l in man["layers"].as_array().into_iter().flatten() {
             let d = l["digest"].as_str().ok_or("layer without digest")?;
             let p = blob_path(work, d)?;
             if !p.exists() {
-                c.blob_to(d, &p)?;
+                blob_cached(&mut c, cache.as_deref(), d, &p)?;
             }
             layers.push(p);
         }

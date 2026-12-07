@@ -58,6 +58,10 @@ struct Registry {
     served: u64,
     /// Cut the next blob reply after this many bytes (once).
     cut: Option<usize>,
+    /// Answer the next this many /v2 requests 429 (Retry-After: 0).
+    busy: usize,
+    /// Full blob GETs.
+    blob_gets: usize,
 }
 
 fn digest(b: &[u8]) -> String {
@@ -98,7 +102,14 @@ fn serve(reg: Arc<Mutex<Registry>>) -> String {
             let auth = headers.get("authorization").cloned().unwrap_or_default();
             let mut g = reg.lock().unwrap();
             let mut extra = String::new();
-            let (status, out): (u16, Vec<u8>) = if path == "/token" {
+            let (status, out): (u16, Vec<u8>) = if path.starts_with("/v2/") && g.busy > 0 {
+                g.busy -= 1;
+                extra = "Retry-After: 0\r\n".into();
+                (
+                    429,
+                    b"{\"errors\":[{\"code\":\"TOOMANYREQUESTS\"}]}".to_vec(),
+                )
+            } else if path == "/token" {
                 let (login, token) = g.login.clone().unwrap();
                 if auth == format!("Basic {login}")
                     && query.contains("scope=repository%3Aedge%2Fmeter")
@@ -141,6 +152,7 @@ fn serve(reg: Arc<Mutex<Registry>>) -> String {
                                     (206, b[a..end].to_vec())
                                 }
                                 None => {
+                                    g.blob_gets += 1;
                                     g.served += b.len() as u64;
                                     (200, b)
                                 }
@@ -530,4 +542,84 @@ fn pull_resumes_and_fetches_only_changed_chunks() {
     assert_eq!(fs::read(&f2.path).unwrap(), fs::read(&v2).unwrap());
     let i = install::install(&f2.path, &d.join("slots"), &trust).unwrap();
     assert_eq!(i.version, "1.1.0");
+}
+
+/// An image (one layer holding /usr/bin/app) put straight into the
+/// registry: `edge/app:1`.
+fn put_image(reg: &Arc<Mutex<Registry>>, dir: &Path) {
+    let root = dir.join("layer");
+    fs::create_dir_all(root.join("usr/bin")).unwrap();
+    fs::write(root.join("usr/bin/app"), "#!/bin/sh\n").unwrap();
+    let tar = dir.join("layer.tar");
+    assert!(std::process::Command::new("tar")
+        .arg("-cf")
+        .arg(&tar)
+        .arg("-C")
+        .arg(&root)
+        .arg("usr")
+        .status()
+        .unwrap()
+        .success());
+    let layer = fs::read(&tar).unwrap();
+    let config =
+        br#"{"architecture":"amd64","os":"linux","config":{"Cmd":["/usr/bin/app"]}}"#.to_vec();
+    let man = format!(
+        r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"{}","size":{}}},"layers":[{{"mediaType":"application/vnd.oci.image.layer.v1.tar","digest":"{}","size":{}}}]}}"#,
+        digest(&config),
+        config.len(),
+        digest(&layer),
+        layer.len()
+    )
+    .into_bytes();
+    let index = format!(
+        r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"{}","size":{},"platform":{{"architecture":"amd64","os":"linux"}}}}]}}"#,
+        digest(&man),
+        man.len()
+    )
+    .into_bytes();
+    let mut g = reg.lock().unwrap();
+    g.blobs.insert(digest(&config), config);
+    g.blobs.insert(digest(&layer), layer);
+    g.manifests
+        .insert(format!("edge/app/{}", digest(&man)), man);
+    g.manifests.insert("edge/app/1".into(), index);
+}
+
+#[test]
+fn image_pulls_wait_out_429_and_reuse_cached_blobs() {
+    let d = scratch("img-cache");
+    let reg = Arc::new(Mutex::new(Registry::default()));
+    let base = serve(reg.clone());
+    put_image(&reg, &d);
+    let src = format!("{base}/edge/app:1");
+    let want = vec!["x86_64".to_string()];
+    // Busy: the first requests are 429; the import waits and gets on.
+    reg.lock().unwrap().busy = 3;
+    let w = d.join("w1");
+    fs::create_dir_all(&w).unwrap();
+    let imgs = edgeslot_tool::import::load(&src, &w, &want).unwrap();
+    assert!(imgs[0].root.join("usr/bin/app").is_file());
+    assert_eq!(reg.lock().unwrap().busy, 0);
+    // A registry that stays busy is an error naming the limit.
+    reg.lock().unwrap().busy = 100;
+    let w = d.join("w2");
+    fs::create_dir_all(&w).unwrap();
+    let e = edgeslot_tool::import::load(&src, &w, &want).err().unwrap();
+    assert!(
+        e.contains("429") && e.contains("EDGESLOT_REGISTRY_AUTH"),
+        "{e}"
+    );
+    reg.lock().unwrap().busy = 0;
+    // With a cache, a second import asks only for the tag.
+    let cache = d.join("cache");
+    std::env::set_var("EDGESLOT_BLOB_CACHE", &cache);
+    for (i, gets) in [(3, 2), (4, 0)] {
+        let before = reg.lock().unwrap().blob_gets;
+        let w = d.join(format!("w{i}"));
+        fs::create_dir_all(&w).unwrap();
+        let imgs = edgeslot_tool::import::load(&src, &w, &want).unwrap();
+        assert!(imgs[0].root.join("usr/bin/app").is_file());
+        assert_eq!(reg.lock().unwrap().blob_gets - before, gets, "import {i}");
+    }
+    std::env::remove_var("EDGESLOT_BLOB_CACHE");
 }

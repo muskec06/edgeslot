@@ -1182,7 +1182,18 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
         sandbox,
     };
     child_setup.install(&mut cmd);
-    let child = cmd.spawn()?;
+    // ETXTBSY: a moment after a program file is written, a process forked
+    // meanwhile elsewhere may still hold it open for writing; retry briefly.
+    let mut tries = 0;
+    let child = loop {
+        match cmd.spawn() {
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            r => break r?,
+        }
+    };
     // `cmd` holds the pipe's write ends and the plugin's control end; drop
     // it so the logger sees EOF and the socket closes when the plugin dies.
     drop(cmd);

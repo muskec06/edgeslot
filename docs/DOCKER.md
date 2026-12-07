@@ -63,6 +63,17 @@ edgeslot import quay.io/prometheus/node-exporter:v1.8.2 -o ne.slot --sign releas
 docker save my/image:1 -o image.tar && edgeslot import image.tar -o image.slot --sign release.key
 ```
 
+Registry pulls wait out a rate limit or a busy registry (HTTP 429/503):
+up to 4 retries, as long as `Retry-After` says (at most 60 s) or 2, 4, 8,
+16 s; then the error names the limit. Docker Hub counts anonymous pulls
+per address: log in with `EDGESLOT_REGISTRY_AUTH=user:token` (also used
+for the token request) or pull through a mirror (`mirror.gcr.io/library/...`).
+`EDGESLOT_BLOB_CACHE=<folder>` keeps downloaded blobs and manifests by
+digest, checked by hash on reuse: a second import of the same image asks
+the registry only for its tag (D-126). The cache is not pruned; remove the
+folder to reclaim it. The container path's pulls are the engine's (podman
+`registries.conf`).
+
 It takes every architecture of a multi-architecture image that Edgeslot
 runs on (`--arch` to choose; armv6 builds stand in for armv7 when there is
 no v7), applies the layers with the system `tar`, follows the command line

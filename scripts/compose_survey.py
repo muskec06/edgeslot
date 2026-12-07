@@ -95,6 +95,8 @@ def main():
     ap.add_argument("--mirror", help="pull Docker Hub images through this mirror (e.g. mirror.gcr.io), "
                     "for Docker Hub's anonymous pull limit; the compose files are copied, not changed")
     a = ap.parse_args()
+    # Stacks share images (mosquitto): fetch each blob once (faz-14/04).
+    os.environ.setdefault("EDGESLOT_BLOB_CACHE", os.path.join(tempfile.gettempdir(), "edgeslot-blob-cache"))
     if not a.bin_dir:
         subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool",
                         "-p", "container-run"],

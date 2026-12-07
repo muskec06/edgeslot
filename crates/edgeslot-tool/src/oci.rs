@@ -154,6 +154,11 @@ fn challenge(h: &str) -> Option<(String, Vec<(String, String)>)> {
     Some((scheme.to_ascii_lowercase(), params))
 }
 
+/// Retries of a request the registry answers 429 or 503.
+const BUSY_RETRIES: u32 = 4;
+/// The longest wait for one retry, whatever Retry-After says.
+const BUSY_WAIT_MAX: u64 = 60;
+
 pub struct Client {
     pub r: Reference,
     auth: Option<String>,
@@ -178,6 +183,7 @@ impl Client {
     }
 
     /// One request; on 401, gets a token as the challenge says and retries once.
+    /// Sends a request; logs in on 401 (once) and waits out 429/503.
     fn send(
         &mut self,
         method: &str,
@@ -186,20 +192,46 @@ impl Client {
         body: Option<&[u8]>,
         sink: &mut dyn io::Write,
     ) -> Result<Reply, String> {
-        for attempt in 0..2 {
+        let (mut logins, mut busy) = (0, 0);
+        loop {
             let mut h = headers.to_vec();
             if let Some(a) = &self.auth {
                 h.push(("Authorization".into(), a.clone()));
             }
             let r = http::request(method, url, &h, body, sink)
                 .map_err(|e| format!("{}: {e}", url.to_url_string()))?;
-            if r.status != 401 || attempt == 1 {
-                return Ok(r);
+            match r.status {
+                401 if logins == 0 => {
+                    logins += 1;
+                    let wa = r.header("www-authenticate").unwrap_or("").to_string();
+                    self.authenticate(&wa)?;
+                }
+                // Rate limit (Docker Hub's anonymous pulls) or a busy
+                // registry: wait as it asks, else 2, 4, 8, 16 s (faz-14/04).
+                429 | 503 if busy < BUSY_RETRIES => {
+                    let wait = r
+                        .header("retry-after")
+                        .and_then(|v| v.trim().parse::<u64>().ok())
+                        .unwrap_or(2 << busy)
+                        .min(BUSY_WAIT_MAX);
+                    busy += 1;
+                    eprintln!(
+                        "edgeslot: {}: http {}, retry {busy}/{BUSY_RETRIES} in {wait} s",
+                        url.to_url_string(),
+                        r.status
+                    );
+                    std::thread::sleep(std::time::Duration::from_secs(wait));
+                }
+                429 => {
+                    return Err(format!(
+                        "{}: http 429 after {BUSY_RETRIES} retries: the registry's pull limit \
+                         (Docker Hub: log in with EDGESLOT_REGISTRY_AUTH=user:token, use a mirror, or wait)",
+                        url.to_url_string()
+                    ))
+                }
+                _ => return Ok(r),
             }
-            let wa = r.header("www-authenticate").unwrap_or("").to_string();
-            self.authenticate(&wa)?;
         }
-        unreachable!()
     }
 
     fn authenticate(&mut self, wa: &str) -> Result<(), String> {
