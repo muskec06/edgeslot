@@ -68,7 +68,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (aarch64 bulut VM, kart değil): after_timeout 60,09 s (`--ready-port none` 0,05 s); compose taraması 6 servis, 3 aktarıldı, 2 çalışıyor (x86 ile aynı); profilli subuid ve nginx --nonroot geçti; compose/influx geçti. Kart: ölçülmedi
 - Açık/sorun: run dosyası 5. saniyede bir kez "0 s" gösterdi (5 s'lik yenileme sınırında okundu; ayrıntı 5 s'de bir yenilenir)
 
-### faz-12/06-faz12-kapisi — tamam (bu commit)
+### faz-12/06-faz12-kapisi — tamam (52fb0e5)
 - Ne var: scripts/gate_faz12.py (ready, survey, compose, subuid, profile, arm [results/'tan]); faz raporu docs/reports/2026-12-07-faz-12-faz-sonu.md; docs/steps/faz-13/ taslağı; Faz 12 tablosu docs/history/faz-12.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-13/01-kapsam.md (kullanıcı kararıyla güncellenir)
 - Çalıştır: `sudo python3 scripts/gate_faz12.py --out results/<ad>.json` (~6 dk; root + ağ)

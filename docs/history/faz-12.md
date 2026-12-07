@@ -11,7 +11,7 @@
 | [03-apparmor-profili](../steps/faz-12/03-apparmor-profili.md) | tamam | 4d64315 |
 | [04-gercek-compose](../steps/faz-12/04-gercek-compose.md) | tamam | e9eff14 |
 | [05-arm-yerel-faz11](../steps/faz-12/05-arm-yerel-faz11.md) | tamam | 0466c58 |
-| [06-faz12-kapisi](../steps/faz-12/06-faz12-kapisi.md) | tamam | (bu commit) |
+| [06-faz12-kapisi](../steps/faz-12/06-faz12-kapisi.md) | tamam | 52fb0e5 |
 
 ### faz-12/01-kapsam — tamam (e7ba71f)
 - Ne var: D-115 (kapı: devam, kapsam taslaktaki gibi); Faz 11 tablosu ve eski notlar docs/history/faz-11.md'de
