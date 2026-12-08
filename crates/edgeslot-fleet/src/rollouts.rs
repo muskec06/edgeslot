@@ -1,0 +1,832 @@
+//! OTA rollouts (faz-19/02): one package version moves through the devices
+//! a label selector picks, in waves (canary devices first, then growing
+//! percentages). A device takes part by the version being pinned for it
+//! (the agent installs a pin even when older); its heartbeats tell the
+//! engine how it went. Too many failures halt the rollout and pin every
+//! touched device back to the version it ran before (automatic rollback).
+//!
+//! The engine runs in the server's tick; every change is an event.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::api::{App, Caller};
+use crate::http::{Request, Response};
+use crate::store::{self, Device, Tx};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetState {
+    /// Its wave has not started.
+    Pending,
+    /// Pinned; waiting for the device to run the version for `soak` seconds.
+    Updating,
+    Healthy,
+    /// Rolled back by the device, crashing, or not installed in time.
+    Failed,
+    /// Offline for the whole timeout: left out, not a failure.
+    Skipped,
+    /// Pinned back to its previous version by a halt or a manual rollback.
+    RolledBack,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Target {
+    pub wave: usize,
+    pub state: TargetState,
+    /// The version it ran when the rollout was made (None: not installed).
+    pub previous: Option<String>,
+    /// The pin it had before (restored by a rollback).
+    #[serde(default)]
+    pub previous_pin: Option<String>,
+    /// When it was pinned, and when the new version was first seen running.
+    #[serde(default)]
+    pub since: u64,
+    #[serde(default)]
+    pub seen: u64,
+    #[serde(default)]
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Running,
+    Paused,
+    Done,
+    /// Halted by failures and rolled back.
+    RolledBack,
+    Aborted,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Rollout {
+    pub id: String,
+    pub package: String,
+    pub version: String,
+    /// Labels a device must all have (empty: every device).
+    pub selector: BTreeMap<String, String>,
+    /// Devices in the first wave.
+    pub canary: u32,
+    /// Cumulative percentages of the targets for the following waves.
+    pub steps: Vec<u32>,
+    /// Seconds a device must run the version to count as healthy.
+    pub soak: u64,
+    /// Restarts of the new version allowed during the soak.
+    pub max_restarts: u64,
+    /// Failed devices that halt the rollout.
+    pub max_failures: u32,
+    /// Seconds a device has to install the version.
+    pub timeout: u64,
+    pub state: State,
+    pub wave: usize,
+    pub waves: usize,
+    pub created: u64,
+    pub created_by: String,
+    pub updated: u64,
+    #[serde(default)]
+    pub reason: String,
+    pub targets: BTreeMap<String, Target>,
+}
+
+fn label_match(d: &Device, sel: &BTreeMap<String, String>) -> bool {
+    sel.iter().all(|(k, v)| d.labels.get(k) == Some(v))
+}
+
+/// The version of `package` a device's last heartbeat shows, and its
+/// state and restarts.
+fn running(d: &Device, package: &str) -> Option<(String, String, u64)> {
+    d.status["plugins"].as_array()?.iter().find_map(|p| {
+        (p["name"].as_str()? == package).then(|| {
+            (
+                p["version"].as_str().unwrap_or("").to_string(),
+                p["state"].as_str().unwrap_or("unknown").to_string(),
+                p["restarts"].as_u64().unwrap_or(0),
+            )
+        })
+    })
+}
+
+fn rolled_back_on(d: &Device, package: &str, version: &str) -> bool {
+    d.status["failed"]
+        .as_array()
+        .is_some_and(|f| f.iter().any(|x| x[0] == package && x[1] == version))
+}
+
+/// Wave of each of `n` targets: `canary` first, then up to each step's
+/// percentage (rounded up). Returns the waves and their count.
+pub fn plan(n: usize, canary: u32, steps: &[u32]) -> (Vec<usize>, usize) {
+    let mut bounds = vec![(canary as usize).clamp(1, n.max(1))];
+    for s in steps {
+        let b = ((n * (*s).min(100) as usize).div_ceil(100)).max(*bounds.last().unwrap_or(&0));
+        if b > *bounds.last().unwrap_or(&0) {
+            bounds.push(b);
+        }
+    }
+    if *bounds.last().unwrap_or(&0) < n {
+        bounds.push(n);
+    }
+    let wave_of = (0..n)
+        .map(|i| {
+            bounds
+                .iter()
+                .position(|b| i < *b)
+                .unwrap_or(bounds.len() - 1)
+        })
+        .collect();
+    (wave_of, bounds.len())
+}
+
+fn set_pin(tx: &mut Tx, id: &str, package: &str, version: Option<&str>) {
+    if let Some(mut d) = tx.data.devices.get(id).cloned() {
+        match version {
+            Some(v) => d.pins.insert(package.to_string(), v.to_string()),
+            None => d.pins.remove(package),
+        };
+        let _ = tx.put(d);
+    }
+}
+
+impl App {
+    /// The devices a selector picks, canary-labelled ones (`ring=canary`) first.
+    fn targets_for(&self, sel: &BTreeMap<String, String>) -> Vec<Device> {
+        let mut v: Vec<Device> = self.store.read(|d| {
+            d.devices
+                .values()
+                .filter(|x| !x.revoked && label_match(x, sel))
+                .cloned()
+                .collect()
+        });
+        v.sort_by_key(|d| {
+            (
+                d.labels.get("ring").map(String::as_str) != Some("canary"),
+                d.name.clone(),
+            )
+        });
+        v
+    }
+
+    pub fn create_rollout(&self, body: &Value, who: &str) -> Result<Rollout, Response> {
+        let bad = |c: &str, m: &str| Response::error(400, c, m);
+        let package = body["package"].as_str().unwrap_or("").to_string();
+        let version = body["version"].as_str().unwrap_or("").to_string();
+        if package.is_empty() || version.is_empty() {
+            return Err(bad("bad_rollout", "package and version needed"));
+        }
+        if let Some(repo) = &self.repo {
+            let known = repo.snapshot().index.is_some_and(|i| {
+                i.entries
+                    .iter()
+                    .any(|e| e.name == package && e.version == version)
+            });
+            if !known {
+                return Err(bad(
+                    "unknown_version",
+                    &format!("{package} {version} is not in the repository"),
+                ));
+            }
+        }
+        let selector: BTreeMap<String, String> = match body.get("selector") {
+            None | Some(Value::Null) => BTreeMap::new(),
+            Some(v) => serde_json::from_value(v.clone())
+                .map_err(|_| bad("bad_selector", "selector: {label: value}"))?,
+        };
+        let steps: Vec<u32> = match body.get("steps") {
+            None | Some(Value::Null) => vec![25, 50, 100],
+            Some(v) => serde_json::from_value(v.clone())
+                .map_err(|_| bad("bad_steps", "steps: percentages"))?,
+        };
+        let num = |k: &str, d: u64| body[k].as_u64().unwrap_or(d);
+        let busy = self.store.read(|d| {
+            d.rollouts
+                .values()
+                .any(|r| r.package == package && matches!(r.state, State::Running | State::Paused))
+        });
+        if busy {
+            return Err(Response::error(
+                409,
+                "busy",
+                &format!("a rollout of {package} is already active"),
+            ));
+        }
+        let devices = self.targets_for(&selector);
+        if devices.is_empty() {
+            return Err(bad("no_devices", "the selector matches no device"));
+        }
+        let canary = num("canary", 1) as u32;
+        let (wave_of, waves) = plan(devices.len(), canary, &steps);
+        let now = self.now();
+        let targets = devices
+            .iter()
+            .zip(wave_of)
+            .map(|(d, w)| {
+                (
+                    d.id.clone(),
+                    Target {
+                        wave: w,
+                        state: TargetState::Pending,
+                        previous: running(d, &package).map(|r| r.0),
+                        previous_pin: d.pins.get(&package).cloned(),
+                        since: 0,
+                        seen: 0,
+                        detail: String::new(),
+                    },
+                )
+            })
+            .collect();
+        Ok(Rollout {
+            id: format!("r{}", store::hex(&store::random(5))),
+            package,
+            version,
+            selector,
+            canary,
+            steps,
+            soak: num("soak", 60),
+            max_restarts: num("max_restarts", 0),
+            max_failures: num("max_failures", 1).max(1) as u32,
+            timeout: num("timeout", 600),
+            state: State::Running,
+            wave: 0,
+            waves,
+            created: now,
+            created_by: who.to_string(),
+            updated: now,
+            reason: String::new(),
+            targets,
+        })
+    }
+
+    /// Pins every touched device back to what it had; marks them.
+    fn roll_back(tx: &mut Tx, r: &mut Rollout, now: u64) {
+        for (id, t) in r.targets.iter_mut() {
+            if matches!(
+                t.state,
+                TargetState::Updating | TargetState::Healthy | TargetState::Failed
+            ) {
+                // The previous version as a pin brings back an older one;
+                // a device that had none goes back to its old pin (or none).
+                let back = t.previous.as_deref().or(t.previous_pin.as_deref());
+                set_pin(tx, id, &r.package, back);
+                t.state = TargetState::RolledBack;
+                t.since = now;
+            }
+        }
+    }
+
+    /// One engine step for every active rollout.
+    pub fn rollouts_tick(&self) {
+        let now = self.now();
+        self.store.update(|tx| {
+            let ids: Vec<String> = tx
+                .data
+                .rollouts
+                .values()
+                .filter(|r| r.state == State::Running)
+                .map(|r| r.id.clone())
+                .collect();
+            for id in ids {
+                let Some(mut r) = tx.data.rollouts.get(&id).cloned() else {
+                    continue;
+                };
+                let before = r.clone();
+                self.step(tx, &mut r, now);
+                if r != before {
+                    r.updated = now;
+                    let _ = tx.put(r);
+                }
+            }
+        });
+    }
+
+    fn step(&self, tx: &mut Tx, r: &mut Rollout, now: u64) {
+        let pkg = r.package.clone();
+        let ver = r.version.clone();
+        // Start the current wave.
+        let mut started = 0;
+        for (id, t) in r.targets.iter_mut() {
+            if t.wave <= r.wave && t.state == TargetState::Pending {
+                set_pin(tx, id, &pkg, Some(&ver));
+                t.state = TargetState::Updating;
+                t.since = now;
+                started += 1;
+            }
+        }
+        if started > 0 {
+            tx.event(
+                "rollout.wave",
+                "",
+                "",
+                format!(
+                    "{} {pkg} {ver}: wave {} of {} started on {started} device(s)",
+                    r.id,
+                    r.wave + 1,
+                    r.waves
+                ),
+            );
+        }
+        // Follow the devices.
+        for (id, t) in r.targets.iter_mut() {
+            if t.state != TargetState::Updating {
+                continue;
+            }
+            let Some(d) = tx.data.devices.get(id).cloned() else {
+                t.state = TargetState::Skipped;
+                t.detail = "device removed".into();
+                continue;
+            };
+            let online = tx.data.live.get(id).is_some_and(|l| l.online);
+            let run = running(&d, &pkg);
+            let fail = |t: &mut Target, why: String| {
+                t.state = TargetState::Failed;
+                t.detail = why;
+            };
+            if rolled_back_on(&d, &pkg, &ver) {
+                fail(t, "rolled back on the device (health check failed)".into());
+            } else if let Some((v, state, restarts)) = run.filter(|r| r.0 == ver) {
+                if matches!(state.as_str(), "failed" | "backoff") {
+                    fail(t, format!("{state} after the update"));
+                } else if restarts > r.max_restarts {
+                    fail(
+                        t,
+                        format!("{restarts} restarts (allowed {})", r.max_restarts),
+                    );
+                } else {
+                    if t.seen == 0 {
+                        t.seen = now;
+                        t.detail = format!("running {v}");
+                    }
+                    if now.saturating_sub(t.seen) >= r.soak {
+                        t.state = TargetState::Healthy;
+                        t.detail = format!("healthy on {v}");
+                    }
+                }
+            } else if now.saturating_sub(t.since) > r.timeout {
+                if online {
+                    fail(t, "not installed in time".into());
+                } else {
+                    t.state = TargetState::Skipped;
+                    t.detail = "offline".into();
+                }
+            }
+            if t.state == TargetState::Failed {
+                tx.event(
+                    "rollout.device_failed",
+                    id,
+                    "",
+                    format!("{} {pkg} {ver}: {}", r.id, t.detail),
+                );
+            }
+        }
+        let failed = r
+            .targets
+            .values()
+            .filter(|t| t.state == TargetState::Failed)
+            .count() as u32;
+        if failed >= r.max_failures {
+            Self::roll_back(tx, r, now);
+            r.state = State::RolledBack;
+            r.reason = format!("{failed} device(s) failed (limit {})", r.max_failures);
+            tx.event(
+                "rollout.halted",
+                "",
+                "",
+                format!("{} {pkg} {ver} halted: {}; rolled back", r.id, r.reason),
+            );
+            return;
+        }
+        let wave_done = r
+            .targets
+            .values()
+            .filter(|t| t.wave <= r.wave)
+            // A failure under the limit does not hold the rollout up.
+            .all(|t| {
+                matches!(
+                    t.state,
+                    TargetState::Healthy | TargetState::Skipped | TargetState::Failed
+                )
+            });
+        if wave_done {
+            if r.wave + 1 >= r.waves {
+                r.state = State::Done;
+                // Devices that failed under the limit go back to what they ran.
+                for (id, t) in r.targets.iter() {
+                    if t.state == TargetState::Failed {
+                        let back = t.previous.as_deref().or(t.previous_pin.as_deref());
+                        set_pin(tx, id, &pkg, back);
+                    }
+                }
+                let healthy = r
+                    .targets
+                    .values()
+                    .filter(|t| t.state == TargetState::Healthy)
+                    .count();
+                tx.event(
+                    "rollout.done",
+                    "",
+                    "",
+                    format!(
+                        "{} {pkg} {ver} done: healthy on {healthy} of {} device(s)",
+                        r.id,
+                        r.targets.len()
+                    ),
+                );
+            } else {
+                r.wave += 1;
+            }
+        }
+    }
+
+    fn rollout_view(&self, r: &Rollout, full: bool) -> Value {
+        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for t in r.targets.values() {
+            let k = match t.state {
+                TargetState::Pending => "pending",
+                TargetState::Updating => "updating",
+                TargetState::Healthy => "healthy",
+                TargetState::Failed => "failed",
+                TargetState::Skipped => "skipped",
+                TargetState::RolledBack => "rolled_back",
+            };
+            *counts.entry(k).or_default() += 1;
+        }
+        let mut v = serde_json::to_value(r).unwrap_or(Value::Null);
+        v["counts"] = json!(counts);
+        v["total"] = json!(r.targets.len());
+        if full {
+            let names: BTreeMap<String, String> = self.store.read(|d| {
+                r.targets
+                    .keys()
+                    .map(|id| {
+                        (
+                            id.clone(),
+                            d.devices.get(id).map_or(id.clone(), |x| x.name.clone()),
+                        )
+                    })
+                    .collect()
+            });
+            for (id, t) in v["targets"].as_object_mut().into_iter().flatten() {
+                t["name"] = json!(names.get(id));
+            }
+        } else if let Some(o) = v.as_object_mut() {
+            o.remove("targets");
+        }
+        v
+    }
+
+    pub fn rollout_api(
+        &self,
+        m: &str,
+        rest: &[&str],
+        req: &Request,
+        caller: &Caller,
+    ) -> Option<Response> {
+        let who = caller.name().to_string();
+        let body = || serde_json::from_slice::<Value>(&req.body).unwrap_or(Value::Null);
+        Some(match (m, rest) {
+            ("GET", ["rollouts"]) => {
+                let mut list: Vec<Rollout> =
+                    self.store.read(|d| d.rollouts.values().cloned().collect());
+                list.sort_by_key(|r| std::cmp::Reverse(r.created));
+                let list: Vec<Value> = list.iter().map(|r| self.rollout_view(r, false)).collect();
+                Response::json(200, &json!({ "rollouts": list }))
+            }
+            ("POST", ["rollouts", "preview"]) => {
+                let sel: BTreeMap<String, String> =
+                    serde_json::from_value(body()["selector"].clone()).unwrap_or_default();
+                let pkg = body()["package"].as_str().unwrap_or("").to_string();
+                let devs = self.targets_for(&sel);
+                let canary = body()["canary"].as_u64().unwrap_or(1) as u32;
+                let steps: Vec<u32> =
+                    serde_json::from_value(body()["steps"].clone()).unwrap_or(vec![25, 50, 100]);
+                let (wave_of, waves) = plan(devs.len(), canary, &steps);
+                let mut sizes = vec![0; waves];
+                for w in &wave_of {
+                    sizes[*w] += 1;
+                }
+                let mut versions: BTreeMap<String, usize> = BTreeMap::new();
+                for d in &devs {
+                    *versions
+                        .entry(running(d, &pkg).map_or("not installed".into(), |r| r.0))
+                        .or_default() += 1;
+                }
+                Response::json(
+                    200,
+                    &json!({"devices": devs.len(), "waves": sizes, "versions": versions}),
+                )
+            }
+            ("POST", ["rollouts"]) => match self.create_rollout(&body(), &who) {
+                Ok(r) => {
+                    let v = self.rollout_view(&r, true);
+                    let msg = format!(
+                        "{} {} {} on {} device(s) in {} wave(s)",
+                        r.id,
+                        r.package,
+                        r.version,
+                        r.targets.len(),
+                        r.waves
+                    );
+                    let res = self.store.update(|tx| {
+                        tx.put(r)?;
+                        tx.event("rollout.create", "", &who, msg);
+                        Ok::<_, String>(())
+                    });
+                    match res {
+                        Ok(()) => {
+                            self.rollouts_tick();
+                            Response::json(201, &v)
+                        }
+                        Err(e) => Response::error(500, "store", &e),
+                    }
+                }
+                Err(r) => r,
+            },
+            ("GET", ["rollouts", id]) => match self.store.read(|d| d.rollouts.get(*id).cloned()) {
+                Some(r) => Response::json(200, &self.rollout_view(&r, true)),
+                None => Response::error(404, "not_found", "no such rollout"),
+            },
+            ("POST", ["rollouts", id, action @ ("pause" | "resume" | "abort" | "rollback")]) => {
+                let now = self.now();
+                let r = self.store.update(|tx| {
+                    let Some(mut r) = tx.data.rollouts.get(*id).cloned() else {
+                        return Err(Response::error(404, "not_found", "no such rollout"));
+                    };
+                    let ok = match (*action, r.state) {
+                        ("pause", State::Running) => {
+                            r.state = State::Paused;
+                            true
+                        }
+                        ("resume", State::Paused) => {
+                            r.state = State::Running;
+                            true
+                        }
+                        ("abort", State::Running | State::Paused) => {
+                            r.state = State::Aborted;
+                            true
+                        }
+                        (
+                            "rollback",
+                            State::Running | State::Paused | State::Done | State::Aborted,
+                        ) => {
+                            Self::roll_back(tx, &mut r, now);
+                            r.state = State::RolledBack;
+                            r.reason = format!("rolled back by {who}");
+                            true
+                        }
+                        _ => false,
+                    };
+                    if !ok {
+                        return Err(Response::error(
+                            409,
+                            "state",
+                            &format!("cannot {action} a {:?} rollout", r.state),
+                        ));
+                    }
+                    r.updated = now;
+                    let msg = format!("{} {} {}: {action}", r.id, r.package, r.version);
+                    tx.put(r.clone())
+                        .map_err(|e| Response::error(500, "store", &e))?;
+                    tx.event(&format!("rollout.{action}"), "", &who, msg);
+                    Ok(r)
+                });
+                match r {
+                    Ok(r) => Response::json(200, &self.rollout_view(&r, true)),
+                    Err(e) => e,
+                }
+            }
+            (_, ["rollouts", ..]) => {
+                Response::error(405, "method_not_allowed", "method not allowed")
+            }
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Store;
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn waves_grow_from_the_canary() {
+        assert_eq!(
+            plan(10, 1, &[25, 50, 100]),
+            (vec![0, 1, 1, 2, 2, 3, 3, 3, 3, 3], 4)
+        );
+        assert_eq!(plan(1, 1, &[25, 50, 100]).1, 1);
+        assert_eq!(plan(4, 2, &[100]), (vec![0, 0, 1, 1], 2));
+        assert_eq!(plan(3, 5, &[]), (vec![0, 0, 0], 1));
+    }
+
+    struct T {
+        app: App,
+        dir: std::path::PathBuf,
+    }
+    impl Drop for T {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// `n` devices running meter 1.0.0, heartbeats written straight to the
+    /// store (the signing path has its own tests).
+    fn fleet(name: &str, n: usize) -> T {
+        let dir = std::env::temp_dir().join(format!("es-fleet-ro-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::new(Store::open(&dir).unwrap());
+        app.clock.store(1000, Ordering::Relaxed);
+        app.store.update(|tx| {
+            for i in 0..n {
+                let mut d: Device = serde_json::from_value(json!({
+                    "id": format!("d{i:02}"), "name": format!("gw-{i:02}"), "public_key": "", "enrolled": 0,
+                    "labels": if i == 3 { json!({"ring": "canary", "site": "a"}) } else { json!({"site": "a"}) },
+                }))
+                .unwrap();
+                d.status = json!({"plugins": [{"name": "meter", "version": "1.0.0", "state": "running", "restarts": 0}]});
+                tx.put(d).unwrap();
+                tx.data.live.insert(format!("d{i:02}"), crate::store::Live { last_seen: 1000, online: true, written: 0 });
+            }
+        });
+        T { app, dir }
+    }
+
+    impl T {
+        fn at(&self, t: u64) {
+            self.app.clock.store(t, Ordering::Relaxed);
+        }
+        /// Every device pinned to a version "installs" it with this state.
+        fn devices_follow_pins(&self, state: &str, restarts: u64) {
+            self.app.store.update(|tx| {
+                let ids: Vec<String> = tx.data.devices.keys().cloned().collect();
+                for id in ids {
+                    let mut d = tx.data.devices[&id].clone();
+                    if let Some(v) = d.pins.get("meter").cloned() {
+                        let bad = v == "1.2.0";
+                        d.status["plugins"][0]["version"] = json!(v);
+                        d.status["plugins"][0]["state"] =
+                            json!(if bad { state } else { "running" });
+                        d.status["plugins"][0]["restarts"] = json!(if bad { restarts } else { 0 });
+                    }
+                    tx.put(d).unwrap();
+                }
+            });
+        }
+        fn create(&self, body: Value) -> Rollout {
+            let r = self
+                .app
+                .create_rollout(&body, "ops")
+                .map_err(|r| String::from_utf8(r.body).unwrap())
+                .unwrap();
+            let id = r.id.clone();
+            self.app.store.update(|tx| tx.put(r)).unwrap();
+            self.get(&id)
+        }
+        fn get(&self, id: &str) -> Rollout {
+            self.app.store.read(|d| d.rollouts[id].clone())
+        }
+        fn pin(&self, dev: &str) -> Option<String> {
+            self.app
+                .store
+                .read(|d| d.devices[dev].pins.get("meter").cloned())
+        }
+    }
+
+    #[test]
+    fn a_good_version_goes_through_every_wave() {
+        let t = fleet("good", 8);
+        let r = t.create(
+            json!({"package": "meter", "version": "1.1.0", "soak": 10, "steps": [50, 100]}),
+        );
+        assert_eq!(r.waves, 3);
+        // The ring=canary device goes first.
+        assert_eq!(r.targets["d03"].wave, 0);
+        let mut now = 1000;
+        for _ in 0..20 {
+            t.app.rollouts_tick();
+            t.devices_follow_pins("running", 0);
+            now += 6;
+            t.at(now);
+        }
+        let r = t.get(&r.id);
+        assert_eq!(r.state, State::Done, "{r:?}");
+        assert!(r.targets.values().all(|x| x.state == TargetState::Healthy));
+        assert_eq!(t.pin("d07").as_deref(), Some("1.1.0"));
+        let kinds: Vec<String> = t
+            .app
+            .store
+            .read(|d| d.events.iter().map(|e| e.kind.clone()).collect());
+        assert_eq!(kinds.iter().filter(|k| *k == "rollout.wave").count(), 3);
+        assert!(kinds.contains(&"rollout.done".to_string()));
+    }
+
+    #[test]
+    fn a_bad_version_halts_at_the_canary_and_is_rolled_back() {
+        let t = fleet("bad", 8);
+        let r = t.create(json!({"package": "meter", "version": "1.2.0", "soak": 10}));
+        t.app.rollouts_tick();
+        assert_eq!(t.pin("d03").as_deref(), Some("1.2.0"));
+        assert_eq!(t.pin("d00"), None, "only the canary is pinned");
+        t.devices_follow_pins("backoff", 4);
+        t.at(1005);
+        t.app.rollouts_tick();
+        let r = t.get(&r.id);
+        assert_eq!(r.state, State::RolledBack, "{r:?}");
+        assert_eq!(r.targets["d03"].state, TargetState::RolledBack);
+        assert_eq!(r.targets["d00"].state, TargetState::Pending);
+        // Pinned back to the version it ran.
+        assert_eq!(t.pin("d03").as_deref(), Some("1.0.0"));
+        assert!(t
+            .app
+            .store
+            .read(|d| d.events.iter().any(|e| e.kind == "rollout.halted")));
+        // Nothing moves after the halt.
+        t.at(2000);
+        t.app.rollouts_tick();
+        assert_eq!(t.pin("d00"), None);
+    }
+
+    #[test]
+    fn a_device_that_rolls_back_itself_fails_and_offline_ones_are_skipped() {
+        let t = fleet("skip", 3);
+        // d01 is offline and never installs; d00 rolls back on the device.
+        t.app.store.update(|tx| {
+            tx.data.live.get_mut("d01").unwrap().online = false;
+        });
+        let r = t.create(
+            json!({"package": "meter", "version": "1.1.0", "canary": 2, "steps": [100],
+                                "soak": 0, "timeout": 30, "max_failures": 2}),
+        );
+        t.app.rollouts_tick();
+        t.app.store.update(|tx| {
+            let mut d = tx.data.devices["d00"].clone();
+            d.status["failed"] = json!([["meter", "1.1.0"]]);
+            tx.put(d).unwrap();
+        });
+        t.at(1040);
+        t.app.rollouts_tick();
+        let r = t.get(&r.id);
+        assert_eq!(r.targets["d00"].state, TargetState::Failed);
+        assert_eq!(r.targets["d01"].state, TargetState::Skipped);
+        assert_eq!(
+            r.state,
+            State::Running,
+            "one failure is under the limit of 2"
+        );
+        // The last wave: d02 follows and the rollout is done.
+        t.app.rollouts_tick();
+        t.devices_follow_pins("running", 0);
+        t.app.rollouts_tick();
+        let r = t.get(&r.id);
+        assert_eq!(r.targets["d02"].state, TargetState::Healthy);
+        assert_eq!(r.state, State::Done);
+        assert_eq!(
+            t.pin("d00").as_deref(),
+            Some("1.0.0"),
+            "failed device pinned back"
+        );
+    }
+
+    #[test]
+    fn rollouts_are_checked_paused_and_rolled_back_by_hand() {
+        let t = fleet("api", 4);
+        assert!(t
+            .app
+            .create_rollout(&json!({"package": "meter"}), "ops")
+            .is_err());
+        assert!(t
+            .app
+            .create_rollout(
+                &json!({"package": "meter", "version": "1", "selector": {"site": "b"}}),
+                "ops"
+            )
+            .is_err());
+        let r = t.create(json!({"package": "meter", "version": "1.1.0"}));
+        let again = t
+            .app
+            .create_rollout(&json!({"package": "meter", "version": "1.1.1"}), "ops");
+        assert_eq!(again.unwrap_err().status, 409);
+        let caller = Caller::Operator {
+            token: "t".into(),
+            name: "ops".into(),
+        };
+        let post = |a: &str| {
+            let req = Request {
+                method: "POST".into(),
+                ..Default::default()
+            };
+            t.app
+                .rollout_api("POST", &["rollouts", &r.id, a], &req, &caller)
+                .unwrap()
+                .status
+        };
+        t.app.rollouts_tick();
+        assert_eq!(post("resume"), 409);
+        assert_eq!(post("pause"), 200);
+        assert_eq!(post("rollback"), 200);
+        assert_eq!(t.get(&r.id).state, State::RolledBack);
+        assert_eq!(t.pin("d03").as_deref(), Some("1.0.0"));
+        assert_eq!(post("pause"), 409);
+    }
+}

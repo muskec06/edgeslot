@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-19/02-dagitim-motoru
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-19/03-panel-dagitim
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-08-faz-18-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86)
 
@@ -41,7 +41,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-surumler](steps/faz-19/01-surumler.md) | tamam | (7fde928) |
-| [02-dagitim-motoru](steps/faz-19/02-dagitim-motoru.md) | bekliyor |  |
+| [02-dagitim-motoru](steps/faz-19/02-dagitim-motoru.md) | tamam | (bu commit) |
 | [03-panel-dagitim](steps/faz-19/03-panel-dagitim.md) | bekliyor |  |
 | [04-uzaktan-config](steps/faz-19/04-uzaktan-config.md) | bekliyor |  |
 | [05-denetim-gruplar](steps/faz-19/05-denetim-gruplar.md) | bekliyor |  |
@@ -59,12 +59,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-18/05-panel — tamam (eb7cc75)
-- Ne var: edgeslot-fleet web/ (index.html, app.css, app.js: genel bakış, cihazlar, cihaz ayrıntısı, kayıt jetonları, etkinlik; koyu/açık tema), web.rs (gömülü dosyalar, sıkı CSP), api.rs (`POST/DELETE /api/v1/session` çerez, CSRF başlığı `X-Edgeslot-Panel`), devices.rs (`/api/v1/history`, 30 s örnek), demo.rs (`serve --demo N`: imzalı yoldan simüle cihazlar + 6 saat simüle geçmiş, panelde afiş); scripts/panel_shots.js; results/panel/*.png
-- Sonraki adımın kullanacağı: `serve --demo`, `node scripts/panel_shots.js`, `/api/v1/summary|history`
-- Çalıştır: `edgeslot-fleet admin token --data D; edgeslot-fleet serve --data D --demo 24` → http://127.0.0.1:8640
-- Ölçüm: aarch64 edgeslot-fleet 766 KB (panel gömülü). Kart: ölçülmedi
-
 ### faz-18/06-faz18-kapisi — tamam (365b0f6)
 - Ne var: scripts/gate_faz18.py (enroll, offline, channel, security, memory, panel, units) 7/7; results/2026-12-08-gate-faz18.json; docs/steps/faz-19/01..06; faz raporu
 - Sonraki adımın kullanacağı: D-139; edgeslot-tool kütüphanesi (`fetch::read_index`, `Index`) sunucuya bağımlılık olarak
@@ -76,3 +70,9 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ne var: edgeslot-fleet releases.rs (`Repo::new|refresh|snapshot`, `view`: sürüm başına kanal/arch/boyut + nabızlardan running/rolled_back), `serve --repo --trust --repo-every`, `/api/v1/releases`, `/releases/refresh`; demo.rs `repo()` (demo için gerçek imzalı depo); panelde Releases sayfası; fleet → edgeslot-tool kütüphane bağımlılığı (yeni dış bağımlılık yok)
 - Sonraki adımın kullanacağı: `App.repo` (`snapshot().index` → `Index::resolve`), cihaz `pins` (ajan pin'i eskiyse de kurar)
 - Çalıştır: `edgeslot-fleet serve --data D --repo <depo> --trust <dir>`
+
+### faz-19/02-dagitim-motoru — tamam (bu commit)
+- Ne var: edgeslot-fleet rollouts.rs (`Rollout`, `Target`, `plan()`, `App::create_rollout|rollouts_tick|rollout_api`): dalgalar (ring=canary önce), soak/restarts/timeout ölçütü, `max_failures`'ta durdurma + önceki sürüme pin, bitince başarısızları geri pin; API (preview, create, list, get, pause/resume/abort/rollback); FLEET.md "Rollouts"
+- Sonraki adımın kullanacağı: `/api/v1/rollouts*`; demo cihazları pin'e henüz tepki vermiyor (03'te)
+- Çalıştır: `cargo test -p edgeslot-fleet rollouts`
+- Karar: kapanan dağıtımda cihazlar yeni sürüme pinli kalır (sonraki dağıtım pin'i değiştirir); eşik altı başarısızlık dalgayı bekletmez

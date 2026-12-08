@@ -7,5 +7,6 @@ pub mod demo;
 pub mod devices;
 pub mod http;
 pub mod releases;
+pub mod rollouts;
 pub mod store;
 pub mod web;

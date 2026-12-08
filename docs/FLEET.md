@@ -32,6 +32,42 @@ in `--trust` (default `/etc/edgeslot/trusted`). A bad or missing index keeps
 the last good one and shows the error. Demo mode without `--repo` builds a
 small signed repository of its own (`<data>/demo-repo`).
 
+## Rollouts
+
+A rollout moves one package version through the devices a label
+selector picks (`{"site": "izmir"}`; empty: all), in waves: `canary`
+devices first (those labelled `ring=canary` lead), then each cumulative
+percentage in `steps` (default 25, 50, 100). A device takes part by the
+version being pinned for it; the agent installs it, `edgeslotd run`
+health-checks it and rolls it back on the device if it fails.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `soak` | 60 | seconds the version must run before the device counts as healthy |
+| `max_restarts` | 0 | restarts allowed during the soak |
+| `max_failures` | 1 | failed devices that halt the rollout |
+| `timeout` | 600 | seconds to install; an offline device is then skipped, an online one failed |
+
+A device fails when it reports the version among its rolled-back ones, or
+the plugin is `failed`/`backoff` on it, or restarts more than allowed, or
+does not install in time while online. A wave is finished when each of its
+devices is healthy, skipped or failed; then the next one starts. When the
+failures reach `max_failures` the rollout halts and every device it
+touched is pinned back to the version it ran before (`rolled_back`). When
+the last wave finishes the rollout is `done`: its devices keep the pin to
+the new version, and failed ones are pinned back. One active rollout per
+package. Events: `rollout.create`, `rollout.wave`,
+`rollout.device_failed`, `rollout.halted`, `rollout.done`,
+`rollout.pause|resume|abort|rollback`.
+
+| Method and path | Answer |
+| --- | --- |
+| `POST /api/v1/rollouts/preview` `{"package","selector","canary","steps"}` | matching devices, wave sizes, their current versions |
+| `POST /api/v1/rollouts` `{"package","version","selector","canary","steps","soak","max_restarts","max_failures","timeout"}` | 201 the rollout; 400 unknown version (with `--repo`) or no devices; 409 another active rollout of the package |
+| `GET /api/v1/rollouts` | newest first, with counts per device state |
+| `GET /api/v1/rollouts/<id>` | with every target: wave, state, previous version, detail, name |
+| `POST /api/v1/rollouts/<id>/pause\|resume\|abort\|rollback` | the rollout; 409 when the state does not allow it |
+
 ## Concepts
 
 | Name | Meaning |

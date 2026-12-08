@@ -424,6 +424,7 @@ impl App {
             }
         });
         self.sample(now);
+        self.rollouts_tick();
     }
 
     /// Records a history sample when one is due.
