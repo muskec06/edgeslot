@@ -41,7 +41,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-gecici-klasor](steps/faz-16/02-gecici-klasor.md) | tamam | (019781b) |
 | [03-compose-env-file](steps/faz-16/03-compose-env-file.md) | tamam | (8698d8c) |
 | [04-compose-kaynak-siniri](steps/faz-16/04-compose-kaynak-siniri.md) | tamam | (36f6960) |
-| [05-arm-yerel-faz16](steps/faz-16/05-arm-yerel-faz16.md) | tamam | (bu commit) |
+| [05-arm-yerel-faz16](steps/faz-16/05-arm-yerel-faz16.md) | tamam | (173649a) |
 | [06-faz16-kapisi](steps/faz-16/06-faz16-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-133
 - Ara rapor: docs/reports/2026-12-08-faz-16-ara-1.md
 
-### faz-16/05-arm-yerel-faz16 — tamam (bu commit)
+### faz-16/05-arm-yerel-faz16 — tamam (173649a)
 - Ne var: scripts/compose_limits_check.py (node-red, compose `env_file` + `environment` + `user` + `mem_limit 256m` + `cpus 0.5`, container yolu; podman inspect + cgroup v2/v1 sınırı); arm-native.yml "Faz 16 checks"
 - Sonraki adımın kullanacağı: results/2026-12-08-compose-limits{,-aarch64-native}.json
 - Çalıştır: `sudo python3 scripts/compose_limits_check.py --out results/<ad>.json` (podman API soketi)
