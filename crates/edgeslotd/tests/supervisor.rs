@@ -493,8 +493,20 @@ fn a_plugin_waits_for_the_ones_in_its_after() {
 #[test]
 fn a_dependency_that_never_gets_ready_holds_only_until_after_timeout() {
     let d = tmp("after-timeout");
-    // `db`'s ready_port is never opened (an image port the program leaves off).
-    let port = (40_000 + std::process::id() % 20_000) as u16;
+    // `db`'s ready_port is never opened (an image port the program leaves
+    // off). Held bound but not listening: no other test or outgoing
+    // connection can take it, and a connect to it is refused.
+    use rustix::net::{bind, getsockname, socket, AddressFamily, SocketType};
+    let hold = socket(AddressFamily::INET, SocketType::STREAM, None).unwrap();
+    bind(
+        &hold,
+        &std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 0),
+    )
+    .unwrap();
+    let port = match std::net::SocketAddr::try_from(getsockname(&hold).unwrap()) {
+        Ok(a) => a.port(),
+        Err(_) => unreachable!("an INET socket"),
+    };
     let db = plugin(
         &d,
         "db",
