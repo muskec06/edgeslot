@@ -364,6 +364,11 @@ fn run(args: &[String]) -> Result<(), String> {
                     if let Some(e) = err {
                         eprintln!("agent: fleet: {e}");
                     }
+                    if let Some(root) = a.roots.first() {
+                        for m in edgeslot_tool::fleet::apply_configs(&o.cache, root, &want) {
+                            eprintln!("agent: {m}");
+                        }
+                    }
                     a.channel = want.channel.unwrap_or_else(|| o.channel.clone());
                     a.pins = want.pins;
                 }

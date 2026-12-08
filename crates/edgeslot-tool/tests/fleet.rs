@@ -50,8 +50,8 @@ fn pkg(dir: &Path, version: &str, signer: &Signer) -> PathBuf {
 }
 
 impl Env {
-    fn new() -> Env {
-        let d = std::env::temp_dir().join(format!("es-agent-fleet-{}", std::process::id()));
+    fn new(name: &str) -> Env {
+        let d = std::env::temp_dir().join(format!("es-agent-fleet-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         let (key, public) = sign::keygen(&d.join("release"), "test").unwrap();
@@ -151,7 +151,7 @@ impl Env {
 
 #[test]
 fn agents_enroll_report_and_follow_the_fleet_server() {
-    let e = Env::new();
+    let e = Env::new("follow");
     for n in 1..=3 {
         let err = e.round(n, &e.url);
         assert!(err.contains("installed meter 1.0.0"), "{err}");
@@ -235,4 +235,129 @@ fn agents_enroll_report_and_follow_the_fleet_server() {
         .collect();
     assert_eq!(kinds.iter().filter(|k| **k == "device.enroll").count(), 4);
     assert!(kinds.contains(&"device.revoke"));
+}
+
+/// Remote configuration (faz-19/04): a signed file reaches the devices a
+/// selector picks, a new revision and a rollback follow, a bad signature
+/// or a changed server key is refused, and the server shows each
+/// device's state.
+#[test]
+fn agents_apply_signed_configuration_and_refuse_bad_signatures() {
+    let e = Env::new("config");
+    for n in 1..=2 {
+        let err = e.round(n, &e.url);
+        assert!(err.contains("installed meter 1.0.0"), "{err}");
+    }
+    let (s, c) = e.call(
+        "POST",
+        "/api/v1/configs",
+        r#"{"plugin":"meter","file":"meter.toml","selector":{"site":"lab"},"content":"rate = 5\n","note":"first"}"#,
+    );
+    assert_eq!(s, 201, "{c}");
+    let id = c["id"].as_str().unwrap().to_string();
+    assert_eq!(c["rev"], 1);
+    let file =
+        |n: u32| fs::read_to_string(e.d.join(format!("gw-{n}/slots/meter/.config/meter.toml")));
+    let stamp =
+        |n: u32| fs::read_to_string(e.d.join(format!("gw-{n}/slots/meter/config.stamp"))).unwrap();
+
+    let err = e.round(1, &e.url);
+    assert!(
+        err.contains("config meter/meter.toml rev 1 applied"),
+        "{err}"
+    );
+    assert_eq!(file(1).unwrap(), "rate = 5\n");
+    assert_eq!(stamp(1), format!("{id} meter.toml 1\n"));
+    // The device keeps the server key it was first given.
+    let server = e.app.key.as_ref().unwrap().public_hex();
+    let kept = fs::read_to_string(e.d.join("gw-1/cache/fleet-server.pub")).unwrap();
+    assert_eq!(kept.trim(), server);
+    // The next heartbeat reports it; the answer no longer carries the content.
+    let err = e.round(1, &e.url);
+    assert!(!err.contains("config"), "{err}");
+    let state = |dev: &str| {
+        let (_, v) = e.call("GET", &format!("/api/v1/configs/{id}"), "");
+        let d = v["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["name"] == dev)
+            .cloned();
+        d.map(|d| (d["state"].as_str().unwrap().to_string(), d["rev"].as_u64()))
+    };
+    assert_eq!(state("gw-1"), Some(("applied".into(), Some(1))));
+    assert_eq!(state("gw-2"), Some(("pending".into(), None)));
+
+    // A new revision, then a rollback (a new revision with rev 1's content).
+    let (s, v) = e.call(
+        "POST",
+        &format!("/api/v1/configs/{id}/revisions"),
+        r#"{"content":"rate = 7\n"}"#,
+    );
+    assert_eq!((s, v["rev"].as_u64()), (200, Some(2)), "{v}");
+    let err = e.round(1, &e.url);
+    assert!(err.contains("rev 2 applied"), "{err}");
+    assert_eq!(file(1).unwrap(), "rate = 7\n");
+    let (s, v) = e.call(
+        "POST",
+        &format!("/api/v1/configs/{id}/rollback"),
+        r#"{"rev":1}"#,
+    );
+    assert_eq!((s, v["rev"].as_u64()), (200, Some(3)), "{v}");
+    assert_eq!(v["revisions"][0]["note"], "rollback to rev 1");
+    let err = e.round(1, &e.url);
+    assert!(err.contains("rev 3 applied"), "{err}");
+    assert_eq!(file(1).unwrap(), "rate = 5\n");
+    assert_eq!(stamp(1), format!("{id} meter.toml 3\n"));
+
+    // A revision whose signature does not match is refused.
+    let (s, _) = e.call(
+        "POST",
+        &format!("/api/v1/configs/{id}/revisions"),
+        r#"{"content":"rate = 9\n"}"#,
+    );
+    assert_eq!(s, 200);
+    e.app.store.update(|tx| {
+        let mut c = tx.data.configs[&id].clone();
+        let last = c.revisions.last_mut().unwrap();
+        last.content = "rate = 99\n".into();
+        last.sha256 = edgeslotd::sha256::hex(&edgeslotd::sha256::digest(b"rate = 99\n"));
+        tx.put(c).unwrap();
+    });
+    let err = e.round(1, &e.url);
+    assert!(err.contains("rev 4: refused, bad signature"), "{err}");
+    assert_eq!(file(1).unwrap(), "rate = 5\n");
+    e.round(1, &e.url);
+    assert_eq!(state("gw-1"), Some(("failed".into(), Some(4))));
+
+    // A device that trusts another server key refuses everything.
+    fs::write(
+        e.d.join("gw-2/cache/fleet-server.pub"),
+        format!("{}\n", "ab".repeat(32)),
+    )
+    .unwrap();
+    let err = e.round(2, &e.url);
+    assert!(err.contains("refused, the server key changed"), "{err}");
+    assert!(file(2).is_err());
+
+    // The operator API refuses bad names and unknown sets.
+    let (s, _) = e.call(
+        "POST",
+        "/api/v1/configs",
+        r#"{"plugin":"meter","file":"../x","content":""}"#,
+    );
+    assert_eq!(s, 400);
+    let (s, _) = e.call("POST", "/api/v1/configs/cnone/rollback", r#"{"rev":1}"#);
+    assert_eq!(s, 404);
+    let (_, ev) = e.call("GET", "/api/v1/events?limit=50", "");
+    let kinds: Vec<&str> = ev["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["kind"].as_str().unwrap())
+        .collect();
+    assert!(
+        kinds.contains(&"config.create") && kinds.contains(&"config.rollback"),
+        "{kinds:?}"
+    );
 }

@@ -143,3 +143,78 @@ fn running_daemon_follows_install() {
     assert!(text.contains("third: started 0.1"), "{text}");
     let _ = fs::remove_dir_all(&d);
 }
+
+/// Remote configuration (faz-19/04): the slot's `.config/` is copied to the
+/// plugin's work folder when it starts, and a new `config.stamp` restarts
+/// the plugin (same version) with the new files.
+#[test]
+fn a_new_config_stamp_restarts_the_plugin_with_the_new_files() {
+    let d = tmp("config");
+    let root = d.join("slots");
+    let open = Trust::AllowUnsigned;
+    install::install(&package(&d, "meter", "1.0", ""), &root, &open).unwrap();
+    install::install(&package(&d, "other", "1.0", ""), &root, &open).unwrap();
+    let cfg = root.join("meter").join(".config");
+    fs::create_dir_all(&cfg).unwrap();
+    fs::write(cfg.join("meter.toml"), "rate = 1\n").unwrap();
+    fs::write(root.join("meter").join("config.stamp"), "c1 meter.toml 1\n").unwrap();
+    let state = d.join("state");
+    let log = d.join("daemon.log");
+    let mut daemon = Command::new(EDGESLOTD)
+        .args([
+            "run",
+            root.to_str().unwrap(),
+            "--state-dir",
+            state.to_str().unwrap(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let first = wait_for(&mut daemon, "meter", "1.0");
+    let other = wait_for(&mut daemon, "other", "1.0");
+    let copy = state
+        .join("meter")
+        .join("work")
+        .join("config")
+        .join("meter.toml");
+    let listing = || {
+        let out = Command::new("find").arg(&d).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned() + &fs::read_to_string(&log).unwrap()
+    };
+    assert_eq!(
+        fs::read_to_string(&copy).ok().as_deref(),
+        Some("rate = 1\n"),
+        "{}",
+        listing()
+    );
+
+    fs::write(cfg.join("meter.toml"), "rate = 2\n").unwrap();
+    fs::write(root.join("meter").join("config.stamp"), "c1 meter.toml 2\n").unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    let second = loop {
+        let pid = wait_for(&mut daemon, "meter", "1.0");
+        if pid != first {
+            break pid;
+        }
+        assert!(Instant::now() < end, "not restarted");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_ne!(first, second);
+    assert_eq!(fs::read_to_string(&copy).unwrap(), "rate = 2\n");
+    // Only that plugin restarted.
+    assert_eq!(wait_for(&mut daemon, "other", "1.0"), other);
+
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(daemon.id() as i32).unwrap(),
+        rustix::process::Signal::TERM,
+    )
+    .unwrap();
+    assert!(daemon.wait().unwrap().success());
+    let text = fs::read_to_string(&log).unwrap();
+    assert!(
+        text.contains("meter: configuration changed, restarted"),
+        "{text}"
+    );
+    let _ = fs::remove_dir_all(&d);
+}

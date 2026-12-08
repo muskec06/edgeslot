@@ -24,6 +24,7 @@ pub const DEFAULT_TRUST_DIR: &str = "/etc/edgeslot/trusted";
 const DOMAIN: &[u8] = b"edgeslot .slot v1\n";
 const INDEX_DOMAIN: &[u8] = b"edgeslot index v1\n";
 const REQUEST_DOMAIN: &[u8] = b"edgeslot fleet request v1\n";
+const CONFIG_DOMAIN: &[u8] = b"edgeslot fleet config v1\n";
 const SECRET_TAG: &str = "edgeslot-secret-key-v1";
 const PUBLIC_TAG: &str = "edgeslot-public-key-v1";
 
@@ -84,6 +85,34 @@ pub fn verify_request(
     pk.verify(message_in(REQUEST_DOMAIN, &text), &sig).is_ok()
 }
 
+/// What a fleet server signs for one configuration file it sends a
+/// device (docs/FLEET.md): the set's id, plugin, file name, revision and
+/// the content's SHA-256, one per line.
+pub fn config_text(id: &str, plugin: &str, file: &str, rev: u64, content: &[u8]) -> String {
+    let digest = crate::sha256::hex(&crate::sha256::digest(content));
+    format!("{id}\n{plugin}\n{file}\n{rev}\n{digest}")
+}
+
+/// Checks a configuration signature (hex) by the server's public key (hex).
+pub fn verify_config(
+    public_hex: &str,
+    signature_hex: &str,
+    id: &str,
+    plugin: &str,
+    file: &str,
+    rev: u64,
+    content: &[u8],
+) -> bool {
+    let (Some(pk), Some(sig)) = (unhex(public_hex), unhex(signature_hex)) else {
+        return false;
+    };
+    let (Ok(pk), Ok(sig)) = (PublicKey::from_slice(&pk), Signature::from_slice(&sig)) else {
+        return false;
+    };
+    let text = config_text(id, plugin, file, rev, content);
+    pk.verify(message_in(CONFIG_DOMAIN, &text), &sig).is_ok()
+}
+
 /// A secret key loaded from its file.
 pub struct Signer {
     kp: KeyPair,
@@ -125,6 +154,19 @@ impl Signer {
     ) -> String {
         let text = request_text(method, path, time, nonce, body);
         hex(&self.kp.sk.sign(message_in(REQUEST_DOMAIN, &text), None)[..])
+    }
+
+    /// The signature (hex) of one configuration file ([`config_text`]).
+    pub fn sign_config(
+        &self,
+        id: &str,
+        plugin: &str,
+        file: &str,
+        rev: u64,
+        content: &[u8],
+    ) -> String {
+        let text = config_text(id, plugin, file, rev, content);
+        hex(&self.kp.sk.sign(message_in(CONFIG_DOMAIN, &text), None)[..])
     }
 
     /// The SIGNATURE line for a package with this SHA256SUMS text.
@@ -432,6 +474,63 @@ mod tests {
         let line = s.sign(&text);
         let pkg_sig = line.split_whitespace().nth(2).unwrap();
         assert!(!verify_request(&pk, pkg_sig, "POST", "/x", 1, "n1", b""));
+        // Configuration signatures: every field counts, and neither kind
+        // passes as the other.
+        let c = s.sign_config("c1", "meter", "meter.toml", 3, b"rate = 5\n");
+        assert!(verify_config(
+            &pk,
+            &c,
+            "c1",
+            "meter",
+            "meter.toml",
+            3,
+            b"rate = 5\n"
+        ));
+        assert!(!verify_config(
+            &pk,
+            &c,
+            "c1",
+            "meter",
+            "meter.toml",
+            2,
+            b"rate = 5\n"
+        ));
+        assert!(!verify_config(
+            &pk,
+            &c,
+            "c2",
+            "meter",
+            "meter.toml",
+            3,
+            b"rate = 5\n"
+        ));
+        assert!(!verify_config(
+            &pk,
+            &c,
+            "c1",
+            "meter",
+            "other.toml",
+            3,
+            b"rate = 5\n"
+        ));
+        assert!(!verify_config(
+            &pk,
+            &c,
+            "c1",
+            "meter",
+            "meter.toml",
+            3,
+            b"rate = 6\n"
+        ));
+        assert!(!verify_config(
+            &pk,
+            &sig,
+            "c1",
+            "meter",
+            "meter.toml",
+            3,
+            b""
+        ));
         fs::remove_dir_all(&d).unwrap();
     }
 }

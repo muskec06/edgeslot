@@ -39,6 +39,18 @@ pub struct App {
     pub demo: std::sync::atomic::AtomicBool,
     /// The package repository the devices pull from (`serve --repo`).
     pub repo: Option<crate::releases::Repo>,
+    /// The server's own key (`<data>/server.key`): signs configuration
+    /// files; devices learn its public half when they enroll.
+    pub key: Option<edgeslotd::sign::Signer>,
+}
+
+/// Loads the server key from the data folder, making it on the first run.
+pub fn server_key(dir: &std::path::Path) -> Result<edgeslotd::sign::Signer, String> {
+    let path = dir.join("server.key");
+    if !path.exists() {
+        edgeslotd::sign::keygen(&dir.join("server"), "edgeslot fleet server key")?;
+    }
+    edgeslotd::sign::Signer::load(&path)
 }
 
 /// Who made a request.
@@ -85,7 +97,15 @@ fn bearer(req: &Request) -> Option<&str> {
 impl App {
     pub fn new(store: Store) -> App {
         store.update(|tx| tx.event("server.start", "", "", format!("edgeslot-fleet {VERSION}")));
+        let key = match server_key(store.dir()) {
+            Ok(k) => Some(k),
+            Err(e) => {
+                eprintln!("edgeslot-fleet: server key: {e}; remote configuration is off");
+                None
+            }
+        };
         App {
+            key,
             store,
             started: store::now(),
             clock: std::sync::atomic::AtomicU64::new(0),
@@ -299,6 +319,7 @@ impl App {
             _ => self
                 .device_api(m, rest, req, caller)
                 .or_else(|| self.rollout_api(m, rest, req, caller))
+                .or_else(|| self.config_api(m, rest, req, caller))
                 .unwrap_or_else(|| Response::error(404, "not_found", "no such endpoint")),
         }
     }

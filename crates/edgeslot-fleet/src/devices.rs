@@ -236,7 +236,8 @@ impl App {
         match r {
             Ok((id, channel, new)) => Response::json(
                 if new { 201 } else { 200 },
-                &json!({"device": id, "channel": channel}),
+                &json!({"device": id, "channel": channel,
+                        "server_key": self.key.as_ref().map(|k| k.public_hex())}),
             ),
             Err(r) => r,
         }
@@ -363,6 +364,8 @@ impl App {
                 "pins": d.pins,
                 "labels": d.labels,
                 "time": now,
+                "server_key": self.key.as_ref().map(|k| k.public_hex()),
+                "configs": crate::configs::for_heartbeat(&tx.data, &d),
             });
             let written = if write {
                 tx.put(d).map_err(|e| Response::error(500, "store", &e))?;

@@ -18,12 +18,38 @@ pub const DEFAULT_KEY: &str = "/etc/edgeslot/device.key";
 pub const ID_FILE: &str = "fleet-device";
 /// The last desired state, used while the server cannot be reached.
 pub const DESIRED_FILE: &str = "fleet-desired.json";
+/// The server's public key (hex), kept from the first answer that named
+/// it: configuration files must be signed by it (trust on first use).
+pub const SERVER_KEY_FILE: &str = "fleet-server.pub";
+/// What the agent did with each configuration set (id → rev, state).
+pub const CONFIGS_FILE: &str = "fleet-configs.json";
+/// Configuration files of a plugin, in its slot folder (a dot folder, as
+/// install keeps those; edgeslotd::supervisor::CONFIG_DIR).
+pub const CONFIG_DIR: &str = ".config";
+/// The slot's configuration stamp: one line per applied set; edgeslotd
+/// restarts the plugin when it changes.
+pub const CONFIG_STAMP: &str = "config.stamp";
+
+/// One configuration file the server wants on the device.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ConfigItem {
+    pub id: String,
+    pub plugin: String,
+    pub file: String,
+    pub rev: u64,
+    pub sha256: String,
+    pub signature: String,
+    /// Only when the device does not report this revision yet.
+    pub content: Option<String>,
+}
 
 /// What the server wants this device to run.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Desired {
     pub channel: Option<String>,
     pub pins: BTreeMap<String, String>,
+    pub configs: Vec<ConfigItem>,
+    pub server_key: Option<String>,
 }
 
 impl Desired {
@@ -38,8 +64,166 @@ impl Desired {
                         .collect()
                 })
                 .unwrap_or_default(),
+            configs: v["configs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| ConfigItem {
+                    id: c["id"].as_str().unwrap_or("").into(),
+                    plugin: c["plugin"].as_str().unwrap_or("").into(),
+                    file: c["file"].as_str().unwrap_or("").into(),
+                    rev: c["rev"].as_u64().unwrap_or(0),
+                    sha256: c["sha256"].as_str().unwrap_or("").into(),
+                    signature: c["signature"].as_str().unwrap_or("").into(),
+                    content: c["content"].as_str().map(String::from),
+                })
+                .collect(),
+            server_key: v["server_key"].as_str().map(String::from),
         }
     }
+}
+
+fn safe_name(s: &str, dot_ok: bool) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && !s.starts_with('.')
+        && s.bytes().all(|c| {
+            c.is_ascii_lowercase()
+                || c.is_ascii_digit()
+                || matches!(c, b'-' | b'_')
+                || (dot_ok && (c.is_ascii_uppercase() || c == b'.'))
+        })
+}
+
+/// The server key this device trusts: the one it kept, else `offered`
+/// (kept from now on). None when neither is known.
+pub fn trusted_server_key(cache: &Path, offered: Option<&str>) -> Option<String> {
+    let path = cache.join(SERVER_KEY_FILE);
+    if let Ok(k) = fs::read_to_string(&path) {
+        return Some(k.trim().to_string());
+    }
+    let k = offered.filter(|k| k.len() == 64 && k.bytes().all(|c| c.is_ascii_hexdigit()))?;
+    let _ = fs::create_dir_all(cache);
+    write_atomic(&path, format!("{k}\n").as_bytes()).ok()?;
+    Some(k.to_string())
+}
+
+/// What the agent last did with each configuration set (for the
+/// heartbeat): id → {plugin, file, rev, state, error}.
+pub fn config_states(cache: &Path) -> serde_json::Map<String, Value> {
+    fs::read(cache.join(CONFIGS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default()
+}
+
+/// Applies the configuration files of a desired state: each new revision
+/// is checked against the trusted server key and its digest, written
+/// atomically to `<root>/<plugin>/.config/<file>`, and the slot's
+/// [`CONFIG_STAMP`] is rewritten so edgeslotd restarts the plugin. A lower
+/// revision than the one applied is ignored (a rollback is a new
+/// revision). Returns what changed, for the log.
+pub fn apply_configs(cache: &Path, root: &Path, want: &Desired) -> Vec<String> {
+    let mut states = config_states(cache);
+    let mut out = Vec::new();
+    let key = trusted_server_key(cache, want.server_key.as_deref());
+    let mut touched = std::collections::BTreeSet::new();
+    for c in &want.configs {
+        let prev = states.get(&c.id).cloned().unwrap_or(Value::Null);
+        let prev_rev = prev["rev"].as_u64().unwrap_or(0);
+        let done = matches!(prev["state"].as_str(), Some("applied" | "failed"));
+        if c.rev < prev_rev || (c.rev == prev_rev && done) {
+            continue;
+        }
+        let Some(content) = &c.content else { continue };
+        let mut set = |state: &str, error: String| {
+            states.insert(
+                c.id.clone(),
+                json!({"plugin": c.plugin, "file": c.file, "rev": c.rev,
+                       "state": state, "error": error}),
+            );
+        };
+        if !safe_name(&c.plugin, false) || !safe_name(&c.file, true) || !safe_name(&c.id, false) {
+            set("failed", "bad plugin or file name".into());
+            out.push(format!("config {}: bad plugin or file name", c.id));
+            continue;
+        }
+        let digest = edgeslotd::sha256::hex(&edgeslotd::sha256::digest(content.as_bytes()));
+        let signed = key.as_deref().is_some_and(|k| {
+            sign::verify_config(
+                k,
+                &c.signature,
+                &c.id,
+                &c.plugin,
+                &c.file,
+                c.rev,
+                content.as_bytes(),
+            )
+        });
+        if want.server_key.is_some() && key.as_deref() != want.server_key.as_deref() {
+            set("failed", "the server key changed: not trusted".into());
+            out.push(format!("config {}: refused, the server key changed", c.id));
+            continue;
+        }
+        if !signed || digest != c.sha256 {
+            set("failed", "bad signature".into());
+            out.push(format!(
+                "config {} rev {}: refused, bad signature",
+                c.id, c.rev
+            ));
+            continue;
+        }
+        let slot = root.join(&c.plugin);
+        if !slot.is_dir() {
+            set("waiting", format!("{} is not installed", c.plugin));
+            continue;
+        }
+        let dir = slot.join(CONFIG_DIR);
+        let tmp = dir.join(format!(".{}.tmp", c.file));
+        let r = fs::create_dir_all(&dir)
+            .and_then(|()| fs::write(&tmp, content.as_bytes()))
+            .and_then(|()| fs::File::open(&tmp)?.sync_all())
+            .and_then(|()| fs::rename(&tmp, dir.join(&c.file)));
+        match r {
+            Ok(()) => {
+                set("applied", String::new());
+                touched.insert(c.plugin.clone());
+                out.push(format!(
+                    "config {}/{} rev {} applied",
+                    c.plugin, c.file, c.rev
+                ));
+            }
+            Err(e) => {
+                set("failed", e.to_string());
+                out.push(format!("config {}/{}: {e}", c.plugin, c.file));
+            }
+        }
+    }
+    for plugin in &touched {
+        let mut lines: Vec<String> = states
+            .iter()
+            .filter(|(_, v)| v["plugin"] == plugin.as_str() && v["state"] == "applied")
+            .map(|(id, v)| format!("{id} {} {}\n", v["file"].as_str().unwrap_or(""), v["rev"]))
+            .collect();
+        lines.sort();
+        if let Err(e) = write_atomic(
+            &root.join(plugin).join(CONFIG_STAMP),
+            lines.concat().as_bytes(),
+        ) {
+            out.push(e);
+        }
+    }
+    let _ = fs::create_dir_all(cache);
+    if let Err(e) = write_atomic(
+        &cache.join(CONFIGS_FILE),
+        serde_json::to_vec_pretty(&states)
+            .unwrap_or_default()
+            .as_slice(),
+    ) {
+        out.push(e);
+    }
+    out
 }
 
 pub struct Fleet {
@@ -143,6 +327,7 @@ impl Fleet {
             .to_string();
         fs::create_dir_all(&self.cache).map_err(|e| e.to_string())?;
         write_atomic(&self.cache.join(ID_FILE), format!("{id}\n").as_bytes())?;
+        trusted_server_key(&self.cache, v["server_key"].as_str());
         self.id = Some(id.clone());
         Ok(id)
     }

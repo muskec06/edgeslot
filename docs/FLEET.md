@@ -189,6 +189,47 @@ edgeslot agent --repo https://repo.example/edgeslot --fleet https://fleet.exampl
   update event) to the fields above. The runtime version is the
   `edgeslotd` slot's under `--runtime-root`, else the agent's own.
 
+## Configuration
+
+A config set is one file for one plugin (`plugin`, `file`), sent to the
+devices a label selector picks. Each change is a new revision; a
+rollback is a new revision with an older one's content, so a device never
+goes to a lower revision. Where several sets name the same plugin and
+file for a device, the one with the most selector labels (then the
+newest) is in effect.
+
+Revisions are signed with the server's own Ed25519 key
+(`<data>/server.key`, made on the first start), over
+`edgeslot fleet config v1\n` + `id\nplugin\nfile\nrev\nsha256(content)`.
+The enrollment answer and every heartbeat answer carry its public key as
+`server_key`; the agent keeps the first one it sees
+(`<cache>/fleet-server.pub`, trust on first use) and refuses files signed
+by any other.
+
+The heartbeat answer lists `configs`: `{id, plugin, file, rev, sha256,
+signature}` for each set in effect, plus `content` while the device does
+not report that revision yet. The agent checks the signature and digest,
+writes `<root>/<plugin>/.config/<file>` atomically and rewrites the slot's
+`config.stamp`; `edgeslotd run` sees the new stamp and restarts the
+plugin, copying the slot's `.config/` files to `config/` in its work
+folder (where it starts) each time it starts. The next heartbeat reports
+`configs: {"<id>": {"plugin", "file", "rev", "state", "error"}}` with
+state `applied`, `failed` (bad signature, changed server key, write
+error) or `waiting` (the plugin is not installed yet). Files are text, at
+most 64 KiB; the last 50 revisions are kept. A deleted set's file stays
+on the devices.
+
+| Method and path | Answer |
+| --- | --- |
+| `GET /api/v1/configs` | sets with their revision and counts per device state |
+| `POST /api/v1/configs` `{"plugin","file","selector","content","name","note"}` | 201 the set (rev 1); 400 bad plugin/file name or selector; 413 too large |
+| `GET /api/v1/configs/<id>` | with `revisions` (newest first) and `devices` (`applied`, `pending`, `failed`, `overridden`, their revision and error) |
+| `POST /api/v1/configs/<id>/revisions` `{"content","note"}` | the set with the new revision; 409 unchanged content |
+| `POST /api/v1/configs/<id>/rollback` `{"rev"}` | a new revision with that revision's content |
+| `DELETE /api/v1/configs/<id>` | removes the set |
+
+Events: `config.create`, `config.update`, `config.rollback`, `config.delete`.
+
 ## Web panel
 
 `http://<server>/` serves the panel, built into the binary (no build step,

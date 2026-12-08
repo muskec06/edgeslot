@@ -1,4 +1,4 @@
-# 04 — Uzaktan yapılandırma
+# 04a — Uzaktan yapılandırma (sunucu, ajan, çalışma zamanı)
 
 **Amaç:** Eklenti yapılandırmasını sunucudan cihaz gruplarına sürümlü ve imzalı göndermek, geri alabilmek.
 
@@ -8,6 +8,7 @@
 - Kayıt `ConfigSet`: eklenti, seçici, dosya içeriği, sürüm; geçmişi saklanır; fark görünümü.
 - Sunucu anahtarı: `edgeslot-fleet` kendi Ed25519 anahtarını üretir; kayıt yanıtı açık anahtarı verir, ajan saklar (ilk kullanımda güven) ve config'i doğrular.
 - Nabız yanıtı config sürümü + özeti taşır; ajan değişince çeker, doğrular, eklentinin config yoluna atomik yazar, eklentiyi yeniden başlattırır; sonucu sonraki nabızda bildirir (uygulandı/başarısız).
-- Panel: Config sayfası (düzenleyici, sürüm geçmişi, uygulanma durumu, geri al).
 
 **Bitti sayılır:** Uçtan uca test (ajan + sunucu): config ulaşır, kötü imza reddedilir, geri alma çalışır.
+
+**Bölündü (oturum sığmadı):** panel Config sayfası → 04b-panel-config.md.

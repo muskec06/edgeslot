@@ -404,10 +404,15 @@ mod tests {
         let app = Arc::new(App::new(
             crate::store::Store::open(&d.join("data")).unwrap(),
         ));
+        // A fixed clock: the model drops devices now and then.
+        let t = 1_800_000_000;
+        app.clock.store(t, Ordering::Relaxed);
         start(Arc::clone(&app), 12, &d.join("data")).unwrap();
         let s = app.summary();
         assert_eq!(s["devices"], 12, "{s}");
-        assert_eq!(s["online"], 11, "{s}");
+        let down = (0..12).filter(|&i| offline(i, 12, t)).count();
+        assert!(down >= 1);
+        assert_eq!(s["online"], 12 - down as u64, "{s}");
         assert!(s["problem_devices"].as_u64().unwrap() >= 1, "{s}");
         assert!(app.info()["demo"] == true);
         assert!(app.store.read(|d| d.history.len()) > 700);

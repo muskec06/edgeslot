@@ -166,6 +166,32 @@ struct Slot {
     subid: Option<u32>,
     /// Since when it waits for its `after` (faz-12/02).
     waiting_since: Option<Instant>,
+    /// The installed slot's configuration stamp when it was last started
+    /// (faz-19/04): a new one restarts the plugin.
+    config_stamp: Option<Vec<u8>>,
+}
+
+/// Name of the stamp the agent writes in a slot after changing its
+/// configuration files (edgeslot_tool::fleet::CONFIG_STAMP).
+pub const CONFIG_STAMP: &str = "config.stamp";
+/// Folder of a slot's configuration files (a dot folder: install's
+/// recovery removes other folders than versions); copied to
+/// [`WORK_CONFIG_DIR`] in the plugin's work folder each time it starts.
+pub const CONFIG_DIR: &str = ".config";
+/// Where a plugin finds its configuration files, relative to its work
+/// folder (where it starts).
+pub const WORK_CONFIG_DIR: &str = "config";
+
+/// The installed slot (crate::install) a plugin was loaded from, if it
+/// was: the folder whose `current` is the plugin's folder.
+fn installed_slot(l: &Loaded) -> Option<PathBuf> {
+    let slot = l.dir().parent()?;
+    let cur = crate::install::current_dir(slot)?;
+    (fs::canonicalize(cur).ok()? == fs::canonicalize(l.dir()).ok()?).then(|| slot.to_path_buf())
+}
+
+fn config_stamp(l: &Loaded) -> Option<Vec<u8>> {
+    fs::read(installed_slot(l)?.join(CONFIG_STAMP)).ok()
 }
 
 /// In `<state-dir>/<name>/`: the `[init]` command has succeeded.
@@ -419,6 +445,7 @@ impl Supervisor {
             initializing: false,
             subid,
             waiting_since: None,
+            config_stamp: None,
         })
     }
 
@@ -533,7 +560,22 @@ impl Supervisor {
             let Ok(file) = fs::canonicalize(cur.join(crate::manifest::MANIFEST_FILE)) else {
                 continue;
             };
-            if self.slots.iter().any(|s| s.loaded.file == file) || self.rejected.contains(&file) {
+            if let Some(i) = self.slots.iter().position(|s| s.loaded.file == file) {
+                // Same version: restart it when its configuration changed.
+                let stamp = config_stamp(&self.slots[i].loaded);
+                if stamp != self.slots[i].config_stamp && self.slots[i].pid.is_some() {
+                    self.stop(i);
+                    let s = &mut self.slots[i];
+                    s.failures = 0;
+                    self.start(i);
+                    out.push(format!(
+                        "{}: configuration changed, restarted",
+                        self.slots[i].loaded.manifest.name
+                    ));
+                }
+                continue;
+            }
+            if self.rejected.contains(&file) {
                 continue;
             }
             // The plugin now running from this slot, if any.
@@ -692,6 +734,7 @@ impl Supervisor {
         let slot = &mut self.slots[i];
         slot.ready = Arc::default();
         slot.initializing = slot.loaded.manifest.init.is_some() && !init_done.exists();
+        slot.config_stamp = config_stamp(&slot.loaded);
         let env = SpawnEnv {
             cfg: &self.cfg,
             bus: &self.bus,
@@ -1060,6 +1103,7 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
     // concurrent spawn elsewhere can never inherit it.
     let owner = env.isolation.uid.map(|u| (u, run_as_gid(cfg.run_as)));
     make_work_dirs(&work, &m.work_dirs, owner)?;
+    copy_config(&work, &slot.loaded, owner)?;
     link_slot(&work, &std::path::absolute(slot.loaded.dir())?)?;
     // A plugin id of the subuid range: the runtime cannot chown to it, the
     // child does, in its user namespace (see `Handover`).
@@ -1604,6 +1648,39 @@ fn private_dev_mounts(nodes: &[DevNode]) -> io::Result<()> {
             n.target.as_c_str(),
             MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH,
         )?;
+    }
+    Ok(())
+}
+
+/// Copies the installed slot's configuration files (faz-19/04) to
+/// [`WORK_CONFIG_DIR`] in the work folder, owned by the plugin's user. The work
+/// folder belongs to the plugin: the folder is opened without following
+/// links and each file is created relative to it with O_NOFOLLOW.
+fn copy_config(work: &Path, l: &Loaded, owner: Option<(u32, u32)>) -> io::Result<()> {
+    use rustix::fs::{fchown, openat, Gid, Mode, OFlags, Uid};
+    let Some(src) = installed_slot(l).map(|s| s.join(CONFIG_DIR)) else {
+        return Ok(());
+    };
+    let Ok(entries) = fs::read_dir(&src) else {
+        return Ok(());
+    };
+    let dir = open_work_dir(work, WORK_CONFIG_DIR, owner)?;
+    for e in entries.flatten() {
+        let name = e.file_name();
+        if name.to_string_lossy().starts_with('.') || !e.file_type()?.is_file() {
+            continue;
+        }
+        let data = fs::read(e.path())?;
+        let fd = openat(
+            &dir,
+            name.as_os_str(),
+            OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::from_raw_mode(0o644),
+        )?;
+        if let Some((uid, gid)) = owner {
+            fchown(&fd, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid)))?;
+        }
+        io::Write::write_all(&mut fs::File::from(fd), &data)?;
     }
     Ok(())
 }

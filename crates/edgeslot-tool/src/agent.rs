@@ -303,6 +303,7 @@ impl Agent {
             "channel": self.channel,
             "plugins": plugins,
             "failed": failed,
+            "configs": crate::fleet::config_states(&self.cache),
         })
     }
 

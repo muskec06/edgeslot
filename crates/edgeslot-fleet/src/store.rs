@@ -143,6 +143,7 @@ pub struct Data {
     pub enroll: BTreeMap<String, EnrollToken>,
     pub devices: BTreeMap<String, Device>,
     pub rollouts: BTreeMap<String, crate::rollouts::Rollout>,
+    pub configs: BTreeMap<String, crate::configs::ConfigSet>,
     pub live: BTreeMap<String, Live>,
     /// Device request signatures seen recently (replay guard) → time.
     pub seen: BTreeMap<String, u64>,
@@ -207,6 +208,16 @@ impl Record for crate::rollouts::Rollout {
     }
 }
 
+impl Record for crate::configs::ConfigSet {
+    const KIND: &'static str = "configs";
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn table(d: &mut Data) -> &mut BTreeMap<String, Self> {
+        &mut d.configs
+    }
+}
+
 pub struct Store {
     dir: PathBuf,
     data: Mutex<Data>,
@@ -258,6 +269,7 @@ impl Store {
         load::<EnrollToken>(dir, &mut d)?;
         load::<Device>(dir, &mut d)?;
         load::<crate::rollouts::Rollout>(dir, &mut d)?;
+        load::<crate::configs::ConfigSet>(dir, &mut d)?;
         let ev = dir.join("events.jsonl");
         if let Ok(f) = File::open(&ev) {
             for line in BufReader::new(f).lines().map_while(Result::ok) {
