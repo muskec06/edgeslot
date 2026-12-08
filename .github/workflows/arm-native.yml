@@ -96,6 +96,13 @@ jobs:
           T=$(mktemp -d); mkdir -p $T/blobs/sha256; head -c 3145728 /dev/zero > $T/blobs/sha256/$(printf 'a%.0s' $(seq 64)); head -c 1024 /dev/zero > $T/blobs/sha256/$(printf 'b%.0s' $(seq 64)); touch -d '2 days ago' $T/blobs/sha256/a*
           { target/release/edgeslot cache prune --dir $T --max-mb 1; ls $T/blobs/sha256 | cut -c1-4; } > cache-prune-aarch64-native.txt 2>&1 || true
           for f in container-device engine-group; do echo "== $f"; grep -E '"passed"|"socket_|_group"' $f-aarch64-native.json || true; done; cat cache-prune-aarch64-native.txt
+      - name: Faz 16 checks (compose env_file, user, resource limits), native aarch64
+        continue-on-error: true
+        run: |
+          L="cloud VM aarch64 (GitHub ubuntu-24.04-arm)"
+          [ -S /run/podman/podman.sock ] || { sudo mkdir -p /run/podman; (sudo podman system service --time=0 unix:///run/podman/podman.sock > /dev/null 2>&1 &); for i in $(seq 30); do [ -S /run/podman/podman.sock ] && break; sleep 1; done; }
+          sudo python3 scripts/compose_limits_check.py --bin-dir target/release --label "$L" --out compose-limits-aarch64-native.json || true
+          grep -E '"passed"|cgroup|port_1880|mem_usage|"user"' compose-limits-aarch64-native.json || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -124,3 +131,4 @@ jobs:
             container-device-aarch64-native.json
             engine-group-aarch64-native.json
             cache-prune-aarch64-native.txt
+            compose-limits-aarch64-native.json
