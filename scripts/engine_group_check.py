@@ -2,7 +2,9 @@
 """Checks the podman.socket drop-in of `install.sh --engine-group` (D-129)
 under real systemd: the socket comes up root:edgeslot-engine 0660, a
 process given the group reaches the API (GET /_ping), one without it is
-refused. Needs root, systemd and podman's podman.socket unit.
+refused. /run/podman is root 0700, so, as the runtime does for a plugin
+(D-124), the child binds the socket to an open path in its own mount
+namespace before it drops to nobody. Needs root, systemd and podman's podman.socket unit.
 
 The drop-in text is read from scripts/install.sh, so the check follows it.
 
@@ -44,16 +46,21 @@ def ping_as(gids):
     if pid == 0:
         os.close(r)
         try:
+            os.unshare(os.CLONE_NEWNS)
+            subprocess.run(["mount", "--make-rprivate", "/"], check=True)
+            at = "/tmp/edgeslot-engine-check.sock"
+            open(at, "a").close()
+            subprocess.run(["mount", "--bind", SOCK, at], check=True)
             os.setgroups(gids)
             os.setgid(65534)
             os.setuid(65534)
             s = socket.socket(socket.AF_UNIX)
             s.settimeout(10)
-            s.connect(SOCK)
+            s.connect(at)
             s.sendall(b"GET /_ping HTTP/1.0\r\nHost: d\r\n\r\n")
             out = s.recv(200).decode(errors="replace").split("\r\n")[0]
-        except OSError as e:
-            out = f"error: {e.strerror or e}"
+        except (OSError, subprocess.CalledProcessError) as e:
+            out = f"error: {getattr(e, 'strerror', None) or e}"
         os.write(w, out.encode())
         os._exit(0)
     os.close(w)
@@ -92,6 +99,7 @@ def main():
             s = os.stat(SOCK)
             res["socket_group"] = grp.getgrgid(s.st_gid).gr_name
             res["socket_mode"] = oct(stat.S_IMODE(s.st_mode))
+            res["folder_mode"] = oct(stat.S_IMODE(os.stat(os.path.dirname(SOCK)).st_mode))
         except OSError as e:
             res["socket_group"] = f"error: {e}"
         res["with_group"] = ping_as([gid])
