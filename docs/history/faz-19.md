@@ -12,3 +12,11 @@
 - Çalıştır: `cargo test -p edgeslot-fleet rollouts`
 - Karar: kapanan dağıtımda cihazlar yeni sürüme pinli kalır (sonraki dağıtım pin'i değiştirir); eşik altı başarısızlık dalgayı bekletmez
 
+
+### faz-19/03-panel-dagitim — tamam (68c23c0)
+- Ne var: web/app.js (rolloutsView, newRolloutView, rolloutView: dalga çizelgesi, cihaz ızgarası, eylemler, günlük), app.css; demo.rs (Fleet::beat, Sim::follow: pin'e uyar, BAD=modbus-reader 1.5.0 çöker → cihazda geri alır), demo repoya mqtt-bridge 2.2.0
+- Sonraki adımın kullanacağı: `#/rollouts[/new|/<id>]`, demo `enroll()+Fleet::beat()` elle saatle test edilebilir
+- Çalıştır: `edgeslot-fleet serve --data D --demo 24` → Rollouts → New; `node scripts/panel_shots.js <url> <token> <out>` (~2 dk)
+- Ölçüm: demo 24 cihaz, kötü sürüm kanaryada ~15 s'de durup geri alındı; iyi sürüm dalga dalga (x86). Görüntüler results/panel/2026-12-08-*rollout*.png; konsol hatası yok
+- Açık/sorun: aarch64 edgeslot-fleet 1.36 MB (18/05'te 766 KB; muhtemelen 19/01'deki edgeslot-tool bağımlılığıyla büyüdü, incelenmedi)
+

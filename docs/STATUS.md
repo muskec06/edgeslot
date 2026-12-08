@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-19/05-denetim-gruplar
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-19/06-faz19-kapisi
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-08-faz-19-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86)
 
@@ -45,7 +45,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-panel-dagitim](steps/faz-19/03-panel-dagitim.md) | tamam | (68c23c0) |
 | [04a-uzaktan-config](steps/faz-19/04a-uzaktan-config.md) | tamam | (ca75859) |
 | [04b-panel-config](steps/faz-19/04b-panel-config.md) | tamam | (8d079b1) |
-| [05-denetim-gruplar](steps/faz-19/05-denetim-gruplar.md) | bekliyor |  |
+| [05-denetim-gruplar](steps/faz-19/05-denetim-gruplar.md) | tamam | (bu commit) |
 | [06-faz19-kapisi](steps/faz-19/06-faz19-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -60,13 +60,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-19/03-panel-dagitim — tamam (68c23c0)
-- Ne var: web/app.js (rolloutsView, newRolloutView, rolloutView: dalga çizelgesi, cihaz ızgarası, eylemler, günlük), app.css; demo.rs (Fleet::beat, Sim::follow: pin'e uyar, BAD=modbus-reader 1.5.0 çöker → cihazda geri alır), demo repoya mqtt-bridge 2.2.0
-- Sonraki adımın kullanacağı: `#/rollouts[/new|/<id>]`, demo `enroll()+Fleet::beat()` elle saatle test edilebilir
-- Çalıştır: `edgeslot-fleet serve --data D --demo 24` → Rollouts → New; `node scripts/panel_shots.js <url> <token> <out>` (~2 dk)
-- Ölçüm: demo 24 cihaz, kötü sürüm kanaryada ~15 s'de durup geri alındı; iyi sürüm dalga dalga (x86). Görüntüler results/panel/2026-12-08-*rollout*.png; konsol hatası yok
-- Açık/sorun: aarch64 edgeslot-fleet 1.36 MB (18/05'te 766 KB; muhtemelen 19/01'deki edgeslot-tool bağımlılığıyla büyüdü, incelenmedi)
-
 ### faz-19/04a-uzaktan-config — tamam (ca75859)
 - Ne var: edgeslot-fleet configs.rs (ConfigSet, Revision, effective, for_heartbeat, config_api), api.rs server_key (`<data>/server.key`); sign.rs config_text/sign_config/verify_config; edgeslot-tool fleet.rs apply_configs, trusted_server_key; supervisor.rs copy_config + config.stamp ile yeniden başlatma
 - Sonraki adımın kullanacağı: `GET/POST /api/v1/configs`, `GET /configs/<id>` (revisions, devices[state]), `POST /configs/<id>/revisions|rollback`, `DELETE`
@@ -80,3 +73,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `edgeslot-fleet serve --data D --demo 24` → Configuration → New config
 - Ölçüm: demo 24 cihaz, 22/24 birkaç saniyede applied (2'si çevrimdışı), x86; konsol hatası yok
 - Açık/sorun: demo cihazları imza doğrulamaz (gerçek ajan doğrular, 04a testi)
+
+### faz-19/05-denetim-gruplar — tamam (bu commit)
+- Ne var: edgeslot-fleet groups.rs (Filter, csv, utc, events_api, group_api: `GET /groups?by=`, `POST /devices/bulk`); store.rs olay günlüğü döndürme (8 MiB, 4 dosya; event_files, all_events); panel Groups sayfası + toplu değişiklik, Activity filtreleri ve CSV/JSON dışa aktarma; cihaz araması `site=izmir` etiketini de eşler
+- Sonraki adımın kullanacağı: `GET /api/v1/events?kind=&device=&actor=&since=&until=&q=&format=csv|json`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib groups`
+- Ölçüm: yok (işlevsel); panel görüntüleri results/panel/2026-12-08-dark-{groups,activity}.png, konsol hatası yok, CSV başlığı tarayıcıdan doğrulandı
+- Karar: CSV'de `= + - @` ile başlayan değere `'` eklenir (tablolarda formül enjeksiyonu)

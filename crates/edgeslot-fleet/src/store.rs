@@ -17,6 +17,12 @@ use serde::{Deserialize, Serialize};
 
 /// Events kept in memory (the file keeps all of them).
 pub const EVENTS_IN_MEMORY: usize = 5000;
+/// The event log file; when it grows past [`EVENTS_MAX_BYTES`] it becomes
+/// `events.1.jsonl` (older ones move up, the oldest past
+/// [`EVENTS_KEEP`] is removed).
+pub const EVENTS_FILE: &str = "events.jsonl";
+pub const EVENTS_MAX_BYTES: u64 = 8 * 1024 * 1024;
+pub const EVENTS_KEEP: usize = 4;
 
 pub fn now() -> u64 {
     std::time::SystemTime::now()
@@ -148,6 +154,8 @@ pub struct Data {
     /// Device request signatures seen recently (replay guard) → time.
     pub seen: BTreeMap<String, u64>,
     pub events: VecDeque<Event>,
+    /// Size at which the event log rotates; 0: [`EVENTS_MAX_BYTES`].
+    pub events_max: u64,
     /// Fleet counts sampled by the server's tick, newest last (memory only).
     pub history: VecDeque<Sample>,
 }
@@ -218,6 +226,31 @@ impl Record for crate::configs::ConfigSet {
     }
 }
 
+/// The rotated event logs, oldest first, then the current one.
+pub fn event_files(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = (1..=EVENTS_KEEP)
+        .rev()
+        .map(|k| dir.join(format!("events.{k}.jsonl")))
+        .collect();
+    v.push(dir.join(EVENTS_FILE));
+    v.into_iter().filter(|p| p.exists()).collect()
+}
+
+fn rotate(dir: &Path) -> std::io::Result<()> {
+    let old = dir.join(format!("events.{EVENTS_KEEP}.jsonl"));
+    match fs::remove_file(&old) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    for k in (1..EVENTS_KEEP).rev() {
+        let from = dir.join(format!("events.{k}.jsonl"));
+        if from.exists() {
+            fs::rename(&from, dir.join(format!("events.{}.jsonl", k + 1)))?;
+        }
+    }
+    fs::rename(dir.join(EVENTS_FILE), dir.join("events.1.jsonl"))
+}
+
 pub struct Store {
     dir: PathBuf,
     data: Mutex<Data>,
@@ -270,7 +303,7 @@ impl Store {
         load::<Device>(dir, &mut d)?;
         load::<crate::rollouts::Rollout>(dir, &mut d)?;
         load::<crate::configs::ConfigSet>(dir, &mut d)?;
-        let ev = dir.join("events.jsonl");
+        let ev = dir.join(EVENTS_FILE);
         if let Ok(f) = File::open(&ev) {
             for line in BufReader::new(f).lines().map_while(Result::ok) {
                 if let Ok(e) = serde_json::from_str::<Event>(&line) {
@@ -285,6 +318,25 @@ impl Store {
             dir: dir.to_path_buf(),
             data: Mutex::new(d),
         })
+    }
+
+    /// Every event still on disk (rotated logs included), oldest first,
+    /// that `keep` accepts.
+    pub fn all_events(&self, keep: impl Fn(&Event) -> bool) -> Vec<Event> {
+        // Under the lock: a rotation cannot move a file in between.
+        let _g = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        let mut out = Vec::new();
+        for f in event_files(&self.dir) {
+            let Ok(file) = File::open(&f) else { continue };
+            for line in BufReader::new(file).lines().map_while(Result::ok) {
+                if let Ok(e) = serde_json::from_str::<Event>(&line) {
+                    if keep(&e) {
+                        out.push(e);
+                    }
+                }
+            }
+        }
+        out
     }
 
     pub fn dir(&self) -> &Path {
@@ -353,14 +405,28 @@ impl Tx<'_> {
             actor: actor.into(),
             message: message.into(),
         };
-        let p = self.dir.join("events.jsonl");
+        let p = self.dir.join(EVENTS_FILE);
         let line = serde_json::to_string(&e).unwrap_or_default() + "\n";
-        if let Err(err) = OpenOptions::new()
+        let max = match self.data.events_max {
+            0 => EVENTS_MAX_BYTES,
+            m => m,
+        };
+        let r = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&p)
-            .and_then(|mut f| f.write_all(line.as_bytes()))
-        {
+            .and_then(|mut f| {
+                f.write_all(line.as_bytes())?;
+                f.metadata()
+            })
+            .and_then(|m| {
+                if m.len() > max {
+                    rotate(self.dir)
+                } else {
+                    Ok(())
+                }
+            });
+        if let Err(err) = r {
             eprintln!("edgeslot-fleet: {}: {err}", p.display());
         }
         self.data.events.push_back(e);

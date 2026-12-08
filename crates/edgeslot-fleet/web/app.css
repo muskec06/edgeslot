@@ -507,3 +507,16 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .dev-list div { display: flex; align-items: center; gap: 10px; }
 .dev-list .status { min-width: 90px; }
 #c-form .form-row { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+
+/* ---------- groups, activity ---------- */
+.group .card-h .right { margin-left: auto; }
+.group-stats { display: flex; gap: 18px; margin: 12px 0 14px; color: var(--text-secondary); font-size: 13px; }
+.group-stats b { color: var(--text-primary); font-weight: 600; margin-right: 4px; }
+.group-stats .warn-ink b, .warn-ink { color: #d99a0e; }
+.group-stats .bad-ink b { color: var(--critical-ink); }
+.kv-row { display: grid; grid-template-columns: 80px 1fr; align-items: baseline; gap: 10px; margin-top: 6px; }
+.kv-row .k { color: var(--text-secondary); font-size: 12.5px; }
+.chip b { color: var(--text-primary); font-weight: 600; margin-left: 3px; }
+.input.slim { width: auto; padding-top: 7px; padding-bottom: 7px; }
+#b-form .form-row { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+#b-form .hint { margin-left: 12px; }

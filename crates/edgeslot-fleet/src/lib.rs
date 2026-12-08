@@ -6,6 +6,7 @@ pub mod api;
 pub mod configs;
 pub mod demo;
 pub mod devices;
+pub mod groups;
 pub mod http;
 pub mod releases;
 pub mod rollouts;

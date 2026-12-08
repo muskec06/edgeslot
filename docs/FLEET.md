@@ -85,8 +85,10 @@ package. Events: `rollout.create`, `rollout.wave`,
 
 `--data DIR` holds one JSON file per record (`tokens/`, later `devices/`,
 `enroll/`, ...) written atomically (temporary file, fsync, rename), and
-`events.jsonl`, append-only; the newest 5000 events stay in memory. Back
-it up by copying the folder.
+`events.jsonl`, append-only; the newest 5000 events stay in memory. Past
+8 MiB the log rotates to `events.1.jsonl` (older ones move up; four are
+kept), and exports read every one of them. Back it up by copying the
+folder.
 
 ## Operator API
 
@@ -101,7 +103,10 @@ status. API answers carry `Cache-Control: no-store`.
 | --- | --- |
 | `GET /healthz` | `ok` (no token) |
 | `GET /api/v1/info` | name, version, `api` (1), time, started, uptime |
-| `GET /api/v1/events?limit=N` | newest first, default 100 |
+| `GET /api/v1/events?limit=N` | newest first, default 100; filters `kind` (comma-separated prefixes such as `device.,config.update`), `device`, `actor`, `since`, `until` (Unix time), `q` (text in the message) |
+| `GET /api/v1/events?format=csv\|json&...` | every matching event on disk (rotated logs too, at most 100 000), newest first, as a download; CSV columns `time,utc,kind,device,actor,message` (a value starting with `= + - @` gets a `'`) |
+| `GET /api/v1/groups?by=<label>` | devices per value of the label (default `site`): devices, online, degraded, runtime versions, channels, plugins; the label keys in use |
+| `POST /api/v1/devices/bulk` `{"selector","labels","remove_labels","channel"}` | changes every device the selector picks (`{}`: all); an event per device plus `device.bulk` |
 | `GET /api/v1/tokens` | id, name, created, last_used (never the token) |
 | `POST /api/v1/tokens` `{"name"}` | 201 `{"id","name","token"}`: the token is shown once |
 | `DELETE /api/v1/tokens/<id>` | 204; a token cannot delete itself (409) |
@@ -240,12 +245,14 @@ pinned versions; revoke, remove; activity, identity), releases,
 rollouts (list with progress and success rate; a wizard with a live
 preview of the matching devices, their versions and the wave plan; a
 detail page with the wave timeline, a grid of every target device by
-state, pause/resume/abort/roll back and the rollout's log),
+state, pause/resume/abort/roll back and the rollout's log), groups
+(per label value, with bulk label and channel changes),
 configuration (sets with how many devices applied them; a new-set form
 with the devices it goes to; an editor that saves a new revision, the
 revision history with a line diff against the current one and restore,
 and each device's state), enrollment
-tokens (with the agent command to copy) and the activity log. Dark and light
+tokens (with the agent command to copy) and the activity log (filters
+by kind, device, operator, time and text; CSV and JSON export). Dark and light
 themes. Its Content-Security-Policy allows nothing from other origins and
 no inline script or style.
 

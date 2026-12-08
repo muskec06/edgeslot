@@ -156,6 +156,7 @@ function renderLogin(msg) {
 const NAV = [
   ["#/", "Overview", "grid"],
   ["#/devices", "Devices", "chip"],
+  ["#/groups", "Groups", "tag"],
   ["#/releases", "Releases", "box"],
   ["#/rollouts", "Rollouts", "rocket"],
   ["#/configs", "Configuration", "sliders"],
@@ -229,6 +230,7 @@ function route() {
   if (parts[0] === "devices" && parts[1]) view = deviceView(decodeURIComponent(parts[1]));
   else if (parts[0] === "devices") view = devicesView();
   else if (parts[0] === "enroll") view = enrollView();
+  else if (parts[0] === "groups") view = groupsView();
   else if (parts[0] === "releases") view = releasesView();
   else if (parts[0] === "rollouts" && parts[1] === "new") view = newRolloutView();
   else if (parts[0] === "rollouts" && parts[1]) view = rolloutView(decodeURIComponent(parts[1]));
@@ -508,7 +510,7 @@ function devicesView() {
         <div class="hero"><div><h1>Devices</h1><p>Every board running the Edgeslot agent and reporting to this server.</p></div>
           <a class="btn primary" href="#/enroll">${icon("plus")}Add devices</a></div>
         <div class="toolbar">
-          <label class="search">${icon("search")}<input id="q" placeholder="Search by name or id" value="${h(S.filter.q)}"></label>
+          <label class="search">${icon("search")}<input id="q" placeholder="Name, id or label (site=izmir)" value="${h(S.filter.q)}"></label>
           <div class="seg-ctl" id="states"></div>
         </div>
         <section class="card table-wrap"><table>
@@ -547,7 +549,13 @@ function devicesView() {
       const q = S.filter.q.toLowerCase();
       const rows = S.devices
         .filter((d) => (S.filter.state === "all" ? !d.revoked : devState(d) === S.filter.state))
-        .filter((d) => !q || d.name.toLowerCase().includes(q) || d.id.includes(q))
+        .filter((d) => {
+          if (!q) return true;
+          // key=value matches a label; anything else the name or id.
+          const [k, v] = q.split("=");
+          if (v !== undefined) return Object.entries(d.labels || {}).some(([a, b]) => a.toLowerCase() === k.trim() && b.toLowerCase() === v.trim());
+          return d.name.toLowerCase().includes(q) || d.id.includes(q);
+        })
         .sort((a, b) => ["problem", "offline", "online", "revoked"].indexOf(devState(a)) - ["problem", "offline", "online", "revoked"].indexOf(devState(b)) || a.name.localeCompare(b.name));
       $("#rows").innerHTML = rows.length
         ? rows
@@ -1450,6 +1458,115 @@ function configView(id) {
   };
 }
 
+// ---------- groups ----------
+function groupsView() {
+  let by = null;
+  return {
+    mount(el) {
+      setNav("#/groups", "<b>Groups</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Groups</h1><p>The fleet by label: sites, lines, customers. Change many devices at once; every change lands in the audit trail.</p></div></div>
+        <div class="toolbar"><span class="muted">Group by</span><div class="seg-ctl" id="g-keys"></div></div>
+        <div class="grid g-2" id="g-list"></div>
+        <section class="card mt"><div class="card-h"><h2>Bulk change</h2><div class="right sub" id="b-count"></div></div>
+          <form class="card-b" id="b-form">
+            <div class="form-row">
+              <div class="field"><label for="b-sel">Devices (label selector)</label><input class="input mono" id="b-sel" placeholder="site=izmir" required></div>
+              <div class="field"><label for="b-add">Set labels</label><input class="input mono" id="b-add" placeholder="line=2, customer=acme"></div>
+              <div class="field"><label for="b-rm">Remove labels</label><input class="input mono" id="b-rm" placeholder="old-key"></div>
+              <div class="field"><label for="b-ch">Channel</label><select class="input" id="b-ch"><option value="">keep</option><option>stable</option><option>canary</option><option>beta</option></select></div>
+            </div>
+            <div class="mt"><button class="btn primary" type="submit" id="b-go">${icon("check")}Apply</button>
+              <span class="hint">Use <span class="mono">*</span> as the selector for every device.</span></div>
+          </form></section>`;
+      const count = () => {
+        const v = $("#b-sel").value.trim();
+        const sel = v === "*" ? {} : parseLabels(v);
+        const n = v ? S.devices.filter((d) => !d.revoked && Object.entries(sel).every(([k, x]) => (d.labels || {})[k] === x)).length : 0;
+        $("#b-count").textContent = v ? `${n} device${n === 1 ? "" : "s"} match` : "";
+        return [sel, n];
+      };
+      $("#b-sel").addEventListener("input", count);
+      $("#b-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const [selector, n] = count();
+        const body = { selector, labels: parseLabels($("#b-add").value) };
+        const rm = $("#b-rm").value.split(",").map((x) => x.trim()).filter(Boolean);
+        if (rm.length) body.remove_labels = rm;
+        if ($("#b-ch").value) body.channel = $("#b-ch").value;
+        if (!confirm(`Change ${n} device${n === 1 ? "" : "s"}?`)) return;
+        try {
+          const r = await api("POST", "/devices/bulk", body);
+          toast(`${r.changed} device${r.changed === 1 ? "" : "s"} changed`);
+          $("#b-form").reset();
+          count();
+          refresh();
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+      this.count = count;
+    },
+    async update() {
+      const [g, devs] = await Promise.all([api("GET", `/groups${by ? `?by=${encodeURIComponent(by)}` : ""}`), api("GET", "/devices")]);
+      S.devices = devs.devices;
+      by = g.by;
+      $("#g-keys").innerHTML = Object.entries(g.keys)
+        .map(([k, n]) => `<button data-k="${h(k)}" class="${k === by ? "on" : ""}">${h(k)}<span class="n">${n}</span></button>`)
+        .join("");
+      $$("#g-keys button").forEach((b) =>
+        b.addEventListener("click", () => {
+          by = b.dataset.k;
+          this.update();
+        }),
+      );
+      $("#g-list").innerHTML = g.groups.length
+        ? g.groups
+            .map((x) => {
+              const healthy = x.online - x.problems;
+              const off = x.devices - x.online;
+              const seg = [
+                ["s-good", healthy, "Healthy"],
+                ["s-warn", x.problems, "Degraded"],
+                ["s-bad", off, "Offline"],
+              ]
+                .filter(([, n]) => n)
+                .map(([c, n, l]) => `<span class="${c}" data-w="${(n / x.devices) * 100}" title="${l}: ${n}"></span>`)
+                .join("");
+              const chips = (m) =>
+                Object.entries(m)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([k, n]) => `<span class="chip">${h(k)} <b>${n}</b></span>`)
+                  .join("");
+              return `<section class="card group"><div class="card-h"><div class="pkg-ic">${icon("tag")}</div>
+                <div><h2><span class="faint mono">${h(by)}=</span>${h(x.value)}</h2><div class="sub">${x.devices} device${x.devices === 1 ? "" : "s"} · ${x.plugins} plugins</div></div>
+                <a class="btn ghost right" href="#/devices" data-q="${h(`${by}=${x.value}`)}">${icon("chip")}Devices</a></div>
+                <div class="card-b">
+                  <div class="seg">${seg}</div>
+                  <div class="group-stats"><span><b class="num">${x.online}</b> online</span><span class="${x.problems ? "warn-ink" : ""}"><b class="num">${x.problems}</b> degraded</span><span class="${off ? "bad-ink" : ""}"><b class="num">${off}</b> offline</span></div>
+                  <div class="kv-row"><span class="k">Runtime</span><div>${chips(x.versions)}</div></div>
+                  <div class="kv-row"><span class="k">Channel</span><div>${chips(x.channels)}</div></div>
+                  <div class="mt"><button class="btn" data-pick="${h(`${by}=${x.value}`)}">${icon("sliders")}Change these devices</button></div>
+                </div></section>`;
+            })
+            .join("")
+        : `<section class="card"><div class="card-b empty">No device has the label <span class="mono">${h(by || "—")}</span>.</div></section>`;
+      $$("#g-list [data-pick]").forEach((b) =>
+        b.addEventListener("click", () => {
+          $("#b-sel").value = b.dataset.pick;
+          this.count();
+          $("#b-form").scrollIntoView({ behavior: "smooth" });
+          $("#b-add").focus();
+        }),
+      );
+      $$("#g-list [data-q]").forEach((a) => a.addEventListener("click", () => (S.filter.q = a.dataset.q)));
+      if (g.unlabelled) $("#g-list").insertAdjacentHTML("beforeend", `<div class="faint">${g.unlabelled} device${g.unlabelled === 1 ? "" : "s"} without the label.</div>`);
+      applyWidths($("#g-list"));
+      this.count();
+    },
+  };
+}
+
 // ---------- enrollment ----------
 function enrollView() {
   return {
@@ -1524,43 +1641,80 @@ function enrollView() {
 
 // ---------- activity ----------
 function activityView() {
-  let filter = "all";
+  const f = { kind: "", device: "", actor: "", since: "", q: "" };
+  const KINDS = [
+    ["", "All"],
+    ["device.", "Devices"],
+    ["plugin.", "Plugins"],
+    ["rollout.", "Rollouts"],
+    ["config.", "Configuration"],
+    ["token.,session.,enroll", "Access"],
+  ];
+  const query = (extra) => {
+    const p = new URLSearchParams();
+    if (f.kind) p.set("kind", f.kind);
+    if (f.device) p.set("device", f.device);
+    if (f.actor) p.set("actor", f.actor);
+    if (f.since) p.set("since", String(nowS() - Number(f.since)));
+    if (f.q) p.set("q", f.q);
+    Object.entries(extra).forEach(([k, v]) => p.set(k, v));
+    return p.toString();
+  };
   return {
     mount(el) {
       setNav("#/activity", "<b>Activity</b>");
       el.innerHTML = `
-        <div class="hero"><div><h1>Activity</h1><p>Every change and every device event, newest first: the fleet's audit trail.</p></div></div>
+        <div class="hero"><div><h1>Activity</h1><p>Every change and every device event, newest first: the fleet's audit trail. Exports cover every log file the server keeps.</p></div>
+          <div class="ro-acts"><a class="btn" id="x-csv" download>${icon("down")}Export CSV</a><a class="btn ghost" id="x-json" download>JSON</a></div></div>
         <div class="toolbar"><div class="seg-ctl" id="a-f">
-          ${[
-            ["all", "All"],
-            ["device", "Devices"],
-            ["plugin", "Plugins"],
-            ["rollout", "Rollouts"],
-            ["config", "Configuration"],
-            ["operator", "Operators"],
-          ]
-            .map(([k, l]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l}</button>`)
-            .join("")}</div></div>
+          ${KINDS.map(([k, l]) => `<button data-f="${k}" class="${k === f.kind ? "on" : ""}">${l}</button>`).join("")}</div></div>
+        <div class="toolbar">
+          <label class="search">${icon("search")}<input id="a-q" placeholder="Text in the message"></label>
+          <select class="input slim" id="a-dev"><option value="">Any device</option></select>
+          <select class="input slim" id="a-actor"><option value="">Anyone</option></select>
+          <select class="input slim" id="a-since"><option value="">Any time</option><option value="3600">Last hour</option><option value="86400">Last 24 hours</option><option value="604800">Last 7 days</option></select>
+          <span class="faint" id="a-n"></span>
+        </div>
         <section class="card"><div class="card-b" id="a-list"></div></section>`;
       $$("#a-f button").forEach((b) =>
         b.addEventListener("click", () => {
-          filter = b.dataset.f;
+          f.kind = b.dataset.f;
           $$("#a-f button").forEach((x) => x.classList.toggle("on", x === b));
+          this.update();
+        }),
+      );
+      let t;
+      $("#a-q").addEventListener("input", (e) => {
+        f.q = e.target.value.trim();
+        clearTimeout(t);
+        t = setTimeout(() => this.update(), 250);
+      });
+      [
+        ["#a-dev", "device"],
+        ["#a-actor", "actor"],
+        ["#a-since", "since"],
+      ].forEach(([sel, k]) =>
+        $(sel).addEventListener("change", (e) => {
+          f[k] = e.target.value;
           this.update();
         }),
       );
     },
     async update() {
-      const [ev, devs] = await Promise.all([api("GET", "/events?limit=300"), api("GET", "/devices")]);
+      const [ev, devs, toks] = await Promise.all([api("GET", `/events?${query({ limit: 300 })}`), api("GET", "/devices"), api("GET", "/tokens").catch(() => ({ tokens: [] }))]);
       S.devices = devs.devices;
-      const keep = (e) =>
-        filter === "all" ||
-        (filter === "device" && e.kind.startsWith("device.")) ||
-        (filter === "plugin" && e.kind.startsWith("plugin.")) ||
-        (filter === "rollout" && e.kind.startsWith("rollout.")) ||
-        (filter === "config" && e.kind.startsWith("config.")) ||
-        (filter === "operator" && !!e.actor);
-      $("#a-list").innerHTML = timeline(ev.events.filter(keep), nameOf);
+      const dsel = $("#a-dev");
+      if (dsel.options.length === 1) {
+        dsel.insertAdjacentHTML("beforeend", [...devs.devices].sort((a, b) => a.name.localeCompare(b.name)).map((d) => `<option value="${h(d.id)}">${h(d.name)}</option>`).join(""));
+      }
+      const asel = $("#a-actor");
+      const actors = new Set([...ev.events.map((e) => e.actor).filter(Boolean), ...(toks.tokens || []).map((x) => x.name)]);
+      const have = new Set([...asel.options].map((o) => o.value));
+      asel.insertAdjacentHTML("beforeend", [...actors].filter((a) => !have.has(a)).map((a) => `<option>${h(a)}</option>`).join(""));
+      $("#a-list").innerHTML = timeline(ev.events, nameOf);
+      $("#a-n").textContent = `${ev.events.length}${ev.events.length === 300 ? "+" : ""} event${ev.events.length === 1 ? "" : "s"}`;
+      $("#x-csv").href = `/api/v1/events?${query({ format: "csv" })}`;
+      $("#x-json").href = `/api/v1/events?${query({ format: "json" })}`;
     },
   };
 }

@@ -50,7 +50,7 @@ fn valid_name(s: &str) -> bool {
     !s.trim().is_empty() && s.len() <= 64 && !s.chars().any(char::is_control)
 }
 
-fn labels(v: &Value) -> Result<BTreeMap<String, String>, Response> {
+pub(crate) fn labels(v: &Value) -> Result<BTreeMap<String, String>, Response> {
     let mut out = BTreeMap::new();
     let Some(m) = v.as_object() else {
         return if v.is_null() {
@@ -94,7 +94,7 @@ fn offline_after(every: u64) -> u64 {
 
 /// Plugins of a heartbeat that failed or are restarting after a crash
 /// (edgeslotd's `failed` and `backoff`; `done` and `stopped` are normal).
-fn problems(status: &Value) -> Vec<String> {
+pub(crate) fn problems(status: &Value) -> Vec<String> {
     status["plugins"]
         .as_array()
         .map(|ps| {
@@ -107,7 +107,7 @@ fn problems(status: &Value) -> Vec<String> {
 }
 
 impl App {
-    fn is_online(&self, d: &Device, live: Option<&Live>, now: u64) -> bool {
+    pub(crate) fn is_online(&self, d: &Device, live: Option<&Live>, now: u64) -> bool {
         !d.revoked
             && live.is_some_and(|l| {
                 l.online && now.saturating_sub(l.last_seen) <= offline_after(d.every)

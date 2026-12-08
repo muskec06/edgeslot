@@ -242,22 +242,7 @@ impl App {
                 v["operator"] = json!(caller.name());
                 Response::json(200, &v)
             }
-            ("GET", ["events"]) => {
-                let limit = req
-                    .query("limit")
-                    .and_then(|l| l.parse::<usize>().ok())
-                    .unwrap_or(100)
-                    .min(store::EVENTS_IN_MEMORY);
-                let events: Vec<Value> = self.store.read(|d| {
-                    d.events
-                        .iter()
-                        .rev()
-                        .take(limit)
-                        .map(|e| serde_json::to_value(e).unwrap_or(Value::Null))
-                        .collect()
-                });
-                Response::json(200, &json!({ "events": events }))
-            }
+            ("GET", ["events"]) => self.events_api(req),
             ("GET", ["tokens"]) => {
                 let list: Vec<Value> = self.store.read(|d| {
                     d.tokens
@@ -317,7 +302,8 @@ impl App {
                 Response::error(405, "method_not_allowed", "method not allowed")
             }
             _ => self
-                .device_api(m, rest, req, caller)
+                .group_api(m, rest, req, caller)
+                .or_else(|| self.device_api(m, rest, req, caller))
                 .or_else(|| self.rollout_api(m, rest, req, caller))
                 .or_else(|| self.config_api(m, rest, req, caller))
                 .unwrap_or_else(|| Response::error(404, "not_found", "no such endpoint")),

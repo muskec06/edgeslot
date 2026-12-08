@@ -3,7 +3,7 @@
 // (faz-18/05). Usage: node scripts/panel_shots.js <base-url> <token> <out-prefix> [scale] [theme]
 // Writes <out-prefix>-{overview,devices,device,releases,enroll,config-new,
 // config-edit,config,configs,rollout-new,
-// rollout-halted,rollout-live,rollouts,activity}.png.
+// rollout-halted,rollout-live,rollouts,groups,activity}.png.
 const { chromium } = require("playwright");
 
 (async () => {
@@ -106,9 +106,20 @@ const { chromium } = require("playwright");
   await page.waitForSelector("#ro-rows tr.link");
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${out}-rollouts.png`, fullPage: true });
+  // Groups and the audit trail (faz-19/05).
+  await page.goto(`${base}/#/groups`);
+  await page.waitForSelector(".group");
+  await page.click('#g-list [data-pick="site=izmir"]');
+  await page.fill("#b-add", "line=2");
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${out}-groups.png`, fullPage: true });
   await page.goto(`${base}/#/activity`);
   await page.waitForSelector(".ev");
+  await page.click('#a-f button[data-f="rollout."]');
+  await page.waitForTimeout(600);
   await page.screenshot({ path: `${out}-activity.png`, fullPage: true });
+  const csv = await page.evaluate(async () => (await fetch(document.querySelector("#x-csv").href)).text());
+  if (!csv.startsWith("time,utc,kind,device,actor,message") || !csv.includes("rollout.")) errors.push(`bad CSV export: ${csv.slice(0, 200)}`);
   await browser.close();
   if (errors.length) {
     console.error("console errors:\n" + errors.join("\n"));
