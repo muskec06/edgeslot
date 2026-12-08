@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-15/05-arm-yerel-faz15
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-15/06-faz15-kapisi
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-07-faz-15-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM)
 
@@ -40,7 +40,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-container-aygit](steps/faz-15/02-container-aygit.md) | tamam | (dea54e9) |
 | [03-motor-soket-grubu](steps/faz-15/03-motor-soket-grubu.md) | tamam | (705585e) |
 | [04-onbellek-budama](steps/faz-15/04-onbellek-budama.md) | tamam | (ba09b5d) |
-| [05-arm-yerel-faz15](steps/faz-15/05-arm-yerel-faz15.md) | bekliyor |  |
+| [05-arm-yerel-faz15](steps/faz-15/05-arm-yerel-faz15.md) | tamam | (bu commit) |
 | [06-faz15-kapisi](steps/faz-15/06-faz15-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -54,14 +54,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-15/02-container-aygit — tamam (dea54e9)
-- Ne var: import.rs `container_package` `serial` reddi kalktı: `--device <konak>:<at>` + `[needs] serial` (at); container-run `--device` (HostConfig.Devices), özel /dev'de olmayan düğümü reddeder; scripts/container_device_check.py
-- Sonraki adımın kullanacağı: `--device`; results/2026-12-07-container-device.json
-- Çalıştır: `sudo python3 scripts/container_device_check.py --out results/<ad>.json` (podman API soketi)
-- Ölçüm (x86 kapsayıcı, podman): node-red container'ında /dev/ttyACM0 = pty düğümü (88:0, dialout 660), 1880 1,0 s. pty başka devpts'te yazılamıyor (EIO); veri yolu yerel serial_at_check ile sınandı. Kart/USB: ölçülmedi
-- Karar: D-128
-- Açık/sorun: gerçek USB adaptörle container'a veri yazımı denenmedi (kart yok)
 
 ### faz-15/03-motor-soket-grubu — tamam (705585e)
 - Ne var: install.sh `--engine-group` (grup + podman.socket.d/edgeslot.conf, kaldırmada silinir); test_install_sh.sh engine_group_dropin/removed; scripts/engine_sock.py `group_socket()` (survey, binds, device betikleri 666 yerine); compose_survey.py run.json `detail`
@@ -77,3 +69,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (işlevsel test; x86)
 - Karar: D-130
 - Ara rapor: docs/reports/2026-12-07-faz-15-ara-1.md
+
+### faz-15/05-arm-yerel-faz15 — tamam (bu commit)
+- Ne var: arm-native.yml "Faz 15 checks" (container_device_check, engine_group_check, cache prune); scripts/engine_group_check.py (gerçek systemd'de install.sh drop-in'i, soketi bağlayarak ping); devices.rs testi son satırı bekliyor (yarış giderildi)
+- Sonraki adımın kullanacağı: results/2026-12-08-{container-device,engine-group}-aarch64-native.json, cache-prune-aarch64-native.txt
+- Çalıştır: `sudo python3 scripts/engine_group_check.py --out results/<ad>.json` (systemd + podman.socket)
+- Ölçüm (aarch64 bulut VM): container'da /dev/ttyACM0 88:0, node-red 1880 1,0 s; podman.socket root:edgeslot-engine 0660, /run/podman 0700; grup üyesi bağdan 200, grupsuz reddedildi; budama 3 MB'lık eski girdiyi sildi. Kart: ölçülmedi
+- Açık/sorun: oturum diski testlerin /tmp'de bıraktığı ~23 bin klasörle doldu (elle temizlendi); testlerin geçici klasör temizliği ayrı ele alınmalı

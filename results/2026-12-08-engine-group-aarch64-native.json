@@ -1,0 +1,12 @@
+{
+ "label": "cloud VM aarch64 (GitHub ubuntu-24.04-arm)",
+ "arch": "aarch64",
+ "date": "2026-12-08",
+ "socket_start": "ok",
+ "socket_group": "edgeslot-engine",
+ "socket_mode": "0o660",
+ "folder_mode": "0o700",
+ "with_group": "HTTP/1.0 200 OK",
+ "without_group": "error: Permission denied",
+ "passed": true
+}
