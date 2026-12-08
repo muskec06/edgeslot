@@ -8,6 +8,7 @@ pub mod agent;
 pub mod compose;
 pub mod delta;
 pub mod fetch;
+pub mod fleet;
 pub mod http;
 pub mod import;
 pub mod index;

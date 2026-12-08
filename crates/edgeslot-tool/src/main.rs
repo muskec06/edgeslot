@@ -19,6 +19,7 @@ const USAGE: &str = "usage:
   edgeslot install <name>[@version] --repo <url|folder|oci://registry/ns> [--channel C] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
   edgeslot agent --repo <url|folder|oci://registry/ns> [--channel C] [--every <s>|--once] [--want a,b] [--report <dir|url>] [--device <id>]
                  [--trust <dir>] [--cache <dir>] [--root <slots-folder>] [--runtime-root <dir>]
+                 [--fleet <url> [--enroll-token <ese_...>] [--device-key <file.key>]]
   edgeslot import <image-ref|docker-save.tar> -o <file.slot> --sign <name.key> [--name N] [--version V]
                   [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
                   [--container <container-run binary>]... [--engine-socket <path>] [--split] [--lib <file.so>]...
@@ -53,6 +54,9 @@ struct Opts {
     report: Option<String>,
     device: Option<String>,
     runtime_root: Option<PathBuf>,
+    fleet: Option<String>,
+    enroll_token: Option<String>,
+    device_key: PathBuf,
     reports: Option<PathBuf>,
     min_ok: usize,
     max_restarts: Option<u64>,
@@ -95,6 +99,9 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         report: None,
         device: None,
         runtime_root: None,
+        fleet: None,
+        enroll_token: None,
+        device_key: PathBuf::from(edgeslot_tool::fleet::DEFAULT_KEY),
         reports: None,
         min_ok: 1,
         max_restarts: None,
@@ -174,6 +181,9 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             }
             "--try" => o.try_secs = Some(val()?.parse().map_err(|_| "--try: seconds".to_string())?),
             "--init" => o.init = Some(val()?.split_whitespace().map(String::from).collect()),
+            "--fleet" => o.fleet = Some(val()?),
+            "--enroll-token" => o.enroll_token = Some(val()?),
+            "--device-key" => o.device_key = PathBuf::from(val()?),
             "--every" => o.every = val()?.parse().map_err(|_| "--every needs seconds")?,
             "--want" => {
                 o.want = val()?
@@ -331,8 +341,32 @@ fn run(args: &[String]) -> Result<(), String> {
                 roots,
                 want: o.want.clone(),
                 report_to: o.report.clone(),
+                pins: Default::default(),
+            };
+            let mut a = a;
+            let mut fleet = match &o.fleet {
+                Some(url) => Some(edgeslot_tool::fleet::Fleet::new(
+                    url,
+                    &o.device_key,
+                    &o.cache,
+                    o.enroll_token
+                        .clone()
+                        .or_else(|| std::env::var("EDGESLOT_ENROLL_TOKEN").ok()),
+                    &a.device,
+                )?),
+                None => None,
             };
             loop {
+                if let Some(f) = fleet.as_mut() {
+                    // The server's desired state for this round: its
+                    // channel (else --channel) and pinned versions.
+                    let (want, err) = f.heartbeat(&a.heartbeat_body(o.every));
+                    if let Some(e) = err {
+                        eprintln!("agent: fleet: {e}");
+                    }
+                    a.channel = want.channel.unwrap_or_else(|| o.channel.clone());
+                    a.pins = want.pins;
+                }
                 let r = a.round();
                 for (n, v) in &r.installed {
                     eprintln!("agent: installed {n} {v}");

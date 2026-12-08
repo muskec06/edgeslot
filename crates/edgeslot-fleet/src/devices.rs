@@ -21,6 +21,7 @@ const WRITE_EVERY: u64 = 60;
 pub const H_DEVICE: &str = "x-edgeslot-device";
 pub const H_TIME: &str = "x-edgeslot-time";
 pub const H_SIGNATURE: &str = "x-edgeslot-signature";
+pub const H_NONCE: &str = "x-edgeslot-nonce";
 
 fn bad(code: &str, msg: &str) -> Response {
     Response::error(400, code, msg)
@@ -78,13 +79,14 @@ fn offline_after(every: u64) -> u64 {
     MISSED_BEATS * every.max(MIN_EVERY)
 }
 
-/// Plugins of a heartbeat that are not running.
+/// Plugins of a heartbeat that failed or are restarting after a crash
+/// (edgeslotd's `failed` and `backoff`; `done` and `stopped` are normal).
 fn problems(status: &Value) -> Vec<String> {
     status["plugins"]
         .as_array()
         .map(|ps| {
             ps.iter()
-                .filter(|p| !matches!(p["state"].as_str(), Some("running" | "ready")))
+                .filter(|p| matches!(p["state"].as_str(), Some("failed" | "backoff")))
                 .filter_map(|p| p["name"].as_str().map(String::from))
                 .collect()
         })
@@ -247,6 +249,10 @@ impl App {
             ));
         }
         let sig = req.header(H_SIGNATURE).unwrap_or("").to_ascii_lowercase();
+        let nonce = req.header(H_NONCE).unwrap_or("");
+        if !(8..=64).contains(&nonce.len()) || !nonce.bytes().all(|c| c.is_ascii_alphanumeric()) {
+            return deny("X-Edgeslot-Nonce: 8-64 letters and digits");
+        }
         let Some(d) = self.store.read(|data| data.devices.get(id).cloned()) else {
             return Err(Response::error(
                 404,
@@ -260,6 +266,7 @@ impl App {
             &req.method,
             &req.path,
             time,
+            nonce,
             &req.body,
         ) {
             return deny("bad signature");
@@ -271,7 +278,7 @@ impl App {
             tx.data
                 .seen
                 .retain(|_, t| now.saturating_sub(*t) <= 2 * CLOCK_WINDOW);
-            tx.data.seen.insert(sig, now).is_none()
+            tx.data.seen.insert(format!("{id} {nonce}"), now).is_none()
         });
         if !fresh {
             return Err(Response::error(409, "replay", "request already seen"));
@@ -724,8 +731,9 @@ mod tests {
 
         fn signed(&self, key: &Signer, id: &str, body: &str, time: u64) -> (u16, Value) {
             let path = format!("/api/v1/devices/{id}/heartbeat");
-            let sig = key.sign_request("POST", &path, time, body.as_bytes());
-            self.signed_raw(id, &path, body, time, &sig)
+            let nonce = store::hex(&store::random(8));
+            let sig = key.sign_request("POST", &path, time, &nonce, body.as_bytes());
+            self.signed_raw(id, &path, body, time, &nonce, &sig)
         }
 
         fn signed_raw(
@@ -734,6 +742,7 @@ mod tests {
             path: &str,
             body: &str,
             time: u64,
+            nonce: &str,
             sig: &str,
         ) -> (u16, Value) {
             let r = Request {
@@ -743,6 +752,7 @@ mod tests {
                     (H_DEVICE.into(), id.into()),
                     (H_TIME.into(), time.to_string()),
                     (H_SIGNATURE.into(), sig.into()),
+                    (H_NONCE.into(), nonce.into()),
                 ],
                 body: body.as_bytes().to_vec(),
                 ..Default::default()
@@ -817,15 +827,28 @@ mod tests {
         );
         assert_eq!(sum["versions"]["0.0.1"], 1);
 
-        // The same request again is a replay; another device's key, a
+        // The same nonce again is a replay; another device's key, a
         // changed body, a stale clock: all refused.
         let path = format!("/api/v1/devices/{id}/heartbeat");
-        let sig = k.sign_request("POST", &path, now, BEAT.as_bytes());
-        assert_eq!(t.signed_raw(&id, &path, BEAT, now, &sig).0, 409);
+        let sig = k.sign_request("POST", &path, now, "fixednonce", BEAT.as_bytes());
+        assert_eq!(
+            t.signed_raw(&id, &path, BEAT, now, "fixednonce", &sig).0,
+            200
+        );
+        assert_eq!(
+            t.signed_raw(&id, &path, BEAT, now, "fixednonce", &sig).0,
+            409
+        );
+        let sig = k.sign_request("POST", &path, now, "short", BEAT.as_bytes());
+        assert_eq!(t.signed_raw(&id, &path, BEAT, now, "short", &sig).0, 401);
         let other = t.key("b");
         assert_eq!(t.signed(&other, &id, BEAT, now + 1).0, 401);
-        let sig = k.sign_request("POST", &path, now + 2, b"{}");
-        assert_eq!(t.signed_raw(&id, &path, BEAT, now + 2, &sig).0, 401);
+        let sig = k.sign_request("POST", &path, now + 2, "othernonce", b"{}");
+        assert_eq!(
+            t.signed_raw(&id, &path, BEAT, now + 2, "othernonce", &sig)
+                .0,
+            401
+        );
         let (s, v) = t.signed(&k, &id, BEAT, now - CLOCK_WINDOW - 1);
         assert_eq!((s, v["error"]["code"].as_str()), (401, Some("clock")));
         assert_eq!(t.signed(&k, "dffffffffffff", BEAT, now + 3).0, 404);

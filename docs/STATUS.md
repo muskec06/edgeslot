@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-18/04-ajan-filo
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-08-faz-17-faz-sonu.md
+**Sıradaki adım:** faz-18/05-panel
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-08-faz-18-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM)
 
 ## Fazlar
@@ -42,7 +42,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-18/01-kapsam.md) | tamam | (9a1b1ac) |
 | [02-filo-sunucusu](steps/faz-18/02-filo-sunucusu.md) | tamam | (6061dcf) |
 | [03-cihaz-kaydi](steps/faz-18/03-cihaz-kaydi.md) | tamam | (7547c0f) |
-| [04-ajan-filo](steps/faz-18/04-ajan-filo.md) | bekliyor |  |
+| [04-ajan-filo](steps/faz-18/04-ajan-filo.md) | tamam | (bu commit) |
 | [05-panel](steps/faz-18/05-panel.md) | bekliyor |  |
 | [06-faz18-kapisi](steps/faz-18/06-faz18-kapisi.md) | bekliyor |  |
 
@@ -58,12 +58,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-18/01-kapsam — tamam (9a1b1ac)
-- Ne var: yön değişimi D-137 (ürün = filo yönetimi: kayıt, izleme, OTA, uzaktan config, panel, demo), D-138 (edgeslot-fleet teknik seçimleri); PROJECT §8 "Ürün yönü" (Faz 18–20); docs/steps/faz-18/02..06 yeniden yazıldı (eski Docker/sınır taslağı silindi, Delegate düzeltmesi Faz 20 kurulum adımına)
-- Sonraki adımın kullanacağı: D-138 (std HTTP, JSON deposu, gömülü panel, Ed25519 cihaz anahtarı)
-- Karar: D-137, D-138
-- Açık/sorun: install.sh birimi `Delegate=` vermiyor (Faz 20 tek satır kurulum adımı)
-
 ### faz-18/02-filo-sunucusu — tamam (6061dcf)
 - Ne var: crates/edgeslot-fleet (`serve`, `admin token`); http.rs (std HTTP/1.1, iş parçacığı havuzu, keep-alive, başlık 16 KiB/gövde 1 MiB, chunked 411), store.rs (`Store`/`Tx`/`Record`: kayıt başına JSON + atomik yazma, events.jsonl), api.rs (`App::handle`, operatör jetonu Bearer/`esf_session` çerezi, /healthz, /api/v1/info|events|tokens); docs/FLEET.md; check.sh dört hedefte derliyor
 - Sonraki adımın kullanacağı: `Record` trait'i (devices/enroll için yeni tablo), `App::operator_api`, `Tx::event(kind, device, actor, msg)`
@@ -75,3 +69,9 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Sonraki adımın kullanacağı: imza başlıkları `X-Edgeslot-Device|Time|Signature`, `POST /api/v1/enroll`, `POST /api/v1/devices/<id>/heartbeat` (yanıt: channel, pins, labels)
 - Çalıştır: `cargo test -p edgeslot-fleet`
 - Karar: çevrimdışı = 3 kaçırılan nabız (en az 2 s aralık); cihaz kaydı değişince veya dakikada bir diske; aynı anahtarla yeniden kayıt aynı cihaz
+
+### faz-18/04-ajan-filo — tamam (bu commit)
+- Ne var: edgeslot-tool fleet.rs (`Fleet::new|enroll|heartbeat`, `Desired`, `device_key`), agent.rs (`pins`, `heartbeat_body`), `agent --fleet --enroll-token --device-key`; imzaya nonce eklendi (`X-Edgeslot-Nonce`, tekrar koruması cihaz+nonce); sorunlu eklenti = failed/backoff; tests/fleet.rs (3 cihaz: kayıt, kanal, pin ile geri sürüm, sunucu yokken son durum, unutulunca yeniden kayıt, iptal 403)
+- Sonraki adımın kullanacağı: operatör API'si (/api/v1/summary, devices, events, enroll-tokens), `esf_session` çerezi
+- Çalıştır: `cargo test -p edgeslot-tool --test fleet`
+- Ara rapor: docs/reports/2026-12-08-faz-18-ara-1.md

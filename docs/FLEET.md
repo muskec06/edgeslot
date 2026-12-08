@@ -6,8 +6,7 @@ rollouts and configuration) from it. Operators use its API and web panel.
 It is one static binary with its state in a folder (D-138).
 
 Status: server core, operator API, device enrollment and signed heartbeats
-(faz-18/02, 03). The agent side (faz-18/04) and the panel (faz-18/05)
-follow.
+and the agent side (faz-18/02–04). The panel (faz-18/05) follows.
 
 ## Running
 
@@ -83,14 +82,15 @@ Labels: keys and values of 1–63 characters from `a-z A-Z 0-9 . _ - /`.
   enrolling again (a reinstall) gets 200 and the same id without spending
   a use; an unknown, expired or used-up token gets 401 `enroll_token`.
 - Every later request is signed: headers `X-Edgeslot-Device` (id),
-  `X-Edgeslot-Time` (Unix seconds) and `X-Edgeslot-Signature` (hex), an
+  `X-Edgeslot-Time` (Unix seconds), `X-Edgeslot-Nonce` (8–64 letters and
+  digits, new for every request) and `X-Edgeslot-Signature` (hex), an
   Ed25519 signature over `edgeslot fleet request v1\n` followed by
-  `<method>\n<path>\n<time>\n<sha256 hex of the body>`
+  `<method>\n<path>\n<time>\n<nonce>\n<sha256 hex of the body>`
   (`edgeslotd::sign::request_text`; a package or index signature can never
   pass as one). The server refuses a time more than 300 s from its own
-  (401 `clock`), a bad signature (401 `signature`), an unknown device (404
-  `unknown_device`: enroll again) and a signature it has seen in the last
-  600 s (409 `replay`).
+  (401 `clock`), a bad signature or nonce (401 `signature`), an unknown
+  device (404 `unknown_device`: enroll again) and a nonce that device used
+  in the last 600 s (409 `replay`).
 - A revoked device gets 403 and stays listed.
 - Devices only make outgoing requests (pull): they work behind NAT and
   firewalls and need no open port.
@@ -107,7 +107,32 @@ Labels: keys and values of 1–63 characters from `a-z A-Z 0-9 . _ - /`.
 `every` is the device's heartbeat interval in seconds. The answer is the
 desired state: `{"device","channel","pins","labels","time"}`. A device is
 offline after three missed intervals (at least 2 s each); a plugin whose
-state is not `running` or `ready` is a problem. Events: `device.online`,
+state is `failed` or `backoff` (edgeslotd's run.json) is a problem. Events: `device.online`,
 `device.offline`, `device.version`, `plugin.problem`, `plugin.recovered`.
 The device record is written to disk when something changes and at most
 once a minute otherwise.
+
+## Agent
+
+```
+edgeslot agent --repo https://repo.example/edgeslot --fleet https://fleet.example \
+    --enroll-token ese_... --every 60 --want meter
+```
+
+- `--fleet <url>`: the server (a path prefix of a reverse proxy is kept and
+  signed). `--enroll-token` (or `EDGESLOT_ENROLL_TOKEN`) is needed only
+  until the device is enrolled, and again if the server forgets it.
+  `--device-key` defaults to `/etc/edgeslot/device.key`, made on the first
+  run (mode 600). The device id is kept in the cache folder
+  (`fleet-device`); the device name is `--device` or the host name.
+- Every round: heartbeat first, then the update round with the answer:
+  the server's channel (else `--channel`) and its pins (a pinned version
+  is installed even when older than the running one; a version that
+  failed on the device is still never installed again).
+- When the server cannot be reached the agent keeps the last desired
+  state (`fleet-desired.json` in the cache) and goes on updating from the
+  repository; a revoked device gets 403 and changes nothing.
+- The heartbeat body adds `mem_total_kb`, `channel`, `failed` (versions
+  rolled back here) and per plugin `rss_kb` and `update` (the slot's last
+  update event) to the fields above. The runtime version is the
+  `edgeslotd` slot's under `--runtime-root`, else the agent's own.

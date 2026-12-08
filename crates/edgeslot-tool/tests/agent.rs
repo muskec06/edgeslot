@@ -53,6 +53,7 @@ fn device(d: &Path, trust: &Path, id: &str, channel: &str, report: &str) -> Agen
         roots: vec![d.join(id).join("slots")],
         want: vec!["meter".into()],
         report_to: Some(report.into()),
+        pins: Default::default(),
     }
 }
 

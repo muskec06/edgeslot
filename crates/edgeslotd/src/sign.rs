@@ -57,10 +57,11 @@ fn message_in(domain: &[u8], text: &str) -> Vec<u8> {
 }
 
 /// What a device signs for one fleet server request (docs/FLEET.md):
-/// method, path, Unix time and the body's SHA-256, one per line.
-pub fn request_text(method: &str, path: &str, time: u64, body: &[u8]) -> String {
+/// method, path, Unix time, a nonce (unique per request) and the body's
+/// SHA-256, one per line.
+pub fn request_text(method: &str, path: &str, time: u64, nonce: &str, body: &[u8]) -> String {
     let digest = crate::sha256::hex(&crate::sha256::digest(body));
-    format!("{method}\n{path}\n{time}\n{digest}")
+    format!("{method}\n{path}\n{time}\n{nonce}\n{digest}")
 }
 
 /// Checks a fleet request signature (hex) by a public key (hex).
@@ -70,6 +71,7 @@ pub fn verify_request(
     method: &str,
     path: &str,
     time: u64,
+    nonce: &str,
     body: &[u8],
 ) -> bool {
     let (Some(pk), Some(sig)) = (unhex(public_hex), unhex(signature_hex)) else {
@@ -78,7 +80,7 @@ pub fn verify_request(
     let (Ok(pk), Ok(sig)) = (PublicKey::from_slice(&pk), Signature::from_slice(&sig)) else {
         return false;
     };
-    let text = request_text(method, path, time, body);
+    let text = request_text(method, path, time, nonce, body);
     pk.verify(message_in(REQUEST_DOMAIN, &text), &sig).is_ok()
 }
 
@@ -113,8 +115,15 @@ impl Signer {
     }
 
     /// The signature (hex) of one fleet server request.
-    pub fn sign_request(&self, method: &str, path: &str, time: u64, body: &[u8]) -> String {
-        let text = request_text(method, path, time, body);
+    pub fn sign_request(
+        &self,
+        method: &str,
+        path: &str,
+        time: u64,
+        nonce: &str,
+        body: &[u8],
+    ) -> String {
+        let text = request_text(method, path, time, nonce, body);
         hex(&self.kp.sk.sign(message_in(REQUEST_DOMAIN, &text), None)[..])
     }
 
@@ -371,13 +380,14 @@ mod tests {
         let (key, _) = keygen(&d.join("dev"), "").unwrap();
         let s = Signer::load(&key).unwrap();
         let pk = s.public_hex();
-        let sig = s.sign_request("POST", "/api/v1/devices/d1/heartbeat", 100, b"{}");
+        let sig = s.sign_request("POST", "/api/v1/devices/d1/heartbeat", 100, "n1", b"{}");
         assert!(verify_request(
             &pk,
             &sig,
             "POST",
             "/api/v1/devices/d1/heartbeat",
             100,
+            "n1",
             b"{}"
         ));
         assert!(!verify_request(
@@ -386,6 +396,7 @@ mod tests {
             "POST",
             "/api/v1/devices/d2/heartbeat",
             100,
+            "n1",
             b"{}"
         ));
         assert!(!verify_request(
@@ -394,6 +405,7 @@ mod tests {
             "POST",
             "/api/v1/devices/d1/heartbeat",
             101,
+            "n1",
             b"{}"
         ));
         assert!(!verify_request(
@@ -402,14 +414,24 @@ mod tests {
             "POST",
             "/api/v1/devices/d1/heartbeat",
             100,
+            "n1",
             b"{ }"
         ));
-        assert!(!verify_request(&pk, "zz", "POST", "/", 100, b""));
+        assert!(!verify_request(
+            &pk,
+            &sig,
+            "POST",
+            "/api/v1/devices/d1/heartbeat",
+            100,
+            "n2",
+            b"{}"
+        ));
+        assert!(!verify_request(&pk, "zz", "POST", "/", 100, "n1", b""));
         // A package signature over the same text never passes as a request.
-        let text = request_text("POST", "/x", 1, b"");
+        let text = request_text("POST", "/x", 1, "n1", b"");
         let line = s.sign(&text);
         let pkg_sig = line.split_whitespace().nth(2).unwrap();
-        assert!(!verify_request(&pk, pkg_sig, "POST", "/x", 1, b""));
+        assert!(!verify_request(&pk, pkg_sig, "POST", "/x", 1, "n1", b""));
         fs::remove_dir_all(&d).unwrap();
     }
 }

@@ -19,3 +19,6 @@ path = "src/main.rs"
 edgeslotd = { version = "0.0.1", path = "../edgeslotd" }
 # OCI manifests (D-072): only in the tool, never in the runtime.
 serde_json = "1"
+
+[dev-dependencies]
+edgeslot-fleet = { path = "../edgeslot-fleet" }

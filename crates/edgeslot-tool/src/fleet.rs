@@ -1,0 +1,218 @@
+//! The agent's side of the fleet server (docs/FLEET.md): a device key,
+//! enrollment once, then a signed heartbeat every round whose answer is
+//! the desired state (channel, pinned versions). Outgoing requests only.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use edgeslotd::sign::{self, Signer};
+use serde_json::{json, Value};
+
+use crate::fetch::write_atomic;
+use crate::http::{self, Url};
+
+/// Default device key (the `.key` file; `.pub` next to it).
+pub const DEFAULT_KEY: &str = "/etc/edgeslot/device.key";
+/// The device id the server gave, in the agent's cache folder.
+pub const ID_FILE: &str = "fleet-device";
+/// The last desired state, used while the server cannot be reached.
+pub const DESIRED_FILE: &str = "fleet-desired.json";
+
+/// What the server wants this device to run.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Desired {
+    pub channel: Option<String>,
+    pub pins: BTreeMap<String, String>,
+}
+
+impl Desired {
+    fn from_answer(v: &Value) -> Desired {
+        Desired {
+            channel: v["channel"].as_str().map(String::from),
+            pins: v["pins"]
+                .as_object()
+                .map(|m| {
+                    m.iter()
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }
+    }
+}
+
+pub struct Fleet {
+    base: Url,
+    key: Signer,
+    cache: PathBuf,
+    enroll_token: Option<String>,
+    name: String,
+    pub id: Option<String>,
+}
+
+fn unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// 24 random hex digits, unique per request (the server's replay guard).
+fn nonce() -> String {
+    let mut b = [0u8; 12];
+    if let Ok(mut f) = fs::File::open("/dev/urandom") {
+        let _ = std::io::Read::read_exact(&mut f, &mut b);
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Loads the device key, making it on the first run (mode 600).
+pub fn device_key(path: &Path) -> Result<Signer, String> {
+    if !path.exists() {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        sign::keygen(&path.with_extension(""), "edgeslot device key")?;
+    }
+    Signer::load(path)
+}
+
+impl Fleet {
+    pub fn new(
+        url: &str,
+        key: &Path,
+        cache: &Path,
+        enroll_token: Option<String>,
+        name: &str,
+    ) -> Result<Fleet, String> {
+        let base = Url::parse(&if url.ends_with('/') {
+            url.to_string()
+        } else {
+            format!("{url}/")
+        })?;
+        let key = device_key(key)?;
+        let id = fs::read_to_string(cache.join(ID_FILE))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        Ok(Fleet {
+            base,
+            key,
+            cache: cache.to_path_buf(),
+            enroll_token,
+            name: name.to_string(),
+            id,
+        })
+    }
+
+    fn post(&self, path: &str, body: &[u8], signed: bool) -> Result<(u16, Value), String> {
+        let url = self.base.join(path.trim_start_matches('/'))?;
+        let mut h = vec![("Content-Type".to_string(), "application/json".to_string())];
+        if let (true, Some(id)) = (signed, &self.id) {
+            let t = unix();
+            // The server signs over the path it sees: the base URL's path
+            // (a reverse proxy prefix) is part of it.
+            let nonce = nonce();
+            let sig = self.key.sign_request("POST", &url.path, t, &nonce, body);
+            h.push(("X-Edgeslot-Device".into(), id.clone()));
+            h.push(("X-Edgeslot-Time".into(), t.to_string()));
+            h.push(("X-Edgeslot-Nonce".into(), nonce));
+            h.push(("X-Edgeslot-Signature".into(), sig));
+        }
+        let mut out = Vec::new();
+        let reply = http::request("POST", &url, &h, Some(body), &mut out)
+            .map_err(|e| format!("{}: {e}", url.to_url_string()))?;
+        let v = serde_json::from_slice(&out).unwrap_or(Value::Null);
+        Ok((reply.status, v))
+    }
+
+    /// Enrolls with the enrollment token; keeps the id.
+    pub fn enroll(&mut self, arch: &str, version: &str) -> Result<String, String> {
+        let Some(token) = &self.enroll_token else {
+            return Err("not enrolled: --enroll-token needed once".into());
+        };
+        let body = json!({"token": token, "public_key": self.key.public_hex(),
+                          "name": self.name, "arch": arch, "version": version});
+        let (status, v) = self.post("api/v1/enroll", body.to_string().as_bytes(), false)?;
+        if !(200..300).contains(&status) {
+            return Err(format!("enroll: http {status} {}", v["error"]["message"]));
+        }
+        let id = v["device"]
+            .as_str()
+            .ok_or("enroll: no device id")?
+            .to_string();
+        fs::create_dir_all(&self.cache).map_err(|e| e.to_string())?;
+        write_atomic(&self.cache.join(ID_FILE), format!("{id}\n").as_bytes())?;
+        self.id = Some(id.clone());
+        Ok(id)
+    }
+
+    /// Sends one heartbeat (enrolling first when needed, and again when
+    /// the server forgot the device) and returns the desired state. When
+    /// the server cannot be reached the last desired state is returned
+    /// with the error.
+    pub fn heartbeat(&mut self, body: &Value) -> (Desired, Option<String>) {
+        let cache = self.cache.clone();
+        let last = move || {
+            let v: Value = fs::read(cache.join(DESIRED_FILE))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or(Value::Null);
+            Desired::from_answer(&v)
+        };
+        let arch = body["arch"].as_str().unwrap_or("").to_string();
+        let version = body["version"].as_str().unwrap_or("").to_string();
+        let r = (|| {
+            if self.id.is_none() {
+                self.enroll(&arch, &version)?;
+            }
+            let id = self.id.clone().unwrap_or_default();
+            let text = body.to_string();
+            let path = format!("api/v1/devices/{id}/heartbeat");
+            // Only 2xx bodies come back (http::request): a 404 here is
+            // the server not knowing this device (docs/FLEET.md).
+            let (mut status, mut v) = self.post(&path, text.as_bytes(), true)?;
+            if status == 404 && self.enroll_token.is_some() {
+                self.id = None;
+                let id = self.enroll(&arch, &version)?;
+                let path = format!("api/v1/devices/{id}/heartbeat");
+                (status, v) = self.post(&path, text.as_bytes(), true)?;
+            }
+            if status != 200 {
+                return Err(format!(
+                    "heartbeat: http {status} {}",
+                    v["error"]["message"].as_str().unwrap_or("")
+                ));
+            }
+            let _ = write_atomic(
+                &self.cache.join(DESIRED_FILE),
+                serde_json::to_vec(&v).unwrap_or_default().as_slice(),
+            );
+            Ok(Desired::from_answer(&v))
+        })();
+        match r {
+            Ok(d) => (d, None),
+            Err(e) => (last(), Some(e)),
+        }
+    }
+}
+
+/// Seconds since boot.
+pub fn uptime() -> u64 {
+    fs::read_to_string("/proc/uptime")
+        .ok()
+        .and_then(|s| s.split('.').next()?.parse().ok())
+        .unwrap_or(0)
+}
+
+/// (total, available) memory in kB.
+pub fn memory() -> (u64, u64) {
+    let text = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let get = |k: &str| {
+        text.lines()
+            .find(|l| l.starts_with(k))
+            .and_then(|l| l.split_whitespace().nth(1)?.parse().ok())
+            .unwrap_or(0)
+    };
+    (get("MemTotal:"), get("MemAvailable:"))
+}

@@ -5,7 +5,7 @@
 //! failed version and never installs it again, and the report tells the
 //! maintainer (and `repo promote --reports`) what happened.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -35,6 +35,9 @@ pub struct Agent {
     pub want: Vec<String>,
     /// Folder or http(s) URL that receives `<device>.json` after each round.
     pub report_to: Option<String>,
+    /// Versions pinned by the fleet server (name → version): installed
+    /// even when older than the running one.
+    pub pins: BTreeMap<String, String>,
 }
 
 /// What one round did.
@@ -199,17 +202,22 @@ impl Agent {
             }
         }
         for (name, running, root) in todo {
-            // Newest in the channel that has not failed here before.
-            let Ok(e) = idx.resolve(&name, None, &self.channel, &arches) else {
+            // A pinned version, else the newest in the channel; never one
+            // that has failed here before.
+            let pin = self.pins.get(&name).map(String::as_str);
+            let Ok(e) = idx.resolve(&name, pin, &self.channel, &arches) else {
                 continue;
             };
             if skip.contains(&(name.clone(), e.version.clone())) {
                 continue;
             }
-            if running
-                .as_deref()
-                .is_some_and(|v| version_cmp(&e.version, v).is_le())
-            {
+            let current = match pin {
+                Some(_) => running.as_deref() == Some(e.version.as_str()),
+                None => running
+                    .as_deref()
+                    .is_some_and(|v| version_cmp(&e.version, v).is_le()),
+            };
+            if current {
                 continue;
             }
             let res = fetch::fetch(&self.source, e, &self.cache, &self.trust)
@@ -248,6 +256,53 @@ impl Agent {
             "failed": skip.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
             "installed": r.installed.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
             "errors": r.errors,
+        })
+    }
+
+    /// The fleet heartbeat body (docs/FLEET.md): runtime version (the
+    /// runtime slot's, else this tool's), machine, memory, and each slot
+    /// with edgeslotd's view of it.
+    pub fn heartbeat_body(&self, every: u64) -> Value {
+        let mut runtime = None;
+        let plugins: Vec<Value> = self
+            .roots
+            .iter()
+            .flat_map(|root| slots(root))
+            .filter_map(|(name, slot)| {
+                let version = version_of(&slot);
+                if name == "edgeslotd" {
+                    runtime = version;
+                    return None;
+                }
+                let run = read_json(&slot.join(install::RUN_FILE));
+                let st = status(&slot);
+                Some(json!({
+                    "name": name,
+                    "version": version,
+                    "state": run["state"].as_str().unwrap_or("unknown"),
+                    "restarts": run["restarts"],
+                    "last_exit": run["last_exit"],
+                    "rss_kb": run["rss_kb"],
+                    "update": st["event"],
+                }))
+            })
+            .collect();
+        let (total, avail) = crate::fleet::memory();
+        let failed: Vec<Value> = self
+            .load_skip()
+            .iter()
+            .map(|(n, v)| json!([n, v]))
+            .collect();
+        json!({
+            "version": runtime.unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+            "arch": package::native_arch(),
+            "every": every,
+            "uptime": crate::fleet::uptime(),
+            "mem_kb": total.saturating_sub(avail),
+            "mem_total_kb": total,
+            "channel": self.channel,
+            "plugins": plugins,
+            "failed": failed,
         })
     }
 
