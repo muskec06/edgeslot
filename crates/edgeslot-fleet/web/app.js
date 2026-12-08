@@ -153,6 +153,7 @@ function renderLogin(msg) {
 const NAV = [
   ["#/", "Overview", "grid"],
   ["#/devices", "Devices", "chip"],
+  ["#/releases", "Releases", "box"],
   ["#/enroll", "Enrollment", "key"],
   ["#/activity", "Activity", "pulse"],
 ];
@@ -223,6 +224,7 @@ function route() {
   if (parts[0] === "devices" && parts[1]) view = deviceView(decodeURIComponent(parts[1]));
   else if (parts[0] === "devices") view = devicesView();
   else if (parts[0] === "enroll") view = enrollView();
+  else if (parts[0] === "releases") view = releasesView();
   else if (parts[0] === "activity") view = activityView();
   else view = overviewView();
   current = view;
@@ -685,6 +687,64 @@ function deviceView(id) {
       ]
         .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`)
         .join("");
+    },
+  };
+}
+
+// ---------- releases ----------
+const kb = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+function releasesView() {
+  return {
+    mount(el) {
+      setNav("#/releases", "<b>Releases</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Releases</h1><p id="r-sub">The signed package repository your devices update from.</p></div>
+          <button class="btn" id="r-refresh">${icon("pulse")}Check now</button></div>
+        <div id="r-list"></div>`;
+      $("#r-refresh").addEventListener("click", async () => {
+        try {
+          this.draw(await api("POST", "/releases/refresh"));
+          toast("Repository index checked");
+        } catch (e) {
+          toast(e.message);
+        }
+      });
+    },
+    async update() {
+      this.draw(await api("GET", "/releases"));
+    },
+    draw(r) {
+      if (!r.repo) {
+        $("#r-list").innerHTML = `<section class="card"><div class="card-b empty">No repository connected. Start the server with
+          <span class="mono">--repo &lt;url|folder|oci://registry/ns&gt; --trust &lt;dir&gt;</span>.</div></section>`;
+        return;
+      }
+      const devices = (S.summary && S.summary.devices) || 0;
+      $("#r-sub").innerHTML = `<span class="mono">${h(r.repo)}</span> · index #${h(r.serial ?? "—")} · checked ${ago(r.checked)}${
+        r.error ? ` · <span class="pill bad">${icon("alert")}${h(r.error)}</span>` : ` · <span class="pill good">${icon("check")}signature verified</span>`
+      }`;
+      $("#r-list").innerHTML = r.packages.length
+        ? `<div class="grid g-2">${r.packages
+            .map((p) => {
+              const latest = p.versions[0];
+              const total = p.versions.reduce((a, v) => a + v.running, 0);
+              return `<section class="card"><div class="card-h"><div class="pkg-ic">${icon("box")}</div>
+                <div><h2>${h(p.name)}</h2><div class="sub">${p.versions.length} version${p.versions.length === 1 ? "" : "s"} · latest <span class="mono">${h(latest.version)}</span></div></div>
+                <div class="right sub">on ${total} device${total === 1 ? "" : "s"}</div></div>
+                <div class="table-wrap mt"><table><thead><tr><th>Version</th><th>Channels</th><th>Arch</th><th class="right">Size</th><th>Running on</th></tr></thead><tbody>
+                ${p.versions
+                  .map(
+                    (v) => `<tr><td class="mono">${h(v.version)}</td>
+                    <td>${v.channels.map((c) => `<span class="pill ${c === "stable" ? "" : "accent"}">${h(c)}</span>`).join(" ")}</td>
+                    <td class="muted">${h(v.arches.join(", "))}</td><td class="right num">${kb(v.size)}</td>
+                    <td><div class="run-cell"><div class="meter-track"><div class="meter-fill" data-w="${devices ? (v.running / devices) * 100 : 0}"></div></div>
+                      <span class="num">${v.running}</span>${v.rolled_back ? `<span class="pill bad" title="rolled back on ${v.rolled_back} device(s)">${icon("back")}${v.rolled_back}</span>` : ""}</div></td></tr>`,
+                  )
+                  .join("")}</tbody></table></div></section>`;
+            })
+            .join("")}</div>`
+        : `<section class="card"><div class="card-b empty">The repository has no packages yet.</div></section>`;
+      applyWidths($("#r-list"));
     },
   };
 }

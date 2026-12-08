@@ -37,6 +37,8 @@ pub struct App {
     pub clock: std::sync::atomic::AtomicU64,
     /// Demo mode: simulated devices (`serve --demo`); the panel says so.
     pub demo: std::sync::atomic::AtomicBool,
+    /// The package repository the devices pull from (`serve --repo`).
+    pub repo: Option<crate::releases::Repo>,
 }
 
 /// Who made a request.
@@ -88,6 +90,7 @@ impl App {
             started: store::now(),
             clock: std::sync::atomic::AtomicU64::new(0),
             demo: std::sync::atomic::AtomicBool::new(false),
+            repo: None,
         }
     }
 
@@ -200,6 +203,20 @@ impl App {
 
     fn operator_api(&self, m: &str, rest: &[&str], req: &Request, caller: &Caller) -> Response {
         match (m, rest) {
+            ("GET", ["releases"]) => {
+                let v = self
+                    .store
+                    .read(|d| crate::releases::view(self.repo.as_ref(), d));
+                Response::json(200, &v)
+            }
+            ("POST", ["releases", "refresh"]) => match &self.repo {
+                Some(r) => {
+                    r.refresh(self.now());
+                    let v = self.store.read(|d| crate::releases::view(Some(r), d));
+                    Response::json(200, &v)
+                }
+                None => Response::error(409, "no_repo", "the server was started without --repo"),
+            },
             ("GET", ["info"]) => {
                 let mut v = self.info();
                 v["operator"] = json!(caller.name());
@@ -276,7 +293,7 @@ impl App {
                     Err(e) => Response::error(500, "store", &e),
                 }
             }
-            (_, ["info" | "events" | "tokens", ..]) => {
+            (_, ["info" | "events" | "tokens" | "releases", ..]) => {
                 Response::error(405, "method_not_allowed", "method not allowed")
             }
             _ => self

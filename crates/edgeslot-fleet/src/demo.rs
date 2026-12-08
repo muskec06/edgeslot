@@ -133,6 +133,57 @@ fn heartbeat(sim: &Sim, i: usize, t: u64, rng: &mut Lcg) -> Value {
     })
 }
 
+/// A real signed package repository for the demo (`<data>/demo-repo`,
+/// release key under `<data>/demo-keys`): small packages with the plugin
+/// names and versions the simulated devices report.
+pub fn repo(data: &Path) -> Result<crate::releases::Repo, String> {
+    let dir = data.join("demo-repo");
+    let keys = data.join("demo-keys");
+    let trust = keys.join("trusted");
+    if !dir.join(edgeslot_tool::index::INDEX).exists() {
+        std::fs::create_dir_all(&trust).map_err(|e| e.to_string())?;
+        let base = keys.join("release");
+        if !base.with_extension("key").exists() {
+            keygen(&base, "edgeslot demo release key")?;
+        }
+        std::fs::copy(base.with_extension("pub"), trust.join("release.pub"))
+            .map_err(|e| e.to_string())?;
+        let signer = Signer::load(&base.with_extension("key"))?;
+        let work = data.join("demo-build");
+        let releases = [
+            ("modbus-reader", "1.4.0", "stable"),
+            ("modbus-reader", "1.4.1", "stable"),
+            ("modbus-reader", "1.4.2", "stable"),
+            ("modbus-reader", "1.5.0", "canary"),
+            ("mqtt-bridge", "2.0.0", "stable"),
+            ("mqtt-bridge", "2.1.0", "stable"),
+            ("meter", "1.0.0", "stable"),
+            ("meter", "1.1.0", "stable"),
+            ("node-red", "3.1.9", "stable"),
+        ];
+        for (name, version, channel) in releases {
+            let src = work.join(format!("{name}-{version}"));
+            std::fs::create_dir_all(&src).map_err(|e| e.to_string())?;
+            std::fs::write(
+                src.join("slot.toml"),
+                format!("name = \"{name}\"\nversion = \"{version}\"\nexec = \"run.sh\"\n"),
+            )
+            .map_err(|e| e.to_string())?;
+            std::fs::write(src.join("run.sh"), "#!/bin/sh\nexec sleep 3600\n")
+                .map_err(|e| e.to_string())?;
+            let out = work.join(format!("{name}-{version}.slot"));
+            edgeslotd::package::pack(&src, &[], &out, Some(&signer))?;
+            edgeslot_tool::repo::add(&dir, &[&out], channel, &signer)?;
+        }
+        let _ = std::fs::remove_dir_all(&work);
+    }
+    let r = crate::releases::Repo::new(
+        dir.to_str().ok_or("demo repo path")?,
+        edgeslotd::sign::Trust::from_dir(&trust)?,
+    )?;
+    Ok(r)
+}
+
 /// Enrolls `n` simulated devices (keys under `<data>/demo-keys`), backfills
 /// six hours of history and keeps them reporting from a thread.
 pub fn start(app: Arc<App>, n: usize, data: &Path) -> Result<(), String> {

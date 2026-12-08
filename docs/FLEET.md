@@ -23,6 +23,15 @@ picks a free port).
 Limits: request header 16 KiB, body 1 MiB, bodies only with
 `Content-Length` (no chunked uploads), keep-alive with a 15 s idle timeout.
 
+## Releases
+
+`serve --repo <url|folder|oci://registry/ns> --trust <dir>` makes the server
+read the same signed repository index the devices read, every
+`--repo-every` seconds (default 30), verifying its signature with the keys
+in `--trust` (default `/etc/edgeslot/trusted`). A bad or missing index keeps
+the last good one and shows the error. Demo mode without `--repo` builds a
+small signed repository of its own (`<data>/demo-repo`).
+
 ## Concepts
 
 | Name | Meaning |
@@ -63,6 +72,8 @@ status. API answers carry `Cache-Control: no-store`.
 | `POST /api/v1/session` `{"token"}` | the panel's login: sets the `esf_session` cookie (HttpOnly, SameSite=Strict, 12 h; Secure behind HTTPS via `X-Forwarded-Proto`); no token needed |
 | `DELETE /api/v1/session` | clears the cookie |
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (memory only) |
+| `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
+| `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
 | `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, plugins, versions, arches |
 | `GET /api/v1/devices?q=&state=online\|offline\|revoked\|problem&label=k=v` | device list |
 | `GET /api/v1/devices/<id>` | one device with its last heartbeat (`status`) |

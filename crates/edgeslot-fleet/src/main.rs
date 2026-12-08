@@ -12,6 +12,7 @@ use edgeslot_fleet::store::Store;
 
 const USAGE: &str = "usage:
   edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet] [--demo N]
+                       [--repo <url|folder|oci://registry/ns> [--trust DIR] [--repo-every 30]]
   edgeslot-fleet admin token [--data DIR] [--name NAME]
   edgeslot-fleet --version
 
@@ -25,6 +26,9 @@ struct Args {
     quiet: bool,
     name: String,
     demo: usize,
+    repo: Option<String>,
+    trust: PathBuf,
+    repo_every: u64,
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
@@ -35,6 +39,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
         quiet: false,
         name: "admin".into(),
         demo: 0,
+        repo: None,
+        trust: PathBuf::from(edgeslotd::sign::DEFAULT_TRUST_DIR),
+        repo_every: 30,
     };
     let mut it = args.iter();
     while let Some(k) = it.next() {
@@ -46,6 +53,11 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--name" => a.name = val()?,
             "--demo" => a.demo = val()?.parse().map_err(|_| "--demo: a number of devices")?,
             "--quiet" => a.quiet = true,
+            "--repo" => a.repo = Some(val()?),
+            "--trust" => a.trust = PathBuf::from(val()?),
+            "--repo-every" => {
+                a.repo_every = val()?.parse().map_err(|_| "--repo-every: seconds")?;
+            }
             _ => return Err(format!("unknown argument {k}")),
         }
     }
@@ -67,7 +79,25 @@ fn run(args: &[String]) -> Result<(), String> {
                     a.data.display()
                 );
             }
-            let app = Arc::new(App::new(store));
+            let mut app = App::new(store);
+            if let Some(url) = &a.repo {
+                let trust = edgeslotd::sign::Trust::from_dir(&a.trust)?;
+                app.repo = Some(edgeslot_fleet::releases::Repo::new(url, trust)?);
+            }
+            if a.demo > 0 && app.repo.is_none() {
+                app.repo = Some(edgeslot_fleet::demo::repo(&a.data)?);
+            }
+            let app = Arc::new(app);
+            if app.repo.is_some() {
+                let r = Arc::clone(&app);
+                let every = a.repo_every.max(5);
+                std::thread::spawn(move || loop {
+                    if let Some(repo) = &r.repo {
+                        repo.refresh(r.now());
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(every));
+                });
+            }
             if a.demo > 0 {
                 edgeslot_fleet::demo::start(Arc::clone(&app), a.demo, &a.data)?;
                 eprintln!("edgeslot-fleet: demo mode, {} simulated devices", a.demo);

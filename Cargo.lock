@@ -57,6 +57,7 @@ dependencies = [
 name = "edgeslot-fleet"
 version = "0.0.1"
 dependencies = [
+ "edgeslot-tool",
  "edgeslotd",
  "serde",
  "serde_json",
