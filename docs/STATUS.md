@@ -39,7 +39,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-18/01-kapsam.md) | tamam | (bu commit) |
+| [01-kapsam](steps/faz-18/01-kapsam.md) | tamam | (9a1b1ac) |
 | [02-filo-sunucusu](steps/faz-18/02-filo-sunucusu.md) | bekliyor |  |
 | [03-cihaz-kaydi](steps/faz-18/03-cihaz-kaydi.md) | bekliyor |  |
 | [04-ajan-filo](steps/faz-18/04-ajan-filo.md) | bekliyor |  |
@@ -72,7 +72,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 kapsayıcı): yerel sınır ölçülmedi (memory devredilmemiş; RLIMIT yedeği: hog code 1, 4 yeniden başlatma, mosquitto RSS 1,5 MB); node-red sınırlı 1880 17,2 s, 39,5 MB / 256 MB. ARM: VM sonuçları. Kart: ölçülmedi
 - Açık/sorun: install.sh birimi `Delegate=` vermiyor (faz-18/02)
 
-### faz-18/01-kapsam — tamam (bu commit)
+### faz-18/01-kapsam — tamam (9a1b1ac)
 - Ne var: yön değişimi D-137 (ürün = filo yönetimi: kayıt, izleme, OTA, uzaktan config, panel, demo), D-138 (edgeslot-fleet teknik seçimleri); PROJECT §8 "Ürün yönü" (Faz 18–20); docs/steps/faz-18/02..06 yeniden yazıldı (eski Docker/sınır taslağı silindi, Delegate düzeltmesi Faz 20 kurulum adımına)
 - Sonraki adımın kullanacağı: D-138 (std HTTP, JSON deposu, gömülü panel, Ed25519 cihaz anahtarı)
 - Karar: D-137, D-138
