@@ -41,7 +41,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-surumler](steps/faz-19/01-surumler.md) | tamam | (7fde928) |
-| [02-dagitim-motoru](steps/faz-19/02-dagitim-motoru.md) | tamam | (bu commit) |
+| [02-dagitim-motoru](steps/faz-19/02-dagitim-motoru.md) | tamam | (6967bf3) |
 | [03-panel-dagitim](steps/faz-19/03-panel-dagitim.md) | bekliyor |  |
 | [04-uzaktan-config](steps/faz-19/04-uzaktan-config.md) | bekliyor |  |
 | [05-denetim-gruplar](steps/faz-19/05-denetim-gruplar.md) | bekliyor |  |
@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Sonraki adımın kullanacağı: `App.repo` (`snapshot().index` → `Index::resolve`), cihaz `pins` (ajan pin'i eskiyse de kurar)
 - Çalıştır: `edgeslot-fleet serve --data D --repo <depo> --trust <dir>`
 
-### faz-19/02-dagitim-motoru — tamam (bu commit)
+### faz-19/02-dagitim-motoru — tamam (6967bf3)
 - Ne var: edgeslot-fleet rollouts.rs (`Rollout`, `Target`, `plan()`, `App::create_rollout|rollouts_tick|rollout_api`): dalgalar (ring=canary önce), soak/restarts/timeout ölçütü, `max_failures`'ta durdurma + önceki sürüme pin, bitince başarısızları geri pin; API (preview, create, list, get, pause/resume/abort/rollback); FLEET.md "Rollouts"
 - Sonraki adımın kullanacağı: `/api/v1/rollouts*`; demo cihazları pin'e henüz tepki vermiyor (03'te)
 - Çalıştır: `cargo test -p edgeslot-fleet rollouts`
