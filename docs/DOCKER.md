@@ -249,6 +249,8 @@ case with `_` and `.` as `-`), each through `edgeslot import`. Mapped keys:
 | `image` | the image imported (`build` alone is refused: build it first) |
 | `command`, `entrypoint` | replace the image's Cmd / Entrypoint, as in Docker |
 | `environment` | `[env]` (list or mapping) |
+| `env_file` | its `KEY=value` lines (path, list, or `{path, required}`; relative to the compose folder) go into `[env]` before `environment`, which wins; a bare `KEY` (taken from the host by Compose) is a note |
+| `user` | container path: `--user` to container-run (the container's `User`); native path: a note, the runtime runs every plugin as its own user |
 | `ports` | the container port; a different published port is a note (no port mapping) |
 | `volumes` named / anonymous | a folder in the work folder |
 | `volumes` bound file | the service's `--config` at its target path (one per service) |

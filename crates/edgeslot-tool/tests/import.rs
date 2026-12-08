@@ -133,6 +133,7 @@ fn opts() -> Options {
         script_paths: false,
         serial: vec![],
         binds: vec![],
+        user: None,
     }
 }
 
@@ -1347,13 +1348,15 @@ fn serial_devices_are_declared_for_the_container_path() {
     let mut o = opts();
     o.container = vec![d.join("container-run")];
     o.serial = vec![("/dev/ttyUSB0".into(), "/dev/ttyACM0".into())];
+    o.user = Some("1000:20".into());
     let r = import("koenkk/zigbee2mqtt:2", &d.join("z.slot"), &signer, &o).unwrap();
     let file = d.join("slot.toml");
     let m = edgeslotd::manifest::parse(&file, &r.manifest).unwrap();
     assert!(
         m.args
             .join(" ")
-            .contains("--device /dev/ttyUSB0:/dev/ttyACM0"),
+            .contains("--device /dev/ttyUSB0:/dev/ttyACM0")
+            && m.args.join(" ").contains("--user 1000:20"),
         "{}",
         r.manifest
     );

@@ -37,6 +37,8 @@ pub struct Service {
     pub config: Option<(PathBuf, String)>,
     /// The port of its `healthcheck` test, as `ready_port`.
     pub ready_port: Option<u16>,
+    /// `user`: the container's user (container path only, faz-16/03).
+    pub user: Option<String>,
     /// Names other services may use for it: the service name and its
     /// `container_name` / `hostname`.
     pub aliases: Vec<String>,
@@ -73,7 +75,26 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
         };
         sv.command = words(&s["command"]).map_err(err)?;
         sv.entrypoint = words(&s["entrypoint"]).map_err(err)?;
-        sv.env = environment(&s["environment"]).map_err(err)?;
+        // `env_file` first, `environment` over it (as Compose).
+        sv.env = env_files(&s["env_file"], dir, &mut sv.notes).map_err(err)?;
+        for (k, v) in environment(&s["environment"]).map_err(err)? {
+            sv.env.retain(|(x, _)| *x != k);
+            sv.env.push((k, v));
+        }
+        match &s["user"] {
+            Value::Null => {}
+            u => {
+                let u = u
+                    .as_str()
+                    .map(str::to_string)
+                    .or_else(|| u.as_i64().map(|n| n.to_string()))
+                    .ok_or_else(|| err("user: uid[:gid] or a name".into()))?;
+                sv.notes.push(format!(
+                    "user {u}: the runtime runs the plugin as its own user (applied on the container path)"
+                ));
+                sv.user = Some(u);
+            }
+        }
         sv.aliases.push(key.clone());
         for k in ["container_name", "hostname"] {
             if let Some(a) = s[k].as_str().filter(|a| !sv.aliases.iter().any(|x| x == a)) {
@@ -131,6 +152,8 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
                 "ports",
                 "volumes",
                 "healthcheck",
+                "env_file",
+                "user",
             ];
             if !handled.contains(&k.as_str()) && !QUIET.contains(&k.as_str()) {
                 sv.notes.push(format!("`{k}` is not mapped"));
@@ -203,6 +226,7 @@ pub fn import_each(
         o.ports = sv.ports.clone();
         o.serial = sv.serial.clone();
         o.binds = sv.binds.clone();
+        o.user = sv.user.clone();
         o.config = sv.config.clone().map(|(f, at)| (f, Some(at)));
         // Ready: the healthcheck's port, else the first published one; an
         // image port nobody publishes may never open (telegraf's 8094).
@@ -226,6 +250,10 @@ pub fn import_each(
                 r = import(&sv.image, &slot, signer, &o);
                 // The bound files travel whole on this path (D-125): the
                 // native path's notes about them do not apply.
+                if r.is_ok() {
+                    sv.notes
+                        .retain(|n| !n.contains("(applied on the container path)"));
+                }
                 if r.is_ok() && !sv.binds.is_empty() {
                     sv.notes.retain(|n| {
                         !n.contains("carried as the config")
@@ -326,6 +354,68 @@ fn words(v: &Value) -> Result<Option<Vec<String>>, String> {
         }
         _ => Err("a string or a list".into()),
     }
+}
+
+/// The variables of `env_file` (a path, a list of paths, or of
+/// `{path, required}`), relative to the compose folder: `KEY=value` lines,
+/// `#` comments and blank lines skipped, one pair of quotes taken off.
+/// A bare `KEY` (taken from the host by Compose) is left out with a note.
+fn env_files(
+    v: &Value,
+    dir: &Path,
+    notes: &mut Vec<String>,
+) -> Result<Vec<(String, String)>, String> {
+    let entries: Vec<(&str, bool)> = match v {
+        Value::Null => return Ok(Vec::new()),
+        Value::Array(a) => a
+            .iter()
+            .map(|x| match x {
+                Value::Object(m) => m
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .map(|p| {
+                        (
+                            p,
+                            m.get("required").and_then(Value::as_str) != Some("false"),
+                        )
+                    })
+                    .ok_or("env_file: path"),
+                _ => x.as_str().map(|p| (p, true)).ok_or("env_file: paths"),
+            })
+            .collect::<Result<_, _>>()?,
+        _ => vec![(v.as_str().ok_or("env_file: a path or a list")?, true)],
+    };
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (p, required) in entries {
+        let f = dir.join(p);
+        let text = match fs::read_to_string(&f) {
+            Ok(t) => t,
+            Err(_) if !required => continue,
+            Err(e) => return Err(format!("env_file {}: {e}", f.display())),
+        };
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let line = line.strip_prefix("export ").unwrap_or(line);
+            let Some((k, val)) = line.split_once('=') else {
+                notes.push(format!(
+                    "env_file {p}: {line} has no value here (Compose takes it from the host)"
+                ));
+                continue;
+            };
+            let val = val.trim();
+            let val = ['"', '\'']
+                .iter()
+                .find_map(|q| val.strip_prefix(*q).and_then(|x| x.strip_suffix(*q)))
+                .unwrap_or(val);
+            let k = k.trim().to_string();
+            out.retain(|(x, _)| *x != k);
+            out.push((k, val.to_string()));
+        }
+    }
+    Ok(out)
 }
 
 fn environment(v: &Value) -> Result<Vec<(String, String)>, String> {
@@ -498,6 +588,46 @@ fn single_file(dir: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn env_file_comes_before_environment_and_user_is_kept() {
+        let d = std::env::temp_dir().join(format!("es-envfile-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(
+            d.join("app.env"),
+            "# comment\n\nA=1\nexport B=\"two words\"\nC='3'\nHOSTONLY\nA=4\n",
+        )
+        .unwrap();
+        let y = "services:\n  app:\n    image: x\n    user: \"1000:1000\"\n    env_file:\n      - app.env\n      - path: missing.env\n        required: false\n    environment:\n      C: over\n";
+        let sv = &services(&crate::yaml::parse(y).unwrap(), &d).unwrap()[0];
+        let env: Vec<(&str, &str)> = sv
+            .env
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        assert_eq!(env, [("B", "two words"), ("A", "4"), ("C", "over")]);
+        assert_eq!(sv.user.as_deref(), Some("1000:1000"));
+        assert!(
+            sv.notes.iter().any(|n| n.contains("HOSTONLY")),
+            "{:?}",
+            sv.notes
+        );
+        assert!(
+            sv.notes.iter().any(|n| n.contains("user 1000:1000")),
+            "{:?}",
+            sv.notes
+        );
+        assert!(
+            !sv.notes.iter().any(|n| n.contains("not mapped")),
+            "{:?}",
+            sv.notes
+        );
+        // A required file that is missing is an error naming it.
+        let y = "services:\n  app:\n    image: x\n    env_file: gone.env\n";
+        let e = services(&crate::yaml::parse(y).unwrap(), &d).unwrap_err();
+        assert!(e.contains("gone.env"), "{e}");
+        let _ = fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn serial_devices_map_to_serial_at() {

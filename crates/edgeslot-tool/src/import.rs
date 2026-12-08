@@ -132,6 +132,10 @@ pub struct Options {
     /// folder at the first start and bound from there (container path
     /// only; faz-14/03, D-125).
     pub binds: Vec<(PathBuf, String, bool)>,
+    /// The container's user (compose `user`, `uid[:gid]` or a name):
+    /// container path only, the runtime runs a native plugin as its own
+    /// user (faz-16/03).
+    pub user: Option<String>,
 }
 
 /// One architecture of the image, unpacked.
@@ -1795,6 +1799,9 @@ fn container_package(
     // grants it; container-run hands it to the engine only then.
     for (host, at) in &o.serial {
         args.extend(["--device".into(), format!("{host}:{at}")]);
+    }
+    if let Some(u) = &o.user {
+        args.extend(["--user".into(), u.clone()]);
     }
     for w in o.entrypoint.iter().flatten() {
         args.extend(["--entrypoint".into(), w.clone()]);

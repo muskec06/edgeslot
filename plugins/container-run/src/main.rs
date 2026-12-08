@@ -17,7 +17,7 @@
 //!            [--env K=V]... [--network host|none|<name>] [--pull missing|always|never]
 //!            [--volume <name or path>:<path in the container>[:ro]]...
 //!            [--entrypoint <word>]... [--add-host <name>:<ip>]...
-//!            [--seed <path>:<path in the container>[:ro]]... [--device <host>:<path>]...
+//!            [--seed <path>:<path in the container>[:ro]]... [--device <host>:<path>]... [--user <uid[:gid]|name>]
 //!            [-- <command>...]
 //! Defaults: --socket $EDGESLOT_ENGINE_SOCKET (the runtime sets it for
 //! `[needs] engine`), else /run/podman/podman.sock, --name edgeslot-$EDGESLOT_PLUGIN,
@@ -52,6 +52,8 @@ struct Opts {
     seeds: Vec<String>,
     /// HostConfig.Devices: (host device, path in the container).
     devices: Vec<(String, String)>,
+    /// Config.User (`uid[:gid]` or a name).
+    user: Option<String>,
 }
 
 fn parse(args: Vec<String>) -> Result<Opts, String> {
@@ -73,6 +75,7 @@ fn parse(args: Vec<String>) -> Result<Opts, String> {
         cmd: None,
         seeds: vec![],
         devices: vec![],
+        user: None,
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -94,6 +97,7 @@ fn parse(args: Vec<String>) -> Result<Opts, String> {
                 o.volumes.push(v);
             }
             "--entrypoint" => o.entrypoint.push(val()?),
+            "--user" => o.user = Some(val()?),
             "--add-host" => o.hosts.push(val()?),
             "--device" => {
                 let v = val()?;
@@ -429,6 +433,9 @@ fn create(o: &Opts) -> Result<String, String> {
         // HostConfig is the last object opened: put Devices inside it.
         body.pop();
         body += &format!(",\"Devices\":[{}]}}", list.join(","));
+    }
+    if let Some(u) = &o.user {
+        body += &format!(",\"User\":{}", js(u));
     }
     if !o.entrypoint.is_empty() {
         body += &format!(",\"Entrypoint\":{}", js_list(&o.entrypoint));

@@ -376,3 +376,26 @@ fn a_granted_device_is_handed_to_the_engine_and_others_refused() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("[needs] serial"));
     assert!(run("ttyUSB0:/dev/x").status.code() == Some(2));
 }
+
+#[test]
+fn the_user_goes_to_the_container_config() {
+    let e = engine("user", Some(0));
+    let out = Command::new(env!("CARGO_BIN_EXE_container-run"))
+        .env("EDGESLOT_PLUGIN", "nr")
+        .args(["--socket", e.socket.to_str().unwrap(), "--image", "x"])
+        .args(["--user", "1000:1000"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let log = e.log.lock().unwrap().clone();
+    let create = log
+        .iter()
+        .find(|l| l.starts_with("POST /containers/create"))
+        .unwrap();
+    assert!(create.contains(r#","User":"1000:1000""#), "{create}");
+}

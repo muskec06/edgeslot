@@ -442,6 +442,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 script_paths: false,
                 serial: Vec::new(),
                 binds: Vec::new(),
+                user: None,
             };
             let key = signer(&o)?;
             let r = import::import(src, &out, &key, &opts)?;

@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-16/03-compose-env-file
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-16/04-compose-kaynak-siniri
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-08-faz-15-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM)
 
@@ -39,7 +39,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsam](steps/faz-16/01-kapsam.md) | tamam | (24e463f) |
 | [02-gecici-klasor](steps/faz-16/02-gecici-klasor.md) | tamam | (019781b) |
-| [03-compose-env-file](steps/faz-16/03-compose-env-file.md) | bekliyor |  |
+| [03-compose-env-file](steps/faz-16/03-compose-env-file.md) | tamam | (bu commit) |
 | [04-compose-kaynak-siniri](steps/faz-16/04-compose-kaynak-siniri.md) | bekliyor |  |
 | [05-arm-yerel-faz16](steps/faz-16/05-arm-yerel-faz16.md) | bekliyor |  |
 | [06-faz16-kapisi](steps/faz-16/06-faz16-kapisi.md) | bekliyor |  |
@@ -56,12 +56,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-15/06-faz15-kapisi — tamam (454a796)
-- Ne var: scripts/gate_faz15.py (device, binds, serial, units, install, profile, arm) 7/7; results/2026-12-08-gate-faz15.json; docs/steps/faz-16/01..06 taslağı; faz raporu
-- Sonraki adımın kullanacağı: kapı kararı "Devam (taslak)" (2026-12-08) → faz-16/01 DECISIONS'a D-131 olarak yazar
-- Çalıştır: `sudo python3 scripts/gate_faz15.py --out results/<tarih>-gate-faz15.json` (podman)
-- Ölçüm (x86 kapsayıcı): container'da /dev/ttyACM0 88:0, node-red 1880 15,0 s (imaj çekme dahil); binds 3,1/3,0 s. ARM: VM sonuçları. Kart: ölçülmedi
-
 ### faz-16/01-kapsam — tamam (24e463f)
 - Ne var: D-131 (kapı: devam, kapsam taslaktaki gibi); 03 güncellendi: `user` yalnız container yolunda (`--user`), yerel yolda not; Faz 15 tablosu ve notları docs/history/faz-15.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-16/02-gecici-klasor.md; testlerdeki `tmp(`/`scratch(` yardımcıları
@@ -74,3 +68,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 kapsayıcı): bir check koşusu TMPDIR'de 202 girdi bıraktı, hepsi silindi; dışarıda yeni /tmp/edgeslot-* yok
 - Karar: D-132 (Drop'lu yardımcılar yerine TMPDIR kapsamı)
 - Açık/sorun: check dışında elle `cargo test` hâlâ /tmp'de klasör bırakır (pid'li adlar)
+
+### faz-16/03-compose-env-file — tamam (bu commit)
+- Ne var: compose.rs `env_files()` (yol/liste/`{path, required}`, yorum, `export`, tırnak; `environment` üstün), `Service.user` + not; import.rs `Options.user` → container_package `--user`; container-run `--user` → create `"User"`; testler: compose birim, import `--user`, container-run `the_user_goes_to_the_container_config`
+- Sonraki adımın kullanacağı: compose.rs `handled` listesi, `Options` alanı + container-run argümanı kalıbı (bellek için aynısı)
+- Çalıştır: `cargo test -p edgeslot-tool --lib env_file`
+- Ölçüm: yok (işlevsel test; x86)
+- Açık/sorun: env_file'daki `${VAR}` açılımı yapılmıyor (Compose yapar); not düşülmüyor
