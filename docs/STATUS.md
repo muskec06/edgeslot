@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-18/01-kapsam
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-18/02-filo-sunucusu
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-08-faz-17-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM)
 
@@ -31,19 +31,19 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 15 | Container yolunda aygıt, motor soketi grubu, önbellek budama, ARM ölçümü | 6 | tamam (x86 + aarch64 VM; kart ölçülmedi) |
 | 16 | Geçici klasörler, compose env_file/user, bellek sınırı, ARM ölçümü | 6 | tamam (x86 + aarch64 VM; kart ölçülmedi) |
 | 17 | Compose değişkenleri, secrets/configs, yerel sınır cgroup v2, ARM ölçümü | 6 | tamam (x86 + aarch64 VM; kart ölçülmedi) |
-| 18 | Servis cgroup devri, kurulu serviste sınır, elle test klasörleri, ARM ölçümü | 6 | aktif (kapı: devam) |
+| 18 | Filo sunucusu, cihaz kaydı, web paneli | 6 | aktif (yön değişimi, D-137) |
 
 ## Faz 18
 
-**Servis biriminde cgroup devri, install.sh ile kurulan serviste sınır ölçümü (VM), elle test klasörleri, ARM ölçümü (kapı kararı: devam, 2026-12-08). Kart yok (D-049). Lisans tescilli (D-101).**
+**Ürün yönü (D-137): filo yönetimi. Bu faz: `edgeslot-fleet` sunucusu (D-138), Ed25519 cihaz kaydı + imzalı nabız, ajanın sunucuya bağlanması, gömülü web paneli. Sonra Faz 19 OTA + uzaktan config, Faz 20 ürün cilası + demo. Kart yok (D-049). Lisans tescilli (D-101).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-18/01-kapsam.md) | bekliyor |  |
-| [02-servis-delegate](steps/faz-18/02-servis-delegate.md) | bekliyor |  |
-| [03-kurulu-servis-vm](steps/faz-18/03-kurulu-servis-vm.md) | bekliyor |  |
-| [04-elle-test-tmp](steps/faz-18/04-elle-test-tmp.md) | bekliyor |  |
-| [05-arm-yerel-faz18](steps/faz-18/05-arm-yerel-faz18.md) | bekliyor |  |
+| [01-kapsam](steps/faz-18/01-kapsam.md) | tamam | (bu commit) |
+| [02-filo-sunucusu](steps/faz-18/02-filo-sunucusu.md) | bekliyor |  |
+| [03-cihaz-kaydi](steps/faz-18/03-cihaz-kaydi.md) | bekliyor |  |
+| [04-ajan-filo](steps/faz-18/04-ajan-filo.md) | bekliyor |  |
+| [05-panel](steps/faz-18/05-panel.md) | bekliyor |  |
 | [06-faz18-kapisi](steps/faz-18/06-faz18-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -58,13 +58,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-17/04-yerel-sinir-vm — tamam (57be41c)
-- Ne var: scripts/native_limits_check.py (compose: mosquitto 64m/0.5 CPU, alpine "hog" 16m'de 64 MB doldurur; mirror.gcr.io + blob önbelleği; systemd varsa `systemd-run --scope -p Delegate=yes`; eklenti cgroup'u `slot-<ad>`: memory.max, cpu.max, memory.current, oom_kill; run.json); import.rs `applet_first()`: busybox/toybox bağdan (`/bin/sh`) çağrılınca applet adı ilk argüman (hata düzeltmesi + test)
-- Sonraki adımın kullanacağı: `sudo python3 scripts/native_limits_check.py --label "$L" --out native-limits-aarch64-native.json`
-- Ölçüm (x86 kapsayıcı): cgroup ölçülmedi — "cgroup v2 controller 'memory' not delegated" (RLIMIT_DATA'ya düştü); mosquitto çalışıyor (RSS 1,5 MB), hog 16 MB'da ayıramayıp code 1 ile çıktı, 4 kez yeniden başlatıldı. Kart: ölçülmedi
-- Açık/sorun: compose `entrypoint: ["/bin/sh", ...]` alpine'de önceden `busybox -c` olarak paketleniyordu (127); düzeldi
-- Ara rapor: docs/reports/2026-12-08-faz-17-ara-1.md
-
 ### faz-17/05-arm-yerel-faz17 — tamam (f1a7e9d)
 - Ne var: arm-native.yml "Faz 17 checks" (cgroup bilgisi, native_limits_check, compose değişken/secrets/env_file/sınır birim testleri); results/2026-12-08-{native-limits,compose-vars,cgroup}-aarch64-native.*
 - Sonraki adımın kullanacağı: results/2026-12-08-native-limits-aarch64-native.json (measured, passed)
@@ -78,3 +71,9 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `sudo python3 scripts/gate_faz17.py --out results/<tarih>-gate-faz17.json` (podman)
 - Ölçüm (x86 kapsayıcı): yerel sınır ölçülmedi (memory devredilmemiş; RLIMIT yedeği: hog code 1, 4 yeniden başlatma, mosquitto RSS 1,5 MB); node-red sınırlı 1880 17,2 s, 39,5 MB / 256 MB. ARM: VM sonuçları. Kart: ölçülmedi
 - Açık/sorun: install.sh birimi `Delegate=` vermiyor (faz-18/02)
+
+### faz-18/01-kapsam — tamam (bu commit)
+- Ne var: yön değişimi D-137 (ürün = filo yönetimi: kayıt, izleme, OTA, uzaktan config, panel, demo), D-138 (edgeslot-fleet teknik seçimleri); PROJECT §8 "Ürün yönü" (Faz 18–20); docs/steps/faz-18/02..06 yeniden yazıldı (eski Docker/sınır taslağı silindi, Delegate düzeltmesi Faz 20 kurulum adımına)
+- Sonraki adımın kullanacağı: D-138 (std HTTP, JSON deposu, gömülü panel, Ed25519 cihaz anahtarı)
+- Karar: D-137, D-138
+- Açık/sorun: install.sh birimi `Delegate=` vermiyor (Faz 20 tek satır kurulum adımı)

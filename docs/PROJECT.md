@@ -53,7 +53,7 @@ eklenti (herhangi bir çalıştırılabilir) ◄─ Unix soketi + fd'ler
 
 ## 6. Kapsam dışı (şimdilik)
 Mikrodenetleyiciler (Zephyr/FreeRTOS) · Wasm çalıştırma · GPU/yapay zekâ hızlandırıcı ·
-Kubernetes uyumu · Windows/macOS · bulut yönetim paneli (Faz 4, ayrı karar).
+Kubernetes uyumu · Windows/macOS. (Filo paneli artık kapsamda, D-137.)
 
 ## 7. Gelir modeli
 Apache-2.0 çalışma zamanı. Bu pazarda para çalışma zamanına değil filo yönetimine
@@ -79,6 +79,13 @@ OCI, çekmeyle güncelleme, Docker içe aktarma (statik/musl imajlar, D-068). Fi
 - `.slot` paketlerini standart OCI depolarından çekme/gönderme (`edgeslot pull/push`).
 - Tek statik ikili içeren Docker imajları için `edgeslot import`.
 - podman ile çalışan bir konteyneri sıradan eklenti olarak başlatıp izleme (Docker'ın yerine değil, yanında).
+
+### Ürün yönü (D-137, 2026-12-08)
+| Faz | Ad | Kapı (ölçülebilir) |
+| --- | --- | --- |
+| 18 | Filo sunucusu, cihaz kaydı, panel | 20 sanal cihaz kaydolur ve nabız atar; çevrimdışı tespiti; sahte imza/iptal reddi; panel ekran görüntüleri |
+| 19 | OTA ve uzaktan yapılandırma | Aşamalı dağıtım (kanarya → dalgalar); kötü sürüm kanaryada otomatik durur ve geri alınır; config 20 cihaza ulaşır ve geri alınır; denetim izi |
+| 20 | Ürün cilası ve demo | Kullanıcılar/roller, uyarılar, cihazdan canlı günlük, ölçüm geçmişi, tek satır cihaz kurulumu (systemd Delegate dahil), `demo` kipi, yatırımcı demo betiği |
 
 ## 9. Riskler
 - Fonlu rakip (Atym) aynı iş modelini kullanıyor → niş dar tutulur, ilk kullanıcı kendi ürünlerimiz.
