@@ -42,7 +42,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-18/01-kapsam.md) | tamam | (9a1b1ac) |
 | [02-filo-sunucusu](steps/faz-18/02-filo-sunucusu.md) | tamam | (6061dcf) |
 | [03-cihaz-kaydi](steps/faz-18/03-cihaz-kaydi.md) | tamam | (7547c0f) |
-| [04-ajan-filo](steps/faz-18/04-ajan-filo.md) | tamam | (bu commit) |
+| [04-ajan-filo](steps/faz-18/04-ajan-filo.md) | tamam | (cb63616) |
 | [05-panel](steps/faz-18/05-panel.md) | bekliyor |  |
 | [06-faz18-kapisi](steps/faz-18/06-faz18-kapisi.md) | bekliyor |  |
 
@@ -70,7 +70,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `cargo test -p edgeslot-fleet`
 - Karar: çevrimdışı = 3 kaçırılan nabız (en az 2 s aralık); cihaz kaydı değişince veya dakikada bir diske; aynı anahtarla yeniden kayıt aynı cihaz
 
-### faz-18/04-ajan-filo — tamam (bu commit)
+### faz-18/04-ajan-filo — tamam (cb63616)
 - Ne var: edgeslot-tool fleet.rs (`Fleet::new|enroll|heartbeat`, `Desired`, `device_key`), agent.rs (`pins`, `heartbeat_body`), `agent --fleet --enroll-token --device-key`; imzaya nonce eklendi (`X-Edgeslot-Nonce`, tekrar koruması cihaz+nonce); sorunlu eklenti = failed/backoff; tests/fleet.rs (3 cihaz: kayıt, kanal, pin ile geri sürüm, sunucu yokken son durum, unutulunca yeniden kayıt, iptal 403)
 - Sonraki adımın kullanacağı: operatör API'si (/api/v1/summary, devices, events, enroll-tokens), `esf_session` çerezi
 - Çalıştır: `cargo test -p edgeslot-tool --test fleet`
