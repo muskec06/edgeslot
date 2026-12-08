@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-15/06-faz15-kapisi
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-07-faz-15-ara-1.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM)
+**Sıradaki adım:** faz-16/01-kapsam
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-08-faz-15-faz-sonu.md
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM)
 
 ## Fazlar
 
@@ -28,20 +28,21 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 12 | Hazır işareti, AppArmor profili, gerçek compose, ARM ölçümü | 6 | tamam (x86 + aarch64 VM; kart ölçülmedi) |
 | 13 | Compose podman yolu, giriş betiği kurulumu, devices, ARM ölçümü | 6 | tamam (x86 + aarch64 VM; kart ölçülmedi) |
 | 14 | Container soket izni, bağlı dosyalar, imaj çekme sınırı, ARM ölçümü | 6 | tamam (x86 + aarch64 VM; kart ölçülmedi) |
-| 15 | Container yolunda aygıt, motor soketi grubu, önbellek budama, ARM ölçümü | 6 | aktif (D-127) |
+| 15 | Container yolunda aygıt, motor soketi grubu, önbellek budama, ARM ölçümü | 6 | tamam (x86 + aarch64 VM; kart ölçülmedi) |
+| 16 | Geçici klasörler, compose env_file/user, bellek sınırı, ARM ölçümü | 6 | aktif (kapı: devam) |
 
-## Faz 15
+## Faz 16
 
-**Container yolunda seri aygıt, motor soketi grubu, önbellek budama, ARM ölçümü (D-127). Kart yok (D-049). Lisans tescilli (D-101).**
+**Geçici klasör temizliği, compose `env_file`/`user`, compose bellek sınırı, ARM ölçümü (kapı kararı: devam, 2026-12-08). Kart yok (D-049). Lisans tescilli (D-101).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-15/01-kapsam.md) | tamam | (c0388af) |
-| [02-container-aygit](steps/faz-15/02-container-aygit.md) | tamam | (dea54e9) |
-| [03-motor-soket-grubu](steps/faz-15/03-motor-soket-grubu.md) | tamam | (705585e) |
-| [04-onbellek-budama](steps/faz-15/04-onbellek-budama.md) | tamam | (ba09b5d) |
-| [05-arm-yerel-faz15](steps/faz-15/05-arm-yerel-faz15.md) | tamam | (dda0fe2) |
-| [06-faz15-kapisi](steps/faz-15/06-faz15-kapisi.md) | bekliyor |  |
+| [01-kapsam](steps/faz-16/01-kapsam.md) | bekliyor |  |
+| [02-gecici-klasor](steps/faz-16/02-gecici-klasor.md) | bekliyor |  |
+| [03-compose-env-file](steps/faz-16/03-compose-env-file.md) | bekliyor |  |
+| [04-compose-kaynak-siniri](steps/faz-16/04-compose-kaynak-siniri.md) | bekliyor |  |
+| [05-arm-yerel-faz16](steps/faz-16/05-arm-yerel-faz16.md) | bekliyor |  |
+| [06-faz16-kapisi](steps/faz-16/06-faz16-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -54,13 +55,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-15/03-motor-soket-grubu — tamam (705585e)
-- Ne var: install.sh `--engine-group` (grup + podman.socket.d/edgeslot.conf, kaldırmada silinir); test_install_sh.sh engine_group_dropin/removed; scripts/engine_sock.py `group_socket()` (survey, binds, device betikleri 666 yerine); compose_survey.py run.json `detail`
-- Sonraki adımın kullanacağı: `engine_sock.group_socket`; README/DOCKER.md `--engine-group`
-- Çalıştır: `sh scripts/test_install_sh.sh <dist>` (check.sh içinde)
-- Ölçüm (x86 kapsayıcı, podman, soket root:edgeslot-engine 0660): survey 6 aktarıldı 5 çalışıyor (grafana, node-red podman); zigbee2mqtt artık paketleniyor, adaptör yok: "cannot start: /dev/ttyUSB0: No such file" (detail); binds "seeded" 3,0/2,0 s. Kart: ölçülmedi
-- Karar: D-129
 
 ### faz-15/04-onbellek-budama — tamam (ba09b5d)
 - Ne var: import.rs `prune_cache(dir, max_bytes, older_than)` (mtime'a göre en eski önce), `cache_hit` mtime yeniler, `auto_prune` (`EDGESLOT_BLOB_CACHE_MAX_MB`); main.rs `cache prune` + `age()`; tests/oci.rs budama bölümü
@@ -76,3 +70,9 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `sudo python3 scripts/engine_group_check.py --out results/<ad>.json` (systemd + podman.socket)
 - Ölçüm (aarch64 bulut VM): container'da /dev/ttyACM0 88:0, node-red 1880 1,0 s; podman.socket root:edgeslot-engine 0660, /run/podman 0700; grup üyesi bağdan 200, grupsuz reddedildi; budama 3 MB'lık eski girdiyi sildi. Kart: ölçülmedi
 - Açık/sorun: oturum diski testlerin /tmp'de bıraktığı ~23 bin klasörle doldu (elle temizlendi); testlerin geçici klasör temizliği ayrı ele alınmalı
+
+### faz-15/06-faz15-kapisi — tamam (bu commit)
+- Ne var: scripts/gate_faz15.py (device, binds, serial, units, install, profile, arm) 7/7; results/2026-12-08-gate-faz15.json; docs/steps/faz-16/01..06 taslağı; faz raporu
+- Sonraki adımın kullanacağı: kapı kararı "Devam (taslak)" (2026-12-08) → faz-16/01 DECISIONS'a D-131 olarak yazar
+- Çalıştır: `sudo python3 scripts/gate_faz15.py --out results/<tarih>-gate-faz15.json` (podman)
+- Ölçüm (x86 kapsayıcı): container'da /dev/ttyACM0 88:0, node-red 1880 15,0 s (imaj çekme dahil); binds 3,1/3,0 s. ARM: VM sonuçları. Kart: ölçülmedi

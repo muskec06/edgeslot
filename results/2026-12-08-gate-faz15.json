@@ -1,0 +1,79 @@
+{
+ "bench": "gate-faz15",
+ "host": "x86_64 6.18.44-fc-v1362 (development container)",
+ "board": "not measured (D-049)",
+ "note": "x86 and cloud VM aarch64 numbers are not board numbers",
+ "passed": true,
+ "runs": {
+  "device": {
+   "passed": true,
+   "seconds": 73,
+   "at": "/dev/ttyACM0",
+   "host_node": "88:0",
+   "port_1880_s": 15.0,
+   "serial_line": "serial = [{ path = \"/dev/pts/0\", at = \"/dev/ttyACM0\" }]"
+  },
+  "binds": {
+   "passed": true,
+   "seconds": 38,
+   "runs": [
+    [
+     "seeded",
+     3.1,
+     6
+    ],
+    [
+     "seeded",
+     3.0,
+     6
+    ]
+   ]
+  },
+  "serial": {
+   "passed": true,
+   "seconds": 3,
+   "serial_line": "serial = [{ path = \"/dev/pts/0\", at = \"/dev/ttyACM0\" }]",
+   "read": "hello-serial",
+   "read_after_s": 0.01
+  },
+  "units": {
+   "tests": [
+    [
+     "-p container-run --test engine a_granted_device",
+     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.34s"
+    ],
+    [
+     "-p edgeslotd --test devices engine",
+     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.27s"
+    ],
+    [
+     "-p edgeslot-tool --test oci image_pulls",
+     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.04s"
+    ]
+   ],
+   "passed": true,
+   "seconds": 57
+  },
+  "install": {
+   "passed": true,
+   "seconds": 0
+  },
+  "profile": {
+   "passed": true,
+   "seconds": 0,
+   "parser": "Cache read/write disabled: interface file missing. (Kernel needs AppArmor 2.4 compatibility patch.)"
+  },
+  "arm": {
+   "seconds": 0,
+   "files": [
+    "results/2026-12-08-container-device-aarch64-native.json",
+    "results/2026-12-08-engine-group-aarch64-native.json",
+    "results/2026-12-08-cache-prune-aarch64-native.txt"
+   ],
+   "container-device": true,
+   "engine-group": true,
+   "cache-prune": true,
+   "passed": true
+  }
+ }
+}
