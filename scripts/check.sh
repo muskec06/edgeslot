@@ -14,9 +14,9 @@ FAILED=0
 # the process id in the name, so each run left new ones behind (faz-16/02,
 # D-132): this run gets its own folder, counted and removed at the end
 # (kept for a look when a stage failed or with EDGESLOT_KEEP_TMP=1). A short name: tests put Unix sockets
-# there (108-byte path limit).
+# there (108-byte path limit). 1777 as /tmp: plugins run as other users.
 tmp_before=$(find /tmp -maxdepth 1 -name 'edgeslot-*' 2>/dev/null | wc -l)
-RUN_TMP="$(mktemp -d /tmp/es.XXXX)" || exit 1
+RUN_TMP="$(mktemp -d /tmp/es.XXXX)" && chmod 1777 "$RUN_TMP" || exit 1
 export TMPDIR="$RUN_TMP"
 touch "$LOG.tmpmark"
 
