@@ -1,0 +1,50 @@
+{
+ "step": "faz-17/04-yerel-sinir-vm",
+ "compose": {
+  "mosquitto": "mem_limit 64m, cpus 0.5",
+  "hog": "mem_limit 16m, fills 64 MB"
+ },
+ "cgroup2": true,
+ "systemd_scope": true,
+ "import_rc": 0,
+ "import_errors": [],
+ "packages": [
+  "hog.slot",
+  "mosquitto.slot"
+ ],
+ "manifest_limits": {
+  "hog": [
+   "memory_mb = 16"
+  ],
+  "mosquitto": [
+   "memory_mb = 64",
+   "cpu_percent = 50"
+  ]
+ },
+ "mosquitto": {
+  "cgroup": "/sys/fs/cgroup/system.slice/run-r34026eadab704d3cabb52b1f0b62a606.scope/slot-mosquitto",
+  "memory.max": "67108864",
+  "cpu.max": "50000 100000",
+  "memory.current": "2236416",
+  "oom_kill": "0",
+  "state": "running",
+  "restarts": 0,
+  "last_exit": null,
+  "rss_kb": 1296
+ },
+ "hog": {
+  "cgroup": "/sys/fs/cgroup/system.slice/run-r34026eadab704d3cabb52b1f0b62a606.scope/slot-hog",
+  "memory.max": "16777216",
+  "cpu.max": "max 100000",
+  "memory.current": "364544",
+  "oom_kill": "5",
+  "state": "failed",
+  "restarts": 4,
+  "last_exit": "oom",
+  "rss_kb": null
+ },
+ "runtime_warnings": [],
+ "measured": true,
+ "passed": true,
+ "machine": "aarch64 cloud VM aarch64 (GitHub ubuntu-24.04-arm) (7.0.0-1020-azure); board: ölçülmedi"
+}
