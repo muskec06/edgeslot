@@ -41,7 +41,7 @@
 - Ölçüm: yok (işlevsel); panel görüntüleri results/panel/2026-12-08-dark-{groups,activity}.png, konsol hatası yok, CSV başlığı tarayıcıdan doğrulandı
 - Karar: CSV'de `= + - @` ile başlayan değere `'` eklenir (tablolarda formül enjeksiyonu)
 
-### faz-19/06-faz19-kapisi — tamam (bu commit)
+### faz-19/06-faz19-kapisi — tamam (b1f9a84)
 - Ne var: scripts/gate_faz19.py (20 sanal kart, her biri gerçek edgeslotd + ajan; kayıt, iyi/kötü dağıtım, config rev/geri alma, denetim dışa aktarma, panel, birim testleri), results/2026-12-08-gate-faz19.json, Faz 20 adım dosyaları
 - Sonraki adımın kullanacağı: `GATE_QUICK=1 python3 scripts/gate_faz19.py` (panel/birim atlanır, ~1,5 dk)
 - Çalıştır: `python3 scripts/gate_faz19.py --out results/<tarih>-gate-faz19.json`
@@ -60,6 +60,6 @@
 | [04a-uzaktan-config](steps/faz-19/04a-uzaktan-config.md) | tamam | (ca75859) |
 | [04b-panel-config](steps/faz-19/04b-panel-config.md) | tamam | (8d079b1) |
 | [05-denetim-gruplar](steps/faz-19/05-denetim-gruplar.md) | tamam | (1d6a75d) |
-| [06-faz19-kapisi](steps/faz-19/06-faz19-kapisi.md) | tamam | (bu commit) |
+| [06-faz19-kapisi](steps/faz-19/06-faz19-kapisi.md) | tamam | (b1f9a84) |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
