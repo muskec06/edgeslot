@@ -1,0 +1,104 @@
+{
+ "bench": "gate-faz17",
+ "host": "x86_64 6.18.44-fc-v1362 (development container)",
+ "board": "not measured (D-049)",
+ "note": "x86 and cloud VM aarch64 numbers are not board numbers",
+ "passed": true,
+ "runs": {
+  "native": {
+   "passed": true,
+   "seconds": 31,
+   "measured": false,
+   "not_measured_because": "warning: cgroup v2 unavailable (cgroup v2 controller 'memory' not delegated); memory limited with RLIMIT_DATA, cpu limits not enforced",
+   "manifest_limits": {
+    "hog": [
+     "memory_mb = 16"
+    ],
+    "mosquitto": [
+     "memory_mb = 64",
+     "cpu_percent = 50"
+    ]
+   },
+   "mosquitto": {
+    "state": "running",
+    "restarts": 0,
+    "last_exit": null,
+    "rss_kb": 1544,
+    "memory.max": null
+   },
+   "hog": {
+    "state": "failed",
+    "restarts": 4,
+    "last_exit": "code 1",
+    "rss_kb": null,
+    "memory.max": null
+   }
+  },
+  "limits": {
+   "passed": true,
+   "seconds": 56,
+   "port_1880_s": 17.2,
+   "user": "1000:1000",
+   "env": [
+    "EDGESLOT_CHECK=from-env-file",
+    "TZ=Europe/Istanbul"
+   ],
+   "memory": 268435456,
+   "nano_cpus": 500000000,
+   "cgroup_memory_max": "268435456",
+   "mem_usage": "39.52MB / 268.4MB"
+  },
+  "serial": {
+   "passed": true,
+   "seconds": 3,
+   "serial_line": "serial = [{ path = \"/dev/pts/0\", at = \"/dev/ttyACM0\" }]",
+   "read": "hello-serial",
+   "read_after_s": 0.01
+  },
+  "units": {
+   "tests": [
+    [
+     "-p edgeslot-tool --lib variables_come",
+     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s"
+    ],
+    [
+     "-p edgeslot-tool --lib file_secrets",
+     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.21s"
+    ],
+    [
+     "-p edgeslot-tool --test import busybox_is_told",
+     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.02s"
+    ],
+    [
+     "-p edgeslotd --test supervisor a_dependency_that_never",
+     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 1.03s"
+    ]
+   ],
+   "passed": true,
+   "seconds": 61
+  },
+  "tmp": {
+   "passed": true,
+   "seconds": 0,
+   "left_in_run_tmp": 12,
+   "new_outside": []
+  },
+  "profile": {
+   "passed": true,
+   "seconds": 0,
+   "parser": "Cache read/write disabled: interface file missing. (Kernel needs AppArmor 2.4 compatibility patch.)"
+  },
+  "arm": {
+   "seconds": 0,
+   "files": [
+    "results/2026-12-08-native-limits-aarch64-native.json",
+    "results/2026-12-08-compose-limits-aarch64-native.json",
+    "results/2026-12-08-compose-vars-aarch64-native.txt"
+   ],
+   "native-limits": true,
+   "compose-limits": true,
+   "compose-vars": true,
+   "passed": true
+  }
+ }
+}
