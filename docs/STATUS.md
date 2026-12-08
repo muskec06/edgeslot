@@ -37,7 +37,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-16/01-kapsam.md) | tamam | (bu commit) |
+| [01-kapsam](steps/faz-16/01-kapsam.md) | tamam | (24e463f) |
 | [02-gecici-klasor](steps/faz-16/02-gecici-klasor.md) | bekliyor |  |
 | [03-compose-env-file](steps/faz-16/03-compose-env-file.md) | bekliyor |  |
 | [04-compose-kaynak-siniri](steps/faz-16/04-compose-kaynak-siniri.md) | bekliyor |  |
@@ -69,7 +69,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `sudo python3 scripts/gate_faz15.py --out results/<tarih>-gate-faz15.json` (podman)
 - Ölçüm (x86 kapsayıcı): container'da /dev/ttyACM0 88:0, node-red 1880 15,0 s (imaj çekme dahil); binds 3,1/3,0 s. ARM: VM sonuçları. Kart: ölçülmedi
 
-### faz-16/01-kapsam — tamam (bu commit)
+### faz-16/01-kapsam — tamam (24e463f)
 - Ne var: D-131 (kapı: devam, kapsam taslaktaki gibi); 03 güncellendi: `user` yalnız container yolunda (`--user`), yerel yolda not; Faz 15 tablosu ve notları docs/history/faz-15.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-16/02-gecici-klasor.md; testlerdeki `tmp(`/`scratch(` yardımcıları
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
