@@ -43,7 +43,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-filo-sunucusu](steps/faz-18/02-filo-sunucusu.md) | tamam | (6061dcf) |
 | [03-cihaz-kaydi](steps/faz-18/03-cihaz-kaydi.md) | tamam | (7547c0f) |
 | [04-ajan-filo](steps/faz-18/04-ajan-filo.md) | tamam | (cb63616) |
-| [05-panel](steps/faz-18/05-panel.md) | tamam | (bu commit) |
+| [05-panel](steps/faz-18/05-panel.md) | tamam | (eb7cc75) |
 | [06-faz18-kapisi](steps/faz-18/06-faz18-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -70,7 +70,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `cargo test -p edgeslot-tool --test fleet`
 - Ara rapor: docs/reports/2026-12-08-faz-18-ara-1.md
 
-### faz-18/05-panel — tamam (bu commit)
+### faz-18/05-panel — tamam (eb7cc75)
 - Ne var: edgeslot-fleet web/ (index.html, app.css, app.js: genel bakış, cihazlar, cihaz ayrıntısı, kayıt jetonları, etkinlik; koyu/açık tema), web.rs (gömülü dosyalar, sıkı CSP), api.rs (`POST/DELETE /api/v1/session` çerez, CSRF başlığı `X-Edgeslot-Panel`), devices.rs (`/api/v1/history`, 30 s örnek), demo.rs (`serve --demo N`: imzalı yoldan simüle cihazlar + 6 saat simüle geçmiş, panelde afiş); scripts/panel_shots.js; results/panel/*.png
 - Sonraki adımın kullanacağı: `serve --demo`, `node scripts/panel_shots.js`, `/api/v1/summary|history`
 - Çalıştır: `edgeslot-fleet admin token --data D; edgeslot-fleet serve --data D --demo 24` → http://127.0.0.1:8640
