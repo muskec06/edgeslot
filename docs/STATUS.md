@@ -42,7 +42,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-surumler](steps/faz-19/01-surumler.md) | tamam | (7fde928) |
 | [02-dagitim-motoru](steps/faz-19/02-dagitim-motoru.md) | tamam | (6967bf3) |
-| [03-panel-dagitim](steps/faz-19/03-panel-dagitim.md) | tamam | (bu commit) |
+| [03-panel-dagitim](steps/faz-19/03-panel-dagitim.md) | tamam | (68c23c0) |
 | [04-uzaktan-config](steps/faz-19/04-uzaktan-config.md) | bekliyor |  |
 | [05-denetim-gruplar](steps/faz-19/05-denetim-gruplar.md) | bekliyor |  |
 | [06-faz19-kapisi](steps/faz-19/06-faz19-kapisi.md) | bekliyor |  |
@@ -70,7 +70,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `cargo test -p edgeslot-fleet rollouts`
 - Karar: kapanan dağıtımda cihazlar yeni sürüme pinli kalır (sonraki dağıtım pin'i değiştirir); eşik altı başarısızlık dalgayı bekletmez
 
-### faz-19/03-panel-dagitim — tamam (bu commit)
+### faz-19/03-panel-dagitim — tamam (68c23c0)
 - Ne var: web/app.js (rolloutsView, newRolloutView, rolloutView: dalga çizelgesi, cihaz ızgarası, eylemler, günlük), app.css; demo.rs (Fleet::beat, Sim::follow: pin'e uyar, BAD=modbus-reader 1.5.0 çöker → cihazda geri alır), demo repoya mqtt-bridge 2.2.0
 - Sonraki adımın kullanacağı: `#/rollouts[/new|/<id>]`, demo `enroll()+Fleet::beat()` elle saatle test edilebilir
 - Çalıştır: `edgeslot-fleet serve --data D --demo 24` → Rollouts → New; `node scripts/panel_shots.js <url> <token> <out>` (~2 dk)
