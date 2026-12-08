@@ -1,0 +1,918 @@
+//! Operator accounts: users with a password and a role, panel sessions,
+//! the login rate limit and the role check for every API route
+//! (docs/FLEET.md, "Users and roles").
+
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::api::{App, Caller};
+use crate::http::{Request, Response};
+use crate::store;
+
+/// What a caller may do. Ordered: each role can do what the one before it
+/// can.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// Reads everything except users and tokens.
+    Viewer,
+    /// Also changes devices, rollouts, configuration and groups.
+    Operator,
+    /// Also manages users and API tokens. Tokens made before roles existed
+    /// are admin tokens.
+    #[default]
+    Admin,
+}
+
+impl Role {
+    pub fn parse(s: &str) -> Option<Role> {
+        match s {
+            "viewer" => Some(Role::Viewer),
+            "operator" => Some(Role::Operator),
+            "admin" => Some(Role::Admin),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Viewer => "viewer",
+            Role::Operator => "operator",
+            Role::Admin => "admin",
+        }
+    }
+}
+
+/// The role a request needs. `users/me/...` is open to every signed-in
+/// user (their own password).
+pub fn required(method: &str, rest: &[&str]) -> Role {
+    match rest {
+        ["users", "me", ..] => Role::Viewer,
+        ["users" | "tokens", ..] => Role::Admin,
+        _ if method == "GET" => Role::Viewer,
+        _ => Role::Operator,
+    }
+}
+
+/// A user record (`<data>/users/<name>.json`). The name is the id.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: String,
+    pub role: Role,
+    /// `pbkdf2-sha256$<rounds>$<salt hex>$<hash hex>`.
+    pub password: String,
+    pub created: u64,
+    #[serde(default)]
+    pub last_login: u64,
+}
+
+impl store::Record for User {
+    const KIND: &'static str = "users";
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn table(d: &mut store::Data) -> &mut std::collections::BTreeMap<String, Self> {
+        &mut d.users
+    }
+}
+
+/// PBKDF2 rounds for new passwords (about 0.1 s on a small ARM board's
+/// worth of SHA-256; tests use fewer).
+#[cfg(not(test))]
+pub const ROUNDS: u32 = 100_000;
+#[cfg(test)]
+pub const ROUNDS: u32 = 1_000;
+pub const MIN_PASSWORD: usize = 10;
+pub const MAX_PASSWORD: usize = 256;
+
+fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+    use edgeslotd::sha256::{digest, Sha256};
+    let mut k = [0u8; 64];
+    if key.len() > 64 {
+        k[..32].copy_from_slice(&digest(key));
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let mut inner = Sha256::default();
+    inner.update(&k.map(|b| b ^ 0x36));
+    for p in parts {
+        inner.update(p);
+    }
+    let mut outer = Sha256::default();
+    outer.update(&k.map(|b| b ^ 0x5c));
+    outer.update(&inner.finish());
+    outer.finish()
+}
+
+/// PBKDF2-HMAC-SHA256 with one 32-byte block (RFC 8018).
+pub fn pbkdf2(password: &[u8], salt: &[u8], rounds: u32) -> [u8; 32] {
+    let mut u = hmac_sha256(password, &[salt, &1u32.to_be_bytes()]);
+    let mut out = u;
+    for _ in 1..rounds {
+        u = hmac_sha256(password, &[&u]);
+        for (o, b) in out.iter_mut().zip(u) {
+            *o ^= b;
+        }
+    }
+    out
+}
+
+pub fn hash_password(password: &str) -> String {
+    let salt = store::random(16);
+    let h = pbkdf2(password.as_bytes(), &salt, ROUNDS);
+    format!(
+        "pbkdf2-sha256${ROUNDS}${}${}",
+        store::hex(&salt),
+        store::hex(&h)
+    )
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok())
+        .collect()
+}
+
+pub fn verify_password(password: &str, stored: &str) -> bool {
+    let mut it = stored.split('$');
+    let (Some("pbkdf2-sha256"), Some(rounds), Some(salt), Some(hash), None) =
+        (it.next(), it.next(), it.next(), it.next(), it.next())
+    else {
+        return false;
+    };
+    let (Ok(rounds), Some(salt), Some(hash)) = (rounds.parse::<u32>(), unhex(salt), unhex(hash))
+    else {
+        return false;
+    };
+    if !(1..=10_000_000).contains(&rounds) {
+        return false;
+    }
+    let got = pbkdf2(password.as_bytes(), &salt, rounds);
+    // Constant time: every byte is compared.
+    hash.len() == 32 && got.iter().zip(&hash).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0
+}
+
+pub fn valid_name(name: &str) -> bool {
+    (1..=32).contains(&name.len())
+        && name != "me"
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
+}
+
+fn check_password(p: &str) -> Result<(), Response> {
+    if (MIN_PASSWORD..=MAX_PASSWORD).contains(&p.chars().count()) {
+        Ok(())
+    } else {
+        Err(Response::error(
+            400,
+            "weak_password",
+            &format!("password: {MIN_PASSWORD}-{MAX_PASSWORD} characters"),
+        ))
+    }
+}
+
+/// Panel sessions of users, in memory: a restart signs everybody out.
+/// Keyed by the SHA-256 of the cookie value.
+#[derive(Default)]
+pub struct Sessions(Mutex<HashMap<String, (String, u64)>>);
+
+pub const SESSION_PREFIX: &str = "ess_";
+
+impl Sessions {
+    pub fn open(&self, user: &str, now: u64) -> String {
+        let secret = format!("{SESSION_PREFIX}{}", store::hex(&store::random(32)));
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        m.retain(|_, (_, exp)| *exp > now);
+        m.insert(
+            crate::api::token_digest(&secret),
+            (user.to_string(), now + crate::api::SESSION_SECS),
+        );
+        secret
+    }
+
+    pub fn user(&self, secret: &str, now: u64) -> Option<String> {
+        let m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let (u, exp) = m.get(&crate::api::token_digest(secret))?;
+        (*exp > now).then(|| u.clone())
+    }
+
+    pub fn close(&self, secret: &str) {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        m.remove(&crate::api::token_digest(secret));
+    }
+
+    /// Signs a user out everywhere (password change, role change, removal).
+    pub fn close_user(&self, user: &str) {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        m.retain(|_, (u, _)| u != user);
+    }
+}
+
+/// Failed logins per client address: at most [`LOGIN_TRIES`] a minute.
+#[derive(Default)]
+pub struct Limiter(Mutex<HashMap<IpAddr, (u64, u32)>>);
+
+pub const LOGIN_TRIES: u32 = 10;
+
+impl Limiter {
+    pub fn blocked(&self, ip: IpAddr, now: u64) -> bool {
+        let m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        m.get(&ip)
+            .is_some_and(|(start, n)| now < start + 60 && *n >= LOGIN_TRIES)
+    }
+
+    pub fn failed(&self, ip: IpAddr, now: u64) {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() > 10_000 {
+            m.retain(|_, (start, _)| now < *start + 60);
+        }
+        let e = m.entry(ip).or_insert((now, 0));
+        if now >= e.0 + 60 {
+            *e = (now, 0);
+        }
+        e.1 += 1;
+    }
+}
+
+/// The client's address: the reverse proxy's `X-Forwarded-For` when the
+/// connection comes from this machine, else the peer.
+pub fn client_ip(req: &Request) -> IpAddr {
+    let peer = req
+        .peer
+        .map(|p| p.ip())
+        .unwrap_or(IpAddr::from([127, 0, 0, 1]));
+    if peer.is_loopback() {
+        if let Some(ip) = req
+            .header("x-forwarded-for")
+            .and_then(|h| h.split(',').next_back())
+            .and_then(|s| s.trim().parse().ok())
+        {
+            return ip;
+        }
+    }
+    peer
+}
+
+fn user_json(u: &User) -> Value {
+    json!({"name": u.id, "role": u.role, "created": u.created, "last_login": u.last_login})
+}
+
+impl App {
+    /// `POST /api/v1/session` with `{"user","password"}`: a user session.
+    pub(crate) fn user_login(&self, req: &Request, name: &str, password: &str) -> Response {
+        let now = self.now();
+        let ip = client_ip(req);
+        if self.limiter.blocked(ip, now) {
+            return Response::error(
+                429,
+                "too_many_attempts",
+                "too many failed logins; wait a minute",
+            );
+        }
+        let user = self.store.read(|d| d.users.get(name).cloned()).or_else(|| {
+            self.store.reload::<User>().ok()?;
+            self.store.read(|d| d.users.get(name).cloned())
+        });
+        let ok = match &user {
+            Some(u) => verify_password(password, &u.password),
+            None => {
+                // The same work for an unknown name, so timing does not
+                // tell which names exist.
+                verify_password(password, &format!("pbkdf2-sha256${ROUNDS}$00$00"));
+                false
+            }
+        };
+        let Some(mut u) = user.filter(|_| ok) else {
+            self.limiter.failed(ip, now);
+            let name = name.chars().take(32).collect::<String>();
+            self.store.update(|tx| {
+                tx.event(
+                    "session.failed",
+                    "",
+                    "",
+                    format!("login failed for {name:?} from {ip}"),
+                )
+            });
+            return Response::error(401, "unauthorized", "wrong user name or password");
+        };
+        let secret = self.sessions.open(&u.id, now);
+        u.last_login = now;
+        let (id, role) = (u.id.clone(), u.role);
+        let _ = self.store.update(|tx| {
+            tx.put(u)?;
+            tx.event("session.login", "", &id, "panel login");
+            Ok::<_, String>(())
+        });
+        Response::json(200, &json!({"name": id, "role": role})).with_header(
+            "Set-Cookie",
+            &crate::api::session_cookie(req, &secret, crate::api::SESSION_SECS),
+        )
+    }
+
+    /// The user behind a session cookie.
+    pub(crate) fn session_caller(&self, secret: &str) -> Option<Caller> {
+        let name = self.sessions.user(secret, self.now())?;
+        let u = self.store.read(|d| d.users.get(&name).cloned())?;
+        Some(Caller {
+            token: String::new(),
+            name: u.id,
+            role: u.role,
+        })
+    }
+
+    /// `/api/v1/users...` (admin, except `users/me/password`).
+    pub(crate) fn users_api(
+        &self,
+        m: &str,
+        rest: &[&str],
+        req: &Request,
+        caller: &Caller,
+    ) -> Option<Response> {
+        let body = || {
+            serde_json::from_slice::<Value>(&req.body)
+                .map_err(|e| Response::error(400, "bad_json", &e.to_string()))
+        };
+        let r = match (m, rest) {
+            ("GET", ["users"]) => {
+                let list: Vec<Value> = self
+                    .store
+                    .read(|d| d.users.values().map(user_json).collect());
+                Response::json(200, &json!({ "users": list }))
+            }
+            ("POST", ["users"]) => {
+                let b = match body() {
+                    Ok(b) => b,
+                    Err(r) => return Some(r),
+                };
+                let name = b["name"].as_str().unwrap_or("");
+                if !valid_name(name) {
+                    return Some(Response::error(
+                        400,
+                        "bad_name",
+                        "name: 1-32 of a-z 0-9 _ - (not \"me\")",
+                    ));
+                }
+                let Some(role) = b["role"].as_str().and_then(Role::parse) else {
+                    return Some(Response::error(
+                        400,
+                        "bad_role",
+                        "role: viewer, operator or admin",
+                    ));
+                };
+                let password = b["password"].as_str().unwrap_or("");
+                if let Err(r) = check_password(password) {
+                    return Some(r);
+                }
+                let u = User {
+                    id: name.to_string(),
+                    role,
+                    password: hash_password(password),
+                    created: self.now(),
+                    last_login: 0,
+                };
+                let v = user_json(&u);
+                let r = self.store.update(|tx| {
+                    if tx.data.users.contains_key(name) {
+                        return Err(Response::error(
+                            409,
+                            "exists",
+                            "a user with this name exists",
+                        ));
+                    }
+                    tx.put(u).map_err(|e| Response::error(500, "store", &e))?;
+                    tx.event(
+                        "user.create",
+                        "",
+                        caller.name(),
+                        format!("user {name} ({})", role.as_str()),
+                    );
+                    Ok(())
+                });
+                match r {
+                    Ok(()) => Response::json(201, &v),
+                    Err(r) => r,
+                }
+            }
+            ("POST", ["users", "me", "password"]) => {
+                let b = match body() {
+                    Ok(b) => b,
+                    Err(r) => return Some(r),
+                };
+                let Some(mut u) = self
+                    .store
+                    .read(|d| d.users.get(caller.name()).cloned())
+                    .filter(|_| caller.token.is_empty())
+                else {
+                    return Some(Response::error(
+                        409,
+                        "not_a_user",
+                        "API tokens have no password",
+                    ));
+                };
+                if !verify_password(b["old"].as_str().unwrap_or(""), &u.password) {
+                    return Some(Response::error(
+                        403,
+                        "wrong_password",
+                        "the current password is wrong",
+                    ));
+                }
+                let new = b["new"].as_str().unwrap_or("");
+                if let Err(r) = check_password(new) {
+                    return Some(r);
+                }
+                u.password = hash_password(new);
+                let id = u.id.clone();
+                let r = self.store.update(|tx| {
+                    tx.put(u)?;
+                    tx.event("user.password", "", &id, "own password changed");
+                    Ok::<_, String>(())
+                });
+                match r {
+                    Ok(()) => {
+                        self.sessions.close_user(&id);
+                        Response::new(204, "text/plain", "")
+                    }
+                    Err(e) => Response::error(500, "store", &e),
+                }
+            }
+            ("PATCH", ["users", name]) => {
+                let b = match body() {
+                    Ok(b) => b,
+                    Err(r) => return Some(r),
+                };
+                let role = match b.get("role").map(|r| r.as_str().and_then(Role::parse)) {
+                    None => None,
+                    Some(Some(r)) => Some(r),
+                    Some(None) => {
+                        return Some(Response::error(
+                            400,
+                            "bad_role",
+                            "role: viewer, operator or admin",
+                        ))
+                    }
+                };
+                let password = b.get("password").map(|p| p.as_str().unwrap_or(""));
+                if let Some(p) = password {
+                    if let Err(r) = check_password(p) {
+                        return Some(r);
+                    }
+                }
+                let hashed = password.map(hash_password);
+                let r = self.store.update(|tx| {
+                    let Some(mut u) = tx.data.users.get(*name).cloned() else {
+                        return Err(Response::error(404, "not_found", "no such user"));
+                    };
+                    let mut what = vec![];
+                    if let Some(r) = role.filter(|r| *r != u.role) {
+                        if u.role == Role::Admin && last_admin(&tx.data, name) {
+                            return Err(Response::error(
+                                409,
+                                "last_admin",
+                                "the last admin cannot lose the role",
+                            ));
+                        }
+                        what.push(format!("role {} → {}", u.role.as_str(), r.as_str()));
+                        u.role = r;
+                    }
+                    if let Some(h) = hashed {
+                        u.password = h;
+                        what.push("password reset".into());
+                    }
+                    let v = user_json(&u);
+                    if !what.is_empty() {
+                        tx.put(u).map_err(|e| Response::error(500, "store", &e))?;
+                        tx.event(
+                            "user.update",
+                            "",
+                            caller.name(),
+                            format!("user {name}: {}", what.join(", ")),
+                        );
+                    }
+                    Ok(v)
+                });
+                match r {
+                    Ok(v) => {
+                        self.sessions.close_user(name);
+                        Response::json(200, &v)
+                    }
+                    Err(r) => r,
+                }
+            }
+            ("DELETE", ["users", name]) => {
+                if *name == caller.name() && caller.token.is_empty() {
+                    return Some(Response::error(
+                        409,
+                        "own_user",
+                        "a user cannot delete itself",
+                    ));
+                }
+                let r = self.store.update(|tx| {
+                    let Some(u) = tx.data.users.get(*name).cloned() else {
+                        return Err(Response::error(404, "not_found", "no such user"));
+                    };
+                    if u.role == Role::Admin && last_admin(&tx.data, name) {
+                        return Err(Response::error(
+                            409,
+                            "last_admin",
+                            "the last admin cannot be deleted",
+                        ));
+                    }
+                    tx.remove::<User>(name)
+                        .map_err(|e| Response::error(500, "store", &e))?;
+                    tx.event("user.delete", "", caller.name(), format!("user {name}"));
+                    Ok(())
+                });
+                match r {
+                    Ok(()) => {
+                        self.sessions.close_user(name);
+                        Response::new(204, "text/plain", "")
+                    }
+                    Err(r) => r,
+                }
+            }
+            (_, ["users", ..]) => Response::error(405, "method_not_allowed", "method not allowed"),
+            _ => return None,
+        };
+        Some(r)
+    }
+}
+
+/// Whether `name` is the only admin user and no admin API token exists:
+/// removing it would leave nobody to manage the server.
+fn last_admin(d: &store::Data, name: &str) -> bool {
+    !d.users
+        .values()
+        .any(|u| u.role == Role::Admin && u.id != name)
+        && !d.tokens.values().any(|t| t.role == Role::Admin)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pbkdf2_matches_the_rfc_7914_vector() {
+        // RFC 7914 §11: PBKDF2-HMAC-SHA256("passwd", "salt", 1, 64), first block.
+        assert_eq!(
+            store::hex(&pbkdf2(b"passwd", b"salt", 1)),
+            "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
+        );
+        let h = hash_password("correct horse");
+        assert!(verify_password("correct horse", &h));
+        assert!(!verify_password("correct hors", &h));
+        assert!(!verify_password("x", "pbkdf2-sha256$0$00$00"));
+        assert!(!verify_password("x", "garbage"));
+    }
+
+    #[test]
+    fn roles_are_ordered_and_routes_need_the_right_one() {
+        assert!(Role::Viewer < Role::Operator && Role::Operator < Role::Admin);
+        assert_eq!(required("GET", &["devices"]), Role::Viewer);
+        assert_eq!(required("POST", &["rollouts"]), Role::Operator);
+        assert_eq!(required("GET", &["users"]), Role::Admin);
+        assert_eq!(required("GET", &["tokens"]), Role::Admin);
+        assert_eq!(required("POST", &["users", "me", "password"]), Role::Viewer);
+        assert!(
+            valid_name("ayse_k")
+                && !valid_name("a.b")
+                && !valid_name("me")
+                && !valid_name("A")
+                && !valid_name("")
+        );
+    }
+
+    #[test]
+    fn the_limiter_blocks_after_ten_failures_for_a_minute() {
+        let l = Limiter::default();
+        let ip = IpAddr::from([10, 0, 0, 1]);
+        for _ in 0..LOGIN_TRIES {
+            assert!(!l.blocked(ip, 100));
+            l.failed(ip, 100);
+        }
+        assert!(l.blocked(ip, 130));
+        assert!(!l.blocked(IpAddr::from([10, 0, 0, 2]), 130));
+        assert!(!l.blocked(ip, 161));
+    }
+
+    fn app(name: &str) -> (App, String, std::path::PathBuf) {
+        let d = std::env::temp_dir().join(format!("es-fleet-users-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let store = store::Store::open(&d).unwrap();
+        let (t, secret) = crate::api::new_token("root", Role::Admin);
+        store.update(|tx| tx.put(t)).unwrap();
+        (App::new(store), secret, d)
+    }
+
+    fn call(app: &App, m: &str, path: &str, auth: &str, body: Value) -> Response {
+        let mut r = Request {
+            method: m.into(),
+            path: path.into(),
+            body: if body.is_null() {
+                vec![]
+            } else {
+                body.to_string().into_bytes()
+            },
+            peer: Some("10.1.2.3:5000".parse().unwrap()),
+            ..Default::default()
+        };
+        if auth.starts_with(SESSION_PREFIX) {
+            r.headers
+                .push(("cookie".into(), format!("{}={auth}", crate::api::COOKIE)));
+            r.headers
+                .push((crate::api::PANEL_HEADER.into(), "1".into()));
+        } else if !auth.is_empty() {
+            r.headers
+                .push(("authorization".into(), format!("Bearer {auth}")));
+        }
+        app.handle(&r)
+    }
+
+    fn login(app: &App, user: &str, pw: &str) -> Option<String> {
+        let r = call(
+            app,
+            "POST",
+            "/api/v1/session",
+            "",
+            json!({"user": user, "password": pw}),
+        );
+        if r.status != 200 {
+            return None;
+        }
+        let c = r
+            .headers
+            .iter()
+            .find(|(k, _)| k == "Set-Cookie")
+            .unwrap()
+            .1
+            .clone();
+        Some(
+            c.split(';')
+                .next()
+                .unwrap()
+                .split_once('=')
+                .unwrap()
+                .1
+                .to_string(),
+        )
+    }
+
+    #[test]
+    fn each_role_can_do_exactly_its_share() {
+        let (app, root, d) = app("roles");
+        for (n, r) in [("vera", "viewer"), ("omer", "operator"), ("ada", "admin")] {
+            let resp = call(
+                &app,
+                "POST",
+                "/api/v1/users",
+                &root,
+                json!({"name": n, "role": r, "password": "long enough pw"}),
+            );
+            assert_eq!(resp.status, 201, "{n}");
+        }
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                "/api/v1/users",
+                &root,
+                json!({"name": "x", "role": "viewer", "password": "short"})
+            )
+            .status,
+            400
+        );
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                "/api/v1/users",
+                &root,
+                json!({"name": "vera", "role": "viewer", "password": "long enough pw"})
+            )
+            .status,
+            409
+        );
+        let s: Vec<String> = ["vera", "omer", "ada"]
+            .iter()
+            .map(|u| login(&app, u, "long enough pw").unwrap())
+            .collect();
+        let info = call(&app, "GET", "/api/v1/info", &s[0], Value::Null);
+        assert_eq!(info.status, 200);
+        let v: Value = serde_json::from_slice(&info.body).unwrap();
+        assert_eq!(
+            (
+                v["operator"].as_str(),
+                v["role"].as_str(),
+                v["user"].as_bool()
+            ),
+            (Some("vera"), Some("viewer"), Some(true))
+        );
+        // (method, path, body, lowest role that may): read, change, manage.
+        let cases: [(&str, &str, Value, usize); 6] = [
+            ("GET", "/api/v1/devices", Value::Null, 0),
+            ("GET", "/api/v1/rollouts", Value::Null, 0),
+            ("POST", "/api/v1/enroll-tokens", json!({"name": "x"}), 1),
+            ("POST", "/api/v1/configs", json!({}), 1),
+            ("GET", "/api/v1/users", Value::Null, 2),
+            (
+                "POST",
+                "/api/v1/tokens",
+                json!({"name": "ci", "role": "viewer"}),
+                2,
+            ),
+        ];
+        for (m, path, body, lowest) in &cases {
+            for (i, sess) in s.iter().enumerate() {
+                let st = call(&app, m, path, sess, body.clone()).status;
+                if i < *lowest {
+                    assert_eq!(st, 403, "{m} {path} as role {i}");
+                } else {
+                    assert_ne!(st, 403, "{m} {path} as role {i}");
+                    assert_ne!(st, 401, "{m} {path} as role {i}");
+                }
+            }
+        }
+        let denied = app.store.read(|d| {
+            d.events
+                .iter()
+                .filter(|e| e.kind == "access.denied")
+                .count()
+        });
+        assert_eq!(denied, 6);
+        // A viewer token is a viewer too.
+        let made: Value = serde_json::from_slice(
+            &call(
+                &app,
+                "POST",
+                "/api/v1/tokens",
+                &root,
+                json!({"name": "ro", "role": "viewer"}),
+            )
+            .body,
+        )
+        .unwrap();
+        let ro = made["token"].as_str().unwrap();
+        assert_eq!(
+            call(&app, "GET", "/api/v1/devices", ro, Value::Null).status,
+            200
+        );
+        assert_eq!(
+            call(&app, "POST", "/api/v1/devices/bulk", ro, json!({})).status,
+            403
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn passwords_sessions_and_the_last_admin_are_guarded() {
+        let (app, root, d) = app("guard");
+        call(
+            &app,
+            "POST",
+            "/api/v1/users",
+            &root,
+            json!({"name": "ada", "role": "admin", "password": "first password"}),
+        );
+        assert!(login(&app, "ada", "wrong password").is_none());
+        assert!(login(&app, "nobody", "first password").is_none());
+        let s = login(&app, "ada", "first password").unwrap();
+        // Own password: the old one is needed; the change signs out.
+        let ch = |old: &str, new: &str| {
+            call(
+                &app,
+                "POST",
+                "/api/v1/users/me/password",
+                &s,
+                json!({"old": old, "new": new}),
+            )
+            .status
+        };
+        assert_eq!(ch("nope", "second password"), 403);
+        assert_eq!(ch("first password", "second password"), 204);
+        assert_eq!(
+            call(&app, "GET", "/api/v1/info", &s, Value::Null).status,
+            401
+        );
+        let s = login(&app, "ada", "second password").unwrap();
+        assert_eq!(
+            call(&app, "DELETE", "/api/v1/users/ada", &s, Value::Null).status,
+            409
+        );
+        // Tokens have no password.
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                "/api/v1/users/me/password",
+                &root,
+                json!({"old": "a", "new": "bbbbbbbbbbbb"})
+            )
+            .status,
+            409
+        );
+        // With the admin token gone, ada is the last admin.
+        let tid = app.store.read(|d| d.tokens.keys().next().unwrap().clone());
+        app.store
+            .update(|tx| tx.remove::<crate::store::Token>(&tid))
+            .unwrap();
+        assert_eq!(
+            call(
+                &app,
+                "PATCH",
+                "/api/v1/users/ada",
+                &s,
+                json!({"role": "viewer"})
+            )
+            .status,
+            409
+        );
+        call(
+            &app,
+            "POST",
+            "/api/v1/users",
+            &s,
+            json!({"name": "bo", "role": "operator", "password": "bo password"}),
+        );
+        let bo = login(&app, "bo", "bo password").unwrap();
+        // A role change signs the user out.
+        assert_eq!(
+            call(
+                &app,
+                "PATCH",
+                "/api/v1/users/bo",
+                &s,
+                json!({"role": "viewer"})
+            )
+            .status,
+            200
+        );
+        assert_eq!(
+            call(&app, "GET", "/api/v1/info", &bo, Value::Null).status,
+            401
+        );
+        assert_eq!(
+            call(&app, "DELETE", "/api/v1/users/bo", &s, Value::Null).status,
+            204
+        );
+        assert!(login(&app, "bo", "bo password").is_none());
+        // Logging out ends the session.
+        let mut out = Request {
+            method: "DELETE".into(),
+            path: "/api/v1/session".into(),
+            ..Default::default()
+        };
+        out.headers
+            .push(("cookie".into(), format!("{}={s}", crate::api::COOKIE)));
+        assert_eq!(app.handle(&out).status, 204);
+        assert_eq!(
+            call(&app, "GET", "/api/v1/info", &s, Value::Null).status,
+            401
+        );
+        // The password hash is never listed.
+        let fresh = login(&app, "ada", "second password").unwrap();
+        let list = call(&app, "GET", "/api/v1/users", &fresh, Value::Null);
+        assert!(!String::from_utf8_lossy(&list.body).contains("pbkdf2"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn logins_are_rate_limited_per_address() {
+        let (app, root, d) = app("limit");
+        call(
+            &app,
+            "POST",
+            "/api/v1/users",
+            &root,
+            json!({"name": "ada", "role": "admin", "password": "first password"}),
+        );
+        for _ in 0..LOGIN_TRIES {
+            assert!(login(&app, "ada", "guess guess").is_none());
+        }
+        let r = call(
+            &app,
+            "POST",
+            "/api/v1/session",
+            "",
+            json!({"user": "ada", "password": "first password"}),
+        );
+        assert_eq!(r.status, 429);
+        let r = call(&app, "POST", "/api/v1/session", "", json!({"token": root}));
+        assert_eq!(r.status, 429);
+        let failed = app.store.read(|d| {
+            d.events
+                .iter()
+                .filter(|e| e.kind == "session.failed")
+                .count()
+        });
+        assert_eq!(failed, LOGIN_TRIES as usize);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}

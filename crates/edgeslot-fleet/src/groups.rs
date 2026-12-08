@@ -373,10 +373,7 @@ mod tests {
             T {
                 app,
                 dir,
-                caller: Caller::Operator {
-                    token: "t".into(),
-                    name: "ops".into(),
-                },
+                caller: Caller::test("ops"),
             }
         }
         fn call(&self, m: &str, path: &str, body: Value) -> Response {

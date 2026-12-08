@@ -765,7 +765,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("es-fleet-dev-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::open(&dir.join("data")).unwrap();
-        let (t, op) = crate::api::new_token("ops");
+        let (t, op) = crate::api::new_token("ops", crate::users::Role::Admin);
         store.update(|tx| tx.put(t)).unwrap();
         let app = App::new(store);
         app.clock.store(1_000_000, Ordering::Relaxed);

@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-20/01-kullanicilar-roller
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-20/02-uyarilar
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-08-faz-19-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86)
 
@@ -41,7 +41,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kullanicilar-roller](steps/faz-20/01-kullanicilar-roller.md) | bekliyor |  |
+| [01-kullanicilar-roller](steps/faz-20/01-kullanicilar-roller.md) | tamam | (bu commit) |
 | [02-uyarilar](steps/faz-20/02-uyarilar.md) | bekliyor |  |
 | [03-canli-gunluk](steps/faz-20/03-canli-gunluk.md) | bekliyor |  |
 | [04-kurulum](steps/faz-20/04-kurulum.md) | bekliyor |  |
@@ -60,13 +60,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-19/04b-panel-config — tamam (8d079b1)
-- Ne var: web/app.js (configsView, newConfigView, configView: düzenleyici, revizyonlar, lineDiff/diffHtml, geri yükle, cihaz tablosu), app.css; demo.rs Sim.configs (eklentisi olan cihaz "applied"), kötü anlar artık 3. eklentide (dağıtılan mqtt/modbus'u vurmaz)
-- Sonraki adımın kullanacağı: `#/configs[/new|/<id>]`; panel_shots.js config-new/edit/config/configs
-- Çalıştır: `edgeslot-fleet serve --data D --demo 24` → Configuration → New config
-- Ölçüm: demo 24 cihaz, 22/24 birkaç saniyede applied (2'si çevrimdışı), x86; konsol hatası yok
-- Açık/sorun: demo cihazları imza doğrulamaz (gerçek ajan doğrular, 04a testi)
-
 ### faz-19/05-denetim-gruplar — tamam (1d6a75d)
 - Ne var: edgeslot-fleet groups.rs (Filter, csv, utc, events_api, group_api: `GET /groups?by=`, `POST /devices/bulk`); store.rs olay günlüğü döndürme (8 MiB, 4 dosya; event_files, all_events); panel Groups sayfası + toplu değişiklik, Activity filtreleri ve CSV/JSON dışa aktarma; cihaz araması `site=izmir` etiketini de eşler
 - Sonraki adımın kullanacağı: `GET /api/v1/events?kind=&device=&actor=&since=&until=&q=&format=csv|json`
@@ -80,3 +73,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `python3 scripts/gate_faz19.py --out results/<tarih>-gate-faz19.json`
 - Ölçüm (x86): 20 kart 2,4 s'de kayıtlı; iyi dağıtım 4 dalgada 43 s; kötü sürüm 6 s'de durdu (yalnız 2 kanarya kurdu, edgeslotd ikisinde de geri aldı); config rev 20 kartta ~5 s; kart ölçülmedi
 - Karar: D-141 (kapı: devam, Faz 20)
+
+### faz-20/01-kullanicilar-roller — tamam (bu commit)
+- Ne var: edgeslot-fleet users.rs (Role, User, pbkdf2/hash_password/verify_password, Sessions, Limiter, required(), users_api), api.rs Caller{token,name,role} + rol denetimi (403 + access.denied), Token.role; `admin user NAME --role`; panelde kullanıcı adı/parola girişi, "Users & access" (kullanıcılar + API jetonları), "Your account" (parola), izleyicide değiştirme denetimleri gizli
+- Sonraki adımın kullanacağı: `crate::users::required(m, rest)`, `Caller.role`; uyarı kuralları operator, hedefler admin olabilir
+- Çalıştır: `cargo test -p edgeslot-fleet --lib users`; `echo 'parola12345' | edgeslot-fleet admin user ayse --data D`
+- Ölçüm: yok (işlevsel); panel görüntüleri results/panel/2026-12-08-dark-{users,login,viewer,account}.png, konsol hatası yok
+- Karar: D-142
+- Açık/sorun: oturumlar bellekte (çok örnekli sunucuda paylaşılmaz); CLI ile çalışırken rolü değişen kullanıcıyı sunucu yeniden başlatmadan görmez

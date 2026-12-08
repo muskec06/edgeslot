@@ -807,10 +807,7 @@ mod tests {
             .app
             .create_rollout(&json!({"package": "meter", "version": "1.1.1"}), "ops");
         assert_eq!(again.unwrap_err().status, 409);
-        let caller = Caller::Operator {
-            token: "t".into(),
-            name: "ops".into(),
-        };
+        let caller = Caller::test("ops");
         let post = |a: &str| {
             let req = Request {
                 method: "POST".into(),

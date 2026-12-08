@@ -11,4 +11,5 @@ pub mod http;
 pub mod releases;
 pub mod rollouts;
 pub mod store;
+pub mod users;
 pub mod web;

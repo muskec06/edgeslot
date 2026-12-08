@@ -107,11 +107,16 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/events?format=csv\|json&...` | every matching event on disk (rotated logs too, at most 100 000), newest first, as a download; CSV columns `time,utc,kind,device,actor,message` (a value starting with `= + - @` gets a `'`) |
 | `GET /api/v1/groups?by=<label>` | devices per value of the label (default `site`): devices, online, degraded, runtime versions, channels, plugins; the label keys in use |
 | `POST /api/v1/devices/bulk` `{"selector","labels","remove_labels","channel"}` | changes every device the selector picks (`{}`: all); an event per device plus `device.bulk` |
-| `GET /api/v1/tokens` | id, name, created, last_used (never the token) |
-| `POST /api/v1/tokens` `{"name"}` | 201 `{"id","name","token"}`: the token is shown once |
+| `GET /api/v1/tokens` | id, name, role, created, last_used (never the token) |
+| `POST /api/v1/tokens` `{"name","role"}` | 201 `{"id","name","role","token"}`: the token is shown once; role defaults to admin |
 | `DELETE /api/v1/tokens/<id>` | 204; a token cannot delete itself (409) |
-| `POST /api/v1/session` `{"token"}` | the panel's login: sets the `esf_session` cookie (HttpOnly, SameSite=Strict, 12 h; Secure behind HTTPS via `X-Forwarded-Proto`); no token needed |
-| `DELETE /api/v1/session` | clears the cookie |
+| `POST /api/v1/session` `{"token"}` or `{"user","password"}` | the panel's login: sets the `esf_session` cookie (HttpOnly, SameSite=Strict, 12 h; Secure behind HTTPS via `X-Forwarded-Proto`); 10 failed logins a minute per address, then 429 |
+| `DELETE /api/v1/session` | clears the cookie and ends a user session |
+| `GET /api/v1/users` | name, role, created, last_login (admin) |
+| `POST /api/v1/users` `{"name","role","password"}` | 201 (admin); name `[a-z0-9_-]{1,32}`, password 10-256 characters |
+| `PATCH /api/v1/users/<name>` `{"role"?,"password"?}` | 200 (admin); signs the user out; the last admin keeps the role (409) |
+| `DELETE /api/v1/users/<name>` | 204 (admin); not yourself, not the last admin (409) |
+| `POST /api/v1/users/me/password` `{"old","new"}` | 204 for any signed-in user; signs out everywhere |
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (memory only) |
 | `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
@@ -127,6 +132,25 @@ status. API answers carry `Cache-Control: no-store`.
 | `DELETE /api/v1/enroll-tokens/<id>` | 204 |
 
 Labels: keys and values of 1–63 characters from `a-z A-Z 0-9 . _ - /`.
+
+### Users and roles
+
+Each operator signs in with a user name and password
+(`edgeslot-fleet admin user NAME --role admin` reads it from stdin; then
+the panel's "Users & access" page). Passwords are stored as
+PBKDF2-HMAC-SHA256 (100 000 rounds, 16-byte salt); user sessions live in
+memory, so a restart signs everybody out. API tokens stay for scripts and
+carry a role too (tokens made before roles are admin tokens).
+
+| Role | May |
+| --- | --- |
+| viewer | every `GET` except users and tokens |
+| operator | also every change: devices, groups, rollouts, configuration, enrollment tokens |
+| admin | also users and API tokens |
+
+A refused request answers 403 `forbidden` and logs `access.denied`;
+failed logins log `session.failed`. Behind a reverse proxy on the same
+machine the limit counts the last `X-Forwarded-For` address.
 
 ## Device identity
 

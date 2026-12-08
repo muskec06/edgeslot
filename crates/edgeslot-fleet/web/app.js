@@ -125,29 +125,41 @@ setTheme(localStorage.getItem("esf-theme") || "dark");
 const S = { info: null, summary: null, devices: [], refreshed: 0, timer: null, filter: { q: "", state: "all" } };
 
 // ---------- login ----------
-function renderLogin(msg) {
+function renderLogin(msg, mode) {
   clearInterval(S.timer);
+  delete document.documentElement.dataset.role;
+  const tok = mode === "token";
   $("#app").className = "";
   $("#app").innerHTML = `
     <div class="login">
       <form class="card login-card" id="login">
         <div class="brand">${LOGO}<div><div class="brand-name">Edgeslot Fleet</div><div class="brand-sub">Device management</div></div></div>
         <h1>Sign in</h1>
-        <p>Use an operator token. Make one on the server with<br><span class="mono">edgeslot-fleet admin token</span>.</p>
-        <div class="field"><label for="tok">Operator token</label>
-          <input class="input mono" id="tok" type="password" autocomplete="current-password" placeholder="esf_…" required></div>
+        ${
+          tok
+            ? `<p>Use an API token. Make one on the server with<br><span class="mono">edgeslot-fleet admin token</span>.</p>
+        <div class="field"><label for="tok">API token</label>
+          <input class="input mono" id="tok" type="password" autocomplete="current-password" placeholder="esf_…" required></div>`
+            : `<p>Your account was made by an administrator, or on the server with <span class="mono">edgeslot-fleet admin user</span>.</p>
+        <div class="field"><label for="usr">User name</label>
+          <input class="input" id="usr" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+        <div class="field"><label for="pw">Password</label>
+          <input class="input" id="pw" type="password" autocomplete="current-password" required></div>`
+        }
         <button class="btn primary" type="submit">Sign in</button>
         <div class="err" id="err">${h(msg || "")}</div>
+        <button class="linkish" type="button" id="mode">${tok ? "Sign in with a user name instead" : "Use an API token instead"}</button>
       </form>
     </div>`;
-  $("#tok").focus();
+  (tok ? $("#tok") : $("#usr")).focus();
+  $("#mode").addEventListener("click", () => renderLogin("", tok ? "user" : "token"));
   $("#login").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
-      await api("POST", "/session", { token: $("#tok").value });
+      await api("POST", "/session", tok ? { token: $("#tok").value } : { user: $("#usr").value, password: $("#pw").value });
       start();
     } catch (err) {
-      $("#err").textContent = err instanceof AuthError ? "That token is not valid." : err.message;
+      $("#err").textContent = err instanceof AuthError ? (tok ? "That token is not valid." : "Wrong user name or password.") : err.message;
     }
   });
 }
@@ -162,10 +174,14 @@ const NAV = [
   ["#/configs", "Configuration", "sliders"],
   ["#/enroll", "Enrollment", "key"],
   ["#/activity", "Activity", "pulse"],
+  ["#/users", "Users & access", "user", "admin"],
 ];
+const ROLE_LABEL = { viewer: "Viewer", operator: "Operator", admin: "Admin" };
+const role = () => (S.info && S.info.role) || "viewer";
 
 function renderShell() {
   const name = (S.info && S.info.operator) || "operator";
+  document.documentElement.dataset.role = role();
   $("#app").className = "";
   $("#app").innerHTML = `
     <div class="shell">
@@ -173,11 +189,11 @@ function renderShell() {
         <div class="brand">${LOGO}<div><div class="brand-name">Edgeslot Fleet</div><div class="brand-sub">v${h(S.info ? S.info.version : "")}</div></div></div>
         <nav class="nav" id="nav">
           <div class="nav-label">Fleet</div>
-          ${NAV.map(([href, label, ic]) => `<a href="${href}" data-route="${href}">${icon(ic)}<span>${label}</span><span class="count" data-count="${href}"></span></a>`).join("")}
+          ${NAV.filter((n) => !n[3] || n[3] === role()).map(([href, label, ic]) => `<a href="${href}" data-route="${href}">${icon(ic)}<span>${label}</span><span class="count" data-count="${href}"></span></a>`).join("")}
         </nav>
         <div class="side-foot">
-          <div class="who"><div class="avatar">${h(name.slice(0, 2).toUpperCase())}</div>
-            <div><div class="who-name">${h(name)}</div><div class="faint">Operator</div></div></div>
+          <a class="who" href="#/account" title="Your account"><div class="avatar">${h(name.slice(0, 2).toUpperCase())}</div>
+            <div><div class="who-name">${h(name)}</div><div class="faint">${ROLE_LABEL[role()]}${S.info && S.info.user === false ? " · API token" : ""}</div></div></a>
           <div class="side-actions">
             <button class="btn ghost" id="theme" title="Switch theme">${icon(document.documentElement.dataset.theme === "dark" ? "sun" : "moon")}<span>Theme</span></button>
             <button class="btn ghost" id="logout" title="Sign out">${icon("out")}<span>Sign out</span></button>
@@ -239,6 +255,8 @@ function route() {
   else if (parts[0] === "configs" && parts[1]) view = configView(decodeURIComponent(parts[1]));
   else if (parts[0] === "configs") view = configsView();
   else if (parts[0] === "activity") view = activityView();
+  else if (parts[0] === "users" && role() === "admin") view = usersView();
+  else if (parts[0] === "account") view = accountView();
   else view = overviewView();
   current = view;
   view.mount($("#view"));
@@ -257,8 +275,10 @@ async function refresh() {
     const c = $('[data-count="#/devices"]');
     if (c) c.textContent = summary.devices;
   } catch (e) {
-    if (e instanceof AuthError) renderLogin("Your session ended. Sign in again.");
-    else setLive();
+    // A request still running when the user signed out must not reset the form.
+    if (e instanceof AuthError) {
+      if ($("#view")) renderLogin("Your session ended. Sign in again.");
+    } else setLive();
   }
 }
 
@@ -1701,7 +1721,7 @@ function activityView() {
       );
     },
     async update() {
-      const [ev, devs, toks] = await Promise.all([api("GET", `/events?${query({ limit: 300 })}`), api("GET", "/devices"), api("GET", "/tokens").catch(() => ({ tokens: [] }))]);
+      const [ev, devs, toks] = await Promise.all([api("GET", `/events?${query({ limit: 300 })}`), api("GET", "/devices"), role() === "admin" ? api("GET", "/tokens") : { tokens: [] }]);
       S.devices = devs.devices;
       const dsel = $("#a-dev");
       if (dsel.options.length === 1) {
@@ -1715,6 +1735,161 @@ function activityView() {
       $("#a-n").textContent = `${ev.events.length}${ev.events.length === 300 ? "+" : ""} event${ev.events.length === 1 ? "" : "s"}`;
       $("#x-csv").href = `/api/v1/events?${query({ format: "csv" })}`;
       $("#x-json").href = `/api/v1/events?${query({ format: "json" })}`;
+    },
+  };
+}
+
+// ---------- users & access ----------
+const ROLE_HELP = {
+  viewer: "Sees everything, changes nothing.",
+  operator: "Also changes devices, rollouts, configuration and groups.",
+  admin: "Also manages users and API tokens.",
+};
+const roleSelect = (id, v) =>
+  `<select class="input" id="${id}">${Object.keys(ROLE_LABEL)
+    .map((r) => `<option value="${r}"${r === v ? " selected" : ""}>${ROLE_LABEL[r]}</option>`)
+    .join("")}</select>`;
+const rolePill = (r) => `<span class="pill role-${h(r)}">${h(ROLE_LABEL[r] || r)}</span>`;
+
+function usersView() {
+  return {
+    mount(el) {
+      setNav("#/users", "<b>Users & access</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Users & access</h1><p>Everyone signs in with their own account; the activity log names them. Roles: ${Object.entries(ROLE_HELP)
+          .map(([r, t]) => `<b>${ROLE_LABEL[r]}</b> ${h(t.charAt(0).toLowerCase() + t.slice(1))}`)
+          .join(" ")}</p></div></div>
+        <div id="reveal"></div>
+        <div class="grid-2">
+          <section class="card"><div class="card-h"><h2>New user</h2></div>
+            <form class="card-b" id="u-form"><div class="form-row">
+              <div class="field"><label for="u-name">User name</label><input class="input" id="u-name" placeholder="ayse" pattern="[a-z0-9_\\-]{1,32}" autocapitalize="none" required></div>
+              <div class="field"><label for="u-role">Role</label>${roleSelect("u-role", "operator")}</div>
+              <div class="field"><label for="u-pw">First password</label><input class="input" id="u-pw" type="password" minlength="10" autocomplete="new-password" required></div>
+            </div><div class="mt"><button class="btn primary" type="submit">${icon("plus")}Add user</button></div></form></section>
+          <section class="card"><div class="card-h"><h2>New API token</h2></div>
+            <form class="card-b" id="k-form"><div class="form-row">
+              <div class="field"><label for="k-name">Name</label><input class="input" id="k-name" placeholder="CI pipeline" required></div>
+              <div class="field"><label for="k-role">Role</label>${roleSelect("k-role", "viewer")}</div>
+            </div><div class="mt"><button class="btn primary" type="submit">${icon("key")}Create token</button></div></form></section>
+        </div>
+        <section class="card mt table-wrap"><div class="card-h"><h2>Users</h2><span class="right muted" id="u-n"></span></div>
+          <table><thead><tr><th>User</th><th>Role</th><th>Last sign-in</th><th>Created</th><th></th></tr></thead><tbody id="u-rows"></tbody></table></section>
+        <section class="card mt table-wrap"><div class="card-h"><h2>API tokens</h2><span class="right muted">For scripts and CI; a token acts with its role.</span></div>
+          <table><thead><tr><th>Token</th><th>Role</th><th>Last used</th><th>Created</th><th></th></tr></thead><tbody id="k-rows"></tbody></table></section>`;
+      $("#u-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await api("POST", "/users", { name: $("#u-name").value.trim(), role: $("#u-role").value, password: $("#u-pw").value });
+          toast(`User ${$("#u-name").value.trim()} added`);
+          $("#u-form").reset();
+          $("#u-role").value = "operator";
+          this.update();
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+      $("#k-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          const t = await api("POST", "/tokens", { name: $("#k-name").value.trim(), role: $("#k-role").value });
+          $("#reveal").innerHTML = `<div class="reveal"><h3>Token created: copy it now</h3>
+            <div class="muted">It is shown only once. Send it as <span class="mono">Authorization: Bearer …</span>.</div>
+            <div class="code"><pre id="cmd">${h(t.token)}</pre><button class="btn icon" id="cp" title="Copy">${icon("copy")}</button></div></div>`;
+          $("#cp").addEventListener("click", () => copy(t.token));
+          $("#k-form").reset();
+          this.update();
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+    },
+    async update() {
+      const [us, ks] = await Promise.all([api("GET", "/users"), api("GET", "/tokens")]);
+      const me = S.info && S.info.user ? S.info.operator : null;
+      $("#u-n").textContent = `${us.users.length} user${us.users.length === 1 ? "" : "s"}`;
+      $("#u-rows").innerHTML = us.users.length
+        ? us.users
+            .map(
+              (u) => `<tr><td><div class="who-row"><div class="avatar sm">${h(u.name.slice(0, 2).toUpperCase())}</div><div class="dname">${h(u.name)}${u.name === me ? ' <span class="faint">(you)</span>' : ""}</div></div></td>
+              <td>${u.name === me ? rolePill(u.role) : roleSelect(`r-${u.name}`, u.role).replace("<select", `<select data-role-of="${h(u.name)}"`)}</td>
+              <td class="muted">${u.last_login ? ago(u.last_login) : "never"}</td><td class="muted">${ago(u.created)}</td>
+              <td class="right">${u.name === me ? "" : `<button class="btn ghost" data-reset="${h(u.name)}" title="Set a new password">${icon("key")}</button><button class="btn ghost" data-deluser="${h(u.name)}" title="Delete user">${icon("trash")}</button>`}</td></tr>`,
+            )
+            .join("")
+        : `<tr><td colspan="5"><div class="empty">No users yet: add the first one above. API tokens keep working.</div></td></tr>`;
+      $("#k-rows").innerHTML = ks.tokens
+        .sort((a, b) => b.created - a.created)
+        .map(
+          (t) => `<tr><td><div class="dname">${h(t.name)}</div><div class="did">${h(t.id)}</div></td><td>${rolePill(t.role)}</td>
+            <td class="muted">${t.last_used ? ago(t.last_used) : "never"}</td><td class="muted">${ago(t.created)}</td>
+            <td class="right"><button class="btn ghost" data-deltok="${h(t.id)}" title="Delete token">${icon("trash")}</button></td></tr>`,
+        )
+        .join("");
+      $$("[data-role-of]").forEach((sel) =>
+        sel.addEventListener("change", async () => {
+          try {
+            await api("PATCH", `/users/${sel.dataset.roleOf}`, { role: sel.value });
+            toast(`${sel.dataset.roleOf} is now ${ROLE_LABEL[sel.value]}`);
+          } catch (err) {
+            toast(err.message);
+          }
+          this.update();
+        }),
+      );
+      $$("[data-reset]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          const pw = prompt(`New password for ${b.dataset.reset} (at least 10 characters). They are signed out.`);
+          if (!pw) return;
+          await api("PATCH", `/users/${b.dataset.reset}`, { password: pw }).then(() => toast("Password set"), (e) => toast(e.message));
+        }),
+      );
+      $$("[data-deluser]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          if (!confirm(`Delete user ${b.dataset.deluser}? The activity log keeps their name.`)) return;
+          await api("DELETE", `/users/${b.dataset.deluser}`).catch((e) => toast(e.message));
+          this.update();
+        }),
+      );
+      $$("[data-deltok]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          if (!confirm("Delete this API token? Scripts using it stop working.")) return;
+          await api("DELETE", `/tokens/${b.dataset.deltok}`).catch((e) => toast(e.message));
+          this.update();
+        }),
+      );
+    },
+  };
+}
+
+function accountView() {
+  return {
+    mount(el) {
+      setNav("", "<b>Your account</b>");
+      const i = S.info || {};
+      el.innerHTML = `
+        <div class="hero"><div><h1>${h(i.operator || "")}</h1><p>${rolePill(role())} ${h(ROLE_HELP[role()] || "")}</p></div></div>
+        ${
+          i.user
+            ? `<section class="card narrow"><div class="card-h"><h2>Change password</h2></div>
+          <form class="card-b" id="p-form">
+            <div class="field"><label for="p-old">Current password</label><input class="input" id="p-old" type="password" autocomplete="current-password" required></div>
+            <div class="field"><label for="p-new">New password</label><input class="input" id="p-new" type="password" minlength="10" autocomplete="new-password" required></div>
+            <div class="mt"><button class="btn primary" type="submit">Change password</button></div>
+            <div class="muted mt">You are signed out everywhere and sign in again.</div></form></section>`
+            : `<section class="card narrow"><div class="card-b muted">You are signed in with an API token; it has no password.</div></section>`
+        }`;
+      const f = $("#p-form");
+      if (f)
+        f.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          try {
+            await api("POST", "/users/me/password", { old: $("#p-old").value, new: $("#p-new").value });
+            renderLogin("Password changed. Sign in with the new one.");
+          } catch (err) {
+            toast(err.message);
+          }
+        });
     },
   };
 }

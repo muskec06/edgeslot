@@ -3,7 +3,8 @@
 // (faz-18/05). Usage: node scripts/panel_shots.js <base-url> <token> <out-prefix> [scale] [theme]
 // Writes <out-prefix>-{overview,devices,device,releases,enroll,config-new,
 // config-edit,config,configs,rollout-new,
-// rollout-halted,rollout-live,rollouts,groups,activity}.png.
+// rollout-halted,rollout-live,rollouts,groups,activity,users,login,
+// viewer,account}.png.
 const { chromium } = require("playwright");
 
 (async () => {
@@ -17,6 +18,7 @@ const { chromium } = require("playwright");
   await page.goto(base);
   await page.evaluate((t) => localStorage.setItem("esf-theme", t), theme);
   await page.goto(base);
+  await page.click("#mode");
   await page.fill("#tok", token);
   await page.click("button[type=submit]");
   await page.waitForSelector("#tiles .tile");
@@ -120,6 +122,45 @@ const { chromium } = require("playwright");
   await page.screenshot({ path: `${out}-activity.png`, fullPage: true });
   const csv = await page.evaluate(async () => (await fetch(document.querySelector("#x-csv").href)).text());
   if (!csv.startsWith("time,utc,kind,device,actor,message") || !csv.includes("rollout.")) errors.push(`bad CSV export: ${csv.slice(0, 200)}`);
+  // Users and roles (faz-20/01): an admin adds users; a viewer sees no
+  // controls that change anything.
+  await page.goto(`${base}/#/users`);
+  await page.waitForSelector("#u-rows");
+  for (const [n, r] of [["ayse", "admin"], ["mehmet", "operator"], ["vera", "viewer"]]) {
+    await page.fill("#u-name", n);
+    await page.selectOption("#u-role", r);
+    await page.fill("#u-pw", "demo password 1");
+    await page.click("#u-form button[type=submit]");
+    await page.waitForSelector(`[data-deluser="${n}"]`);
+  }
+  await page.fill("#k-name", "CI pipeline");
+  await page.click("#k-form button[type=submit]");
+  await page.waitForSelector(".reveal");
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${out}-users.png`, fullPage: true });
+  await page.click("#logout");
+  await page.waitForSelector("#usr");
+  await page.fill("#usr", "vera");
+  await page.fill("#pw", "wrong password");
+  await page.click("button[type=submit]");
+  await page.waitForFunction(() => document.querySelector("#err").textContent.length > 0);
+  await page.screenshot({ path: `${out}-login.png` });
+  await page.fill("#pw", "demo password 1");
+  await page.click("button[type=submit]");
+  await page.waitForSelector("#tiles .tile");
+  if (await page.$('#nav a[href="#/users"]')) errors.push("viewer sees Users & access");
+  for (const r of ["rollouts", "configs", "enroll", "groups"]) {
+    await page.goto(`${base}/#/${r}`);
+    await page.waitForTimeout(700);
+    const shown = await page.$$eval(".main .btn.primary, .main form", (els) => els.filter((e) => e.offsetParent !== null).length);
+    if (shown) errors.push(`viewer sees ${shown} change control(s) on ${r}`);
+  }
+  await page.goto(`${base}/#/rollouts`);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${out}-viewer.png`, fullPage: true });
+  await page.goto(`${base}/#/account`);
+  await page.waitForSelector("#p-form button[type=submit]", { state: "visible" });
+  await page.screenshot({ path: `${out}-account.png`, fullPage: true });
   await browser.close();
   if (errors.length) {
     console.error("console errors:\n" + errors.join("\n"));

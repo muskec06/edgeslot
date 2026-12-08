@@ -520,3 +520,19 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .input.slim { width: auto; padding-top: 7px; padding-bottom: 7px; }
 #b-form .form-row { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
 #b-form .hint { margin-left: 12px; }
+
+/* users & roles */
+.linkish { background: none; border: 0; color: var(--text-secondary); cursor: pointer; margin-top: 14px; padding: 0; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.login-card .linkish { width: 100%; }
+a.who { color: inherit; text-decoration: none; border-radius: 8px; padding: 6px; }
+a.who:hover { background: var(--surface-2); }
+.who-row { display: flex; align-items: center; gap: 10px; }
+.avatar.sm { width: 26px; height: 26px; font-size: 11px; }
+.pill.role-admin { color: var(--accent-ink); background: var(--accent-soft); }
+.grid-2 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+.pill.role-viewer { color: var(--text-secondary); }
+.card.narrow { max-width: 520px; }
+td select.input { width: auto; padding: 4px 30px 4px 9px; }
+/* A viewer sees no controls that change anything. */
+[data-role="viewer"] .main :is(#d-form, #n-form, #c-form, #cf-form, #b-form, #e-form, #forget, #r-refresh, [data-act], [data-back], [data-pick], [data-del], .btn.primary):not(#p-form *) { display: none; }
+.login-card .field + .field, .card.narrow .field + .field { margin-top: 12px; }

@@ -13,7 +13,9 @@ use edgeslot_fleet::store::Store;
 const USAGE: &str = "usage:
   edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet] [--demo N]
                        [--repo <url|folder|oci://registry/ns> [--trust DIR] [--repo-every 30]]
-  edgeslot-fleet admin token [--data DIR] [--name NAME]
+  edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer]
+  edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer]
+                       (reads the password from stdin; sets it again if the user exists)
   edgeslot-fleet --version
 
 The server speaks plain HTTP: put it behind a TLS reverse proxy (docs/FLEET.md).
@@ -29,6 +31,7 @@ struct Args {
     repo: Option<String>,
     trust: PathBuf,
     repo_every: u64,
+    role: edgeslot_fleet::users::Role,
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
@@ -42,6 +45,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         repo: None,
         trust: PathBuf::from(edgeslotd::sign::DEFAULT_TRUST_DIR),
         repo_every: 30,
+        role: edgeslot_fleet::users::Role::Admin,
     };
     let mut it = args.iter();
     while let Some(k) = it.next() {
@@ -53,6 +57,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--name" => a.name = val()?,
             "--demo" => a.demo = val()?.parse().map_err(|_| "--demo: a number of devices")?,
             "--quiet" => a.quiet = true,
+            "--role" => {
+                a.role = edgeslot_fleet::users::Role::parse(&val()?)
+                    .ok_or("--role: admin, operator or viewer")?;
+            }
             "--repo" => a.repo = Some(val()?),
             "--trust" => a.trust = PathBuf::from(val()?),
             "--repo-every" => {
@@ -73,9 +81,9 @@ fn run(args: &[String]) -> Result<(), String> {
         Some("serve") => {
             let a = parse(&args[1..])?;
             let store = Store::open(&a.data)?;
-            if store.read(|d| d.tokens.is_empty()) {
+            if store.read(|d| d.tokens.is_empty() && d.users.is_empty()) {
                 eprintln!(
-                    "edgeslot-fleet: no operator token yet: edgeslot-fleet admin token --data {}",
+                    "edgeslot-fleet: nobody can sign in yet: edgeslot-fleet admin user NAME --data {}",
                     a.data.display()
                 );
             }
@@ -125,7 +133,7 @@ fn run(args: &[String]) -> Result<(), String> {
         Some("admin") if args.get(1).map(String::as_str) == Some("token") => {
             let a = parse(&args[2..])?;
             let store = Store::open(&a.data)?;
-            let (t, secret) = api::new_token(&a.name);
+            let (t, secret) = api::new_token(&a.name, a.role);
             let id = t.id.clone();
             store.update(|tx| {
                 tx.put(t)?;
@@ -139,6 +147,56 @@ fn run(args: &[String]) -> Result<(), String> {
             })?;
             eprintln!("token {id} ({}); shown once:", a.name);
             println!("{secret}");
+            Ok(())
+        }
+        Some("admin") if args.get(1).map(String::as_str) == Some("user") => {
+            let name = args.get(2).ok_or(USAGE)?.clone();
+            if !edgeslot_fleet::users::valid_name(&name) {
+                return Err("user name: 1-32 of a-z 0-9 _ - (not \"me\")".into());
+            }
+            let a = parse(&args[3..])?;
+            let mut password = String::new();
+            std::io::stdin()
+                .read_line(&mut password)
+                .map_err(|e| format!("stdin: {e}"))?;
+            let password = password.trim_end_matches(['\r', '\n']);
+            let n = password.chars().count();
+            if !(edgeslot_fleet::users::MIN_PASSWORD..=edgeslot_fleet::users::MAX_PASSWORD)
+                .contains(&n)
+            {
+                return Err(format!(
+                    "password: {}-{} characters",
+                    edgeslot_fleet::users::MIN_PASSWORD,
+                    edgeslot_fleet::users::MAX_PASSWORD
+                ));
+            }
+            let store = Store::open(&a.data)?;
+            let old = store.read(|d| d.users.get(&name).cloned());
+            let u = edgeslot_fleet::users::User {
+                id: name.clone(),
+                role: a.role,
+                password: edgeslot_fleet::users::hash_password(password),
+                created: old
+                    .as_ref()
+                    .map_or_else(edgeslot_fleet::store::now, |u| u.created),
+                last_login: old.as_ref().map_or(0, |u| u.last_login),
+            };
+            let kind = if old.is_some() {
+                "user.update"
+            } else {
+                "user.create"
+            };
+            store.update(|tx| {
+                tx.put(u)?;
+                tx.event(
+                    kind,
+                    "",
+                    "cli",
+                    format!("user {name} ({})", a.role.as_str()),
+                );
+                Ok::<_, String>(())
+            })?;
+            eprintln!("user {name} ({}) saved", a.role.as_str());
             Ok(())
         }
         _ => Err(USAGE.into()),

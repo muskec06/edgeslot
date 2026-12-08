@@ -64,7 +64,7 @@ impl Env {
         repo::add(&repo_dir, &[&pkg(&d, "1.1.0", &signer)], "canary", &signer).unwrap();
 
         let store = Store::open(&d.join("fleet")).unwrap();
-        let (t, op) = edgeslot_fleet::api::new_token("ops");
+        let (t, op) = edgeslot_fleet::api::new_token("ops", edgeslot_fleet::users::Role::Admin);
         store.update(|tx| tx.put(t)).unwrap();
         let app = Arc::new(App::new(store));
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

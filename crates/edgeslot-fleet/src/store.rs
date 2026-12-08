@@ -62,6 +62,9 @@ pub struct Token {
     pub created: u64,
     #[serde(default)]
     pub last_used: u64,
+    /// Tokens made before roles existed are admin tokens.
+    #[serde(default)]
+    pub role: crate::users::Role,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -146,6 +149,7 @@ pub struct Live {
 #[derive(Debug, Default)]
 pub struct Data {
     pub tokens: BTreeMap<String, Token>,
+    pub users: BTreeMap<String, crate::users::User>,
     pub enroll: BTreeMap<String, EnrollToken>,
     pub devices: BTreeMap<String, Device>,
     pub rollouts: BTreeMap<String, crate::rollouts::Rollout>,
@@ -299,6 +303,7 @@ impl Store {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let mut d = Data::default();
         load::<Token>(dir, &mut d)?;
+        load::<crate::users::User>(dir, &mut d)?;
         load::<EnrollToken>(dir, &mut d)?;
         load::<Device>(dir, &mut d)?;
         load::<crate::rollouts::Rollout>(dir, &mut d)?;
@@ -456,6 +461,7 @@ mod tests {
             sha256: "ab".into(),
             created: 1,
             last_used: 0,
+            role: Default::default(),
         };
         s.update(|tx| {
             tx.put(t.clone()).unwrap();
@@ -497,6 +503,7 @@ mod tests {
                 sha256: String::new(),
                 created: 0,
                 last_used: 0,
+                role: Default::default(),
             })
         });
         assert!(r.is_err());

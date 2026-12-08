@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use crate::http::{Request, Response};
 use crate::store::{self, Store, Token};
+use crate::users::{Role, SESSION_PREFIX};
 
 pub const API_VERSION: u32 = 1;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -42,6 +43,10 @@ pub struct App {
     /// The server's own key (`<data>/server.key`): signs configuration
     /// files; devices learn its public half when they enroll.
     pub key: Option<edgeslotd::sign::Signer>,
+    /// Users' panel sessions (memory only).
+    pub sessions: crate::users::Sessions,
+    /// Failed logins per client address.
+    pub limiter: crate::users::Limiter,
 }
 
 /// Loads the server key from the data folder, making it on the first run.
@@ -53,16 +58,26 @@ pub fn server_key(dir: &std::path::Path) -> Result<edgeslotd::sign::Signer, Stri
     edgeslotd::sign::Signer::load(&path)
 }
 
-/// Who made a request.
+/// Who made a request: an API token (`token` is its id) or a signed-in
+/// user (`token` is empty).
 #[derive(Debug, Clone, PartialEq)]
-pub enum Caller {
-    Operator { token: String, name: String },
+pub struct Caller {
+    pub token: String,
+    pub name: String,
+    pub role: Role,
 }
 
 impl Caller {
     pub fn name(&self) -> &str {
-        match self {
-            Caller::Operator { name, .. } => name,
+        &self.name
+    }
+
+    /// An admin token caller, for tests.
+    pub fn test(name: &str) -> Caller {
+        Caller {
+            token: "t".into(),
+            name: name.into(),
+            role: Role::Admin,
         }
     }
 }
@@ -73,7 +88,7 @@ pub fn token_digest(token: &str) -> String {
 
 /// A new operator token: `esf_` and 64 hex digits; the record keeps only
 /// its digest. Returns the record and the token (shown once).
-pub fn new_token(name: &str) -> (Token, String) {
+pub fn new_token(name: &str, role: Role) -> (Token, String) {
     let secret = format!("esf_{}", store::hex(&store::random(32)));
     let sha256 = token_digest(&secret);
     let t = Token {
@@ -82,6 +97,7 @@ pub fn new_token(name: &str) -> (Token, String) {
         sha256,
         created: store::now(),
         last_used: 0,
+        role,
     };
     (t, secret)
 }
@@ -111,6 +127,8 @@ impl App {
             clock: std::sync::atomic::AtomicU64::new(0),
             demo: std::sync::atomic::AtomicBool::new(false),
             repo: None,
+            sessions: Default::default(),
+            limiter: Default::default(),
         }
     }
 
@@ -126,6 +144,9 @@ impl App {
     /// are picked up from disk on a miss.
     pub fn operator(&self, req: &Request) -> Option<Caller> {
         let secret = bearer(req)?;
+        if secret.starts_with(SESSION_PREFIX) {
+            return self.session_caller(secret);
+        }
         if !secret.starts_with("esf_") {
             return None;
         }
@@ -144,19 +165,33 @@ impl App {
             t2.last_used = now;
             let _ = self.store.update(|tx| tx.put(t2));
         }
-        Some(Caller::Operator {
+        Some(Caller {
             token: t.id,
             name: t.name,
+            role: t.role,
         })
     }
 
-    /// `POST /api/v1/session` `{"token"}`: checks the token and sets the
-    /// session cookie.
+    /// `POST /api/v1/session` `{"token"}` or `{"user","password"}`: checks
+    /// the credentials and sets the session cookie.
     fn login(&self, req: &Request) -> Response {
-        let token = serde_json::from_slice::<Value>(&req.body)
-            .ok()
-            .and_then(|v| v["token"].as_str().map(|t| t.trim().to_string()))
+        let body = serde_json::from_slice::<Value>(&req.body).unwrap_or_default();
+        if let Some(user) = body["user"].as_str() {
+            return self.user_login(req, user.trim(), body["password"].as_str().unwrap_or(""));
+        }
+        let token = body["token"]
+            .as_str()
+            .map(|t| t.trim().to_string())
             .unwrap_or_default();
+        let now = self.now();
+        let ip = crate::users::client_ip(req);
+        if self.limiter.blocked(ip, now) {
+            return Response::error(
+                429,
+                "too_many_attempts",
+                "too many failed logins; wait a minute",
+            );
+        }
         let probe = Request {
             headers: vec![("authorization".into(), format!("Bearer {token}"))],
             ..Default::default()
@@ -166,10 +201,13 @@ impl App {
                 let name = c.name().to_string();
                 self.store
                     .update(|tx| tx.event("session.login", "", &name, "panel login"));
-                Response::json(200, &json!({"name": name}))
+                Response::json(200, &json!({"name": name, "role": c.role}))
                     .with_header("Set-Cookie", &session_cookie(req, &token, SESSION_SECS))
             }
-            None => Response::error(401, "unauthorized", "token not valid"),
+            None => {
+                self.limiter.failed(ip, now);
+                Response::error(401, "unauthorized", "token not valid")
+            }
         }
     }
 
@@ -197,8 +235,13 @@ impl App {
             ("POST", ["api", "v1", "devices", id, "heartbeat"]) => self.heartbeat(req, id),
             // The panel's login: the operator token becomes a session cookie.
             ("POST", ["api", "v1", "session"]) => self.login(req),
-            ("DELETE", ["api", "v1", "session"]) => Response::new(204, "text/plain", "")
-                .with_header("Set-Cookie", &session_cookie(req, "", 0)),
+            ("DELETE", ["api", "v1", "session"]) => {
+                if let Some(s) = req.cookie(COOKIE).filter(|s| s.starts_with(SESSION_PREFIX)) {
+                    self.sessions.close(s);
+                }
+                Response::new(204, "text/plain", "")
+                    .with_header("Set-Cookie", &session_cookie(req, "", 0))
+            }
             (_, ["api", "v1", rest @ ..]) => {
                 let Some(caller) = self.operator(req) else {
                     return Response::error(401, "unauthorized", "operator token required")
@@ -212,6 +255,17 @@ impl App {
                     && req.header(PANEL_HEADER) != Some("1")
                 {
                     return Response::error(403, "csrf", "X-Edgeslot-Panel: 1 required");
+                }
+                let need = crate::users::required(m, rest);
+                if caller.role < need {
+                    let what = format!("{m} /api/v1/{} needs {}", rest.join("/"), need.as_str());
+                    self.store
+                        .update(|tx| tx.event("access.denied", "", caller.name(), what));
+                    return Response::error(
+                        403,
+                        "forbidden",
+                        &format!("this needs the {} role", need.as_str()),
+                    );
                 }
                 self.operator_api(m, rest, req, &caller)
             }
@@ -240,6 +294,8 @@ impl App {
             ("GET", ["info"]) => {
                 let mut v = self.info();
                 v["operator"] = json!(caller.name());
+                v["role"] = json!(caller.role);
+                v["user"] = json!(caller.token.is_empty());
                 Response::json(200, &v)
             }
             ("GET", ["events"]) => self.events_api(req),
@@ -247,7 +303,7 @@ impl App {
                 let list: Vec<Value> = self.store.read(|d| {
                     d.tokens
                         .values()
-                        .map(|t| json!({"id": t.id, "name": t.name, "created": t.created, "last_used": t.last_used}))
+                        .map(|t| json!({"id": t.id, "name": t.name, "role": t.role, "created": t.created, "last_used": t.last_used}))
                         .collect()
                 });
                 Response::json(200, &json!({ "tokens": list }))
@@ -261,7 +317,14 @@ impl App {
                 if name.is_empty() || name.len() > 64 {
                     return Response::error(400, "bad_name", "name: 1-64 characters");
                 }
-                let (t, secret) = new_token(name);
+                let role = match body.get("role").map(|r| r.as_str().and_then(Role::parse)) {
+                    None => Role::Admin,
+                    Some(Some(r)) => r,
+                    Some(None) => {
+                        return Response::error(400, "bad_role", "role: viewer, operator or admin")
+                    }
+                };
+                let (t, secret) = new_token(name, role);
                 let id = t.id.clone();
                 let r = self.store.update(|tx| {
                     tx.put(t)?;
@@ -269,20 +332,20 @@ impl App {
                         "token.create",
                         "",
                         caller.name(),
-                        format!("token {id} ({name})"),
+                        format!("token {id} ({name}, {})", role.as_str()),
                     );
                     Ok::<_, String>(())
                 });
                 match r {
-                    Ok(()) => {
-                        Response::json(201, &json!({"id": id, "name": name, "token": secret}))
-                    }
+                    Ok(()) => Response::json(
+                        201,
+                        &json!({"id": id, "name": name, "role": role, "token": secret}),
+                    ),
                     Err(e) => Response::error(500, "store", &e),
                 }
             }
             ("DELETE", ["tokens", id]) => {
-                let Caller::Operator { token, .. } = caller;
-                if token == id {
+                if caller.token == *id {
                     return Response::error(409, "own_token", "a token cannot delete itself");
                 }
                 let r = self.store.update(|tx| {
@@ -302,7 +365,8 @@ impl App {
                 Response::error(405, "method_not_allowed", "method not allowed")
             }
             _ => self
-                .group_api(m, rest, req, caller)
+                .users_api(m, rest, req, caller)
+                .or_else(|| self.group_api(m, rest, req, caller))
                 .or_else(|| self.device_api(m, rest, req, caller))
                 .or_else(|| self.rollout_api(m, rest, req, caller))
                 .or_else(|| self.config_api(m, rest, req, caller))
@@ -332,7 +396,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("es-fleet-api-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let store = Store::open(&d).unwrap();
-        let (t, secret) = new_token("ops");
+        let (t, secret) = new_token("ops", Role::Admin);
         store.update(|tx| tx.put(t)).unwrap();
         (App::new(store), secret, d)
     }
@@ -461,7 +525,7 @@ mod tests {
     fn a_token_written_by_the_cli_while_running_is_accepted() {
         let (app, _secret, d) = app("cli");
         let other = Store::open(&d).unwrap();
-        let (t, secret) = new_token("late");
+        let (t, secret) = new_token("late", Role::Admin);
         other.update(|tx| tx.put(t)).unwrap();
         assert_eq!(
             app.handle(&req("GET", "/api/v1/info", Some(&secret), ""))
