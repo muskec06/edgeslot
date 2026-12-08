@@ -134,6 +134,8 @@ fn opts() -> Options {
         serial: vec![],
         binds: vec![],
         user: None,
+        memory: None,
+        cpus: None,
     }
 }
 
@@ -1289,6 +1291,37 @@ fn compose_serial_devices_become_serial_at() {
     assert_eq!(m.needs.serial[0].at.as_deref(), Some("/dev/ttyACM0"));
     let bad = edgeslotd::manifest::validate(&file, &m);
     assert!(bad.is_empty(), "{bad:?}\n{}", r.manifest);
+}
+
+#[test]
+fn compose_limits_become_the_plugin_limits_or_the_engine_ones() {
+    let d = scratch("limits");
+    let (signer, _) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(&base, "usr/bin/reader", &elf(None), true);
+    fs::create_dir_all(&top).unwrap();
+    let img = save(&d, "reader", &config("null", r#"["reader"]"#), &base, &top);
+    let mut o = opts();
+    o.memory = Some(256 << 20);
+    o.cpus = Some(0.5);
+    let r = import(img.to_str().unwrap(), &d.join("a.slot"), &signer, &o).unwrap();
+    let file = d.join("slot.toml");
+    let m = edgeslotd::manifest::parse(&file, &r.manifest).unwrap();
+    assert_eq!(m.limits.memory_mb, Some(256), "{}", r.manifest);
+    assert_eq!(m.limits.cpu_percent, Some(50));
+    assert!(edgeslotd::manifest::validate(&file, &m).is_empty());
+    // The container path: the engine limits the container.
+    write(&d, "container-run", &elf(None), true);
+    o.container = vec![d.join("container-run")];
+    o.cpus = Some(2.0);
+    let r = import("nodered/node-red:4.0.5", &d.join("n.slot"), &signer, &o).unwrap();
+    let m = edgeslotd::manifest::parse(&file, &r.manifest).unwrap();
+    let a = m.args.join(" ");
+    assert!(
+        a.contains("--memory 268435456") && a.contains("--cpus 2"),
+        "{a}"
+    );
+    assert_eq!(m.limits.memory_mb, None, "{}", r.manifest);
 }
 
 #[test]

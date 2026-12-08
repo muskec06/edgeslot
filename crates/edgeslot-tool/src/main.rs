@@ -443,6 +443,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 serial: Vec::new(),
                 binds: Vec::new(),
                 user: None,
+                memory: None,
+                cpus: None,
             };
             let key = signer(&o)?;
             let r = import::import(src, &out, &key, &opts)?;

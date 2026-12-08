@@ -383,7 +383,14 @@ fn the_user_goes_to_the_container_config() {
     let out = Command::new(env!("CARGO_BIN_EXE_container-run"))
         .env("EDGESLOT_PLUGIN", "nr")
         .args(["--socket", e.socket.to_str().unwrap(), "--image", "x"])
-        .args(["--user", "1000:1000"])
+        .args([
+            "--user",
+            "1000:1000",
+            "--memory",
+            "268435456",
+            "--cpus",
+            "0.5",
+        ])
         .output()
         .unwrap();
     assert_eq!(
@@ -398,4 +405,8 @@ fn the_user_goes_to_the_container_config() {
         .find(|l| l.starts_with("POST /containers/create"))
         .unwrap();
     assert!(create.contains(r#","User":"1000:1000""#), "{create}");
+    assert!(
+        create.contains(r#","Memory":268435456,"NanoCpus":500000000}"#),
+        "{create}"
+    );
 }

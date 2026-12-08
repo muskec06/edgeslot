@@ -136,6 +136,30 @@ pub struct Options {
     /// container path only, the runtime runs a native plugin as its own
     /// user (faz-16/03).
     pub user: Option<String>,
+    /// Memory limit in bytes (compose `mem_limit`,
+    /// `deploy.resources.limits.memory`): native `[limits] memory_mb`,
+    /// container `HostConfig.Memory` (faz-16/04).
+    pub memory: Option<u64>,
+    /// CPUs (compose `cpus`, `deploy.resources.limits.cpus`): native
+    /// `[limits] cpu_percent` (one core at most), container NanoCpus.
+    pub cpus: Option<f64>,
+}
+
+/// The native `[limits]` table for `o.memory` / `o.cpus`.
+fn limits_section(o: &Options) -> String {
+    let mut t = String::new();
+    if let Some(b) = o.memory {
+        t += &format!("memory_mb = {}\n", b.div_ceil(1024 * 1024).max(1));
+    }
+    if let Some(c) = o.cpus {
+        let pct = (c * 100.0).round().clamp(1.0, 100.0) as u32;
+        t += &format!("cpu_percent = {pct}\n");
+    }
+    if t.is_empty() {
+        t
+    } else {
+        format!("\n# compose resource limits (cgroup v2)\n[limits]\n{t}")
+    }
 }
 
 /// One architecture of the image, unpacked.
@@ -1803,6 +1827,12 @@ fn container_package(
     if let Some(u) = &o.user {
         args.extend(["--user".into(), u.clone()]);
     }
+    if let Some(m) = o.memory {
+        args.extend(["--memory".into(), m.to_string()]);
+    }
+    if let Some(c) = o.cpus {
+        args.extend(["--cpus".into(), c.to_string()]);
+    }
     for w in o.entrypoint.iter().flatten() {
         args.extend(["--entrypoint".into(), w.clone()]);
     }
@@ -2593,6 +2623,7 @@ fn import_in(
             };
         }
     }
+    t += &limits_section(o);
     fs::write(pkg.join("slot.toml"), &t).map_err(err(&pkg))?;
     let (arches, files) = pack_out(&pkg, &bins, out, signer, o.split, work)?;
     Ok(Imported {

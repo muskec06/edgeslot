@@ -250,6 +250,7 @@ case with `_` and `.` as `-`), each through `edgeslot import`. Mapped keys:
 | `command`, `entrypoint` | replace the image's Cmd / Entrypoint, as in Docker |
 | `environment` | `[env]` (list or mapping) |
 | `env_file` | its `KEY=value` lines (path, list, or `{path, required}`; relative to the compose folder) go into `[env]` before `environment`, which wins; a bare `KEY` (taken from the host by Compose) is a note |
+| `mem_limit`, `cpus`, `deploy.resources.limits` | native path: `[limits] memory_mb` (rounded up to MB) and `cpu_percent` (one core at most: more is a note); container path: the engine's `Memory` / `NanoCpus` (`--memory`, `--cpus` to container-run). `reservations` are notes |
 | `user` | container path: `--user` to container-run (the container's `User`); native path: a note, the runtime runs every plugin as its own user |
 | `ports` | the container port; a different published port is a note (no port mapping) |
 | `volumes` named / anonymous | a folder in the work folder |

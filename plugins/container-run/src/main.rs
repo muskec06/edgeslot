@@ -18,6 +18,7 @@
 //!            [--volume <name or path>:<path in the container>[:ro]]...
 //!            [--entrypoint <word>]... [--add-host <name>:<ip>]...
 //!            [--seed <path>:<path in the container>[:ro]]... [--device <host>:<path>]... [--user <uid[:gid]|name>]
+//!            [--memory <bytes>] [--cpus <n>]
 //!            [-- <command>...]
 //! Defaults: --socket $EDGESLOT_ENGINE_SOCKET (the runtime sets it for
 //! `[needs] engine`), else /run/podman/podman.sock, --name edgeslot-$EDGESLOT_PLUGIN,
@@ -54,6 +55,9 @@ struct Opts {
     devices: Vec<(String, String)>,
     /// Config.User (`uid[:gid]` or a name).
     user: Option<String>,
+    /// HostConfig.Memory (bytes) and NanoCpus.
+    memory: Option<u64>,
+    nano_cpus: Option<u64>,
 }
 
 fn parse(args: Vec<String>) -> Result<Opts, String> {
@@ -76,6 +80,8 @@ fn parse(args: Vec<String>) -> Result<Opts, String> {
         seeds: vec![],
         devices: vec![],
         user: None,
+        memory: None,
+        nano_cpus: None,
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -98,6 +104,19 @@ fn parse(args: Vec<String>) -> Result<Opts, String> {
             }
             "--entrypoint" => o.entrypoint.push(val()?),
             "--user" => o.user = Some(val()?),
+            "--memory" => {
+                let v = val()?;
+                o.memory = Some(v.parse().map_err(|_| format!("--memory {v}: bytes"))?);
+            }
+            "--cpus" => {
+                let v = val()?;
+                let c: f64 = v
+                    .parse()
+                    .ok()
+                    .filter(|c: &f64| *c > 0.0)
+                    .ok_or(format!("--cpus {v}: a number above 0"))?;
+                o.nano_cpus = Some((c * 1e9).round() as u64);
+            }
             "--add-host" => o.hosts.push(val()?),
             "--device" => {
                 let v = val()?;
@@ -433,6 +452,12 @@ fn create(o: &Opts) -> Result<String, String> {
         // HostConfig is the last object opened: put Devices inside it.
         body.pop();
         body += &format!(",\"Devices\":[{}]}}", list.join(","));
+    }
+    for (k, v) in [("Memory", o.memory), ("NanoCpus", o.nano_cpus)] {
+        if let Some(v) = v {
+            body.pop();
+            body += &format!(",\"{k}\":{v}}}");
+        }
     }
     if let Some(u) = &o.user {
         body += &format!(",\"User\":{}", js(u));

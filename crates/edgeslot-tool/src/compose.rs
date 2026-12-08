@@ -39,6 +39,10 @@ pub struct Service {
     pub ready_port: Option<u16>,
     /// `user`: the container's user (container path only, faz-16/03).
     pub user: Option<String>,
+    /// `mem_limit` / `deploy.resources.limits.memory`, bytes (faz-16/04).
+    pub memory: Option<u64>,
+    /// `cpus` / `deploy.resources.limits.cpus`.
+    pub cpus: Option<f64>,
     /// Names other services may use for it: the service name and its
     /// `container_name` / `hostname`.
     pub aliases: Vec<String>,
@@ -80,6 +84,29 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
         for (k, v) in environment(&s["environment"]).map_err(err)? {
             sv.env.retain(|(x, _)| *x != k);
             sv.env.push((k, v));
+        }
+        let lim = &s["deploy"]["resources"]["limits"];
+        if let Some(m) = scalar(&s["mem_limit"]).or_else(|| scalar(&lim["memory"])) {
+            sv.memory = Some(bytes(&m).map_err(err)?);
+        }
+        if let Some(c) = scalar(&s["cpus"]).or_else(|| scalar(&lim["cpus"])) {
+            let n: f64 = c
+                .parse()
+                .ok()
+                .filter(|n: &f64| *n > 0.0)
+                .ok_or_else(|| err(format!("cpus: {c}")))?;
+            if n > 1.0 {
+                sv.notes.push(format!(
+                    "cpus {c}: one core at most on the native path (cpu_percent = 100)"
+                ));
+            }
+            sv.cpus = Some(n);
+        }
+        for k in ["reservations", "devices"] {
+            if !s["deploy"]["resources"][k].is_null() {
+                sv.notes
+                    .push(format!("`deploy.resources.{k}` is not mapped"));
+            }
         }
         match &s["user"] {
             Value::Null => {}
@@ -154,8 +181,16 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
                 "healthcheck",
                 "env_file",
                 "user",
+                "mem_limit",
+                "cpus",
             ];
-            if !handled.contains(&k.as_str()) && !QUIET.contains(&k.as_str()) {
+            // `deploy`: only its resource limits are read.
+            let deploy_limits_only = k == "deploy"
+                && s["deploy"]
+                    .as_object()
+                    .is_some_and(|m| m.keys().all(|x| x == "resources"));
+            if !handled.contains(&k.as_str()) && !QUIET.contains(&k.as_str()) && !deploy_limits_only
+            {
                 sv.notes.push(format!("`{k}` is not mapped"));
             }
         }
@@ -227,6 +262,8 @@ pub fn import_each(
         o.serial = sv.serial.clone();
         o.binds = sv.binds.clone();
         o.user = sv.user.clone();
+        o.memory = sv.memory;
+        o.cpus = sv.cpus;
         o.config = sv.config.clone().map(|(f, at)| (f, Some(at)));
         // Ready: the healthcheck's port, else the first published one; an
         // image port nobody publishes may never open (telegraf's 8094).
@@ -354,6 +391,32 @@ fn words(v: &Value) -> Result<Option<Vec<String>>, String> {
         }
         _ => Err("a string or a list".into()),
     }
+}
+
+/// A string or number value as text.
+fn scalar(v: &Value) -> Option<String> {
+    v.as_str()
+        .map(str::to_string)
+        .or_else(|| v.as_f64().map(|n| n.to_string()))
+}
+
+/// Compose sizes: `256m`, `1g`, `512mb`, `1.5G`, `1024k`, plain bytes.
+fn bytes(v: &str) -> Result<u64, String> {
+    let t = v.trim().to_ascii_lowercase();
+    let t = t.strip_suffix('b').unwrap_or(&t);
+    let (num, mul) = match t.chars().last() {
+        Some('k') => (&t[..t.len() - 1], 1u64 << 10),
+        Some('m') => (&t[..t.len() - 1], 1 << 20),
+        Some('g') => (&t[..t.len() - 1], 1 << 30),
+        _ => (t, 1),
+    };
+    let n: f64 = num
+        .trim()
+        .parse()
+        .ok()
+        .filter(|n: &f64| *n > 0.0)
+        .ok_or(format!("memory {v}: a size such as 256m or 1g"))?;
+    Ok((n * mul as f64) as u64)
 }
 
 /// The variables of `env_file` (a path, a list of paths, or of
@@ -627,6 +690,39 @@ mod tests {
         let e = services(&crate::yaml::parse(y).unwrap(), &d).unwrap_err();
         assert!(e.contains("gone.env"), "{e}");
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn memory_and_cpu_limits_in_both_spellings() {
+        let y = "services:\n  a:\n    image: x\n    mem_limit: 256m\n    cpus: 0.5\n  b:\n    image: x\n    deploy:\n      resources:\n        limits:\n          memory: 1.5G\n          cpus: '2'\n        reservations:\n          memory: 64m\n";
+        let svs = services(&crate::yaml::parse(y).unwrap(), Path::new(".")).unwrap();
+        let a = svs.iter().find(|s| s.name == "a").unwrap();
+        let b = svs.iter().find(|s| s.name == "b").unwrap();
+        assert_eq!((a.memory, a.cpus), (Some(256 << 20), Some(0.5)));
+        assert_eq!((b.memory, b.cpus), (Some(3 << 29), Some(2.0)));
+        assert!(
+            !a.notes.iter().any(|n| n.contains("not mapped")),
+            "{:?}",
+            a.notes
+        );
+        assert!(
+            b.notes.iter().any(|n| n.contains("one core at most")),
+            "{:?}",
+            b.notes
+        );
+        assert!(
+            b.notes.iter().any(|n| n.contains("reservations")),
+            "{:?}",
+            b.notes
+        );
+        assert!(
+            !b.notes.iter().any(|n| n.contains("`deploy`")),
+            "{:?}",
+            b.notes
+        );
+        assert_eq!(bytes("1024"), Ok(1024));
+        assert_eq!(bytes("512mb"), Ok(512 << 20));
+        assert!(bytes("lots").is_err());
     }
 
     #[test]

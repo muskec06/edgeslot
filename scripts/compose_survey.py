@@ -149,11 +149,17 @@ def main():
                     services.setdefault(name, {"notes": []})["error"] = e
             pkgs = sorted(p for p in os.listdir(out) if p.endswith(".slot")) if os.path.isdir(out) else []
             root, state = os.path.join(w, f"{st}-slots"), os.path.join(w, f"{st}-state")
-            kinds = {}
+            kinds, limits = {}, {}
             for p in pkgs:
                 m = tomllib.loads(subprocess.run(["tar", "-xOf", os.path.join(out, p), "slot.toml"],
                                                  capture_output=True, text=True).stdout)
                 kinds[p[:-5]] = "container" if m.get("exec") == "container-run" else "native"
+                # Compose resource limits (faz-16/04): [limits] natively, engine args on the container path.
+                margs = m.get("args", [])
+                lim = dict(m.get("limits", {}))
+                lim.update({k[2:]: margs[i + 1] for i, k in enumerate(margs[:-1]) if k in ("--memory", "--cpus")})
+                if lim:
+                    limits[p[:-5]] = lim
                 if kinds[p[:-5]] == "container":
                     args = m.get("args", [])
                     img = args[args.index("--image") + 1]
@@ -175,6 +181,8 @@ def main():
                     except (OSError, ValueError):
                         run = {"state": None}
                         sv["daemon_tail"] = open(os.path.join(w, f"{st}-daemon.log")).read().splitlines()[-6:]
+                    if n in limits:
+                        sv["limits"] = limits[n]
                     sv.update({"kind": kinds.get(n), "state": run.get("state"), "restarts": run.get("restarts"),
                                "rss_kb": run.get("rss_kb"), "detail": run.get("detail"),
                                "ports": {str(x): port_open(x) for x in ports.get(n, [])}})
