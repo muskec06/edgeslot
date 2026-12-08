@@ -41,7 +41,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsam](steps/faz-18/01-kapsam.md) | tamam | (9a1b1ac) |
 | [02-filo-sunucusu](steps/faz-18/02-filo-sunucusu.md) | tamam | (6061dcf) |
-| [03-cihaz-kaydi](steps/faz-18/03-cihaz-kaydi.md) | tamam | (bu commit) |
+| [03-cihaz-kaydi](steps/faz-18/03-cihaz-kaydi.md) | tamam | (7547c0f) |
 | [04-ajan-filo](steps/faz-18/04-ajan-filo.md) | bekliyor |  |
 | [05-panel](steps/faz-18/05-panel.md) | bekliyor |  |
 | [06-faz18-kapisi](steps/faz-18/06-faz18-kapisi.md) | bekliyor |  |
@@ -70,7 +70,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `edgeslot-fleet admin token --data D` → `edgeslot-fleet serve --data D`
 - Ölçüm (x86 kapsayıcı, musl, boşta): RSS 664 kB; aarch64 ikili 542 KB. Kart: ölçülmedi
 
-### faz-18/03-cihaz-kaydi — tamam (bu commit)
+### faz-18/03-cihaz-kaydi — tamam (7547c0f)
 - Ne var: edgeslot-fleet devices.rs (`App::enroll`, `device_auth`, `heartbeat`, `tick`, `summary`, `device_api`), store.rs (`Device`, `EnrollToken`, `Live`, replay `seen`); sign.rs `request_text`/`verify_request`/`Signer::sign_request|public_hex` (ayrı alan dizgisi); FLEET.md uç nokta tablosu
 - Sonraki adımın kullanacağı: imza başlıkları `X-Edgeslot-Device|Time|Signature`, `POST /api/v1/enroll`, `POST /api/v1/devices/<id>/heartbeat` (yanıt: channel, pins, labels)
 - Çalıştır: `cargo test -p edgeslot-fleet`
