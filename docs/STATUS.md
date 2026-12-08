@@ -45,7 +45,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-panel-dagitim](steps/faz-19/03-panel-dagitim.md) | tamam | (68c23c0) |
 | [04a-uzaktan-config](steps/faz-19/04a-uzaktan-config.md) | tamam | (ca75859) |
 | [04b-panel-config](steps/faz-19/04b-panel-config.md) | tamam | (8d079b1) |
-| [05-denetim-gruplar](steps/faz-19/05-denetim-gruplar.md) | tamam | (bu commit) |
+| [05-denetim-gruplar](steps/faz-19/05-denetim-gruplar.md) | tamam | (1d6a75d) |
 | [06-faz19-kapisi](steps/faz-19/06-faz19-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -74,7 +74,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: demo 24 cihaz, 22/24 birkaç saniyede applied (2'si çevrimdışı), x86; konsol hatası yok
 - Açık/sorun: demo cihazları imza doğrulamaz (gerçek ajan doğrular, 04a testi)
 
-### faz-19/05-denetim-gruplar — tamam (bu commit)
+### faz-19/05-denetim-gruplar — tamam (1d6a75d)
 - Ne var: edgeslot-fleet groups.rs (Filter, csv, utc, events_api, group_api: `GET /groups?by=`, `POST /devices/bulk`); store.rs olay günlüğü döndürme (8 MiB, 4 dosya; event_files, all_events); panel Groups sayfası + toplu değişiklik, Activity filtreleri ve CSV/JSON dışa aktarma; cihaz araması `site=izmir` etiketini de eşler
 - Sonraki adımın kullanacağı: `GET /api/v1/events?kind=&device=&actor=&since=&until=&q=&format=csv|json`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib groups`
