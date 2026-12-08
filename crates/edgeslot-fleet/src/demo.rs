@@ -29,6 +29,8 @@ struct Sim {
     plugins: Vec<Plug>,
     /// Updates this device rolled back after a failed health check.
     failed: Vec<(String, String)>,
+    /// What it did with each configuration set, as the agent reports it.
+    configs: serde_json::Map<String, Value>,
     mem_total: u64,
     booted: u64,
 }
@@ -54,6 +56,25 @@ impl Sim {
     /// version a few seconds later (unless it already rolled that one
     /// back), and rolls a crash-looping update back on its own.
     fn follow(&mut self, answer: &Value, t: u64, rng: &mut Lcg) {
+        // Configuration: applied when the plugin is there (the demo does
+        // not check signatures: the real agent does, docs/FLEET.md).
+        for c in answer["configs"].as_array().into_iter().flatten() {
+            let (Some(id), Some(plugin), Some(rev)) =
+                (c["id"].as_str(), c["plugin"].as_str(), c["rev"].as_u64())
+            else {
+                continue;
+            };
+            if c.get("content").is_none() {
+                continue;
+            }
+            let has = self.plugins.iter().any(|p| p.name == plugin);
+            self.configs.insert(
+                id.to_string(),
+                json!({"plugin": plugin, "file": c["file"], "rev": rev,
+                       "state": if has { "applied" } else { "waiting" },
+                       "error": if has { String::new() } else { format!("{plugin} is not installed") }}),
+            );
+        }
         let pins = answer["pins"].as_object().cloned().unwrap_or_default();
         for p in self.plugins.iter_mut() {
             let Some(want) = pins.get(&p.name).and_then(|v| v.as_str()) else {
@@ -138,13 +159,15 @@ fn mix(i: usize, slot: u64) -> u64 {
     x ^ (x >> 29)
 }
 
-/// Which plugin of device `i` is failing at `t`, if any: one device has
-/// a plugin crash-looping all along, others go through short rough patches.
-fn failing(i: usize, t: u64) -> Option<usize> {
+/// Which plugin of device `i` (with `plugins` plugins) is failing at `t`,
+/// if any: one device has a plugin crash-looping all along, others go
+/// through short rough patches in their third plugin (meter, node-red),
+/// so the plugins the demo's rollouts move are only hit by a bad release.
+fn failing(i: usize, plugins: usize, t: u64) -> Option<usize> {
     if i % 11 == 3 {
         return Some(0);
     }
-    (mix(i + 1000, t / 600) % 30 == 0).then_some(1)
+    (plugins > 2 && mix(i + 1000, t / 600) % 12 == 0).then_some(2)
 }
 
 /// Device `i` is offline at `t`: the last one stays down, the others drop
@@ -154,7 +177,7 @@ fn offline(i: usize, n: usize, t: u64) -> bool {
 }
 
 fn heartbeat(sim: &Sim, i: usize, t: u64, rng: &mut Lcg) -> Value {
-    let fail = failing(i, t);
+    let fail = failing(i, sim.plugins.len(), t);
     let plugins: Vec<Value> = sim
         .plugins
         .iter()
@@ -191,6 +214,7 @@ fn heartbeat(sim: &Sim, i: usize, t: u64, rng: &mut Lcg) -> Value {
         "channel": "stable",
         "plugins": plugins,
         "failed": sim.failed.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
+        "configs": sim.configs,
     })
 }
 
@@ -369,6 +393,7 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
                 })
                 .collect(),
             failed: Vec::new(),
+            configs: Default::default(),
             mem_total: [1_015_000, 497_000, 3_900_000, 2_010_000][i % 4],
             booted: now - 3600 * (2 + rng.below(300)),
         });
@@ -380,7 +405,7 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
             let t = now - k * crate::devices::SAMPLE_EVERY;
             let off = (0..n).filter(|&i| offline(i, n, t)).count() as u64;
             let prob = (0..n)
-                .filter(|&i| !offline(i, n, t) && failing(i, t).is_some())
+                .filter(|&i| !offline(i, n, t) && failing(i, sims[i].plugins.len(), t).is_some())
                 .count() as u64;
             tx.data.history.push_back(Sample {
                 time: t,

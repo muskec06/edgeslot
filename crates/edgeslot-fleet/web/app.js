@@ -35,6 +35,7 @@ const ICON = {
   back: '<path d="M15 18l-6-6 6-6"/>',
   rocket: '<path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2M9 15l-3-3c1-4 4.5-8.5 13-9-.5 8.5-5 12-9 13z"/><circle cx="14.5" cy="9.5" r="1.5"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
+  sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
 };
 const icon = (n) =>
@@ -157,6 +158,7 @@ const NAV = [
   ["#/devices", "Devices", "chip"],
   ["#/releases", "Releases", "box"],
   ["#/rollouts", "Rollouts", "rocket"],
+  ["#/configs", "Configuration", "sliders"],
   ["#/enroll", "Enrollment", "key"],
   ["#/activity", "Activity", "pulse"],
 ];
@@ -231,6 +233,9 @@ function route() {
   else if (parts[0] === "rollouts" && parts[1] === "new") view = newRolloutView();
   else if (parts[0] === "rollouts" && parts[1]) view = rolloutView(decodeURIComponent(parts[1]));
   else if (parts[0] === "rollouts") view = rolloutsView();
+  else if (parts[0] === "configs" && parts[1] === "new") view = newConfigView();
+  else if (parts[0] === "configs" && parts[1]) view = configView(decodeURIComponent(parts[1]));
+  else if (parts[0] === "configs") view = configsView();
   else if (parts[0] === "activity") view = activityView();
   else view = overviewView();
   current = view;
@@ -375,6 +380,8 @@ function lineChart(el, samples) {
 function evClass(kind) {
   if (/rollout\.(halted|device_failed|rollback)/.test(kind)) return "bad";
   if (kind === "rollout.done") return "good";
+  if (kind === "config.rollback" || kind === "config.delete") return "warn";
+  if (kind.startsWith("config.")) return "accent";
   if (kind.startsWith("rollout.")) return "accent";
   if (/offline|problem|revoke|delete/.test(kind)) return kind === "device.offline" || kind === "device.revoke" ? "bad" : "warn";
   if (/online|recovered/.test(kind)) return "good";
@@ -395,6 +402,8 @@ function evIcon(kind) {
   if (kind === "rollout.device_failed") return "alert";
   if (kind === "rollout.done") return "check";
   if (kind.startsWith("rollout.")) return "rocket";
+  if (kind === "config.rollback") return "back";
+  if (kind.startsWith("config.")) return "sliders";
   return "pulse";
 }
 function timeline(events, devName) {
@@ -1108,6 +1117,339 @@ function rolloutView(id) {
   };
 }
 
+// ---------- configuration ----------
+const CF = [
+  ["applied", "Applied", "s-good"],
+  ["pending", "Pending", "s-pend"],
+  ["failed", "Failed", "s-bad"],
+  ["overridden", "Overridden", "s-none"],
+];
+function cfBar(c) {
+  const total = CF.reduce((a, [k]) => a + (c.counts[k] || 0), 0) || 1;
+  return `<div class="seg ro-seg">${CF.filter(([k]) => c.counts[k])
+    .map(([k, l, cl]) => `<span class="${cl}" data-w="${(c.counts[k] / total) * 100}" title="${l}: ${c.counts[k]}"></span>`)
+    .join("")}</div>`;
+}
+const cfTitle = (c) => `<span class="mono">${h(c.plugin)}</span><span class="ro-arrow">/</span><span class="mono ro-ver">${h(c.file)}</span>`;
+
+// Line diff (longest common subsequence) of two texts: [kind, line] with
+// kind " ", "-" or "+". Null when too large to compare here.
+function lineDiff(a, b) {
+  const x = a.split("\n");
+  const y = b.split("\n");
+  if (x.length * y.length > 4e6) return null;
+  const n = x.length;
+  const m = y.length;
+  const L = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (x[i] === y[j]) {
+      out.push([" ", x[i]]);
+      i++;
+      j++;
+    } else if (L[i + 1][j] >= L[i][j + 1]) out.push(["-", x[i++]]);
+    else out.push(["+", y[j++]]);
+  }
+  while (i < n) out.push(["-", x[i++]]);
+  while (j < m) out.push(["+", y[j++]]);
+  return out;
+}
+function diffHtml(d) {
+  if (!d) return `<div class="empty">Too large to compare here.</div>`;
+  const changed = d.filter(([k]) => k !== " ").length;
+  if (!changed) return `<div class="empty">No difference.</div>`;
+  // Unchanged lines far from a change fold away.
+  const near = d.map((_, i) => d.slice(Math.max(0, i - 2), i + 3).some(([k]) => k !== " "));
+  let html = "";
+  let folded = 0;
+  d.forEach(([k, l], i) => {
+    if (!near[i]) {
+      folded++;
+      return;
+    }
+    if (folded) html += `<div class="dl fold">⋯ ${folded} unchanged line${folded === 1 ? "" : "s"}</div>`;
+    folded = 0;
+    html += `<div class="dl ${k === "+" ? "add" : k === "-" ? "del" : ""}"><span class="dk">${k}</span>${h(l) || " "}</div>`;
+  });
+  if (folded) html += `<div class="dl fold">⋯ ${folded} unchanged line${folded === 1 ? "" : "s"}</div>`;
+  return `<div class="diff">${html}</div>`;
+}
+
+function configsView() {
+  return {
+    mount(el) {
+      setNav("#/configs", "<b>Configuration</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Configuration</h1><p>Plugin configuration files, sent to the devices a label selector picks. Every change is a signed revision you can roll back.</p></div>
+          <a class="btn primary" href="#/configs/new">${icon("plus")}New config</a></div>
+        <section class="card table-wrap"><table><thead><tr><th>Config</th><th>Devices</th><th class="right">Revision</th><th>Targets</th><th>Updated</th></tr></thead>
+          <tbody id="cf-rows"></tbody></table></section>`;
+    },
+    async update() {
+      const list = (await api("GET", "/configs")).configs;
+      $("#cf-rows").innerHTML = list.length
+        ? list
+            .map((c) => {
+              const n = c.counts;
+              return `<tr class="link" data-href="#/configs/${h(c.id)}"><td><a class="ro-name" href="#/configs/${h(c.id)}">${h(c.name)}</a><div class="did">${cfTitle(c)}</div></td>
+                <td class="ro-prog">${cfBar(c)}<div class="k">${n.applied || 0} applied${n.pending ? ` · ${n.pending} pending` : ""}${n.failed ? ` · <span class="bad-ink">${n.failed} failed</span>` : ""}</div></td>
+                <td class="right num">${c.rev}</td><td>${selText(c.selector)}</td><td class="muted">${ago(c.updated)}</td></tr>`;
+            })
+            .join("")
+        : `<tr><td colspan="5"><div class="empty">No configuration yet. <a href="#/configs/new">Add a file</a> for a plugin on some devices.</div></td></tr>`;
+      $$("#cf-rows tr.link").forEach((tr) =>
+        tr.addEventListener("click", (e) => {
+          if (!e.target.closest("a")) location.hash = tr.dataset.href;
+        }),
+      );
+      applyWidths($("#cf-rows"));
+    },
+  };
+}
+
+function newConfigView() {
+  let loaded = false;
+  return {
+    mount(el) {
+      setNav("#/configs", `<a href="#/configs">Configuration</a><span class="faint">/</span><b>New</b>`);
+      el.innerHTML = `
+        <div class="hero"><div><h1>New config</h1><p>One file for one plugin. Devices verify the server's signature before they write it, then the plugin restarts with it.</p></div></div>
+        <div class="grid g-3">
+          <form class="card" id="c-form"><div class="card-b">
+            <div class="form-row">
+              <div class="field"><label for="c-plugin">Plugin</label><input class="input mono" id="c-plugin" list="c-plugins" placeholder="mqtt-bridge" required></div>
+              <div class="field"><label for="c-file">File</label><input class="input mono" id="c-file" placeholder="bridge.toml" required></div>
+              <div class="field"><label for="c-name">Name <span class="faint">(optional)</span></label><input class="input" id="c-name" placeholder="Broker for Izmir"></div>
+            </div>
+            <datalist id="c-plugins"></datalist>
+            <div class="field mt"><label for="c-sel">Label selector <span class="faint">(empty: every device)</span></label><input class="input mono" id="c-sel" placeholder="site=izmir"></div>
+            <div class="sel-hints" id="c-hints"></div>
+            <div class="field mt"><label for="c-content">Content</label><textarea class="input mono editor" id="c-content" rows="14" spellcheck="false" placeholder="broker = &quot;mqtt://10.0.0.5:1883&quot;"></textarea></div>
+            <div class="field mt"><label for="c-note">Note</label><input class="input" id="c-note" placeholder="What and why"></div>
+            <div class="mt"><button class="btn primary" type="submit" id="c-go">${icon("check")}Create and send</button>
+              <a class="btn ghost" href="#/configs">Cancel</a></div>
+          </div></form>
+          <section class="card"><div class="card-h"><h2>Goes to</h2></div><div class="card-b" id="c-prev"></div></section>
+        </div>`;
+      $("#c-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        $("#c-go").disabled = true;
+        try {
+          const c = await api("POST", "/configs", {
+            plugin: $("#c-plugin").value.trim(),
+            file: $("#c-file").value.trim(),
+            name: $("#c-name").value,
+            selector: parseLabels($("#c-sel").value),
+            content: $("#c-content").value,
+            note: $("#c-note").value,
+          });
+          toast(`Config ${c.id} created: revision 1`);
+          location.hash = `#/configs/${c.id}`;
+        } catch (err) {
+          toast(err.message);
+          $("#c-go").disabled = false;
+        }
+      });
+      let timer;
+      $("#c-sel").addEventListener("input", () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => this.preview(), 250);
+      });
+    },
+    async update() {
+      if (loaded) return;
+      loaded = true;
+      const [rel, devs] = await Promise.all([api("GET", "/releases"), api("GET", "/devices")]);
+      S.devices = devs.devices;
+      $("#c-plugins").innerHTML = (rel.packages || []).map((p) => `<option value="${h(p.name)}">`).join("");
+      const seen = {};
+      devs.devices.forEach((d) => Object.entries(d.labels || {}).forEach(([k, v]) => (seen[`${k}=${v}`] = (seen[`${k}=${v}`] || 0) + 1)));
+      $("#c-hints").innerHTML = Object.entries(seen)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([kv, n]) => `<button type="button" class="chip-btn" data-kv="${h(kv)}">${h(kv)} <span class="faint">${n}</span></button>`)
+        .join("");
+      $$("#c-hints [data-kv]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const cur = parseLabels($("#c-sel").value);
+          const [k, v] = b.dataset.kv.split("=");
+          if (cur[k] === v) delete cur[k];
+          else cur[k] = v;
+          $("#c-sel").value = Object.entries(cur).map(([a, c]) => `${a}=${c}`).join(", ");
+          this.preview();
+        }),
+      );
+      this.preview();
+    },
+    preview() {
+      const sel = parseLabels($("#c-sel").value);
+      $$("#c-hints [data-kv]").forEach((b) => {
+        const [k, v] = b.dataset.kv.split("=");
+        b.classList.toggle("on", sel[k] === v);
+      });
+      const match = S.devices.filter((d) => !d.revoked && Object.entries(sel).every(([k, v]) => (d.labels || {})[k] === v));
+      match.sort((a, b) => a.name.localeCompare(b.name));
+      $("#c-prev").innerHTML = `<div class="prev-big"><span class="num">${match.length}</span> device${match.length === 1 ? "" : "s"}</div>
+        <div class="k">${selText(sel)}</div>
+        <div class="sub-h">Devices</div>
+        <div class="dev-list">${match
+          .slice(0, 12)
+          .map((d) => `<div>${statusHtml(devState(d))}<span class="mono">${h(d.name)}</span></div>`)
+          .join("")}${match.length > 12 ? `<div class="faint">and ${match.length - 12} more</div>` : ""}</div>
+        <div class="hint mt">When several configs name the same plugin and file for a device, the one with the most specific selector is in effect.</div>`;
+    },
+  };
+}
+
+function configView(id) {
+  let cfg = null;
+  let cmp = null; // revision compared with the current one
+  return {
+    mount(el) {
+      setNav("#/configs", `<a href="#/configs">Configuration</a><span class="faint">/</span><b class="mono">${h(id)}</b>`);
+      el.innerHTML = `<div id="cf-head"></div><div id="cf-body"><div class="empty">Loading…</div></div>`;
+    },
+    async update() {
+      let c;
+      try {
+        c = await api("GET", `/configs/${encodeURIComponent(id)}`);
+      } catch (e) {
+        $("#cf-body").innerHTML = `<section class="card"><div class="card-b empty">${h(e.message)}</div></section>`;
+        return;
+      }
+      const first = !cfg;
+      const newRev = cfg && cfg.rev !== c.rev;
+      cfg = c;
+      const cur = c.revisions[0];
+      $("#cf-head").innerHTML = `
+        <div class="hero"><div><h1>${h(c.name)}</h1>
+          <p>${cfTitle(c)} · ${selText(c.selector)} · revision ${c.rev} · updated ${ago(c.updated)}</p></div>
+          <button class="btn danger" id="cf-del">${icon("trash")}Delete</button></div>`;
+      $("#cf-del").addEventListener("click", async () => {
+        if (!confirm("Delete this config? Devices keep the file they have.")) return;
+        try {
+          await api("DELETE", `/configs/${encodeURIComponent(id)}`);
+          toast("Config deleted");
+          location.hash = "#/configs";
+        } catch (e) {
+          toast(e.message);
+        }
+      });
+      const n = c.counts;
+      const total = c.devices.filter((d) => d.state !== "overridden").length;
+      const tiles = `
+        <section class="card tile"><div class="tile-label">${icon("sliders")}Revision</div><div class="tile-value num">${c.rev}</div><div class="tile-foot">${h(cur.note || "no note")} · ${h(cur.created_by)}</div></section>
+        <section class="card tile"><div class="tile-label">${icon("check")}Applied</div><div class="tile-value num">${n.applied || 0}<small>/ ${total}</small></div><div class="tile-foot ${n.applied === total && total ? "good" : ""}">${pct(n.applied || 0, total)}% on revision ${c.rev}</div></section>
+        <section class="card tile"><div class="tile-label">${icon("clock")}Pending</div><div class="tile-value num">${n.pending || 0}</div><div class="tile-foot">offline, or plugin not installed</div></section>
+        <section class="card tile"><div class="tile-label">${icon("alert")}Failed</div><div class="tile-value num">${n.failed || 0}</div><div class="tile-foot ${n.failed ? "bad" : ""}">refused or not written</div></section>`;
+      const devRows = c.devices
+        .sort((a, b) => ["failed", "pending", "applied", "overridden"].indexOf(a.state) - ["failed", "pending", "applied", "overridden"].indexOf(b.state) || a.name.localeCompare(b.name))
+        .map(
+          (d) => `<tr class="link" data-href="#/devices/${h(d.id)}"><td><span class="mono">${h(d.name)}</span></td>
+          <td><span class="cf-st ${d.state}"><i></i>${h(CF.find(([k]) => k === d.state)?.[1] || d.state)}</span></td>
+          <td class="right num">${d.rev ?? "—"}</td><td class="muted">${h(d.error) || ""}</td><td class="muted">${ago(d.last_seen)}</td></tr>`,
+        )
+        .join("");
+      if (first) {
+        $("#cf-body").innerHTML = `
+          <div class="grid g-4" id="cf-tiles"></div>
+          <div class="grid g-3 mt">
+            <section class="card"><div class="card-h"><h2>Edit</h2><div class="right sub" id="cf-dirty"></div></div>
+              <form class="card-b" id="cf-form">
+                <textarea class="input mono editor" id="cf-text" rows="16" spellcheck="false"></textarea>
+                <div class="form-row mt cf-save"><div class="field"><label for="cf-note">Note</label><input class="input" id="cf-note" placeholder="What and why"></div>
+                  <div><button class="btn primary" type="submit" id="cf-go" disabled>${icon("check")}Save as revision ${c.rev + 1}</button></div></div>
+              </form></section>
+            <section class="card"><div class="card-h"><h2>Revisions</h2></div><div class="card-b"><ol class="revs" id="cf-revs"></ol></div></section>
+          </div>
+          <section class="card mt" id="cf-diff-card"><div class="card-h"><h2 id="cf-diff-h">Changes</h2></div><div class="card-b" id="cf-diff"></div></section>
+          <section class="card mt table-wrap"><table><thead><tr><th>Device</th><th>State</th><th class="right">Revision</th><th>Error</th><th>Last seen</th></tr></thead><tbody id="cf-devs"></tbody></table></section>`;
+        $("#cf-text").value = cur.content;
+        $("#cf-text").addEventListener("input", () => {
+          const dirty = $("#cf-text").value !== cfg.revisions[0].content;
+          $("#cf-go").disabled = !dirty;
+          $("#cf-dirty").textContent = dirty ? "unsaved changes" : "";
+          this.drawDiff();
+        });
+        $("#cf-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          $("#cf-go").disabled = true;
+          try {
+            const r = await api("POST", `/configs/${encodeURIComponent(id)}/revisions`, { content: $("#cf-text").value, note: $("#cf-note").value });
+            toast(`Revision ${r.rev} saved: devices get it with their next heartbeat`);
+            $("#cf-note").value = "";
+            cmp = null;
+            cfg = null;
+            this.update();
+          } catch (err) {
+            toast(err.message);
+            $("#cf-go").disabled = false;
+          }
+        });
+      } else if (newRev) {
+        $("#cf-text").value = cur.content;
+      }
+      $("#cf-tiles").innerHTML = tiles;
+      $("#cf-go").innerHTML = `${icon("check")}Save as revision ${c.rev + 1}`;
+      $("#cf-revs").innerHTML = c.revisions
+        .map(
+          (r, i) => `<li class="rev ${r.rev === cmp ? "on" : ""}"><div class="rev-n num">${r.rev}</div>
+          <div class="rev-b"><div>${h(r.note || (i === 0 ? "current" : "no note"))}${i === 0 ? ' <span class="pill good">current</span>' : ""}</div>
+            <div class="k">${h(r.created_by)} · ${ago(r.created)} · <span class="mono">${h(r.sha256.slice(0, 10))}</span></div></div>
+          ${i ? `<div class="rev-a"><button class="btn ghost" data-cmp="${r.rev}" title="Compare with the current revision">Compare</button>
+            <button class="btn" data-back="${r.rev}" title="Make a new revision with this content">${icon("back")}Restore</button></div>` : ""}</li>`,
+        )
+        .join("");
+      $$("#cf-revs [data-cmp]").forEach((b) =>
+        b.addEventListener("click", () => {
+          cmp = Number(b.dataset.cmp);
+          $$("#cf-revs .rev").forEach((li) => li.classList.toggle("on", li.contains(b)));
+          this.drawDiff();
+        }),
+      );
+      $$("#cf-revs [data-back]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          const rev = Number(b.dataset.back);
+          if (!confirm(`Send revision ${rev}'s content to the devices again (as revision ${cfg.rev + 1})?`)) return;
+          try {
+            const r = await api("POST", `/configs/${encodeURIComponent(id)}/rollback`, { rev });
+            toast(`Rolled back: revision ${r.rev} has revision ${rev}'s content`);
+            cmp = null;
+            cfg = null;
+            this.update();
+          } catch (err) {
+            toast(err.message);
+          }
+        }),
+      );
+      $("#cf-devs").innerHTML = devRows || `<tr><td colspan="5"><div class="empty">No device matches the selector.</div></td></tr>`;
+      $$("#cf-devs tr.link").forEach((tr) => tr.addEventListener("click", () => (location.hash = tr.dataset.href)));
+      this.drawDiff();
+    },
+    drawDiff() {
+      const cur = cfg.revisions[0];
+      const text = $("#cf-text").value;
+      if (text !== cur.content) {
+        $("#cf-diff-h").textContent = `Unsaved changes against revision ${cur.rev}`;
+        $("#cf-diff").innerHTML = diffHtml(lineDiff(cur.content, text));
+        return;
+      }
+      const old = cmp != null ? cfg.revisions.find((r) => r.rev === cmp) : cfg.revisions[1];
+      if (!old) {
+        $("#cf-diff-h").textContent = "Changes";
+        $("#cf-diff").innerHTML = `<div class="empty">Revision 1: nothing to compare with yet.</div>`;
+        return;
+      }
+      $("#cf-diff-h").textContent = `Revision ${old.rev} → ${cur.rev}`;
+      $("#cf-diff").innerHTML = diffHtml(lineDiff(old.content, cur.content));
+    },
+  };
+}
+
 // ---------- enrollment ----------
 function enrollView() {
   return {
@@ -1194,6 +1536,7 @@ function activityView() {
             ["device", "Devices"],
             ["plugin", "Plugins"],
             ["rollout", "Rollouts"],
+            ["config", "Configuration"],
             ["operator", "Operators"],
           ]
             .map(([k, l]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l}</button>`)
@@ -1215,6 +1558,7 @@ function activityView() {
         (filter === "device" && e.kind.startsWith("device.")) ||
         (filter === "plugin" && e.kind.startsWith("plugin.")) ||
         (filter === "rollout" && e.kind.startsWith("rollout.")) ||
+        (filter === "config" && e.kind.startsWith("config.")) ||
         (filter === "operator" && !!e.actor);
       $("#a-list").innerHTML = timeline(ev.events.filter(keep), nameOf);
     },

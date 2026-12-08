@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Screenshots of the fleet panel against a server in demo mode
 // (faz-18/05). Usage: node scripts/panel_shots.js <base-url> <token> <out-prefix> [scale] [theme]
-// Writes <out-prefix>-{overview,devices,device,releases,enroll,rollout-new,
+// Writes <out-prefix>-{overview,devices,device,releases,enroll,config-new,
+// config-edit,config,configs,rollout-new,
 // rollout-halted,rollout-live,rollouts,activity}.png.
 const { chromium } = require("playwright");
 
@@ -45,6 +46,41 @@ const { chromium } = require("playwright");
   await page.click("#e-form button[type=submit]");
   await page.waitForSelector(".reveal");
   await page.screenshot({ path: `${out}-enroll.png`, fullPage: true });
+  // Configuration (faz-19/04b): a file for every device, then an edit.
+  await page.goto(`${base}/#/configs/new`);
+  await page.waitForSelector("#c-hints [data-kv]");
+  await page.fill("#c-plugin", "mqtt-bridge");
+  await page.fill("#c-file", "bridge.toml");
+  await page.fill("#c-name", "MQTT uplink");
+  const conf = [
+    "# Where the readings go",
+    'broker = "mqtts://broker.plant.example:8883"',
+    "qos = 1",
+    'topics = ["meter/+/energy", "line/+/status"]',
+    "buffer_mb = 8",
+    "keepalive = 30",
+    "",
+  ].join("\n");
+  await page.fill("#c-content", conf);
+  await page.fill("#c-note", "Uplink to the plant broker");
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${out}-config-new.png`, fullPage: true });
+  await page.click("#c-go");
+  await page.waitForSelector("#cf-text");
+  await page.waitForFunction(() => document.querySelectorAll(".cf-st.applied").length >= 10, null, { timeout: 60000 });
+  await page.fill("#cf-text", conf.replace("qos = 1", "qos = 2").replace("buffer_mb = 8", "buffer_mb = 16"));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${out}-config-edit.png`, fullPage: true });
+  await page.fill("#cf-note", "QoS 2, larger buffer");
+  await page.click("#cf-go");
+  await page.waitForFunction(() => /revision 2/.test(document.querySelector("#cf-head").textContent), null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelectorAll(".cf-st.applied").length >= 10, null, { timeout: 60000 });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${out}-config.png`, fullPage: true });
+  await page.goto(`${base}/#/configs`);
+  await page.waitForSelector("#cf-rows tr.link");
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${out}-configs.png`, fullPage: true });
   // Rollouts (faz-19/03): the demo's bad release halts at the canary and
   // rolls back; a good one then goes out wave by wave.
   const startRollout = async (pkg, version, shot) => {

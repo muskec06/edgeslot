@@ -475,3 +475,35 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 #n-form .form-row { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-top: 12px; }
 #n-form .step-h + .form-row, #n-form .step-h + .field { margin-top: 0; }
 #n-form .hint { margin-top: 14px; line-height: 1.5; }
+
+/* ---------- configuration ---------- */
+.editor { width: 100%; box-sizing: border-box; resize: vertical; min-height: 220px; line-height: 1.55; font-size: 12.5px; tab-size: 2; }
+.cf-save { grid-template-columns: 1fr auto; }
+.revs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.rev { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 9px; border: 1px solid transparent; }
+.rev:hover, .rev.on { background: var(--surface-2); }
+.rev.on { border-color: var(--border-strong); }
+.rev-n { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--surface-3); font-weight: 600; font-size: 13px; }
+.rev:first-child .rev-n { background: var(--accent-soft); color: var(--accent-ink); }
+.rev-b .k { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+.rev-a { display: flex; gap: 6px; }
+.rev-a .btn { padding: 5px 10px; font-size: 12.5px; }
+.diff { font: 12.5px/1.6 var(--mono); border: 1px solid var(--border); border-radius: 9px; overflow: auto; background: var(--surface-2); }
+.dl { padding: 0 12px; white-space: pre; }
+.dl .dk { display: inline-block; width: 18px; color: var(--text-faint); user-select: none; }
+.dl.add { background: rgba(10, 172, 35, 0.13); }
+.dl.add .dk { color: var(--good-ink); }
+.dl.del { background: rgba(220, 60, 61, 0.12); }
+.dl.del .dk { color: var(--critical-ink); }
+.dl.fold { color: var(--text-faint); font-family: var(--sans); font-size: 12px; padding: 3px 12px; background: var(--surface-1); }
+.cf-st { display: inline-flex; align-items: center; gap: 7px; font-weight: 500; }
+.cf-st i { width: 8px; height: 8px; border-radius: 50%; background: var(--neutral); }
+.cf-st.applied i { background: var(--good); }
+.cf-st.failed { color: var(--critical-ink); }
+.cf-st.failed i { background: var(--critical); }
+.cf-st.pending i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-faint); }
+.cf-st.overridden { color: var(--text-secondary); }
+.dev-list { display: grid; gap: 7px; }
+.dev-list div { display: flex; align-items: center; gap: 10px; }
+.dev-list .status { min-width: 90px; }
+#c-form .form-row { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }

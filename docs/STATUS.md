@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-19/04b-panel-config
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-19/05-denetim-gruplar
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-08-faz-19-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86)
 
@@ -44,7 +44,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-dagitim-motoru](steps/faz-19/02-dagitim-motoru.md) | tamam | (6967bf3) |
 | [03-panel-dagitim](steps/faz-19/03-panel-dagitim.md) | tamam | (68c23c0) |
 | [04a-uzaktan-config](steps/faz-19/04a-uzaktan-config.md) | tamam | (ca75859) |
-| [04b-panel-config](steps/faz-19/04b-panel-config.md) | bekliyor |  |
+| [04b-panel-config](steps/faz-19/04b-panel-config.md) | tamam | (bu commit) |
 | [05-denetim-gruplar](steps/faz-19/05-denetim-gruplar.md) | bekliyor |  |
 | [06-faz19-kapisi](steps/faz-19/06-faz19-kapisi.md) | bekliyor |  |
 
@@ -60,12 +60,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-19/02-dagitim-motoru — tamam (6967bf3)
-- Ne var: edgeslot-fleet rollouts.rs (`Rollout`, `Target`, `plan()`, `App::create_rollout|rollouts_tick|rollout_api`): dalgalar (ring=canary önce), soak/restarts/timeout ölçütü, `max_failures`'ta durdurma + önceki sürüme pin, bitince başarısızları geri pin; API (preview, create, list, get, pause/resume/abort/rollback); FLEET.md "Rollouts"
-- Sonraki adımın kullanacağı: `/api/v1/rollouts*`; demo cihazları pin'e henüz tepki vermiyor (03'te)
-- Çalıştır: `cargo test -p edgeslot-fleet rollouts`
-- Karar: kapanan dağıtımda cihazlar yeni sürüme pinli kalır (sonraki dağıtım pin'i değiştirir); eşik altı başarısızlık dalgayı bekletmez
-
 ### faz-19/03-panel-dagitim — tamam (68c23c0)
 - Ne var: web/app.js (rolloutsView, newRolloutView, rolloutView: dalga çizelgesi, cihaz ızgarası, eylemler, günlük), app.css; demo.rs (Fleet::beat, Sim::follow: pin'e uyar, BAD=modbus-reader 1.5.0 çöker → cihazda geri alır), demo repoya mqtt-bridge 2.2.0
 - Sonraki adımın kullanacağı: `#/rollouts[/new|/<id>]`, demo `enroll()+Fleet::beat()` elle saatle test edilebilir
@@ -79,3 +73,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `cargo test -p edgeslot-tool --test fleet; cargo test -p edgeslotd --test live_update`
 - Karar: D-140 (imzalı config, TOFU sunucu anahtarı, yalnız artan revizyon, slot/.config → work/config)
 - Açık/sorun: silinen set cihazda kalır; uygulanan config'in eklentiyi çökertmesi henüz "failed" sayılmıyor (yalnız yazma/imza hatası)
+
+### faz-19/04b-panel-config — tamam (bu commit)
+- Ne var: web/app.js (configsView, newConfigView, configView: düzenleyici, revizyonlar, lineDiff/diffHtml, geri yükle, cihaz tablosu), app.css; demo.rs Sim.configs (eklentisi olan cihaz "applied"), kötü anlar artık 3. eklentide (dağıtılan mqtt/modbus'u vurmaz)
+- Sonraki adımın kullanacağı: `#/configs[/new|/<id>]`; panel_shots.js config-new/edit/config/configs
+- Çalıştır: `edgeslot-fleet serve --data D --demo 24` → Configuration → New config
+- Ölçüm: demo 24 cihaz, 22/24 birkaç saniyede applied (2'si çevrimdışı), x86; konsol hatası yok
+- Açık/sorun: demo cihazları imza doğrulamaz (gerçek ajan doğrular, 04a testi)

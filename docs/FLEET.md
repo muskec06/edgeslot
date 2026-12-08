@@ -240,7 +240,11 @@ pinned versions; revoke, remove; activity, identity), releases,
 rollouts (list with progress and success rate; a wizard with a live
 preview of the matching devices, their versions and the wave plan; a
 detail page with the wave timeline, a grid of every target device by
-state, pause/resume/abort/roll back and the rollout's log), enrollment
+state, pause/resume/abort/roll back and the rollout's log),
+configuration (sets with how many devices applied them; a new-set form
+with the devices it goes to; an editor that saves a new revision, the
+revision history with a line diff against the current one and restore,
+and each device's state), enrollment
 tokens (with the agent command to copy) and the activity log. Dark and light
 themes. Its Content-Security-Policy allows nothing from other origins and
 no inline script or style.
@@ -252,4 +256,6 @@ on. Demo devices follow pins like the agent: they install a pinned
 version 3–10 s later. `modbus-reader 1.5.0` is the demo's bad release:
 it crash-loops, the device rolls it back after 25 s and reports it as
 failed, so a rollout of it halts at the canary and rolls back;
-`mqtt-bridge 2.2.0` is a good one that goes through every wave. Screenshots: `node scripts/panel_shots.js <url> <token> <out-prefix> [scale] [theme]`.
+`mqtt-bridge 2.2.0` is a good one that goes through every wave. Demo
+devices report a config set as applied when they run its plugin (they do
+not check signatures; the agent does). Screenshots: `node scripts/panel_shots.js <url> <token> <out-prefix> [scale] [theme]`.
