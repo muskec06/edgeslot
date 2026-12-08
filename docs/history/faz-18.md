@@ -11,7 +11,7 @@
 | [03-cihaz-kaydi](steps/faz-18/03-cihaz-kaydi.md) | tamam | (7547c0f) |
 | [04-ajan-filo](steps/faz-18/04-ajan-filo.md) | tamam | (cb63616) |
 | [05-panel](steps/faz-18/05-panel.md) | tamam | (eb7cc75) |
-| [06-faz18-kapisi](steps/faz-18/06-faz18-kapisi.md) | tamam | (HASH) |
+| [06-faz18-kapisi](steps/faz-18/06-faz18-kapisi.md) | tamam | (365b0f6) |
 
 
 ## Eski devir notları
