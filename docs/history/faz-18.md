@@ -1,4 +1,20 @@
-# Faz 18 — eski devir notları
+# Faz 18 — Filo sunucusu, cihaz kaydı, web paneli
+
+## Faz 18
+
+**Ürün yönü (D-137): filo yönetimi. Bu faz: `edgeslot-fleet` sunucusu (D-138), Ed25519 cihaz kaydı + imzalı nabız, ajanın sunucuya bağlanması, gömülü web paneli. Sonra Faz 19 OTA + uzaktan config, Faz 20 ürün cilası + demo. Kart yok (D-049). Lisans tescilli (D-101).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-kapsam](steps/faz-18/01-kapsam.md) | tamam | (9a1b1ac) |
+| [02-filo-sunucusu](steps/faz-18/02-filo-sunucusu.md) | tamam | (6061dcf) |
+| [03-cihaz-kaydi](steps/faz-18/03-cihaz-kaydi.md) | tamam | (7547c0f) |
+| [04-ajan-filo](steps/faz-18/04-ajan-filo.md) | tamam | (cb63616) |
+| [05-panel](steps/faz-18/05-panel.md) | tamam | (eb7cc75) |
+| [06-faz18-kapisi](steps/faz-18/06-faz18-kapisi.md) | tamam | (HASH) |
+
+
+## Eski devir notları
 
 ### faz-18/01-kapsam — tamam (9a1b1ac)
 - Ne var: yön değişimi D-137 (ürün = filo yönetimi: kayıt, izleme, OTA, uzaktan config, panel, demo), D-138 (edgeslot-fleet teknik seçimleri); PROJECT §8 "Ürün yönü" (Faz 18–20); docs/steps/faz-18/02..06 yeniden yazıldı (eski Docker/sınır taslağı silindi, Delegate düzeltmesi Faz 20 kurulum adımına)
@@ -11,3 +27,9 @@
 - Sonraki adımın kullanacağı: `Record` trait'i (devices/enroll için yeni tablo), `App::operator_api`, `Tx::event(kind, device, actor, msg)`
 - Çalıştır: `edgeslot-fleet admin token --data D` → `edgeslot-fleet serve --data D`
 - Ölçüm (x86 kapsayıcı, musl, boşta): RSS 664 kB; aarch64 ikili 542 KB. Kart: ölçülmedi
+
+### faz-18/03-cihaz-kaydi — tamam (7547c0f)
+- Ne var: edgeslot-fleet devices.rs (`App::enroll`, `device_auth`, `heartbeat`, `tick`, `summary`, `device_api`), store.rs (`Device`, `EnrollToken`, `Live`, replay `seen`); sign.rs `request_text`/`verify_request`/`Signer::sign_request|public_hex` (ayrı alan dizgisi); FLEET.md uç nokta tablosu
+- Sonraki adımın kullanacağı: imza başlıkları `X-Edgeslot-Device|Time|Signature`, `POST /api/v1/enroll`, `POST /api/v1/devices/<id>/heartbeat` (yanıt: channel, pins, labels)
+- Çalıştır: `cargo test -p edgeslot-fleet`
+- Karar: çevrimdışı = 3 kaçırılan nabız (en az 2 s aralık); cihaz kaydı değişince veya dakikada bir diske; aynı anahtarla yeniden kayıt aynı cihaz
