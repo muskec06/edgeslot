@@ -72,7 +72,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: x86 kapsayıcı: 1880 4,1 s, bellek 38,8 MB / 256 MB, cgroup v1 sınırı 268435456; aarch64 bulut VM: 1880 2,0 s, 38,8 MB / 256 MB, cgroup v2 memory.max 268435456, User 1000:1000, env_file değişkeni var, `environment` üstün. Kart: ölçülmedi
 - Açık/sorun: yerel yolda `[limits]`'in kartta uygulanması ölçülmedi (Faz 1'den beri cgroup testi x86'da)
 
-### faz-16/06-faz16-kapisi — tamam (bu commit)
+### faz-16/06-faz16-kapisi — tamam (0c1b78e)
 - Ne var: scripts/gate_faz16.py (limits, device, serial, units, tmp, profile, arm) 7/7; results/2026-12-08-gate-faz16.json; docs/steps/faz-17/01..06 taslağı; faz raporu
 - Sonraki adımın kullanacağı: kapı kararı "Devam (taslak)" (2026-12-08) → faz-17/01 DECISIONS'a D-134 olarak yazar
 - Çalıştır: `sudo python3 scripts/gate_faz16.py --out results/<tarih>-gate-faz16.json` (podman)
