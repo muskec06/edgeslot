@@ -43,7 +43,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-surumler](steps/faz-19/01-surumler.md) | tamam | (7fde928) |
 | [02-dagitim-motoru](steps/faz-19/02-dagitim-motoru.md) | tamam | (6967bf3) |
 | [03-panel-dagitim](steps/faz-19/03-panel-dagitim.md) | tamam | (68c23c0) |
-| [04a-uzaktan-config](steps/faz-19/04a-uzaktan-config.md) | tamam | (bu commit) |
+| [04a-uzaktan-config](steps/faz-19/04a-uzaktan-config.md) | tamam | (ca75859) |
 | [04b-panel-config](steps/faz-19/04b-panel-config.md) | bekliyor |  |
 | [05-denetim-gruplar](steps/faz-19/05-denetim-gruplar.md) | bekliyor |  |
 | [06-faz19-kapisi](steps/faz-19/06-faz19-kapisi.md) | bekliyor |  |
@@ -73,7 +73,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: demo 24 cihaz, kötü sürüm kanaryada ~15 s'de durup geri alındı; iyi sürüm dalga dalga (x86). Görüntüler results/panel/2026-12-08-*rollout*.png; konsol hatası yok
 - Açık/sorun: aarch64 edgeslot-fleet 1.36 MB (18/05'te 766 KB; muhtemelen 19/01'deki edgeslot-tool bağımlılığıyla büyüdü, incelenmedi)
 
-### faz-19/04a-uzaktan-config — tamam (bu commit)
+### faz-19/04a-uzaktan-config — tamam (ca75859)
 - Ne var: edgeslot-fleet configs.rs (ConfigSet, Revision, effective, for_heartbeat, config_api), api.rs server_key (`<data>/server.key`); sign.rs config_text/sign_config/verify_config; edgeslot-tool fleet.rs apply_configs, trusted_server_key; supervisor.rs copy_config + config.stamp ile yeniden başlatma
 - Sonraki adımın kullanacağı: `GET/POST /api/v1/configs`, `GET /configs/<id>` (revisions, devices[state]), `POST /configs/<id>/revisions|rollback`, `DELETE`
 - Çalıştır: `cargo test -p edgeslot-tool --test fleet; cargo test -p edgeslotd --test live_update`
