@@ -1,3 +1,5 @@
+**Karar (2026-12-08):** Devam (D-131); kapsam taslaktaki gibi, 03'te `user` yerel yolda not (manifestte kullanıcı alanı yok).
+
 # 01 — Faz 16 kapsamı
 
 **Amaç:** Faz 15 kapısındaki "devam / yön değiştir / dur" kararını adımlara çevirmek.

@@ -34,3 +34,11 @@
 | [05-arm-yerel-faz15](steps/faz-15/05-arm-yerel-faz15.md) | tamam | (dda0fe2) |
 | [06-faz15-kapisi](steps/faz-15/06-faz15-kapisi.md) | tamam | (bu commit) |
 
+### faz-15/04-onbellek-budama — tamam (ba09b5d)
+- Ne var: import.rs `prune_cache(dir, max_bytes, older_than)` (mtime'a göre en eski önce), `cache_hit` mtime yeniler, `auto_prune` (`EDGESLOT_BLOB_CACHE_MAX_MB`); main.rs `cache prune` + `age()`; tests/oci.rs budama bölümü
+- Sonraki adımın kullanacağı: `edgeslot cache prune --dir <önbellek> --max-mb N`
+- Çalıştır: `cargo test -p edgeslot-tool --test oci image_pulls`
+- Ölçüm: yok (işlevsel test; x86)
+- Karar: D-130
+- Ara rapor: docs/reports/2026-12-07-faz-15-ara-1.md
+
