@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (aarch64 bulut VM): container'da /dev/ttyACM0 88:0, node-red 1880 1,0 s; podman.socket root:edgeslot-engine 0660, /run/podman 0700; grup üyesi bağdan 200, grupsuz reddedildi; budama 3 MB'lık eski girdiyi sildi. Kart: ölçülmedi
 - Açık/sorun: oturum diski testlerin /tmp'de bıraktığı ~23 bin klasörle doldu (elle temizlendi); testlerin geçici klasör temizliği ayrı ele alınmalı
 
-### faz-15/06-faz15-kapisi — tamam (bu commit)
+### faz-15/06-faz15-kapisi — tamam (454a796)
 - Ne var: scripts/gate_faz15.py (device, binds, serial, units, install, profile, arm) 7/7; results/2026-12-08-gate-faz15.json; docs/steps/faz-16/01..06 taslağı; faz raporu
 - Sonraki adımın kullanacağı: kapı kararı "Devam (taslak)" (2026-12-08) → faz-16/01 DECISIONS'a D-131 olarak yazar
 - Çalıştır: `sudo python3 scripts/gate_faz15.py --out results/<tarih>-gate-faz15.json` (podman)
