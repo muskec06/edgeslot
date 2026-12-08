@@ -44,7 +44,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-dagitim-motoru](steps/faz-19/02-dagitim-motoru.md) | tamam | (6967bf3) |
 | [03-panel-dagitim](steps/faz-19/03-panel-dagitim.md) | tamam | (68c23c0) |
 | [04a-uzaktan-config](steps/faz-19/04a-uzaktan-config.md) | tamam | (ca75859) |
-| [04b-panel-config](steps/faz-19/04b-panel-config.md) | tamam | (bu commit) |
+| [04b-panel-config](steps/faz-19/04b-panel-config.md) | tamam | (8d079b1) |
 | [05-denetim-gruplar](steps/faz-19/05-denetim-gruplar.md) | bekliyor |  |
 | [06-faz19-kapisi](steps/faz-19/06-faz19-kapisi.md) | bekliyor |  |
 
@@ -74,7 +74,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-140 (imzalı config, TOFU sunucu anahtarı, yalnız artan revizyon, slot/.config → work/config)
 - Açık/sorun: silinen set cihazda kalır; uygulanan config'in eklentiyi çökertmesi henüz "failed" sayılmıyor (yalnız yazma/imza hatası)
 
-### faz-19/04b-panel-config — tamam (bu commit)
+### faz-19/04b-panel-config — tamam (8d079b1)
 - Ne var: web/app.js (configsView, newConfigView, configView: düzenleyici, revizyonlar, lineDiff/diffHtml, geri yükle, cihaz tablosu), app.css; demo.rs Sim.configs (eklentisi olan cihaz "applied"), kötü anlar artık 3. eklentide (dağıtılan mqtt/modbus'u vurmaz)
 - Sonraki adımın kullanacağı: `#/configs[/new|/<id>]`; panel_shots.js config-new/edit/config/configs
 - Çalıştır: `edgeslot-fleet serve --data D --demo 24` → Configuration → New config
