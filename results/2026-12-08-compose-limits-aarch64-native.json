@@ -1,0 +1,28 @@
+{
+ "step": "faz-16/05-arm-yerel-faz16",
+ "image": "nodered/node-red:4.0",
+ "compose": {
+  "env_file": "nr.env",
+  "user": "1000:1000",
+  "mem_limit": "256m",
+  "cpus": 0.5
+ },
+ "import_rc": 0,
+ "import_notes": [
+  "note: node-red: the plugin's user must be allowed to use the engine socket; it can start any container"
+ ],
+ "port_1880_s": 2.0,
+ "user": "1000:1000",
+ "env": [
+  "EDGESLOT_CHECK=from-env-file",
+  "TZ=Europe/Istanbul"
+ ],
+ "memory": 268435456,
+ "nano_cpus": 500000000,
+ "cgroup_memory_max": "268435456",
+ "id_in_container": "1000",
+ "mem_usage": "38.83MB / 268.4MB",
+ "daemon_errors": [],
+ "passed": true,
+ "machine": "aarch64 cloud VM aarch64 (GitHub ubuntu-24.04-arm) (7.0.0-1020-azure); board: ölçülmedi"
+}
