@@ -40,7 +40,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-surumler](steps/faz-19/01-surumler.md) | tamam | (bu commit) |
+| [01-surumler](steps/faz-19/01-surumler.md) | tamam | (7fde928) |
 | [02-dagitim-motoru](steps/faz-19/02-dagitim-motoru.md) | bekliyor |  |
 | [03-panel-dagitim](steps/faz-19/03-panel-dagitim.md) | bekliyor |  |
 | [04-uzaktan-config](steps/faz-19/04-uzaktan-config.md) | bekliyor |  |
@@ -72,7 +72,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 kapsayıcı): 20 ajan 2,2 s'de bildirdi; çevrimdışı 6,9 s (nabız 2 s); kanal 1,4 s; sunucu RSS 4,3 MB. Kart: ölçülmedi
 - Karar: D-139 (kapı: devam, otomatik — D-137)
 
-### faz-19/01-surumler — tamam (bu commit)
+### faz-19/01-surumler — tamam (7fde928)
 - Ne var: edgeslot-fleet releases.rs (`Repo::new|refresh|snapshot`, `view`: sürüm başına kanal/arch/boyut + nabızlardan running/rolled_back), `serve --repo --trust --repo-every`, `/api/v1/releases`, `/releases/refresh`; demo.rs `repo()` (demo için gerçek imzalı depo); panelde Releases sayfası; fleet → edgeslot-tool kütüphane bağımlılığı (yeni dış bağımlılık yok)
 - Sonraki adımın kullanacağı: `App.repo` (`snapshot().index` → `Index::resolve`), cihaz `pins` (ajan pin'i eskiyse de kurar)
 - Çalıştır: `edgeslot-fleet serve --data D --repo <depo> --trust <dir>`
