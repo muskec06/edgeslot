@@ -66,6 +66,11 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
         .as_object()
         .ok_or("no `services` in the compose file")?;
     let vars = Vars::load(dir)?;
+    // Top-level `secrets` / `configs` (faz-17/03): their files, by name.
+    let mut shared: Vec<(&str, Value)> = Vec::new();
+    for kind in ["secrets", "configs"] {
+        shared.push((kind, vars.expand_value(&v[kind], &mut Vec::new())?));
+    }
     let mut out = Vec::new();
     for (key, s) in list {
         let mut sv = Service {
@@ -173,6 +178,11 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
         for vol in s["volumes"].as_array().into_iter().flatten() {
             volume(vol, dir, &mut sv).map_err(err)?;
         }
+        for (kind, top) in &shared {
+            for e in s[*kind].as_array().into_iter().flatten() {
+                shared_file(kind, e, top, dir, &mut sv).map_err(err)?;
+            }
+        }
         for dev in s["devices"].as_array().into_iter().flatten() {
             device(dev, &mut sv).map_err(err)?;
         }
@@ -192,6 +202,8 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
                 "user",
                 "mem_limit",
                 "cpus",
+                "secrets",
+                "configs",
             ];
             // `deploy`: only its resource limits are read.
             let deploy_limits_only = k == "deploy"
@@ -760,6 +772,60 @@ fn device(v: &Value, sv: &mut Service) -> Result<(), String> {
     Ok(())
 }
 
+/// A service's `secrets` / `configs` entry (`- name` or `{source, target}`)
+/// whose top-level definition is a `file`: that file, read-only at
+/// `/run/secrets/<name>` (secrets; a relative target goes there too) or
+/// `/<name>` (configs), as a bound file (faz-17/03, D-136).
+fn shared_file(
+    kind: &str,
+    e: &Value,
+    top: &Value,
+    dir: &Path,
+    sv: &mut Service,
+) -> Result<(), String> {
+    let (name, target) = match e {
+        Value::String(n) => (n.as_str(), None),
+        Value::Object(m) => {
+            let n = m
+                .get("source")
+                .and_then(Value::as_str)
+                .ok_or(format!("{kind}: source"))?;
+            for k in ["uid", "gid", "mode"] {
+                if m.contains_key(k) {
+                    sv.notes.push(format!("{kind} {n}: `{k}` is not mapped"));
+                }
+            }
+            (n, m.get("target").and_then(Value::as_str))
+        }
+        _ => return Err(format!("{kind}: a name or a mapping")),
+    };
+    let def = &top[name];
+    let Some(file) = def["file"].as_str() else {
+        let what = if def.is_null() {
+            "not defined at the top level"
+        } else if !def["external"].is_null() {
+            "external (kept by the engine)"
+        } else if !def["environment"].is_null() {
+            "from the environment"
+        } else {
+            "not a file"
+        };
+        sv.notes.push(format!("{kind} {name}: {what}: not carried"));
+        return Ok(());
+    };
+    let target = match (kind, target) {
+        (_, Some(t)) if t.starts_with('/') => t.to_string(),
+        ("secrets", t) => format!("/run/secrets/{}", t.unwrap_or(name)),
+        (_, t) => format!("/{}", t.unwrap_or(name)),
+    };
+    let src = if file.starts_with(['.', '/', '~']) {
+        file.to_string()
+    } else {
+        format!("./{file}")
+    };
+    volume(&Value::String(format!("{src}:{target}:ro")), dir, sv)
+}
+
 fn volume(v: &Value, dir: &Path, sv: &mut Service) -> Result<(), String> {
     let (source, target, ro) = match v {
         Value::String(s) => {
@@ -950,6 +1016,54 @@ mod tests {
         let y = "services:\n  a:\n    image: x:${ES_T_NONE:?give a tag}\n";
         let e = services(&crate::yaml::parse(y).unwrap(), &d).unwrap_err();
         assert!(e.contains("ES_T_NONE: give a tag"), "{e}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn file_secrets_and_configs_are_bound_read_only() {
+        let d = std::env::temp_dir().join(format!("es-secrets-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("db_pw.txt"), "pw").unwrap();
+        fs::write(d.join("app.yml"), "a: 1").unwrap();
+        let y = "services:\n  db:\n    image: x\n    secrets:\n      - db_pw\n      - source: db_pw\n        target: other\n        mode: 0400\n      - api_key\n      - ext\n    configs:\n      - source: app\n        target: /etc/app/app.yml\n      - app\nsecrets:\n  db_pw:\n    file: ./db_pw.txt\n  api_key:\n    environment: API_KEY\n  ext:\n    external: true\nconfigs:\n  app:\n    file: app.yml\n";
+        let sv = &services(&crate::yaml::parse(y).unwrap(), &d).unwrap()[0];
+        let binds: Vec<(&str, bool)> = sv
+            .binds
+            .iter()
+            .map(|(_, t, ro)| (t.as_str(), *ro))
+            .collect();
+        assert_eq!(
+            binds,
+            [
+                ("/run/secrets/db_pw", true),
+                ("/run/secrets/other", true),
+                ("/etc/app/app.yml", true),
+                ("/app", true)
+            ]
+        );
+        assert_eq!(sv.binds[0].0, d.join("./db_pw.txt"));
+        assert_eq!(sv.binds[2].0, d.join("./app.yml"));
+        // The native path carries one file, as for bound files.
+        assert_eq!(
+            sv.config,
+            Some((d.join("./db_pw.txt"), "/run/secrets/db_pw".into()))
+        );
+        for want in [
+            "api_key: from the environment",
+            "ext: external",
+            "`mode` is not mapped",
+        ] {
+            assert!(
+                sv.notes.iter().any(|n| n.contains(want)),
+                "{want}: {:?}",
+                sv.notes
+            );
+        }
+        assert!(
+            !sv.notes.iter().any(|n| n.contains("`secrets`")),
+            "{:?}",
+            sv.notes
+        );
         let _ = fs::remove_dir_all(&d);
     }
 

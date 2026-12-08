@@ -257,6 +257,7 @@ case with `_` and `.` as `-`), each through `edgeslot import`. Mapped keys:
 | `volumes` named / anonymous | a folder in the work folder |
 | `volumes` bound file | the service's `--config` at its target path (one per service) |
 | `volumes` bound folder with one file | that file as the `--config`, at its place under the target (`./mosquitto/config:/mosquitto/config`) |
+| `secrets`, `configs` (top-level `file:`) | a read-only bound file at `/run/secrets/<name>` (secrets; a relative `target` goes there) or `/<name>` / its `target` (configs): carried on the container path, the config file on the native path (one per service); `external`, `environment` sources and `uid`/`gid`/`mode` are notes (D-136) |
 | `depends_on` | `after` (list or mapping) |
 | `devices` serial port (`tty*`, `/dev/serial/...`) | `[needs] serial = [{ path, at }]`: the host device at the container path (D-122); other devices (i2c, gpio) are notes; on the container path also `--device <host>:<path>` to the engine, only when the runtime bound the node in the plugin's /dev (D-128) |
 | `healthcheck` | the port its test probes (`localhost:8086`, `nc -z host 1883`) as `ready_port`; without one, the first published port; with neither, no `ready_port` (an exposed port the program may never open is not used) |
