@@ -41,7 +41,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kullanicilar-roller](steps/faz-20/01-kullanicilar-roller.md) | tamam | (bu commit) |
+| [01-kullanicilar-roller](steps/faz-20/01-kullanicilar-roller.md) | tamam | (3ed92aa) |
 | [02-uyarilar](steps/faz-20/02-uyarilar.md) | bekliyor |  |
 | [03-canli-gunluk](steps/faz-20/03-canli-gunluk.md) | bekliyor |  |
 | [04-kurulum](steps/faz-20/04-kurulum.md) | bekliyor |  |
@@ -74,7 +74,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): 20 kart 2,4 s'de kayıtlı; iyi dağıtım 4 dalgada 43 s; kötü sürüm 6 s'de durdu (yalnız 2 kanarya kurdu, edgeslotd ikisinde de geri aldı); config rev 20 kartta ~5 s; kart ölçülmedi
 - Karar: D-141 (kapı: devam, Faz 20)
 
-### faz-20/01-kullanicilar-roller — tamam (bu commit)
+### faz-20/01-kullanicilar-roller — tamam (3ed92aa)
 - Ne var: edgeslot-fleet users.rs (Role, User, pbkdf2/hash_password/verify_password, Sessions, Limiter, required(), users_api), api.rs Caller{token,name,role} + rol denetimi (403 + access.denied), Token.role; `admin user NAME --role`; panelde kullanıcı adı/parola girişi, "Users & access" (kullanıcılar + API jetonları), "Your account" (parola), izleyicide değiştirme denetimleri gizli
 - Sonraki adımın kullanacağı: `crate::users::required(m, rest)`, `Caller.role`; uyarı kuralları operator, hedefler admin olabilir
 - Çalıştır: `cargo test -p edgeslot-fleet --lib users`; `echo 'parola12345' | edgeslot-fleet admin user ayse --data D`
