@@ -38,7 +38,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsam](steps/faz-17/01-kapsam.md) | tamam | (bu commit) |
+| [01-kapsam](steps/faz-17/01-kapsam.md) | tamam | (9762052) |
 | [02-compose-degisken](steps/faz-17/02-compose-degisken.md) | bekliyor |  |
 | [03-compose-secrets-configs](steps/faz-17/03-compose-secrets-configs.md) | bekliyor |  |
 | [04-yerel-sinir-vm](steps/faz-17/04-yerel-sinir-vm.md) | bekliyor |  |
@@ -70,7 +70,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `sudo python3 scripts/gate_faz16.py --out results/<tarih>-gate-faz16.json` (podman)
 - Ölçüm (x86 kapsayıcı): node-red compose sınırlı 1880 17,7 s (çekme dahil), 39,5 MB / 256 MB, cgroup sınırı 268435456; tmp: bir test ikilisi 12 klasörü koşu klasörüne bıraktı, dışarıda yeni yok. Kart: ölçülmedi
 
-### faz-17/01-kapsam — tamam (bu commit)
+### faz-17/01-kapsam — tamam (9762052)
 - Ne var: D-134 (kapı: devam, kapsam taslaktaki gibi); Faz 16 tablosu ve notları docs/history/faz-16.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-17/02-compose-degisken.md; compose.rs `read`, `env_files`
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
