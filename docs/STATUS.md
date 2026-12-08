@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-17/04-yerel-sinir-vm
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-08-faz-16-faz-sonu.md
+**Sıradaki adım:** faz-17/05-arm-yerel-faz17
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-08-faz-17-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM)
 
 ## Fazlar
@@ -41,7 +41,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-17/01-kapsam.md) | tamam | (9762052) |
 | [02-compose-degisken](steps/faz-17/02-compose-degisken.md) | tamam | (5e427cc) |
 | [03-compose-secrets-configs](steps/faz-17/03-compose-secrets-configs.md) | tamam | (3b8b32f) |
-| [04-yerel-sinir-vm](steps/faz-17/04-yerel-sinir-vm.md) | bekliyor |  |
+| [04-yerel-sinir-vm](steps/faz-17/04-yerel-sinir-vm.md) | tamam | (bu commit) |
 | [05-arm-yerel-faz17](steps/faz-17/05-arm-yerel-faz17.md) | bekliyor |  |
 | [06-faz17-kapisi](steps/faz-17/06-faz17-kapisi.md) | bekliyor |  |
 
@@ -57,11 +57,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-17/01-kapsam — tamam (9762052)
-- Ne var: D-134 (kapı: devam, kapsam taslaktaki gibi); Faz 16 tablosu ve notları docs/history/faz-16.md'de
-- Sonraki adımın kullanacağı: docs/steps/faz-17/02-compose-degisken.md; compose.rs `read`, `env_files`
-- Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
-
 ### faz-17/02-compose-degisken — tamam (5e427cc)
 - Ne var: compose.rs `Vars` (`load(dir)`: `.env` + süreç ortamı; `expand()`: `$$`, `$X`, `${X}`, `:-`, `-`, `:+`, `+`, `:?`, `?`, iç içe varsayılan; `expand_value()`), `env_lines()` (env_file ve .env ortak); `services()` her servisin değerlerini açar, tanımsızı nota yazar
 - Sonraki adımın kullanacağı: `Vars` (secrets/configs dosya yolları da açılmış değerlerden gelir)
@@ -76,3 +71,10 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (işlevsel test; x86)
 - Karar: D-136
 - Açık/sorun: yerel yolda servis başına tek bağlı dosya kuralı secrets için de geçerli (fazlası not); supervisor testi `a_dependency_that_never_gets_ready…` geçici port çakışmasıyla bir kez düştü: port artık bağlı tutulan soketten (dinlemeyen)
+
+### faz-17/04-yerel-sinir-vm — tamam (bu commit)
+- Ne var: scripts/native_limits_check.py (compose: mosquitto 64m/0.5 CPU, alpine "hog" 16m'de 64 MB doldurur; mirror.gcr.io + blob önbelleği; systemd varsa `systemd-run --scope -p Delegate=yes`; eklenti cgroup'u `slot-<ad>`: memory.max, cpu.max, memory.current, oom_kill; run.json); import.rs `applet_first()`: busybox/toybox bağdan (`/bin/sh`) çağrılınca applet adı ilk argüman (hata düzeltmesi + test)
+- Sonraki adımın kullanacağı: `sudo python3 scripts/native_limits_check.py --label "$L" --out native-limits-aarch64-native.json`
+- Ölçüm (x86 kapsayıcı): cgroup ölçülmedi — "cgroup v2 controller 'memory' not delegated" (RLIMIT_DATA'ya düştü); mosquitto çalışıyor (RSS 1,5 MB), hog 16 MB'da ayıramayıp code 1 ile çıktı, 4 kez yeniden başlatıldı. Kart: ölçülmedi
+- Açık/sorun: compose `entrypoint: ["/bin/sh", ...]` alpine'de önceden `busybox -c` olarak paketleniyordu (127); düzeldi
+- Ara rapor: docs/reports/2026-12-08-faz-17-ara-1.md

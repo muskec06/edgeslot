@@ -1109,7 +1109,7 @@ fn program(
             .skip(1)
             .cloned()
             .collect();
-        return Ok((p, f, rest, notes));
+        return Ok((p.clone(), f, applet_first(e, &p, rest), notes));
     }
     let mut i = 0;
     while i < words.len() {
@@ -1162,9 +1162,24 @@ fn program(
                 ));
             }
         }
-        return Ok((p, f, words[i + 1..].to_vec(), notes));
+        let rest = applet_first(&words[i], &p, words[i + 1..].to_vec());
+        return Ok((p, f, rest, notes));
     }
     Err("the image config has no command; name the program with --exec".into())
+}
+
+/// A multicall program (busybox, toybox) reached through an applet's link
+/// (`/bin/sh`) picks the applet from its name; run as itself, it is told
+/// the applet as its first argument (faz-17/04).
+fn applet_first(word: &str, real: &str, mut rest: Vec<String>) -> Vec<String> {
+    let (cmd, base) = (
+        word.rsplit('/').next().unwrap_or(word),
+        real.rsplit('/').next().unwrap_or(real),
+    );
+    if ["busybox", "toybox"].contains(&base) && cmd != base {
+        rest.insert(0, cmd.to_string());
+    }
+    rest
 }
 
 /// Language runtimes whose real program is a script in the image.

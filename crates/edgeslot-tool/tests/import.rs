@@ -1400,3 +1400,24 @@ fn serial_devices_are_declared_for_the_container_path() {
         r.manifest
     );
 }
+
+#[test]
+fn a_shell_that_is_busybox_is_told_its_applet() {
+    let d = scratch("busybox-sh");
+    let (signer, _) = keys(&d);
+    let (base, top) = (d.join("base"), d.join("top"));
+    write(&base, "bin/busybox", &elf(None), true);
+    std::os::unix::fs::symlink("busybox", base.join("bin/sh")).unwrap();
+    fs::create_dir_all(&top).unwrap();
+    let img = save(
+        &d,
+        "sh",
+        &config(r#"["/bin/sh", "-c"]"#, r#"["echo hi"]"#),
+        &base,
+        &top,
+    );
+    let r = import(img.to_str().unwrap(), &d.join("a.slot"), &signer, &opts()).unwrap();
+    let m = edgeslotd::manifest::parse(&d.join("slot.toml"), &r.manifest).unwrap();
+    assert_eq!(m.exec, "busybox", "{}", r.manifest);
+    assert_eq!(m.args, ["sh", "-c", "echo hi"], "{}", r.manifest);
+}

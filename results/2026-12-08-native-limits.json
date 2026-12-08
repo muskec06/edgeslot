@@ -1,0 +1,53 @@
+{
+ "step": "faz-17/04-yerel-sinir-vm",
+ "compose": {
+  "mosquitto": "mem_limit 64m, cpus 0.5",
+  "hog": "mem_limit 16m, fills 64 MB"
+ },
+ "cgroup2": true,
+ "systemd_scope": false,
+ "import_rc": 0,
+ "import_errors": [],
+ "packages": [
+  "hog.slot",
+  "mosquitto.slot"
+ ],
+ "manifest_limits": {
+  "hog": [
+   "memory_mb = 16"
+  ],
+  "mosquitto": [
+   "memory_mb = 64",
+   "cpu_percent = 50"
+  ]
+ },
+ "mosquitto": {
+  "cgroup": null,
+  "memory.max": null,
+  "cpu.max": null,
+  "memory.current": null,
+  "oom_kill": null,
+  "state": "running",
+  "restarts": 0,
+  "last_exit": null,
+  "rss_kb": 1828
+ },
+ "hog": {
+  "cgroup": null,
+  "memory.max": null,
+  "cpu.max": null,
+  "memory.current": null,
+  "oom_kill": null,
+  "state": "failed",
+  "restarts": 4,
+  "last_exit": "code 1",
+  "rss_kb": null
+ },
+ "runtime_warnings": [
+  "warning: cgroup v2 unavailable (cgroup v2 controller 'memory' not delegated); memory limited with RLIMIT_DATA, cpu limits not enforced"
+ ],
+ "measured": false,
+ "not_measured_because": "warning: cgroup v2 unavailable (cgroup v2 controller 'memory' not delegated); memory limited with RLIMIT_DATA, cpu limits not enforced",
+ "passed": false,
+ "machine": "x86_64 development container (6.18.44-fc-v1362); board: ölçülmedi"
+}
