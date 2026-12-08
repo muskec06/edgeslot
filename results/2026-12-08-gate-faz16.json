@@ -1,0 +1,87 @@
+{
+ "bench": "gate-faz16",
+ "host": "x86_64 6.18.44-fc-v1362 (development container)",
+ "board": "not measured (D-049)",
+ "note": "x86 and cloud VM aarch64 numbers are not board numbers",
+ "passed": true,
+ "runs": {
+  "limits": {
+   "passed": true,
+   "seconds": 57,
+   "port_1880_s": 17.7,
+   "user": "1000:1000",
+   "env": [
+    "EDGESLOT_CHECK=from-env-file",
+    "TZ=Europe/Istanbul"
+   ],
+   "memory": 268435456,
+   "nano_cpus": 500000000,
+   "cgroup_memory_max": "268435456",
+   "mem_usage": "39.46MB / 268.4MB"
+  },
+  "device": {
+   "passed": true,
+   "seconds": 41,
+   "at": "/dev/ttyACM0",
+   "host_node": "88:0",
+   "port_1880_s": 2.0,
+   "serial_line": "serial = [{ path = \"/dev/pts/0\", at = \"/dev/ttyACM0\" }]"
+  },
+  "serial": {
+   "passed": true,
+   "seconds": 3,
+   "serial_line": "serial = [{ path = \"/dev/pts/0\", at = \"/dev/ttyACM0\" }]",
+   "read": "hello-serial",
+   "read_after_s": 0.01
+  },
+  "units": {
+   "tests": [
+    [
+     "-p edgeslot-tool --lib env_file_comes_before",
+     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.00s"
+    ],
+    [
+     "-p edgeslot-tool --lib memory_and_cpu_limits",
+     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.00s"
+    ],
+    [
+     "-p edgeslot-tool --test import compose_limits",
+     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.29s"
+    ],
+    [
+     "-p container-run --test engine the_user_goes",
+     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.49s"
+    ],
+    [
+     "-p edgeslot-tool --test oci image_pulls",
+     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.03s"
+    ]
+   ],
+   "passed": true,
+   "seconds": 60
+  },
+  "tmp": {
+   "passed": true,
+   "seconds": 0,
+   "left_in_run_tmp": 12,
+   "new_outside": []
+  },
+  "profile": {
+   "passed": true,
+   "seconds": 0,
+   "parser": "Cache read/write disabled: interface file missing. (Kernel needs AppArmor 2.4 compatibility patch.)"
+  },
+  "arm": {
+   "seconds": 0,
+   "files": [
+    "results/2026-12-08-compose-limits-aarch64-native.json",
+    "results/2026-12-08-container-device-aarch64-native.json",
+    "results/2026-12-08-engine-group-aarch64-native.json"
+   ],
+   "compose-limits": true,
+   "container-device": true,
+   "engine-group": true,
+   "passed": true
+  }
+ }
+}
