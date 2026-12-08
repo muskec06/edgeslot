@@ -285,7 +285,7 @@ fn a_serial_port_at_a_path_is_opened_by_name() {
         "-c".into(),
         "echo hello > /dev/serial/by-id/usb-dongle && echo wrote; \
          ls /dev | tr '\\n' ' '; echo; \
-         if [ -e /dev/ptmx ]; then echo ptmx-visible; fi; sleep 5"
+         if [ -e /dev/ptmx ]; then echo ptmx-visible; fi; echo listed; sleep 5"
             .into(),
     ];
     let mut c = cfg(&d);
@@ -310,9 +310,10 @@ fn a_serial_port_at_a_path_is_opened_by_name() {
         sup.shutdown();
         return;
     }
-    let log = wait_log(&mut sup, "z2m", "wrote");
+    // The last line: every line before it is in the log.
+    let log = wait_log(&mut sup, "z2m", "listed");
     assert!(
-        log.contains("serial "),
+        log.contains("wrote") && log.contains("serial "),
         "only the port's folder is new: {log}"
     );
     assert!(!log.contains("ptmx-visible"), "{log}");
