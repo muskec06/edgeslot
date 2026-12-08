@@ -42,7 +42,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-compose-degisken](steps/faz-17/02-compose-degisken.md) | tamam | (5e427cc) |
 | [03-compose-secrets-configs](steps/faz-17/03-compose-secrets-configs.md) | tamam | (3b8b32f) |
 | [04-yerel-sinir-vm](steps/faz-17/04-yerel-sinir-vm.md) | tamam | (57be41c) |
-| [05-arm-yerel-faz17](steps/faz-17/05-arm-yerel-faz17.md) | tamam | (bu commit) |
+| [05-arm-yerel-faz17](steps/faz-17/05-arm-yerel-faz17.md) | tamam | (f1a7e9d) |
 | [06-faz17-kapisi](steps/faz-17/06-faz17-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -72,7 +72,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Açık/sorun: compose `entrypoint: ["/bin/sh", ...]` alpine'de önceden `busybox -c` olarak paketleniyordu (127); düzeldi
 - Ara rapor: docs/reports/2026-12-08-faz-17-ara-1.md
 
-### faz-17/05-arm-yerel-faz17 — tamam (bu commit)
+### faz-17/05-arm-yerel-faz17 — tamam (f1a7e9d)
 - Ne var: arm-native.yml "Faz 17 checks" (cgroup bilgisi, native_limits_check, compose değişken/secrets/env_file/sınır birim testleri); results/2026-12-08-{native-limits,compose-vars,cgroup}-aarch64-native.*
 - Sonraki adımın kullanacağı: results/2026-12-08-native-limits-aarch64-native.json (measured, passed)
 - Çalıştır: arm-native iş akışı (workflow_dispatch)
