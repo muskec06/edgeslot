@@ -1,0 +1,310 @@
+//! Persistent state: one JSON file per record under `<data>/<kind>/<id>.json`
+//! (D-138), loaded into memory at start, written atomically (temporary file,
+//! fsync, rename) on every change, plus an append-only event log
+//! (`<data>/events.jsonl`) of which the newest entries stay in memory.
+//!
+//! Every change goes through [`Store::update`] under one lock, so the files
+//! and the memory always agree and writes never interleave.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+/// Events kept in memory (the file keeps all of them).
+pub const EVENTS_IN_MEMORY: usize = 5000;
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// `n` random bytes from the kernel.
+pub fn random(n: usize) -> Vec<u8> {
+    let mut b = vec![0; n];
+    let mut f = File::open("/dev/urandom").expect("/dev/urandom");
+    std::io::Read::read_exact(&mut f, &mut b).expect("/dev/urandom");
+    b
+}
+
+pub fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// A record id: lower-case letters, digits, `-` and `_`, 1–64 characters
+/// (it becomes a file name).
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
+}
+
+/// An operator API token; only its SHA-256 is stored.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Token {
+    pub id: String,
+    pub name: String,
+    pub sha256: String,
+    pub created: u64,
+    #[serde(default)]
+    pub last_used: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Event {
+    pub time: u64,
+    /// e.g. `server.start`, `token.create`, `device.enroll`, `device.offline`.
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub device: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub actor: String,
+    pub message: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Data {
+    pub tokens: BTreeMap<String, Token>,
+    pub events: VecDeque<Event>,
+}
+
+/// One kind of record and its folder.
+pub trait Record: Serialize + DeserializeOwned {
+    const KIND: &'static str;
+    fn id(&self) -> &str;
+    fn table(d: &mut Data) -> &mut BTreeMap<String, Self>;
+}
+
+impl Record for Token {
+    const KIND: &'static str = "tokens";
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn table(d: &mut Data) -> &mut BTreeMap<String, Self> {
+        &mut d.tokens
+    }
+}
+
+pub struct Store {
+    dir: PathBuf,
+    data: Mutex<Data>,
+}
+
+/// A change in progress: records written through it are on disk when the
+/// call returns.
+pub struct Tx<'a> {
+    dir: &'a Path,
+    pub data: MutexGuard<'a, Data>,
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    let r = (|| {
+        let mut f = File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    r.map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn load<T: Record>(dir: &Path, d: &mut Data) -> Result<(), String> {
+    let kd = dir.join(T::KIND);
+    fs::create_dir_all(&kd).map_err(|e| format!("{}: {e}", kd.display()))?;
+    for e in fs::read_dir(&kd).map_err(|e| format!("{}: {e}", kd.display()))? {
+        let p = e.map_err(|e| e.to_string())?.path();
+        if p.extension().is_some_and(|x| x == "tmp") {
+            // A write cut short: the record before it is still in place.
+            let _ = fs::remove_file(&p);
+            continue;
+        }
+        if p.extension().map_or(true, |x| x != "json") {
+            continue;
+        }
+        let text = fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        let r: T = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+        T::table(d).insert(r.id().to_string(), r);
+    }
+    Ok(())
+}
+
+impl Store {
+    pub fn open(dir: &Path) -> Result<Store, String> {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let mut d = Data::default();
+        load::<Token>(dir, &mut d)?;
+        let ev = dir.join("events.jsonl");
+        if let Ok(f) = File::open(&ev) {
+            for line in BufReader::new(f).lines().map_while(Result::ok) {
+                if let Ok(e) = serde_json::from_str::<Event>(&line) {
+                    d.events.push_back(e);
+                    if d.events.len() > EVENTS_IN_MEMORY {
+                        d.events.pop_front();
+                    }
+                }
+            }
+        }
+        Ok(Store {
+            dir: dir.to_path_buf(),
+            data: Mutex::new(d),
+        })
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Loads one kind of record from disk again (records another process
+    /// wrote, e.g. `edgeslot-fleet admin token` while the server runs).
+    pub fn reload<T: Record>(&self) -> Result<(), String> {
+        let mut fresh = Data::default();
+        load::<T>(&self.dir, &mut fresh)?;
+        let mut d = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        *T::table(&mut d) = std::mem::take(T::table(&mut fresh));
+        Ok(())
+    }
+
+    /// Reads under the lock.
+    pub fn read<R>(&self, f: impl FnOnce(&Data) -> R) -> R {
+        f(&self.data.lock().unwrap_or_else(|p| p.into_inner()))
+    }
+
+    /// Changes under the lock; `f` writes through the [`Tx`].
+    pub fn update<R>(&self, f: impl FnOnce(&mut Tx) -> R) -> R {
+        let mut tx = Tx {
+            dir: &self.dir,
+            data: self.data.lock().unwrap_or_else(|p| p.into_inner()),
+        };
+        f(&mut tx)
+    }
+}
+
+impl Tx<'_> {
+    /// Writes a record to disk, then to memory.
+    pub fn put<T: Record>(&mut self, r: T) -> Result<(), String> {
+        let id = r.id().to_string();
+        if !valid_id(&id) {
+            return Err(format!("bad id {id:?}"));
+        }
+        let mut bytes = serde_json::to_vec_pretty(&r).map_err(|e| e.to_string())?;
+        bytes.push(b'\n');
+        write_atomic(&self.dir.join(T::KIND).join(format!("{id}.json")), &bytes)?;
+        T::table(&mut self.data).insert(id, r);
+        Ok(())
+    }
+
+    pub fn remove<T: Record>(&mut self, id: &str) -> Result<Option<T>, String> {
+        if !valid_id(id) {
+            return Ok(None);
+        }
+        let p = self.dir.join(T::KIND).join(format!("{id}.json"));
+        match fs::remove_file(&p) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("{}: {e}", p.display())),
+        }
+        Ok(T::table(&mut self.data).remove(id))
+    }
+
+    /// Appends an event to the log file and to memory. A failed append is
+    /// reported on stderr only: events must never block a change.
+    pub fn event(&mut self, kind: &str, device: &str, actor: &str, message: impl Into<String>) {
+        let e = Event {
+            time: now(),
+            kind: kind.into(),
+            device: device.into(),
+            actor: actor.into(),
+            message: message.into(),
+        };
+        let p = self.dir.join("events.jsonl");
+        let line = serde_json::to_string(&e).unwrap_or_default() + "\n";
+        if let Err(err) = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&p)
+            .and_then(|mut f| f.write_all(line.as_bytes()))
+        {
+            eprintln!("edgeslot-fleet: {}: {err}", p.display());
+        }
+        self.data.events.push_back(e);
+        if self.data.events.len() > EVENTS_IN_MEMORY {
+            self.data.events.pop_front();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("es-fleet-store-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn records_and_events_survive_a_restart() {
+        let d = tmp("reload");
+        let s = Store::open(&d).unwrap();
+        let t = Token {
+            id: "t1".into(),
+            name: "ops".into(),
+            sha256: "ab".into(),
+            created: 1,
+            last_used: 0,
+        };
+        s.update(|tx| {
+            tx.put(t.clone()).unwrap();
+            tx.put(Token {
+                id: "t2".into(),
+                ..t.clone()
+            })
+            .unwrap();
+            tx.remove::<Token>("t2").unwrap();
+            tx.event("token.create", "", "test", "made t1");
+        });
+        fs::write(d.join("tokens").join("t3.tmp"), "{half").unwrap();
+        drop(s);
+        let s = Store::open(&d).unwrap();
+        s.read(|data| {
+            assert_eq!(data.tokens.len(), 1);
+            assert_eq!(data.tokens["t1"], t);
+            assert_eq!(data.events.len(), 1);
+            assert_eq!(data.events[0].kind, "token.create");
+        });
+        assert!(!d.join("tokens").join("t3.tmp").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn ids_become_file_names_only_when_safe() {
+        for ok in ["a", "dev-01", "x_9"] {
+            assert!(valid_id(ok), "{ok}");
+        }
+        for bad in ["", "../x", "A", "a/b", ".", &"a".repeat(65)] {
+            assert!(!valid_id(bad), "{bad}");
+        }
+        let d = tmp("ids");
+        let s = Store::open(&d).unwrap();
+        let r = s.update(|tx| {
+            tx.put(Token {
+                id: "../evil".into(),
+                name: String::new(),
+                sha256: String::new(),
+                created: 0,
+                last_used: 0,
+            })
+        });
+        assert!(r.is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+}

@@ -1,0 +1,23 @@
+[package]
+name = "edgeslot-fleet"
+description = "Edgeslot fleet server: device enrollment, health, rollouts and the web panel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "edgeslot-fleet"
+path = "src/main.rs"
+
+[dependencies]
+# Signatures and digests come from the runtime library (D-138): no new
+# dependencies for the fleet server.
+edgeslotd = { version = "0.0.1", path = "../edgeslotd" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1"

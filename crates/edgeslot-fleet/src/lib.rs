@@ -1,0 +1,7 @@
+//! Edgeslot fleet server (D-137, D-138): device enrollment, health,
+//! rollouts and the web panel, as one static binary. Protocol:
+//! docs/FLEET.md.
+
+pub mod api;
+pub mod http;
+pub mod store;

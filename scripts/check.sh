@@ -47,7 +47,7 @@ stage clippy cargo clippy --workspace --all-targets -- -D warnings
 stage test   cargo test --workspace -q
 stage seccomp-tables bash -c 'python3 scripts/gen_seccomp_tables.py >/dev/null && git diff --exit-code crates/edgeslotd/src/sandbox_tables.rs'
 for t in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-unknown-linux-musl i686-unknown-linux-musl; do
-    stage "build-$t" cargo build -q --release -p edgeslotd -p edgeslot-tool -p container-run --target "$t"
+    stage "build-$t" cargo build -q --release -p edgeslotd -p edgeslot-tool -p container-run -p edgeslot-fleet --target "$t"
 done
 
 # One .slot package carrying the four static edgeslotd builds: the ELF
@@ -126,7 +126,7 @@ stage fleet-sim python3 scripts/fleet_sim.py --devices 5 --canary 2
 # The shell blocks of README.md and docs/ marked <!-- doc-check --> (faz-3/03).
 stage doc-check python3 scripts/doc_check.py
 
-for b in edgeslotd edgeslot container-run; do
+for b in edgeslotd edgeslot container-run edgeslot-fleet; do
     if [ -x "target/aarch64-unknown-linux-musl/release/$b" ]; then
         echo "  info  aarch64 $b size: $(stat -c %s "target/aarch64-unknown-linux-musl/release/$b") bytes"
     fi
