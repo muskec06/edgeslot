@@ -103,6 +103,14 @@ jobs:
           [ -S /run/podman/podman.sock ] || { sudo mkdir -p /run/podman; (sudo podman system service --time=0 unix:///run/podman/podman.sock > /dev/null 2>&1 &); for i in $(seq 30); do [ -S /run/podman/podman.sock ] && break; sleep 1; done; }
           sudo python3 scripts/compose_limits_check.py --bin-dir target/release --label "$L" --out compose-limits-aarch64-native.json || true
           grep -E '"passed"|cgroup|port_1880|mem_usage|"user"' compose-limits-aarch64-native.json || true
+      - name: Faz 17 checks (compose variables, secrets, native limits under cgroup v2), native aarch64
+        continue-on-error: true
+        run: |
+          L="cloud VM aarch64 (GitHub ubuntu-24.04-arm)"
+          { cat /proc/self/cgroup; cat /sys/fs/cgroup/cgroup.controllers; systemctl --version | head -1; } > cgroup-aarch64-native.txt 2>&1 || true
+          sudo python3 scripts/native_limits_check.py --bin-dir target/release --label "$L" --out native-limits-aarch64-native.json || true
+          cargo test -q -p edgeslot-tool --lib -- variables_come file_secrets env_file_comes memory_and_cpu > compose-vars-aarch64-native.txt 2>&1 || true
+          grep -E '"passed"|"measured"|memory.max|cpu.max|restarts|last_exit|not_measured' native-limits-aarch64-native.json || true; tail -2 compose-vars-aarch64-native.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -132,3 +140,6 @@ jobs:
             engine-group-aarch64-native.json
             cache-prune-aarch64-native.txt
             compose-limits-aarch64-native.json
+            cgroup-aarch64-native.txt
+            native-limits-aarch64-native.json
+            compose-vars-aarch64-native.txt
