@@ -1,3 +1,5 @@
+**Karar (2026-12-08):** Devam (D-134); kapsam taslaktaki gibi.
+
 # 01 — Faz 17 kapsamı
 
 **Amaç:** Faz 16 kapısındaki "devam / yön değiştir / dur" kararını adımlara çevirmek.

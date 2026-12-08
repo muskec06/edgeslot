@@ -34,3 +34,11 @@
 | [05-arm-yerel-faz16](steps/faz-16/05-arm-yerel-faz16.md) | tamam | (173649a) |
 | [06-faz16-kapisi](steps/faz-16/06-faz16-kapisi.md) | tamam | (bu commit) |
 
+### faz-16/04-compose-kaynak-siniri — tamam (36f6960)
+- Ne var: compose.rs `bytes()`, `scalar()`, `Service.memory/cpus` (`mem_limit`, `cpus`, `deploy.resources.limits`); import.rs `Options.memory/cpus`, `limits_section()` (yerel `[limits]`), container_package `--memory/--cpus`; container-run HostConfig `Memory`/`NanoCpus`; compose_survey.py servis başına `limits`; testler (compose birim, import iki yol, container-run gövdesi)
+- Sonraki adımın kullanacağı: `mem_limit` içeren compose + survey `limits` alanı; container-run `--memory`
+- Çalıştır: `cargo test -p edgeslot-tool --test import compose_limits`
+- Ölçüm: yok (işlevsel test; x86)
+- Karar: D-133
+- Ara rapor: docs/reports/2026-12-08-faz-16-ara-1.md
+
