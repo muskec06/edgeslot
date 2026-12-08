@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-16/02-gecici-klasor
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-16/03-compose-env-file
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-08-faz-15-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM)
 
@@ -38,7 +38,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsam](steps/faz-16/01-kapsam.md) | tamam | (24e463f) |
-| [02-gecici-klasor](steps/faz-16/02-gecici-klasor.md) | bekliyor |  |
+| [02-gecici-klasor](steps/faz-16/02-gecici-klasor.md) | tamam | (bu commit) |
 | [03-compose-env-file](steps/faz-16/03-compose-env-file.md) | bekliyor |  |
 | [04-compose-kaynak-siniri](steps/faz-16/04-compose-kaynak-siniri.md) | bekliyor |  |
 | [05-arm-yerel-faz16](steps/faz-16/05-arm-yerel-faz16.md) | bekliyor |  |
@@ -56,13 +56,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-15/05-arm-yerel-faz15 — tamam (dda0fe2)
-- Ne var: arm-native.yml "Faz 15 checks" (container_device_check, engine_group_check, cache prune); scripts/engine_group_check.py (gerçek systemd'de install.sh drop-in'i, soketi bağlayarak ping); devices.rs testi son satırı bekliyor (yarış giderildi)
-- Sonraki adımın kullanacağı: results/2026-12-08-{container-device,engine-group}-aarch64-native.json, cache-prune-aarch64-native.txt
-- Çalıştır: `sudo python3 scripts/engine_group_check.py --out results/<ad>.json` (systemd + podman.socket)
-- Ölçüm (aarch64 bulut VM): container'da /dev/ttyACM0 88:0, node-red 1880 1,0 s; podman.socket root:edgeslot-engine 0660, /run/podman 0700; grup üyesi bağdan 200, grupsuz reddedildi; budama 3 MB'lık eski girdiyi sildi. Kart: ölçülmedi
-- Açık/sorun: oturum diski testlerin /tmp'de bıraktığı ~23 bin klasörle doldu (elle temizlendi); testlerin geçici klasör temizliği ayrı ele alınmalı
-
 ### faz-15/06-faz15-kapisi — tamam (454a796)
 - Ne var: scripts/gate_faz15.py (device, binds, serial, units, install, profile, arm) 7/7; results/2026-12-08-gate-faz15.json; docs/steps/faz-16/01..06 taslağı; faz raporu
 - Sonraki adımın kullanacağı: kapı kararı "Devam (taslak)" (2026-12-08) → faz-16/01 DECISIONS'a D-131 olarak yazar
@@ -73,3 +66,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ne var: D-131 (kapı: devam, kapsam taslaktaki gibi); 03 güncellendi: `user` yalnız container yolunda (`--user`), yerel yolda not; Faz 15 tablosu ve notları docs/history/faz-15.md'de
 - Sonraki adımın kullanacağı: docs/steps/faz-16/02-gecici-klasor.md; testlerdeki `tmp(`/`scratch(` yardımcıları
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
+
+### faz-16/02-gecici-klasor — tamam (bu commit)
+- Ne var: scripts/check.sh koşu başına `TMPDIR=/tmp/es.XXXX`, sonda "info tmp: N entries left…, M new /tmp/edgeslot-* outside" ve silme (başarısızlıkta/`EDGESLOT_KEEP_TMP=1` ile kalır)
+- Sonraki adımın kullanacağı: check.sh son satırlarındaki tmp sayısı
+- Çalıştır: `bash scripts/check.sh`
+- Ölçüm: CHECKTMP
+- Karar: D-132 (Drop'lu yardımcılar yerine TMPDIR kapsamı)
+- Açık/sorun: check dışında elle `cargo test` hâlâ /tmp'de klasör bırakır (pid'li adlar)

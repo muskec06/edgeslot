@@ -10,6 +10,16 @@ LOG="${CHECK_LOG:-/tmp/edgeslot-check.log}"
 : >"$LOG"
 FAILED=0
 
+# Tests make their scratch folders under TMPDIR (std::env::temp_dir) with
+# the process id in the name, so each run left new ones behind (faz-16/02,
+# D-132): this run gets its own folder, counted and removed at the end
+# (kept for a look when a stage failed or with EDGESLOT_KEEP_TMP=1). A short name: tests put Unix sockets
+# there (108-byte path limit).
+tmp_before=$(find /tmp -maxdepth 1 -name 'edgeslot-*' 2>/dev/null | wc -l)
+RUN_TMP="$(mktemp -d /tmp/es.XXXX)" || exit 1
+export TMPDIR="$RUN_TMP"
+touch "$LOG.tmpmark"
+
 stage() { # name, command...
     local name="$1"; shift
     echo "=== $name: $*" >>"$LOG"
@@ -122,4 +132,18 @@ for b in edgeslotd edgeslot container-run; do
     fi
 done
 echo "  log   $LOG"
+left=$(find "$RUN_TMP" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
+outside=$(( $(find /tmp -maxdepth 1 -name 'edgeslot-*' 2>/dev/null | wc -l) - tmp_before ))
+echo "info  tmp: $left entries left in TMPDIR by this run, $outside new /tmp/edgeslot-* outside it"
+if [ "$outside" -gt 0 ]; then
+    echo "warn  new /tmp/edgeslot-* outside TMPDIR:"
+    find /tmp -maxdepth 1 -name 'edgeslot-*' -newer "$LOG.tmpmark" 2>/dev/null | head -n 5
+fi
+if [ "${EDGESLOT_KEEP_TMP:-0}" = 1 ] || [ "$FAILED" = 1 ]; then
+    echo "info  tmp kept: $RUN_TMP"
+else
+    case "$RUN_TMP" in /tmp/es.?*) rm -rf "$RUN_TMP" ;; esac
+fi
+rm -f "$LOG.tmpmark"
+
 if [ "$FAILED" = 0 ]; then echo "check: OK"; else echo "check: FAIL"; exit 1; fi
