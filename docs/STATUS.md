@@ -39,7 +39,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsam](steps/faz-16/01-kapsam.md) | tamam | (24e463f) |
 | [02-gecici-klasor](steps/faz-16/02-gecici-klasor.md) | tamam | (019781b) |
-| [03-compose-env-file](steps/faz-16/03-compose-env-file.md) | tamam | (bu commit) |
+| [03-compose-env-file](steps/faz-16/03-compose-env-file.md) | tamam | (8698d8c) |
 | [04-compose-kaynak-siniri](steps/faz-16/04-compose-kaynak-siniri.md) | bekliyor |  |
 | [05-arm-yerel-faz16](steps/faz-16/05-arm-yerel-faz16.md) | bekliyor |  |
 | [06-faz16-kapisi](steps/faz-16/06-faz16-kapisi.md) | bekliyor |  |
@@ -69,7 +69,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-132 (Drop'lu yardımcılar yerine TMPDIR kapsamı)
 - Açık/sorun: check dışında elle `cargo test` hâlâ /tmp'de klasör bırakır (pid'li adlar)
 
-### faz-16/03-compose-env-file — tamam (bu commit)
+### faz-16/03-compose-env-file — tamam (8698d8c)
 - Ne var: compose.rs `env_files()` (yol/liste/`{path, required}`, yorum, `export`, tırnak; `environment` üstün), `Service.user` + not; import.rs `Options.user` → container_package `--user`; container-run `--user` → create `"User"`; testler: compose birim, import `--user`, container-run `the_user_goes_to_the_container_config`
 - Sonraki adımın kullanacağı: compose.rs `handled` listesi, `Options` alanı + container-run argümanı kalıbı (bellek için aynısı)
 - Çalıştır: `cargo test -p edgeslot-tool --lib env_file`
