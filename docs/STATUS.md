@@ -40,7 +40,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsam](steps/faz-18/01-kapsam.md) | tamam | (9a1b1ac) |
-| [02-filo-sunucusu](steps/faz-18/02-filo-sunucusu.md) | tamam | (bu commit) |
+| [02-filo-sunucusu](steps/faz-18/02-filo-sunucusu.md) | tamam | (6061dcf) |
 | [03-cihaz-kaydi](steps/faz-18/03-cihaz-kaydi.md) | bekliyor |  |
 | [04-ajan-filo](steps/faz-18/04-ajan-filo.md) | bekliyor |  |
 | [05-panel](steps/faz-18/05-panel.md) | bekliyor |  |
@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-137, D-138
 - Açık/sorun: install.sh birimi `Delegate=` vermiyor (Faz 20 tek satır kurulum adımı)
 
-### faz-18/02-filo-sunucusu — tamam (bu commit)
+### faz-18/02-filo-sunucusu — tamam (6061dcf)
 - Ne var: crates/edgeslot-fleet (`serve`, `admin token`); http.rs (std HTTP/1.1, iş parçacığı havuzu, keep-alive, başlık 16 KiB/gövde 1 MiB, chunked 411), store.rs (`Store`/`Tx`/`Record`: kayıt başına JSON + atomik yazma, events.jsonl), api.rs (`App::handle`, operatör jetonu Bearer/`esf_session` çerezi, /healthz, /api/v1/info|events|tokens); docs/FLEET.md; check.sh dört hedefte derliyor
 - Sonraki adımın kullanacağı: `Record` trait'i (devices/enroll için yeni tablo), `App::operator_api`, `Tx::event(kind, device, actor, msg)`
 - Çalıştır: `edgeslot-fleet admin token --data D` → `edgeslot-fleet serve --data D`
