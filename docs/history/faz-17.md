@@ -48,3 +48,10 @@
 - Çalıştır: arm-native iş akışı (workflow_dispatch)
 - Ölçüm (aarch64 bulut VM, systemd 255 scope Delegate=yes, cgroup v2): mosquitto memory.max 67108864, cpu.max "50000 100000", memory.current 2,2 MB, RSS 1,3 MB; hog memory.max 16777216, oom_kill 5, last_exit "oom", 4 yeniden başlatmadan sonra failed; birim testleri 4/4. Kart: ölçülmedi
 - Açık/sorun: yerel sınır kök olmayan çalışma zamanında / systemd'siz kartta denenmedi (install.sh servis birimi Delegate=yes mi, 06'da bakılacak)
+
+### faz-17/06-faz17-kapisi — tamam (4cd8a09)
+- Ne var: scripts/gate_faz17.py (native, limits, serial, units, tmp, profile, arm) 7/7; results/2026-12-08-gate-faz17.json; docs/steps/faz-18/01..06 taslağı; faz raporu
+- Sonraki adımın kullanacağı: kapı kararı "Devam (taslak)" (2026-12-08) → faz-18/01 DECISIONS'a D-137 olarak yazar
+- Çalıştır: `sudo python3 scripts/gate_faz17.py --out results/<tarih>-gate-faz17.json` (podman)
+- Ölçüm (x86 kapsayıcı): yerel sınır ölçülmedi (memory devredilmemiş; RLIMIT yedeği: hog code 1, 4 yeniden başlatma, mosquitto RSS 1,5 MB); node-red sınırlı 1880 17,2 s, 39,5 MB / 256 MB. ARM: VM sonuçları. Kart: ölçülmedi
+- Açık/sorun: install.sh birimi `Delegate=` vermiyor (faz-18/02)

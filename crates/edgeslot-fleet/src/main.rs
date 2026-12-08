@@ -65,6 +65,11 @@ fn run(args: &[String]) -> Result<(), String> {
                 );
             }
             let app = Arc::new(App::new(store));
+            let ticker = Arc::clone(&app);
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                ticker.tick();
+            });
             let listener =
                 TcpListener::bind(&a.listen).map_err(|e| format!("listen {}: {e}", a.listen))?;
             let addr = listener.local_addr().map_err(|e| e.to_string())?;

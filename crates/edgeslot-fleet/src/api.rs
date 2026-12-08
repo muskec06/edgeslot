@@ -16,6 +16,8 @@ const LAST_USED_EVERY: u64 = 300;
 pub struct App {
     pub store: Store,
     pub started: u64,
+    /// Unix time for tests; 0: the real clock.
+    pub clock: std::sync::atomic::AtomicU64,
 }
 
 /// Who made a request.
@@ -65,6 +67,14 @@ impl App {
         App {
             store,
             started: store::now(),
+            clock: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    pub fn now(&self) -> u64 {
+        match self.clock.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => store::now(),
+            t => t,
         }
     }
 
@@ -116,6 +126,9 @@ impl App {
         let m = if m == "HEAD" { "GET" } else { m };
         match (m, seg.as_slice()) {
             ("GET", ["healthz"]) => Response::new(200, "text/plain", "ok\n"),
+            // Device requests carry their own credentials.
+            ("POST", ["api", "v1", "enroll"]) => self.enroll(req),
+            ("POST", ["api", "v1", "devices", id, "heartbeat"]) => self.heartbeat(req, id),
             (_, ["api", "v1", rest @ ..]) => {
                 let Some(caller) = self.operator(req) else {
                     return Response::error(401, "unauthorized", "operator token required")
@@ -205,7 +218,9 @@ impl App {
             (_, ["info" | "events" | "tokens", ..]) => {
                 Response::error(405, "method_not_allowed", "method not allowed")
             }
-            _ => Response::error(404, "not_found", "no such endpoint"),
+            _ => self
+                .device_api(m, rest, req, caller)
+                .unwrap_or_else(|| Response::error(404, "not_found", "no such endpoint")),
         }
     }
 

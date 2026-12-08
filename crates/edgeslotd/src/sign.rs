@@ -23,6 +23,7 @@ pub const SIGNATURE: &str = "SIGNATURE";
 pub const DEFAULT_TRUST_DIR: &str = "/etc/edgeslot/trusted";
 const DOMAIN: &[u8] = b"edgeslot .slot v1\n";
 const INDEX_DOMAIN: &[u8] = b"edgeslot index v1\n";
+const REQUEST_DOMAIN: &[u8] = b"edgeslot fleet request v1\n";
 const SECRET_TAG: &str = "edgeslot-secret-key-v1";
 const PUBLIC_TAG: &str = "edgeslot-public-key-v1";
 
@@ -55,6 +56,32 @@ fn message_in(domain: &[u8], text: &str) -> Vec<u8> {
     m
 }
 
+/// What a device signs for one fleet server request (docs/FLEET.md):
+/// method, path, Unix time and the body's SHA-256, one per line.
+pub fn request_text(method: &str, path: &str, time: u64, body: &[u8]) -> String {
+    let digest = crate::sha256::hex(&crate::sha256::digest(body));
+    format!("{method}\n{path}\n{time}\n{digest}")
+}
+
+/// Checks a fleet request signature (hex) by a public key (hex).
+pub fn verify_request(
+    public_hex: &str,
+    signature_hex: &str,
+    method: &str,
+    path: &str,
+    time: u64,
+    body: &[u8],
+) -> bool {
+    let (Some(pk), Some(sig)) = (unhex(public_hex), unhex(signature_hex)) else {
+        return false;
+    };
+    let (Ok(pk), Ok(sig)) = (PublicKey::from_slice(&pk), Signature::from_slice(&sig)) else {
+        return false;
+    };
+    let text = request_text(method, path, time, body);
+    pk.verify(message_in(REQUEST_DOMAIN, &text), &sig).is_ok()
+}
+
 /// A secret key loaded from its file.
 pub struct Signer {
     kp: KeyPair,
@@ -78,6 +105,17 @@ impl Signer {
 
     pub fn public(&self) -> PublicKey {
         self.kp.pk
+    }
+
+    /// The public key in hex, as a fleet server stores it.
+    pub fn public_hex(&self) -> String {
+        hex(&self.kp.pk[..])
+    }
+
+    /// The signature (hex) of one fleet server request.
+    pub fn sign_request(&self, method: &str, path: &str, time: u64, body: &[u8]) -> String {
+        let text = request_text(method, path, time, body);
+        hex(&self.kp.sk.sign(message_in(REQUEST_DOMAIN, &text), None)[..])
     }
 
     /// The SIGNATURE line for a package with this SHA256SUMS text.
@@ -323,5 +361,55 @@ mod tests {
         assert!(verify(text, Some(&isig), &trust).is_err());
         assert!(verify_index(text, &isig, &Trust::AllowUnsigned).is_err());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fleet_requests_are_signed_apart_from_packages() {
+        let d = std::env::temp_dir().join(format!("es-sign-req-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let (key, _) = keygen(&d.join("dev"), "").unwrap();
+        let s = Signer::load(&key).unwrap();
+        let pk = s.public_hex();
+        let sig = s.sign_request("POST", "/api/v1/devices/d1/heartbeat", 100, b"{}");
+        assert!(verify_request(
+            &pk,
+            &sig,
+            "POST",
+            "/api/v1/devices/d1/heartbeat",
+            100,
+            b"{}"
+        ));
+        assert!(!verify_request(
+            &pk,
+            &sig,
+            "POST",
+            "/api/v1/devices/d2/heartbeat",
+            100,
+            b"{}"
+        ));
+        assert!(!verify_request(
+            &pk,
+            &sig,
+            "POST",
+            "/api/v1/devices/d1/heartbeat",
+            101,
+            b"{}"
+        ));
+        assert!(!verify_request(
+            &pk,
+            &sig,
+            "POST",
+            "/api/v1/devices/d1/heartbeat",
+            100,
+            b"{ }"
+        ));
+        assert!(!verify_request(&pk, "zz", "POST", "/", 100, b""));
+        // A package signature over the same text never passes as a request.
+        let text = request_text("POST", "/x", 1, b"");
+        let line = s.sign(&text);
+        let pkg_sig = line.split_whitespace().nth(2).unwrap();
+        assert!(!verify_request(&pk, pkg_sig, "POST", "/x", 1, b""));
+        fs::remove_dir_all(&d).unwrap();
     }
 }

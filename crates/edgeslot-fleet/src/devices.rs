@@ -1,0 +1,959 @@
+//! Devices: enrollment, signed heartbeats, online state, and the operator
+//! endpoints for devices and enrollment tokens (docs/FLEET.md).
+
+use std::collections::BTreeMap;
+
+use serde_json::{json, Value};
+
+use crate::api::{App, Caller};
+use crate::http::{Request, Response};
+use crate::store::{self, Device, EnrollToken, Live};
+
+/// A request's time may differ from the server's by this much.
+pub const CLOCK_WINDOW: u64 = 300;
+/// A device is offline after this many missed heartbeats ...
+pub const MISSED_BEATS: u64 = 3;
+/// ... counted with at least this interval.
+pub const MIN_EVERY: u64 = 2;
+/// The device record is written at most this often for heartbeats alone.
+const WRITE_EVERY: u64 = 60;
+
+pub const H_DEVICE: &str = "x-edgeslot-device";
+pub const H_TIME: &str = "x-edgeslot-time";
+pub const H_SIGNATURE: &str = "x-edgeslot-signature";
+
+fn bad(code: &str, msg: &str) -> Response {
+    Response::error(400, code, msg)
+}
+
+fn parse_body(req: &Request) -> Result<Value, Response> {
+    match serde_json::from_slice::<Value>(&req.body) {
+        Ok(v) if v.is_object() => Ok(v),
+        Ok(_) => Err(bad("bad_json", "a JSON object expected")),
+        Err(e) => Err(bad("bad_json", &e.to_string())),
+    }
+}
+
+/// A label key or value: 1–63 of `a-z A-Z 0-9 . _ - /`.
+pub fn valid_label(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 63
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-' | b'/'))
+}
+
+fn valid_name(s: &str) -> bool {
+    !s.trim().is_empty() && s.len() <= 64 && !s.chars().any(char::is_control)
+}
+
+fn labels(v: &Value) -> Result<BTreeMap<String, String>, Response> {
+    let mut out = BTreeMap::new();
+    let Some(m) = v.as_object() else {
+        return if v.is_null() {
+            Ok(out)
+        } else {
+            Err(bad("bad_labels", "labels: an object of strings"))
+        };
+    };
+    for (k, v) in m {
+        let v = v.as_str().unwrap_or("");
+        if !valid_label(k) || !valid_label(v) {
+            return Err(bad(
+                "bad_labels",
+                &format!("label {k}={v}: 1-63 of a-z A-Z 0-9 . _ - /"),
+            ));
+        }
+        out.insert(k.clone(), v.to_string());
+    }
+    Ok(out)
+}
+
+/// A device's id: `d` and the first 12 hex digits of its key's SHA-256.
+pub fn device_id(public_hex: &str) -> String {
+    let d = edgeslotd::sha256::digest(public_hex.as_bytes());
+    format!("d{}", &edgeslotd::sha256::hex(&d)[..12])
+}
+
+fn offline_after(every: u64) -> u64 {
+    MISSED_BEATS * every.max(MIN_EVERY)
+}
+
+/// Plugins of a heartbeat that are not running.
+fn problems(status: &Value) -> Vec<String> {
+    status["plugins"]
+        .as_array()
+        .map(|ps| {
+            ps.iter()
+                .filter(|p| !matches!(p["state"].as_str(), Some("running" | "ready")))
+                .filter_map(|p| p["name"].as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+impl App {
+    fn is_online(&self, d: &Device, live: Option<&Live>, now: u64) -> bool {
+        !d.revoked
+            && live.is_some_and(|l| {
+                l.online && now.saturating_sub(l.last_seen) <= offline_after(d.every)
+            })
+    }
+
+    /// A device as the operator API shows it.
+    pub fn device_view(&self, d: &Device, live: Option<&Live>, full: bool) -> Value {
+        let now = self.now();
+        let last_seen = live.map_or(d.last_seen, |l| l.last_seen.max(d.last_seen));
+        let mut v = json!({
+            "id": d.id,
+            "name": d.name,
+            "arch": d.arch,
+            "version": d.version,
+            "labels": d.labels,
+            "channel": d.channel,
+            "pins": d.pins,
+            "enrolled": d.enrolled,
+            "last_seen": last_seen,
+            "every": d.every,
+            "online": self.is_online(d, live, now),
+            "revoked": d.revoked,
+            "problems": problems(&d.status),
+            "plugins": d.status["plugins"].as_array().map_or(0, Vec::len),
+            "uptime": d.status["uptime"],
+            "mem_kb": d.status["mem_kb"],
+        });
+        if full {
+            v["status"] = d.status.clone();
+            v["public_key"] = json!(d.public_key);
+            v["enroll_token"] = json!(d.enroll_token);
+        }
+        v
+    }
+
+    /// `POST /api/v1/enroll` (no operator token: the enrollment token is
+    /// the credential).
+    pub fn enroll(&self, req: &Request) -> Response {
+        let body = match parse_body(req) {
+            Ok(b) => b,
+            Err(r) => return r,
+        };
+        let secret = body["token"].as_str().unwrap_or("");
+        let public = body["public_key"]
+            .as_str()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let name = body["name"].as_str().unwrap_or("").trim().to_string();
+        if public.len() != 64 || !public.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return bad("bad_key", "public_key: 64 hex digits");
+        }
+        if !valid_name(&name) {
+            return bad("bad_name", "name: 1-64 characters");
+        }
+        let digest = crate::api::token_digest(secret);
+        let now = self.now();
+        let id = device_id(&public);
+        let r = self.store.update(|tx| {
+            let Some(mut t) = tx
+                .data
+                .enroll
+                .values()
+                .find(|t| t.sha256 == digest)
+                .cloned()
+            else {
+                return Err(Response::error(
+                    401,
+                    "enroll_token",
+                    "enrollment token not valid",
+                ));
+            };
+            if let Some(d) = tx.data.devices.get(&id).cloned() {
+                // The same key enrolling again (a reinstall): same device.
+                if d.revoked {
+                    return Err(Response::error(403, "revoked", "device revoked"));
+                }
+                return Ok((d.id, d.channel, false));
+            }
+            if (t.expires != 0 && now > t.expires) || t.uses_left == Some(0) {
+                return Err(Response::error(
+                    401,
+                    "enroll_token",
+                    "enrollment token not valid",
+                ));
+            }
+            t.used += 1;
+            t.uses_left = t.uses_left.map(|n| n - 1);
+            let d = Device {
+                id: id.clone(),
+                name: name.clone(),
+                public_key: public.clone(),
+                arch: body["arch"]
+                    .as_str()
+                    .unwrap_or("")
+                    .chars()
+                    .take(32)
+                    .collect(),
+                version: body["version"]
+                    .as_str()
+                    .unwrap_or("")
+                    .chars()
+                    .take(64)
+                    .collect(),
+                labels: t.labels.clone(),
+                enrolled: now,
+                enroll_token: t.id.clone(),
+                revoked: false,
+                last_seen: now,
+                every: 0,
+                channel: "stable".into(),
+                pins: BTreeMap::new(),
+                status: Value::Null,
+            };
+            let tid = t.id.clone();
+            tx.put(t).map_err(|e| Response::error(500, "store", &e))?;
+            tx.put(d).map_err(|e| Response::error(500, "store", &e))?;
+            tx.event(
+                "device.enroll",
+                &id,
+                "",
+                format!("{name} enrolled with {tid}"),
+            );
+            Ok((id.clone(), "stable".to_string(), true))
+        });
+        match r {
+            Ok((id, channel, new)) => Response::json(
+                if new { 201 } else { 200 },
+                &json!({"device": id, "channel": channel}),
+            ),
+            Err(r) => r,
+        }
+    }
+
+    /// Checks a device request's signature headers; returns the device.
+    pub fn device_auth(&self, req: &Request, id: &str) -> Result<Device, Response> {
+        let deny = |msg: &str| Err(Response::error(401, "signature", msg));
+        if req.header(H_DEVICE) != Some(id) {
+            return deny("X-Edgeslot-Device does not name this device");
+        }
+        let Some(time) = req.header(H_TIME).and_then(|t| t.parse::<u64>().ok()) else {
+            return deny("X-Edgeslot-Time missing");
+        };
+        let now = self.now();
+        if time.abs_diff(now) > CLOCK_WINDOW {
+            return Err(Response::error(
+                401,
+                "clock",
+                &format!(
+                    "request time {time} is more than {CLOCK_WINDOW} s from the server's {now}"
+                ),
+            ));
+        }
+        let sig = req.header(H_SIGNATURE).unwrap_or("").to_ascii_lowercase();
+        let Some(d) = self.store.read(|data| data.devices.get(id).cloned()) else {
+            return Err(Response::error(
+                404,
+                "unknown_device",
+                "no such device: enroll again",
+            ));
+        };
+        if !edgeslotd::sign::verify_request(
+            &d.public_key,
+            &sig,
+            &req.method,
+            &req.path,
+            time,
+            &req.body,
+        ) {
+            return deny("bad signature");
+        }
+        if d.revoked {
+            return Err(Response::error(403, "revoked", "device revoked"));
+        }
+        let fresh = self.store.update(|tx| {
+            tx.data
+                .seen
+                .retain(|_, t| now.saturating_sub(*t) <= 2 * CLOCK_WINDOW);
+            tx.data.seen.insert(sig, now).is_none()
+        });
+        if !fresh {
+            return Err(Response::error(409, "replay", "request already seen"));
+        }
+        Ok(d)
+    }
+
+    /// `POST /api/v1/devices/<id>/heartbeat`, signed by the device.
+    pub fn heartbeat(&self, req: &Request, id: &str) -> Response {
+        let d = match self.device_auth(req, id) {
+            Ok(d) => d,
+            Err(r) => return r,
+        };
+        let body = match parse_body(req) {
+            Ok(b) => b,
+            Err(r) => return r,
+        };
+        let now = self.now();
+        let r = self.store.update(|tx| {
+            let mut d = tx.data.devices.get(id).cloned().unwrap_or(d);
+            let before = problems(&d.status);
+            let live = tx.data.live.get(id).cloned().unwrap_or_default();
+            let was_online =
+                live.online && now.saturating_sub(live.last_seen) <= offline_after(d.every);
+            if !was_online {
+                let gap = now.saturating_sub(d.last_seen.max(live.last_seen));
+                tx.event(
+                    "device.online",
+                    id,
+                    "",
+                    format!("{} is online (last seen {gap} s ago)", d.name),
+                );
+            }
+            let version = body["version"].as_str().unwrap_or(&d.version).to_string();
+            let changed = version != d.version;
+            if changed {
+                tx.event(
+                    "device.version",
+                    id,
+                    "",
+                    format!("{} → {version}", d.version),
+                );
+            }
+            d.version = version;
+            if let Some(a) = body["arch"].as_str() {
+                d.arch = a.chars().take(32).collect();
+            }
+            d.every = body["every"].as_u64().unwrap_or(d.every).min(86400);
+            d.status = body.clone();
+            let after = problems(&d.status);
+            for p in after.iter().filter(|p| !before.contains(p)) {
+                tx.event("plugin.problem", id, "", format!("{p} is not running"));
+            }
+            for p in before.iter().filter(|p| !after.contains(p)) {
+                tx.event("plugin.recovered", id, "", format!("{p} is running again"));
+            }
+            let write = changed
+                || !was_online
+                || before != after
+                || now.saturating_sub(live.written) >= WRITE_EVERY;
+            d.last_seen = now;
+            let answer = json!({
+                "device": d.id,
+                "channel": d.channel,
+                "pins": d.pins,
+                "labels": d.labels,
+                "time": now,
+            });
+            let written = if write {
+                tx.put(d).map_err(|e| Response::error(500, "store", &e))?;
+                now
+            } else {
+                tx.data.devices.insert(id.to_string(), d);
+                live.written
+            };
+            tx.data.live.insert(
+                id.to_string(),
+                Live {
+                    last_seen: now,
+                    online: true,
+                    written,
+                },
+            );
+            Ok(answer)
+        });
+        match r {
+            Ok(v) => Response::json(200, &v),
+            Err(r) => r,
+        }
+    }
+
+    /// Marks devices offline whose heartbeats stopped; the server calls it
+    /// every second or two.
+    pub fn tick(&self) {
+        let now = self.now();
+        self.store.update(|tx| {
+            let gone: Vec<(String, u64)> = tx
+                .data
+                .live
+                .iter()
+                .filter(|(_, l)| l.online)
+                .filter_map(|(id, l)| {
+                    let d = tx.data.devices.get(id)?;
+                    (now.saturating_sub(l.last_seen) > offline_after(d.every))
+                        .then(|| (id.clone(), l.last_seen))
+                })
+                .collect();
+            for (id, seen) in gone {
+                if let Some(l) = tx.data.live.get_mut(&id) {
+                    l.online = false;
+                }
+                if let Some(mut d) = tx.data.devices.get(&id).cloned() {
+                    let name = d.name.clone();
+                    d.last_seen = d.last_seen.max(seen);
+                    let _ = tx.put(d);
+                    tx.event(
+                        "device.offline",
+                        &id,
+                        "",
+                        format!("{name} is offline (no heartbeat for {} s)", now - seen),
+                    );
+                }
+            }
+        });
+    }
+
+    /// Counts for the panel's dashboard.
+    pub fn summary(&self) -> Value {
+        let now = self.now();
+        self.store.read(|d| {
+            let (mut online, mut revoked, mut problem_devices) = (0, 0, 0);
+            let mut versions: BTreeMap<String, u64> = BTreeMap::new();
+            let mut arches: BTreeMap<String, u64> = BTreeMap::new();
+            let mut plugins = 0;
+            for dev in d.devices.values() {
+                if dev.revoked {
+                    revoked += 1;
+                    continue;
+                }
+                if self.is_online(dev, d.live.get(&dev.id), now) {
+                    online += 1;
+                }
+                if !problems(&dev.status).is_empty() {
+                    problem_devices += 1;
+                }
+                plugins += dev.status["plugins"].as_array().map_or(0, Vec::len);
+                *versions.entry(dev.version.clone()).or_default() += 1;
+                *arches.entry(dev.arch.clone()).or_default() += 1;
+            }
+            let active = d.devices.len() - revoked;
+            json!({
+                "devices": active,
+                "online": online,
+                "offline": active - online,
+                "revoked": revoked,
+                "problem_devices": problem_devices,
+                "plugins": plugins,
+                "versions": versions,
+                "arches": arches,
+                "enroll_tokens": d.enroll.len(),
+                "time": now,
+            })
+        })
+    }
+
+    /// Operator endpoints under `/api/v1/devices` and `/api/v1/enroll-tokens`.
+    pub fn device_api(
+        &self,
+        m: &str,
+        rest: &[&str],
+        req: &Request,
+        caller: &Caller,
+    ) -> Option<Response> {
+        let who = caller.name().to_string();
+        Some(match (m, rest) {
+            ("GET", ["summary"]) => Response::json(200, &self.summary()),
+            ("GET", ["devices"]) => {
+                let q = req.query("q").unwrap_or("").to_ascii_lowercase();
+                let state = req.query("state").unwrap_or("");
+                let label = req.query("label").and_then(|l| l.split_once('='));
+                let list: Vec<Value> = self.store.read(|d| {
+                    d.devices
+                        .values()
+                        .map(|dev| self.device_view(dev, d.live.get(&dev.id), false))
+                        .filter(|v| {
+                            q.is_empty()
+                                || v["name"]
+                                    .as_str()
+                                    .unwrap_or("")
+                                    .to_ascii_lowercase()
+                                    .contains(&q)
+                                || v["id"].as_str().unwrap_or("").contains(&q)
+                        })
+                        .filter(|v| match state {
+                            "online" => v["online"] == true,
+                            "offline" => v["online"] == false && v["revoked"] == false,
+                            "revoked" => v["revoked"] == true,
+                            "problem" => v["problems"].as_array().is_some_and(|p| !p.is_empty()),
+                            _ => true,
+                        })
+                        .filter(|v| label.map_or(true, |(k, val)| v["labels"][k] == val))
+                        .collect()
+                });
+                Response::json(200, &json!({ "devices": list }))
+            }
+            ("GET", ["devices", id]) => match self.store.read(|d| {
+                d.devices
+                    .get(*id)
+                    .map(|dev| self.device_view(dev, d.live.get(*id), true))
+            }) {
+                Some(v) => Response::json(200, &v),
+                None => Response::error(404, "not_found", "no such device"),
+            },
+            ("GET", ["devices", id, "events"]) => {
+                let events: Vec<Value> = self.store.read(|d| {
+                    d.events
+                        .iter()
+                        .rev()
+                        .filter(|e| e.device == *id)
+                        .take(200)
+                        .map(|e| serde_json::to_value(e).unwrap_or(Value::Null))
+                        .collect()
+                });
+                Response::json(200, &json!({ "events": events }))
+            }
+            ("PATCH", ["devices", id]) => {
+                let body = match parse_body(req) {
+                    Ok(b) => b,
+                    Err(r) => return Some(r),
+                };
+                let new_labels = match body.get("labels").map(labels).transpose() {
+                    Ok(l) => l,
+                    Err(r) => return Some(r),
+                };
+                let pins = match body.get("pins").map(labels).transpose() {
+                    Ok(l) => l,
+                    Err(r) => return Some(r),
+                };
+                let r = self.store.update(|tx| {
+                    let Some(mut d) = tx.data.devices.get(*id).cloned() else {
+                        return Err(Response::error(404, "not_found", "no such device"));
+                    };
+                    let mut what = Vec::new();
+                    if let Some(n) = body["name"].as_str() {
+                        if !valid_name(n) {
+                            return Err(bad("bad_name", "name: 1-64 characters"));
+                        }
+                        d.name = n.trim().to_string();
+                        what.push(format!("name {n}"));
+                    }
+                    if let Some(c) = body["channel"].as_str() {
+                        if !valid_label(c) {
+                            return Err(bad("bad_channel", "channel: 1-63 of a-z A-Z 0-9 . _ - /"));
+                        }
+                        d.channel = c.to_string();
+                        what.push(format!("channel {c}"));
+                    }
+                    if let Some(l) = new_labels {
+                        what.push(format!(
+                            "labels {}",
+                            l.iter()
+                                .map(|(k, v)| format!("{k}={v}"))
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        ));
+                        d.labels = l;
+                    }
+                    if let Some(p) = pins {
+                        what.push(format!(
+                            "pins {}",
+                            p.iter()
+                                .map(|(k, v)| format!("{k}={v}"))
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        ));
+                        d.pins = p;
+                    }
+                    tx.put(d).map_err(|e| Response::error(500, "store", &e))?;
+                    tx.event("device.update", id, &who, what.join("; "));
+                    Ok(())
+                });
+                match r {
+                    Ok(()) => self.device_api("GET", &["devices", id], req, caller)?,
+                    Err(r) => r,
+                }
+            }
+            ("POST", ["devices", id, "revoke"]) => {
+                let r = self.store.update(|tx| {
+                    let Some(mut d) = tx.data.devices.get(*id).cloned() else {
+                        return Err(Response::error(404, "not_found", "no such device"));
+                    };
+                    d.revoked = true;
+                    let name = d.name.clone();
+                    tx.put(d).map_err(|e| Response::error(500, "store", &e))?;
+                    tx.data.live.remove(*id);
+                    tx.event("device.revoke", id, &who, format!("{name} revoked"));
+                    Ok(())
+                });
+                match r {
+                    Ok(()) => Response::new(204, "text/plain", ""),
+                    Err(r) => r,
+                }
+            }
+            ("DELETE", ["devices", id]) => {
+                let r = self.store.update(|tx| {
+                    let gone = tx.remove::<Device>(id)?;
+                    tx.data.live.remove(*id);
+                    if let Some(d) = &gone {
+                        tx.event("device.delete", id, &who, format!("{} removed", d.name));
+                    }
+                    Ok::<_, String>(gone)
+                });
+                match r {
+                    Ok(Some(_)) => Response::new(204, "text/plain", ""),
+                    Ok(None) => Response::error(404, "not_found", "no such device"),
+                    Err(e) => Response::error(500, "store", &e),
+                }
+            }
+            ("GET", ["enroll-tokens"]) => {
+                let list: Vec<Value> = self.store.read(|d| {
+                    d.enroll
+                        .values()
+                        .map(|t| {
+                            json!({"id": t.id, "name": t.name, "labels": t.labels, "created": t.created,
+                                   "created_by": t.created_by, "expires": t.expires,
+                                   "uses_left": t.uses_left, "used": t.used})
+                        })
+                        .collect()
+                });
+                Response::json(200, &json!({ "enroll_tokens": list }))
+            }
+            ("POST", ["enroll-tokens"]) => {
+                let body = match parse_body(req) {
+                    Ok(b) => b,
+                    Err(r) => return Some(r),
+                };
+                let name = body["name"].as_str().unwrap_or("").trim().to_string();
+                if !valid_name(&name) {
+                    return Some(bad("bad_name", "name: 1-64 characters"));
+                }
+                let l = match labels(&body["labels"]) {
+                    Ok(l) => l,
+                    Err(r) => return Some(r),
+                };
+                let now = self.now();
+                let secret = format!("ese_{}", store::hex(&store::random(24)));
+                let sha256 = crate::api::token_digest(&secret);
+                let t = EnrollToken {
+                    id: format!("e{}", &sha256[..10]),
+                    name: name.clone(),
+                    sha256,
+                    labels: l,
+                    created: now,
+                    created_by: who.clone(),
+                    expires: body["expires_in"].as_u64().map_or(0, |s| now + s),
+                    uses_left: body["uses"].as_u64().map(|n| n.min(u32::MAX as u64) as u32),
+                    used: 0,
+                };
+                let id = t.id.clone();
+                let r = self.store.update(|tx| {
+                    tx.put(t)?;
+                    tx.event(
+                        "enroll.create",
+                        "",
+                        &who,
+                        format!("enrollment token {id} ({name})"),
+                    );
+                    Ok::<_, String>(())
+                });
+                match r {
+                    Ok(()) => {
+                        Response::json(201, &json!({"id": id, "name": name, "token": secret}))
+                    }
+                    Err(e) => Response::error(500, "store", &e),
+                }
+            }
+            ("DELETE", ["enroll-tokens", id]) => {
+                let r = self.store.update(|tx| {
+                    let gone = tx.remove::<EnrollToken>(id)?;
+                    if gone.is_some() {
+                        tx.event("enroll.delete", "", &who, format!("enrollment token {id}"));
+                    }
+                    Ok::<_, String>(gone)
+                });
+                match r {
+                    Ok(Some(_)) => Response::new(204, "text/plain", ""),
+                    Ok(None) => Response::error(404, "not_found", "no such token"),
+                    Err(e) => Response::error(500, "store", &e),
+                }
+            }
+            (_, ["summary" | "devices" | "enroll-tokens", ..]) => {
+                Response::error(405, "method_not_allowed", "method not allowed")
+            }
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Store;
+    use edgeslotd::sign::{keygen, Signer};
+    use std::path::PathBuf;
+    use std::sync::atomic::Ordering;
+
+    struct T {
+        app: App,
+        op: String,
+        dir: PathBuf,
+    }
+
+    impl Drop for T {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn setup(name: &str) -> T {
+        let dir = std::env::temp_dir().join(format!("es-fleet-dev-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(&dir.join("data")).unwrap();
+        let (t, op) = crate::api::new_token("ops");
+        store.update(|tx| tx.put(t)).unwrap();
+        let app = App::new(store);
+        app.clock.store(1_000_000, Ordering::Relaxed);
+        T { app, op, dir }
+    }
+
+    impl T {
+        fn call(&self, method: &str, path: &str, body: &str, op: bool) -> (u16, Value) {
+            let (path, q) = path.split_once('?').unwrap_or((path, ""));
+            let mut r = Request {
+                method: method.into(),
+                path: path.into(),
+                query: crate::http::parse_query(q),
+                body: body.as_bytes().to_vec(),
+                ..Default::default()
+            };
+            if op {
+                r.headers
+                    .push(("authorization".into(), format!("Bearer {}", self.op)));
+            }
+            let resp = self.app.handle(&r);
+            (
+                resp.status,
+                serde_json::from_slice(&resp.body).unwrap_or(Value::Null),
+            )
+        }
+
+        fn signed(&self, key: &Signer, id: &str, body: &str, time: u64) -> (u16, Value) {
+            let path = format!("/api/v1/devices/{id}/heartbeat");
+            let sig = key.sign_request("POST", &path, time, body.as_bytes());
+            self.signed_raw(id, &path, body, time, &sig)
+        }
+
+        fn signed_raw(
+            &self,
+            id: &str,
+            path: &str,
+            body: &str,
+            time: u64,
+            sig: &str,
+        ) -> (u16, Value) {
+            let r = Request {
+                method: "POST".into(),
+                path: path.into(),
+                headers: vec![
+                    (H_DEVICE.into(), id.into()),
+                    (H_TIME.into(), time.to_string()),
+                    (H_SIGNATURE.into(), sig.into()),
+                ],
+                body: body.as_bytes().to_vec(),
+                ..Default::default()
+            };
+            let resp = self.app.handle(&r);
+            (
+                resp.status,
+                serde_json::from_slice(&resp.body).unwrap_or(Value::Null),
+            )
+        }
+
+        fn key(&self, name: &str) -> Signer {
+            let (k, _) = keygen(&self.dir.join(name), "").unwrap();
+            Signer::load(&k).unwrap()
+        }
+
+        fn enroll_token(&self, body: &str) -> String {
+            let (s, v) = self.call("POST", "/api/v1/enroll-tokens", body, true);
+            assert_eq!(s, 201, "{v}");
+            v["token"].as_str().unwrap().to_string()
+        }
+
+        fn enroll(&self, token: &str, key: &Signer, name: &str) -> (u16, Value) {
+            let body = json!({"token": token, "public_key": key.public_hex(), "name": name,
+                              "arch": "aarch64", "version": "0.0.1"});
+            self.call("POST", "/api/v1/enroll", &body.to_string(), false)
+        }
+
+        fn kinds(&self) -> Vec<String> {
+            let (_, v) = self.call("GET", "/api/v1/events?limit=50", "", true);
+            v["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .rev()
+                .map(|e| e["kind"].as_str().unwrap().to_string())
+                .collect()
+        }
+    }
+
+    const BEAT: &str = r#"{"version":"0.0.1","arch":"aarch64","every":10,"uptime":5,"mem_kb":900,
+        "plugins":[{"name":"meter","version":"1.0.0","state":"running","restarts":0}]}"#;
+
+    #[test]
+    fn a_device_enrolls_and_sends_signed_heartbeats() {
+        let t = setup("beat");
+        let tok = t.enroll_token(r#"{"name":"line 1","labels":{"site":"izmir"},"uses":2}"#);
+        let k = t.key("a");
+        let (s, v) = t.enroll(&tok, &k, "gw-01");
+        assert_eq!(s, 201, "{v}");
+        let id = v["device"].as_str().unwrap().to_string();
+        assert_eq!(id, device_id(&k.public_hex()));
+        assert_eq!(v["channel"], "stable");
+        // Enrolling again with the same key is the same device, no use spent.
+        assert_eq!(t.enroll(&tok, &k, "gw-01").0, 200);
+
+        let now = t.app.now();
+        let (s, v) = t.signed(&k, &id, BEAT, now);
+        assert_eq!(s, 200, "{v}");
+        assert_eq!(v["channel"], "stable");
+        assert_eq!(v["labels"]["site"], "izmir");
+
+        let (_, d) = t.call("GET", &format!("/api/v1/devices/{id}"), "", true);
+        assert_eq!(d["online"], true);
+        assert_eq!(d["name"], "gw-01");
+        assert_eq!(d["plugins"], 1);
+        assert_eq!(d["status"]["mem_kb"], 900);
+        let (_, sum) = t.call("GET", "/api/v1/summary", "", true);
+        assert_eq!(
+            (sum["devices"].as_u64(), sum["online"].as_u64()),
+            (Some(1), Some(1))
+        );
+        assert_eq!(sum["versions"]["0.0.1"], 1);
+
+        // The same request again is a replay; another device's key, a
+        // changed body, a stale clock: all refused.
+        let path = format!("/api/v1/devices/{id}/heartbeat");
+        let sig = k.sign_request("POST", &path, now, BEAT.as_bytes());
+        assert_eq!(t.signed_raw(&id, &path, BEAT, now, &sig).0, 409);
+        let other = t.key("b");
+        assert_eq!(t.signed(&other, &id, BEAT, now + 1).0, 401);
+        let sig = k.sign_request("POST", &path, now + 2, b"{}");
+        assert_eq!(t.signed_raw(&id, &path, BEAT, now + 2, &sig).0, 401);
+        let (s, v) = t.signed(&k, &id, BEAT, now - CLOCK_WINDOW - 1);
+        assert_eq!((s, v["error"]["code"].as_str()), (401, Some("clock")));
+        assert_eq!(t.signed(&k, "dffffffffffff", BEAT, now + 3).0, 404);
+
+        // Operator changes reach the device in the next answer.
+        let (s, _) = t.call(
+            "PATCH",
+            &format!("/api/v1/devices/{id}"),
+            r#"{"channel":"canary","pins":{"meter":"1.0.0"},"labels":{"site":"izmir","line":"2"}}"#,
+            true,
+        );
+        assert_eq!(s, 200);
+        let (_, v) = t.signed(&k, &id, BEAT, now + 4);
+        assert_eq!(v["channel"], "canary");
+        assert_eq!(v["pins"]["meter"], "1.0.0");
+        let (_, l) = t.call("GET", "/api/v1/devices?label=line=2", "", true);
+        assert_eq!(l["devices"].as_array().unwrap().len(), 1);
+        let (_, l) = t.call("GET", "/api/v1/devices?label=line=3", "", true);
+        assert_eq!(l["devices"].as_array().unwrap().len(), 0);
+
+        // Revoked: heartbeats and enrolling again get 403; still listed.
+        assert_eq!(
+            t.call("POST", &format!("/api/v1/devices/{id}/revoke"), "", true)
+                .0,
+            204
+        );
+        assert_eq!(t.signed(&k, &id, BEAT, now + 5).0, 403);
+        assert_eq!(t.enroll(&tok, &k, "gw-01").0, 403);
+        let (_, l) = t.call("GET", "/api/v1/devices?state=revoked", "", true);
+        assert_eq!(l["devices"].as_array().unwrap().len(), 1);
+        let kinds = t.kinds();
+        for k in [
+            "enroll.create",
+            "device.enroll",
+            "device.online",
+            "device.update",
+            "device.revoke",
+        ] {
+            assert!(kinds.contains(&k.to_string()), "{k} missing: {kinds:?}");
+        }
+    }
+
+    #[test]
+    fn enrollment_tokens_run_out_and_expire() {
+        let t = setup("tokens");
+        let one = t.enroll_token(r#"{"name":"one","uses":1}"#);
+        assert_eq!(t.enroll(&one, &t.key("a"), "a").0, 201);
+        assert_eq!(t.enroll(&one, &t.key("b"), "b").0, 401);
+        let soon = t.enroll_token(r#"{"name":"soon","expires_in":60}"#);
+        t.app.clock.fetch_add(61, Ordering::Relaxed);
+        assert_eq!(t.enroll(&soon, &t.key("c"), "c").0, 401);
+        assert_eq!(t.enroll("ese_nothing", &t.key("d"), "d").0, 401);
+        let (_, l) = t.call("GET", "/api/v1/enroll-tokens", "", true);
+        let l = l["enroll_tokens"].as_array().unwrap();
+        assert_eq!(l.len(), 2);
+        assert!(
+            !l.iter().any(|e| e.to_string().contains(&one[4..])),
+            "secret listed"
+        );
+        assert_eq!(
+            t.call(
+                "POST",
+                "/api/v1/enroll-tokens",
+                r#"{"name":"x","labels":{"a b":"c"}}"#,
+                true
+            )
+            .0,
+            400
+        );
+        let (s, v) = t.enroll(&soon, &t.key("e"), "");
+        assert_eq!((s, v["error"]["code"].as_str()), (400, Some("bad_name")));
+    }
+
+    #[test]
+    fn silent_devices_go_offline_and_come_back_with_events() {
+        let t = setup("offline");
+        let tok = t.enroll_token(r#"{"name":"n"}"#);
+        let k = t.key("a");
+        let id = t.enroll(&tok, &k, "gw").1["device"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let now = t.app.now();
+        assert_eq!(t.signed(&k, &id, BEAT, now).0, 200);
+        t.app.clock.store(now + 30, Ordering::Relaxed);
+        t.app.tick();
+        assert!(
+            !t.kinds().contains(&"device.offline".to_string()),
+            "offline too early"
+        );
+        t.app.clock.store(now + 31, Ordering::Relaxed);
+        t.app.tick();
+        t.app.tick();
+        let (_, d) = t.call("GET", &format!("/api/v1/devices/{id}"), "", true);
+        assert_eq!(d["online"], false);
+        assert_eq!(
+            t.kinds().iter().filter(|k| *k == "device.offline").count(),
+            1
+        );
+        // A plugin stops while the device is back: both reported.
+        let failing = BEAT.replace("\"running\"", "\"failed\"");
+        t.app.clock.store(now + 40, Ordering::Relaxed);
+        assert_eq!(t.signed(&k, &id, &failing, now + 40).0, 200);
+        let (_, d) = t.call("GET", &format!("/api/v1/devices/{id}"), "", true);
+        assert_eq!(d["online"], true);
+        assert_eq!(d["problems"][0], "meter");
+        let (_, sum) = t.call("GET", "/api/v1/summary", "", true);
+        assert_eq!(sum["problem_devices"], 1);
+        t.app.clock.store(now + 41, Ordering::Relaxed);
+        assert_eq!(t.signed(&k, &id, BEAT, now + 41).0, 200);
+        let kinds = t.kinds();
+        let tail: Vec<&str> = kinds
+            .iter()
+            .rev()
+            .take(3)
+            .rev()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            tail,
+            ["device.online", "plugin.problem", "plugin.recovered"]
+        );
+        // Device state survives a restart of the server.
+        let dir = t.app.store.dir().to_path_buf();
+        let again = Store::open(&dir).unwrap();
+        again.read(|d| {
+            assert_eq!(d.devices[&id].status["plugins"][0]["state"], "running");
+            assert_eq!(d.devices[&id].last_seen, now + 41);
+        });
+    }
+}

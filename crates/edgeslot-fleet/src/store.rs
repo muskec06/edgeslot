@@ -70,9 +70,81 @@ pub struct Event {
     pub message: String,
 }
 
+/// Lets devices join: made by an operator, only its SHA-256 is stored.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EnrollToken {
+    pub id: String,
+    pub name: String,
+    pub sha256: String,
+    /// Labels every device enrolled with it starts with.
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
+    pub created: u64,
+    #[serde(default)]
+    pub created_by: String,
+    /// Unix time; 0: never.
+    #[serde(default)]
+    pub expires: u64,
+    /// Enrollments left; `None`: unlimited.
+    #[serde(default)]
+    pub uses_left: Option<u32>,
+    #[serde(default)]
+    pub used: u32,
+}
+
+/// One enrolled board. `status` is its last heartbeat body.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    /// Ed25519 public key, hex.
+    pub public_key: String,
+    #[serde(default)]
+    pub arch: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
+    pub enrolled: u64,
+    #[serde(default)]
+    pub enroll_token: String,
+    #[serde(default)]
+    pub revoked: bool,
+    #[serde(default)]
+    pub last_seen: u64,
+    /// Seconds between heartbeats, as the device reports it.
+    #[serde(default)]
+    pub every: u64,
+    /// Desired state: the repository channel ...
+    #[serde(default = "stable")]
+    pub channel: String,
+    /// ... and plugin versions pinned by an operator.
+    #[serde(default)]
+    pub pins: BTreeMap<String, String>,
+    #[serde(default)]
+    pub status: serde_json::Value,
+}
+
+fn stable() -> String {
+    "stable".into()
+}
+
+/// What only memory keeps about a device between disk writes.
+#[derive(Debug, Clone, Default)]
+pub struct Live {
+    pub last_seen: u64,
+    pub online: bool,
+    pub written: u64,
+}
+
 #[derive(Debug, Default)]
 pub struct Data {
     pub tokens: BTreeMap<String, Token>,
+    pub enroll: BTreeMap<String, EnrollToken>,
+    pub devices: BTreeMap<String, Device>,
+    pub live: BTreeMap<String, Live>,
+    /// Device request signatures seen recently (replay guard) → time.
+    pub seen: BTreeMap<String, u64>,
     pub events: VecDeque<Event>,
 }
 
@@ -90,6 +162,26 @@ impl Record for Token {
     }
     fn table(d: &mut Data) -> &mut BTreeMap<String, Self> {
         &mut d.tokens
+    }
+}
+
+impl Record for EnrollToken {
+    const KIND: &'static str = "enroll";
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn table(d: &mut Data) -> &mut BTreeMap<String, Self> {
+        &mut d.enroll
+    }
+}
+
+impl Record for Device {
+    const KIND: &'static str = "devices";
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn table(d: &mut Data) -> &mut BTreeMap<String, Self> {
+        &mut d.devices
     }
 }
 
@@ -141,6 +233,8 @@ impl Store {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let mut d = Data::default();
         load::<Token>(dir, &mut d)?;
+        load::<EnrollToken>(dir, &mut d)?;
+        load::<Device>(dir, &mut d)?;
         let ev = dir.join("events.jsonl");
         if let Ok(f) = File::open(&ev) {
             for line in BufReader::new(f).lines().map_while(Result::ok) {

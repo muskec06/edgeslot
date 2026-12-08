@@ -5,9 +5,9 @@ health, and take their desired state (channel, pinned versions, and later
 rollouts and configuration) from it. Operators use its API and web panel.
 It is one static binary with its state in a folder (D-138).
 
-Status: server core and operator API (faz-18/02). Device enrollment and
-signed heartbeats (faz-18/03), the agent side (faz-18/04) and the panel
-(faz-18/05) follow; the sections for them describe the planned protocol.
+Status: server core, operator API, device enrollment and signed heartbeats
+(faz-18/02, 03). The agent side (faz-18/04) and the panel (faz-18/05)
+follow.
 
 ## Running
 
@@ -59,27 +59,55 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/tokens` | id, name, created, last_used (never the token) |
 | `POST /api/v1/tokens` `{"name"}` | 201 `{"id","name","token"}`: the token is shown once |
 | `DELETE /api/v1/tokens/<id>` | 204; a token cannot delete itself (409) |
+| `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, plugins, versions, arches |
+| `GET /api/v1/devices?q=&state=online\|offline\|revoked\|problem&label=k=v` | device list |
+| `GET /api/v1/devices/<id>` | one device with its last heartbeat (`status`) |
+| `GET /api/v1/devices/<id>/events` | that device's events, newest first |
+| `PATCH /api/v1/devices/<id>` `{"name","labels","channel","pins"}` | the changed device; any field may be left out |
+| `POST /api/v1/devices/<id>/revoke` | 204; the device's requests get 403 from now on |
+| `DELETE /api/v1/devices/<id>` | 204; forgets it (it can enroll again with a valid token) |
+| `GET /api/v1/enroll-tokens` | id, name, labels, created, created_by, expires, uses_left, used |
+| `POST /api/v1/enroll-tokens` `{"name","labels","expires_in","uses"}` | 201 `{"id","name","token"}` (`ese_...`, shown once) |
+| `DELETE /api/v1/enroll-tokens/<id>` | 204 |
 
-## Device identity (faz-18/03, planned)
+Labels: keys and values of 1–63 characters from `a-z A-Z 0-9 . _ - /`.
+
+## Device identity
 
 - On its first run the agent makes an Ed25519 key pair
   (`/etc/edgeslot/device.key`, mode 600; the same key file format as
-  package signing keys) and enrolls: `POST /api/v1/enroll` with the
-  enrollment token, its public key, name, architecture and runtime
-  version. The answer is its device id.
+  package signing keys) and enrolls with an enrollment token:
+  `POST /api/v1/enroll` `{"token","public_key","name","arch","version"}`
+  answers 201 `{"device","channel"}`. The device id is `d` and the first
+  12 hex digits of the SHA-256 of the public key's hex text. The same key
+  enrolling again (a reinstall) gets 200 and the same id without spending
+  a use; an unknown, expired or used-up token gets 401 `enroll_token`.
 - Every later request is signed: headers `X-Edgeslot-Device` (id),
   `X-Edgeslot-Time` (Unix seconds) and `X-Edgeslot-Signature` (hex), an
-  Ed25519 signature over a domain string, the method, the path, the time
-  and the SHA-256 of the body. The server refuses times outside a window
-  and a signature it has already seen.
+  Ed25519 signature over `edgeslot fleet request v1\n` followed by
+  `<method>\n<path>\n<time>\n<sha256 hex of the body>`
+  (`edgeslotd::sign::request_text`; a package or index signature can never
+  pass as one). The server refuses a time more than 300 s from its own
+  (401 `clock`), a bad signature (401 `signature`), an unknown device (404
+  `unknown_device`: enroll again) and a signature it has seen in the last
+  600 s (409 `replay`).
 - A revoked device gets 403 and stays listed.
 - Devices only make outgoing requests (pull): they work behind NAT and
   firewalls and need no open port.
 
-## Heartbeat (faz-18/03, planned)
+## Heartbeat
 
-`POST /api/v1/devices/<id>/heartbeat`, signed: runtime version,
-architecture, uptime, memory, and per plugin its name, version, state,
-restarts and last exit. The answer is the desired state: channel, pinned
-versions, configuration version. A device is offline after three missed
-heartbeat intervals; going offline and coming back are events.
+`POST /api/v1/devices/<id>/heartbeat`, signed, a JSON object:
+
+```json
+{"version": "0.0.1", "arch": "aarch64", "every": 10, "uptime": 3600, "mem_kb": 900,
+ "plugins": [{"name": "meter", "version": "1.0.0", "state": "running", "restarts": 0, "last_exit": null}]}
+```
+
+`every` is the device's heartbeat interval in seconds. The answer is the
+desired state: `{"device","channel","pins","labels","time"}`. A device is
+offline after three missed intervals (at least 2 s each); a plugin whose
+state is not `running` or `ready` is a problem. Events: `device.online`,
+`device.offline`, `device.version`, `plugin.problem`, `plugin.recovered`.
+The device record is written to disk when something changes and at most
+once a minute otherwise.
