@@ -3,6 +3,8 @@
 //! docs/FLEET.md.
 
 pub mod api;
+pub mod demo;
 pub mod devices;
 pub mod http;
 pub mod store;
+pub mod web;

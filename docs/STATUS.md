@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-18/05-panel
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-18/06-faz18-kapisi
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-08-faz-18-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM)
 
@@ -43,7 +43,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-filo-sunucusu](steps/faz-18/02-filo-sunucusu.md) | tamam | (6061dcf) |
 | [03-cihaz-kaydi](steps/faz-18/03-cihaz-kaydi.md) | tamam | (7547c0f) |
 | [04-ajan-filo](steps/faz-18/04-ajan-filo.md) | tamam | (cb63616) |
-| [05-panel](steps/faz-18/05-panel.md) | bekliyor |  |
+| [05-panel](steps/faz-18/05-panel.md) | tamam | (bu commit) |
 | [06-faz18-kapisi](steps/faz-18/06-faz18-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -58,12 +58,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-18/02-filo-sunucusu — tamam (6061dcf)
-- Ne var: crates/edgeslot-fleet (`serve`, `admin token`); http.rs (std HTTP/1.1, iş parçacığı havuzu, keep-alive, başlık 16 KiB/gövde 1 MiB, chunked 411), store.rs (`Store`/`Tx`/`Record`: kayıt başına JSON + atomik yazma, events.jsonl), api.rs (`App::handle`, operatör jetonu Bearer/`esf_session` çerezi, /healthz, /api/v1/info|events|tokens); docs/FLEET.md; check.sh dört hedefte derliyor
-- Sonraki adımın kullanacağı: `Record` trait'i (devices/enroll için yeni tablo), `App::operator_api`, `Tx::event(kind, device, actor, msg)`
-- Çalıştır: `edgeslot-fleet admin token --data D` → `edgeslot-fleet serve --data D`
-- Ölçüm (x86 kapsayıcı, musl, boşta): RSS 664 kB; aarch64 ikili 542 KB. Kart: ölçülmedi
-
 ### faz-18/03-cihaz-kaydi — tamam (7547c0f)
 - Ne var: edgeslot-fleet devices.rs (`App::enroll`, `device_auth`, `heartbeat`, `tick`, `summary`, `device_api`), store.rs (`Device`, `EnrollToken`, `Live`, replay `seen`); sign.rs `request_text`/`verify_request`/`Signer::sign_request|public_hex` (ayrı alan dizgisi); FLEET.md uç nokta tablosu
 - Sonraki adımın kullanacağı: imza başlıkları `X-Edgeslot-Device|Time|Signature`, `POST /api/v1/enroll`, `POST /api/v1/devices/<id>/heartbeat` (yanıt: channel, pins, labels)
@@ -75,3 +69,9 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Sonraki adımın kullanacağı: operatör API'si (/api/v1/summary, devices, events, enroll-tokens), `esf_session` çerezi
 - Çalıştır: `cargo test -p edgeslot-tool --test fleet`
 - Ara rapor: docs/reports/2026-12-08-faz-18-ara-1.md
+
+### faz-18/05-panel — tamam (bu commit)
+- Ne var: edgeslot-fleet web/ (index.html, app.css, app.js: genel bakış, cihazlar, cihaz ayrıntısı, kayıt jetonları, etkinlik; koyu/açık tema), web.rs (gömülü dosyalar, sıkı CSP), api.rs (`POST/DELETE /api/v1/session` çerez, CSRF başlığı `X-Edgeslot-Panel`), devices.rs (`/api/v1/history`, 30 s örnek), demo.rs (`serve --demo N`: imzalı yoldan simüle cihazlar + 6 saat simüle geçmiş, panelde afiş); scripts/panel_shots.js; results/panel/*.png
+- Sonraki adımın kullanacağı: `serve --demo`, `node scripts/panel_shots.js`, `/api/v1/summary|history`
+- Çalıştır: `edgeslot-fleet admin token --data D; edgeslot-fleet serve --data D --demo 24` → http://127.0.0.1:8640
+- Ölçüm: aarch64 edgeslot-fleet 766 KB (panel gömülü). Kart: ölçülmedi

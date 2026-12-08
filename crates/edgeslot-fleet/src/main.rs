@@ -11,7 +11,7 @@ use edgeslot_fleet::http;
 use edgeslot_fleet::store::Store;
 
 const USAGE: &str = "usage:
-  edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet]
+  edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet] [--demo N]
   edgeslot-fleet admin token [--data DIR] [--name NAME]
   edgeslot-fleet --version
 
@@ -24,6 +24,7 @@ struct Args {
     workers: usize,
     quiet: bool,
     name: String,
+    demo: usize,
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
@@ -33,6 +34,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         workers: 8,
         quiet: false,
         name: "admin".into(),
+        demo: 0,
     };
     let mut it = args.iter();
     while let Some(k) = it.next() {
@@ -42,6 +44,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--data" => a.data = PathBuf::from(val()?),
             "--workers" => a.workers = val()?.parse().map_err(|_| "--workers: a number")?,
             "--name" => a.name = val()?,
+            "--demo" => a.demo = val()?.parse().map_err(|_| "--demo: a number of devices")?,
             "--quiet" => a.quiet = true,
             _ => return Err(format!("unknown argument {k}")),
         }
@@ -65,6 +68,10 @@ fn run(args: &[String]) -> Result<(), String> {
                 );
             }
             let app = Arc::new(App::new(store));
+            if a.demo > 0 {
+                edgeslot_fleet::demo::start(Arc::clone(&app), a.demo, &a.data)?;
+                eprintln!("edgeslot-fleet: demo mode, {} simulated devices", a.demo);
+            }
             let ticker = Arc::clone(&app);
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));

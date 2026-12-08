@@ -1,0 +1,829 @@
+// Edgeslot Fleet panel: one page, hash routes, data from /api/v1.
+// No framework and no build step (D-138); the page's policy forbids inline
+// script and style, so styling goes through classes and CSSOM only.
+"use strict";
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+const h = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+// ---------- icons (24px stroke) ----------
+const ICON = {
+  grid: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+  chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
+  pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M21 13A9 9 0 1111 3a7 7 0 0010 10z"/>',
+  out: '<path d="M15 4h4a1 1 0 011 1v14a1 1 0 01-1 1h-4M10 17l5-5-5-5M15 12H3"/>',
+  up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  down: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+  alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 011-1h10"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>',
+  tag: '<path d="M3 12V3h9l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  box: '<path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  memory: '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7v10M11 7v10M15 7v10"/>',
+  ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  back: '<path d="M15 18l-6-6 6-6"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+};
+const icon = (n) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n] || ""}</svg>`;
+const LOGO =
+  '<svg class="brand-logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#1b64be"/><path d="M9 10h14M9 16h9M9 22h14" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="23" cy="16" r="2.6" fill="#6ee7a8"/></svg>';
+
+// ---------- formatting ----------
+let serverSkew = 0; // server time - local time, seconds
+const nowS = () => Math.floor(Date.now() / 1000) + serverSkew;
+function ago(t) {
+  if (!t) return "never";
+  const d = Math.max(0, nowS() - t);
+  if (d < 5) return "just now";
+  if (d < 60) return `${d}s ago`;
+  if (d < 3600) return `${Math.floor(d / 60)}m ago`;
+  if (d < 86400) return `${Math.floor(d / 3600)}h ago`;
+  return `${Math.floor(d / 86400)}d ago`;
+}
+function dur(s) {
+  if (s == null) return "—";
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
+}
+const mb = (kb) => (kb == null ? "—" : kb >= 1048576 ? `${(kb / 1048576).toFixed(1)} GB` : `${(kb / 1024).toFixed(kb < 10240 ? 1 : 0)} MB`);
+const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const stamp = (t) => new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+
+function devState(d) {
+  if (d.revoked) return "revoked";
+  if (!d.online) return "offline";
+  if (d.problems && d.problems.length) return "problem";
+  return "online";
+}
+const STATE_LABEL = { online: "Online", problem: "Degraded", offline: "Offline", revoked: "Revoked" };
+const statusHtml = (s) => `<span class="status ${s}"><i></i>${STATE_LABEL[s]}</span>`;
+
+// ---------- API ----------
+class AuthError extends Error {}
+async function api(method, path, body) {
+  const opt = { method, credentials: "same-origin", headers: { "X-Edgeslot-Panel": "1" } };
+  if (body !== undefined) {
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(body);
+  }
+  const r = await fetch(`/api/v1${path}`, opt);
+  if (r.status === 401) throw new AuthError("unauthorized");
+  const text = await r.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!r.ok) throw new Error((data && data.error && data.error.message) || `HTTP ${r.status}`);
+  return data;
+}
+
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("on");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove("on"), 2600);
+}
+
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Copied to clipboard");
+  } catch {
+    toast("Copy failed: select the text instead");
+  }
+}
+
+// Bars get their widths after the markup is in place (no inline styles).
+function applyWidths(root) {
+  $$("[data-w]", root).forEach((e) => (e.style.width = `${e.dataset.w}%`));
+}
+
+// ---------- theme ----------
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem("esf-theme", t);
+}
+setTheme(localStorage.getItem("esf-theme") || "dark");
+
+// ---------- state ----------
+const S = { info: null, summary: null, devices: [], refreshed: 0, timer: null, filter: { q: "", state: "all" } };
+
+// ---------- login ----------
+function renderLogin(msg) {
+  clearInterval(S.timer);
+  $("#app").className = "";
+  $("#app").innerHTML = `
+    <div class="login">
+      <form class="card login-card" id="login">
+        <div class="brand">${LOGO}<div><div class="brand-name">Edgeslot Fleet</div><div class="brand-sub">Device management</div></div></div>
+        <h1>Sign in</h1>
+        <p>Use an operator token. Make one on the server with<br><span class="mono">edgeslot-fleet admin token</span>.</p>
+        <div class="field"><label for="tok">Operator token</label>
+          <input class="input mono" id="tok" type="password" autocomplete="current-password" placeholder="esf_…" required></div>
+        <button class="btn primary" type="submit">Sign in</button>
+        <div class="err" id="err">${h(msg || "")}</div>
+      </form>
+    </div>`;
+  $("#tok").focus();
+  $("#login").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("POST", "/session", { token: $("#tok").value });
+      start();
+    } catch (err) {
+      $("#err").textContent = err instanceof AuthError ? "That token is not valid." : err.message;
+    }
+  });
+}
+
+// ---------- shell ----------
+const NAV = [
+  ["#/", "Overview", "grid"],
+  ["#/devices", "Devices", "chip"],
+  ["#/enroll", "Enrollment", "key"],
+  ["#/activity", "Activity", "pulse"],
+];
+
+function renderShell() {
+  const name = (S.info && S.info.operator) || "operator";
+  $("#app").className = "";
+  $("#app").innerHTML = `
+    <div class="shell">
+      <aside class="side">
+        <div class="brand">${LOGO}<div><div class="brand-name">Edgeslot Fleet</div><div class="brand-sub">v${h(S.info ? S.info.version : "")}</div></div></div>
+        <nav class="nav" id="nav">
+          <div class="nav-label">Fleet</div>
+          ${NAV.map(([href, label, ic]) => `<a href="${href}" data-route="${href}">${icon(ic)}<span>${label}</span><span class="count" data-count="${href}"></span></a>`).join("")}
+        </nav>
+        <div class="side-foot">
+          <div class="who"><div class="avatar">${h(name.slice(0, 2).toUpperCase())}</div>
+            <div><div class="who-name">${h(name)}</div><div class="faint">Operator</div></div></div>
+          <div class="side-actions">
+            <button class="btn ghost" id="theme" title="Switch theme">${icon(document.documentElement.dataset.theme === "dark" ? "sun" : "moon")}<span>Theme</span></button>
+            <button class="btn ghost" id="logout" title="Sign out">${icon("out")}<span>Sign out</span></button>
+          </div>
+        </div>
+      </aside>
+      <div class="main">
+        <header class="top">
+          <div class="crumbs" id="crumbs"></div>
+          <div class="live" id="live"><span class="live-dot"></span><span id="live-text">Live</span></div>
+        </header>
+        ${S.info && S.info.demo ? `<div class="demo-banner">${icon("alert")}Demo mode: the devices, their history and their events are simulated by this server.</div>` : ""}
+        <main class="content" id="view"></main>
+      </div>
+    </div>`;
+  $("#theme").addEventListener("click", () => {
+    setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+    renderShell();
+    route();
+  });
+  $("#logout").addEventListener("click", async () => {
+    await api("DELETE", "/session").catch(() => {});
+    renderLogin();
+  });
+}
+
+function setNav(active, crumbs) {
+  $$("#nav a").forEach((a) => a.classList.toggle("on", a.dataset.route === active));
+  $("#crumbs").innerHTML = crumbs;
+  if (S.summary) {
+    const c = $('[data-count="#/devices"]');
+    if (c) c.textContent = S.summary.devices;
+  }
+}
+
+function setLive() {
+  const el = $("#live");
+  if (!el) return;
+  const age = Math.floor((Date.now() - S.refreshed) / 1000);
+  el.classList.toggle("stale", age > 15);
+  $("#live-text").textContent = age > 15 ? `Updated ${age}s ago` : "Live";
+}
+
+// ---------- router ----------
+let current = null;
+function route() {
+  const hash = location.hash || "#/";
+  const parts = hash.slice(2).split("/");
+  let view;
+  if (parts[0] === "devices" && parts[1]) view = deviceView(decodeURIComponent(parts[1]));
+  else if (parts[0] === "devices") view = devicesView();
+  else if (parts[0] === "enroll") view = enrollView();
+  else if (parts[0] === "activity") view = activityView();
+  else view = overviewView();
+  current = view;
+  view.mount($("#view"));
+  refresh();
+}
+
+async function refresh() {
+  try {
+    const [info, summary] = await Promise.all([api("GET", "/info"), api("GET", "/summary")]);
+    S.info = info;
+    S.summary = summary;
+    serverSkew = info.time - Math.floor(Date.now() / 1000);
+    if (current && current.update) await current.update();
+    S.refreshed = Date.now();
+    setLive();
+    const c = $('[data-count="#/devices"]');
+    if (c) c.textContent = summary.devices;
+  } catch (e) {
+    if (e instanceof AuthError) renderLogin("Your session ended. Sign in again.");
+    else setLive();
+  }
+}
+
+// ---------- charts ----------
+function healthBar(s) {
+  const healthy = Math.max(0, s.online - s.problem_devices_online);
+  const parts = [
+    ["good", healthy, "Healthy"],
+    ["warn", s.problem_devices_online, "Degraded"],
+    ["bad", s.offline, "Offline"],
+  ];
+  const total = s.devices || 1;
+  return `
+    <div class="seg" role="img" aria-label="${parts.map((p) => `${p[2]} ${p[1]}`).join(", ")}">
+      ${parts.map(([k, v]) => (v ? `<span class="s-${k}" data-w="${(v / total) * 100}"></span>` : "")).join("")}
+    </div>
+    <div class="legend">
+      ${parts.map(([k, v, l]) => `<div><span class="k"><i class="i-${k}"></i>${l}</span><span class="v num">${v}</span><span class="faint">${pct(v, s.devices)}%</span></div>`).join("")}
+    </div>`;
+}
+
+function meterList(map, total, empty) {
+  const rows = Object.entries(map || {}).sort((a, b) => b[1] - a[1]);
+  if (!rows.length) return `<div class="empty">${empty}</div>`;
+  const top = rows.slice(0, 6);
+  const rest = rows.slice(6).reduce((a, r) => a + r[1], 0);
+  if (rest) top.push(["Other", rest]);
+  return `<div class="meters">${top
+    .map(
+      ([k, v]) => `<div class="meter-row"><span class="meter-name mono" title="${h(k)}">${h(k || "unknown")}</span>
+      <div class="meter-track"><div class="meter-fill" data-w="${(v / (total || 1)) * 100}"></div></div>
+      <span class="meter-val num"><b>${v}</b> · ${pct(v, total)}%</span></div>`,
+    )
+    .join("")}</div>`;
+}
+
+// Line chart of online and degraded device counts; one axis (devices).
+function lineChart(el, samples) {
+  if (!samples.length) {
+    el.innerHTML = `<div class="empty">History appears after the first minute.</div>`;
+    return;
+  }
+  const W = Math.max(320, el.clientWidth || 640);
+  const H = 320,
+    L = 36,
+    R = 72,
+    T = 10,
+    B = 26;
+  const t0 = samples[0].time,
+    t1 = Math.max(samples[samples.length - 1].time, t0 + 60);
+  const maxY = Math.max(4, ...samples.map((s) => s.devices));
+  const step = maxY <= 5 ? 1 : Math.ceil(maxY / 4 / 5) * 5 || 1;
+  const top = Math.ceil(maxY / step) * step;
+  const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+  const y = (v) => T + (1 - v / top) * (H - T - B);
+  const path = (k) => samples.map((s, i) => `${i ? "L" : "M"}${x(s.time).toFixed(1)},${y(s[k]).toFixed(1)}`).join("");
+  const area =
+    `M${x(samples[0].time)},${y(0)}` + samples.map((s) => `L${x(s.time).toFixed(1)},${y(s.online).toFixed(1)}`).join("") + `L${x(samples[samples.length - 1].time)},${y(0)}Z`;
+  let grid = "";
+  for (let v = 0; v <= top; v += step) {
+    grid += `<line class="${v ? "gridline" : "baseline"}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`;
+    grid += `<text class="tick" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  }
+  const ticks = 5;
+  for (let i = 0; i <= ticks; i++) {
+    const t = t0 + ((t1 - t0) * i) / ticks;
+    grid += `<text class="tick" x="${x(t)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === ticks ? "end" : "middle"}">${clock(t)}</text>`;
+  }
+  const last = samples[samples.length - 1];
+  let ly1 = y(last.online),
+    ly2 = y(last.problems);
+  if (Math.abs(ly1 - ly2) < 14) {
+    if (ly1 <= ly2) ly2 = ly1 + 14;
+    else ly1 = ly2 + 14;
+  }
+  el.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Online and degraded devices over time">
+      ${grid}
+      <path class="area1" d="${area}"/>
+      <path class="line l1" d="${path("online")}"/>
+      <path class="line l2" d="${path("problems")}"/>
+      <text class="end-label" x="${W - R + 8}" y="${ly1 + 4}">${last.online} online</text>
+      <text class="end-label" x="${W - R + 8}" y="${ly2 + 4}">${last.problems} degraded</text>
+      <g class="hover" visibility="hidden">
+        <line class="cross" y1="${T}" y2="${H - B}"/>
+        <circle class="dot d1" r="4.5"/><circle class="dot d2" r="4.5"/>
+      </g>
+      <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" class="hit"/>
+    </svg>`;
+  const svg = $("svg", el),
+    g = $(".hover", el),
+    tip = $("#tip");
+  $(".hit", el).addEventListener("mousemove", (ev) => {
+    const r = svg.getBoundingClientRect();
+    const px = ((ev.clientX - r.left) / r.width) * W;
+    const t = t0 + ((px - L) / (W - L - R)) * (t1 - t0);
+    let best = samples[0];
+    for (const s of samples) if (Math.abs(s.time - t) < Math.abs(best.time - t)) best = s;
+    g.setAttribute("visibility", "visible");
+    $("line", g).setAttribute("x1", x(best.time));
+    $("line", g).setAttribute("x2", x(best.time));
+    $(".d1", g).setAttribute("cx", x(best.time));
+    $(".d1", g).setAttribute("cy", y(best.online));
+    $(".d2", g).setAttribute("cx", x(best.time));
+    $(".d2", g).setAttribute("cy", y(best.problems));
+    tip.innerHTML = `<div class="t-h">${stamp(best.time)}</div>
+      <div class="t-r"><i class="c1"></i>Online<b>${best.online} / ${best.devices}</b></div>
+      <div class="t-r"><i class="c2"></i>Degraded<b>${best.problems}</b></div>`;
+    tip.classList.add("on");
+    const tx = Math.min(ev.clientX + 14, window.innerWidth - 200);
+    tip.style.left = `${tx}px`;
+    tip.style.top = `${ev.clientY + 14}px`;
+  });
+  $(".hit", el).addEventListener("mouseleave", () => {
+    g.setAttribute("visibility", "hidden");
+    tip.classList.remove("on");
+  });
+}
+
+// ---------- events ----------
+function evClass(kind) {
+  if (/offline|problem|revoke|delete/.test(kind)) return kind === "device.offline" || kind === "device.revoke" ? "bad" : "warn";
+  if (/online|recovered/.test(kind)) return "good";
+  if (/enroll|version/.test(kind)) return "accent";
+  return "";
+}
+function evIcon(kind) {
+  if (kind === "device.offline") return "down";
+  if (kind === "device.online") return "up";
+  if (kind.startsWith("plugin.problem")) return "alert";
+  if (kind === "plugin.recovered") return "check";
+  if (kind.startsWith("enroll") || kind === "device.enroll") return "key";
+  if (kind === "device.revoke") return "ban";
+  if (kind.startsWith("token") || kind.startsWith("session")) return "user";
+  if (kind === "device.version") return "box";
+  if (kind === "server.start") return "server";
+  return "pulse";
+}
+function timeline(events, devName) {
+  if (!events.length) return `<div class="empty">No activity yet.</div>`;
+  return `<div class="timeline">${events
+    .map((e) => {
+      const dev = e.device ? `<a class="mono" href="#/devices/${h(e.device)}">${h(devName(e.device))}</a> · ` : "";
+      const who = e.actor ? ` · by ${h(e.actor)}` : "";
+      return `<div class="ev"><div class="ev-ic ${evClass(e.kind)}">${icon(evIcon(e.kind))}</div>
+        <div class="ev-msg"><div>${h(e.message)}</div><div class="k">${dev}${h(e.kind)}${who}</div></div>
+        <div class="ev-time" title="${stamp(e.time)}">${ago(e.time)}</div></div>`;
+    })
+    .join("")}</div>`;
+}
+const nameOf = (id) => {
+  const d = S.devices.find((x) => x.id === id);
+  return d ? d.name : id;
+};
+
+// ---------- overview ----------
+function overviewView() {
+  return {
+    mount(el) {
+      setNav("#/", "<b>Overview</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Fleet overview</h1><p id="ov-sub">Loading…</p></div>
+          <a class="btn primary" href="#/enroll">${icon("plus")}Add devices</a></div>
+        <div class="grid g-4" id="tiles"></div>
+        <div class="grid g-3 mt">
+          <section class="card"><div class="card-h"><h2>Devices online</h2><span class="sub" id="hist-span"></span>
+            <div class="right chart-legend"><span><i class="c1"></i>Online</span><span><i class="c2"></i>Degraded</span></div></div>
+            <div class="card-b chart" id="hist"></div></section>
+          <div class="grid stack">
+            <section class="card"><div class="card-h"><h2>Fleet health</h2></div><div class="card-b" id="health"></div></section>
+            <section class="card"><div class="card-h"><h2>Needs attention</h2><a class="right btn ghost" href="#/devices">All devices</a></div>
+              <div class="card-b" id="attention"></div></section>
+          </div>
+        </div>
+        <div class="grid g-3 mt start">
+          <section class="card"><div class="card-h"><h2>Recent activity</h2><a class="right btn ghost" href="#/activity">View all</a></div>
+            <div class="card-b" id="ov-events"></div></section>
+          <div class="grid start">
+            <section class="card"><div class="card-h"><h2>Runtime versions</h2></div><div class="card-b" id="versions"></div></section>
+            <section class="card"><div class="card-h"><h2>Architectures</h2></div><div class="card-b" id="arches"></div></section>
+          </div>
+        </div>`;
+    },
+    async update() {
+      const [devs, hist, ev] = await Promise.all([api("GET", "/devices"), api("GET", "/history"), api("GET", "/events?limit=8")]);
+      S.devices = devs.devices;
+      const s = S.summary;
+      s.problem_devices_online = S.devices.filter((d) => devState(d) === "problem").length;
+      const onlinePct = pct(s.online, s.devices);
+      const plugins = S.devices.reduce((a, d) => a + (d.online ? d.plugins : 0), 0);
+      $("#ov-sub").textContent = s.devices
+        ? `${s.devices} devices · ${Object.keys(s.versions).length} runtime version${Object.keys(s.versions).length === 1 ? "" : "s"} · ${Object.keys(s.arches).length} architecture${Object.keys(s.arches).length === 1 ? "" : "s"}`
+        : "No devices yet: create an enrollment token to add the first one.";
+      $("#tiles").innerHTML = [
+        ["chip", "Devices", s.devices, "", s.revoked ? `${s.revoked} revoked not counted` : "enrolled and active", ""],
+        ["pulse", "Online", onlinePct, "%", `${s.online} of ${s.devices} reporting`, s.devices && s.online === s.devices ? "good" : s.offline ? "bad" : ""],
+        ["alert", "Needs attention", s.problem_devices_online + s.offline, "", `${s.problem_devices_online} degraded · ${s.offline} offline`, s.problem_devices_online + s.offline ? "bad" : "good"],
+        ["box", "Plugins running", plugins, "", `on ${s.online} online devices`, ""],
+      ]
+        .map(
+          ([ic, label, v, unit, foot, cls]) => `<section class="card tile">
+          <div class="tile-label">${icon(ic)}${label}</div>
+          <div class="tile-value num">${v}<small>${unit}</small></div>
+          <div class="tile-foot ${cls}">${foot}</div></section>`,
+        )
+        .join("");
+      $("#health").innerHTML = s.devices ? healthBar(s) : `<div class="empty">No devices yet.</div>`;
+      const att = S.devices.filter((d) => ["problem", "offline"].includes(devState(d)));
+      $("#attention").innerHTML = att.length
+        ? `<div class="att">${att
+            .slice(0, 5)
+            .map((d) => {
+              const st = devState(d);
+              const why = st === "offline" ? `no heartbeat since ${ago(d.last_seen)}` : `${d.problems.join(", ")} not running`;
+              return `<a class="att-row" href="#/devices/${h(d.id)}">${statusHtml(st)}<span class="dname">${h(d.name)}</span><span class="muted att-why">${h(why)}</span></a>`;
+            })
+            .join("")}${att.length > 5 ? `<div class="faint">and ${att.length - 5} more</div>` : ""}</div>`
+        : `<div class="att-ok">${icon("check")}Every device is online and healthy.</div>`;
+      if (hist.samples.length > 1) {
+        const span = hist.samples[hist.samples.length - 1].time - hist.samples[0].time;
+        $("#hist-span").textContent = span >= 3600 ? `last ${Math.round(span / 3600)} h` : `last ${Math.max(1, Math.round(span / 60))} min`;
+      }
+      $("#versions").innerHTML = meterList(s.versions, s.devices, "No devices yet.");
+      $("#arches").innerHTML = meterList(s.arches, s.devices, "No devices yet.");
+      $("#ov-events").innerHTML = timeline(ev.events, nameOf);
+      applyWidths($("#view"));
+      lineChart($("#hist"), hist.samples);
+    },
+  };
+}
+
+// ---------- devices ----------
+function devicesView() {
+  return {
+    mount(el) {
+      setNav("#/devices", "<b>Devices</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Devices</h1><p>Every board running the Edgeslot agent and reporting to this server.</p></div>
+          <a class="btn primary" href="#/enroll">${icon("plus")}Add devices</a></div>
+        <div class="toolbar">
+          <label class="search">${icon("search")}<input id="q" placeholder="Search by name or id" value="${h(S.filter.q)}"></label>
+          <div class="seg-ctl" id="states"></div>
+        </div>
+        <section class="card table-wrap"><table>
+          <thead><tr><th>Status</th><th>Device</th><th>Runtime</th><th>Channel</th><th>Plugins</th><th class="right">Memory</th><th class="right">Uptime</th><th>Labels</th><th class="right">Last seen</th></tr></thead>
+          <tbody id="rows"></tbody></table></section>`;
+      $("#q").addEventListener("input", (e) => {
+        S.filter.q = e.target.value;
+        this.draw();
+      });
+    },
+    async update() {
+      S.devices = (await api("GET", "/devices")).devices;
+      this.draw();
+    },
+    draw() {
+      const counts = { all: 0, online: 0, problem: 0, offline: 0, revoked: 0 };
+      S.devices.forEach((d) => {
+        counts[devState(d)]++;
+        if (!d.revoked) counts.all++;
+      });
+      $("#states").innerHTML = [
+        ["all", "All"],
+        ["online", "Online"],
+        ["problem", "Degraded"],
+        ["offline", "Offline"],
+        ["revoked", "Revoked"],
+      ]
+        .map(([k, l]) => `<button data-s="${k}" class="${S.filter.state === k ? "on" : ""}">${l}<span class="n">${counts[k]}</span></button>`)
+        .join("");
+      $$("#states button").forEach((b) =>
+        b.addEventListener("click", () => {
+          S.filter.state = b.dataset.s;
+          this.draw();
+        }),
+      );
+      const q = S.filter.q.toLowerCase();
+      const rows = S.devices
+        .filter((d) => (S.filter.state === "all" ? !d.revoked : devState(d) === S.filter.state))
+        .filter((d) => !q || d.name.toLowerCase().includes(q) || d.id.includes(q))
+        .sort((a, b) => ["problem", "offline", "online", "revoked"].indexOf(devState(a)) - ["problem", "offline", "online", "revoked"].indexOf(devState(b)) || a.name.localeCompare(b.name));
+      $("#rows").innerHTML = rows.length
+        ? rows
+            .map((d) => {
+              const st = devState(d);
+              const labels = Object.entries(d.labels || {})
+                .map(([k, v]) => `<span class="chip">${h(k)}=${h(v)}</span>`)
+                .join("");
+              const plug = d.problems.length ? `<span class="pill warn">${icon("alert")}${d.problems.length} of ${d.plugins}</span>` : `<span class="num">${d.plugins}</span>`;
+              return `<tr class="link" data-id="${h(d.id)}">
+                <td>${statusHtml(st)}</td>
+                <td><div class="dname">${h(d.name)}</div><div class="did">${h(d.id)}</div></td>
+                <td class="mono">${h(d.version)} <span class="faint">${h(d.arch)}</span></td>
+                <td><span class="pill ${d.channel === "stable" ? "" : "accent"}">${h(d.channel)}</span></td>
+                <td>${plug}</td>
+                <td class="right num">${mb(d.mem_kb)}</td>
+                <td class="right num">${dur(d.uptime)}</td>
+                <td>${labels || '<span class="faint">—</span>'}</td>
+                <td class="right muted" title="${d.last_seen ? stamp(d.last_seen) : ""}">${ago(d.last_seen)}</td></tr>`;
+            })
+            .join("")
+        : `<tr><td colspan="9"><div class="empty">${S.devices.length ? "No device matches." : "No devices yet. Create an enrollment token to add one."}</div></td></tr>`;
+      $$("#rows tr.link").forEach((tr) => tr.addEventListener("click", () => (location.hash = `#/devices/${tr.dataset.id}`)));
+    },
+  };
+}
+
+// ---------- device detail ----------
+function deviceView(id) {
+  let d = null;
+  return {
+    mount(el) {
+      setNav("#/devices", `<a href="#/devices">Devices</a><span class="faint">/</span><b id="dn">${h(id)}</b>`);
+      el.innerHTML = `<div class="empty">Loading…</div>`;
+      this.el = el;
+      this.drawn = false;
+    },
+    async update() {
+      const [dev, ev] = await Promise.all([api("GET", `/devices/${encodeURIComponent(id)}`), api("GET", `/devices/${encodeURIComponent(id)}/events`)]);
+      d = dev;
+      if (!this.drawn) this.layout();
+      this.fill(ev.events);
+    },
+    layout() {
+      this.drawn = true;
+      this.el.innerHTML = `
+        <div class="dev-head"><div class="dev-icon">${icon("chip")}</div>
+          <div><h1 id="d-name"></h1><div class="meta" id="d-meta"></div></div>
+          <div class="actions">
+            <button class="btn danger" id="revoke">${icon("ban")}Revoke</button>
+            <button class="btn ghost" id="forget" title="Remove from the list">${icon("trash")}</button>
+          </div></div>
+        <div class="grid g-4" id="d-tiles"></div>
+        <div class="grid g-3 mt">
+          <section class="card"><div class="card-h"><h2>Plugins</h2><span class="sub" id="d-psub"></span></div>
+            <div class="table-wrap"><table><thead><tr><th>Plugin</th><th>Version</th><th>State</th><th class="right">Restarts</th><th class="right">Memory</th><th>Last exit</th><th>Last update</th></tr></thead>
+            <tbody id="d-plugins"></tbody></table></div></section>
+          <section class="card"><div class="card-h"><h2>Desired state</h2><span class="sub">applied on the next heartbeat</span></div>
+            <form class="card-b" id="d-form">
+              <div class="field"><label for="f-name">Name</label><input class="input" id="f-name"></div>
+              <div class="field mt"><label for="f-channel">Channel</label><input class="input mono" id="f-channel" list="channels">
+                <datalist id="channels"><option value="stable"><option value="canary"></datalist></div>
+              <div class="field mt"><label for="f-labels">Labels</label><input class="input mono" id="f-labels" placeholder="site=izmir, line=2"></div>
+              <div class="field mt"><label for="f-pins">Pinned versions</label><input class="input mono" id="f-pins" placeholder="meter=1.0.0"><span class="hint">A pinned plugin version is installed even when older.</span></div>
+              <div class="mt"><button class="btn primary" type="submit">Save changes</button></div>
+            </form></section>
+        </div>
+        <div class="grid g-2 mt">
+          <section class="card"><div class="card-h"><h2>Activity</h2></div><div class="card-b" id="d-events"></div></section>
+          <section class="card"><div class="card-h"><h2>Identity</h2></div><div class="card-b"><dl class="kv" id="d-kv"></dl></div></section>
+        </div>`;
+      const kv = (m) =>
+        Object.entries(m)
+          .map(([k, v]) => `${k}=${v}`)
+          .join(", ");
+      $("#f-name").value = d.name;
+      $("#f-channel").value = d.channel;
+      $("#f-labels").value = kv(d.labels);
+      $("#f-pins").value = kv(d.pins);
+      const parse = (s) =>
+        Object.fromEntries(
+          s
+            .split(",")
+            .map((p) => p.trim())
+            .filter(Boolean)
+            .map((p) => {
+              const i = p.indexOf("=");
+              return i < 0 ? [p, ""] : [p.slice(0, i).trim(), p.slice(i + 1).trim()];
+            }),
+        );
+      $("#d-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          d = await api("PATCH", `/devices/${encodeURIComponent(id)}`, {
+            name: $("#f-name").value,
+            channel: $("#f-channel").value.trim(),
+            labels: parse($("#f-labels").value),
+            pins: parse($("#f-pins").value),
+          });
+          toast("Saved: the device picks it up on its next heartbeat");
+          refresh();
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+      $("#revoke").addEventListener("click", async () => {
+        if (!confirm(`Revoke ${d.name}? Its requests will be refused until it is removed and enrolled again.`)) return;
+        await api("POST", `/devices/${encodeURIComponent(id)}/revoke`).catch((e) => toast(e.message));
+        toast("Device revoked");
+        refresh();
+      });
+      $("#forget").addEventListener("click", async () => {
+        if (!confirm(`Remove ${d.name} from the fleet list? It can enroll again with a valid token.`)) return;
+        await api("DELETE", `/devices/${encodeURIComponent(id)}`).catch((e) => toast(e.message));
+        location.hash = "#/devices";
+      });
+    },
+    fill(events) {
+      const st = devState(d);
+      const s = d.status || {};
+      $("#dn").textContent = d.name;
+      $("#d-name").innerHTML = `${h(d.name)} ${statusHtml(st)}`;
+      $("#d-meta").innerHTML = `<span class="mono">${h(d.id)}</span><span>${icon("clock")} last seen ${ago(d.last_seen)}</span>${Object.entries(d.labels)
+        .map(([k, v]) => `<span class="chip">${h(k)}=${h(v)}</span>`)
+        .join("")}`;
+      $("#revoke").disabled = d.revoked;
+      const memTotal = s.mem_total_kb;
+      $("#d-tiles").innerHTML = [
+        ["server", "Runtime", d.version || "—", `${d.arch || ""} · channel ${d.channel}`],
+        ["clock", "Uptime", dur(s.uptime), `heartbeat every ${d.every || "—"} s`],
+        ["memory", "Memory used", mb(s.mem_kb), memTotal ? `of ${mb(memTotal)} (${pct(s.mem_kb, memTotal)}%)` : ""],
+        ["box", "Plugins", `${(s.plugins || []).length}`, d.problems.length ? `${d.problems.length} need attention` : "all healthy"],
+      ]
+        .map(
+          ([ic, l, v, f]) => `<section class="card tile"><div class="tile-label">${icon(ic)}${l}</div>
+          <div class="tile-value num">${h(v)}</div><div class="tile-foot">${h(f)}</div></section>`,
+        )
+        .join("");
+      const plugins = s.plugins || [];
+      $("#d-psub").textContent = plugins.length ? `${plugins.length} installed` : "";
+      const stPill = (x) =>
+        x === "running" ? `<span class="pill good">running</span>` : x === "failed" || x === "backoff" ? `<span class="pill bad">${h(x)}</span>` : `<span class="pill">${h(x)}</span>`;
+      $("#d-plugins").innerHTML = plugins.length
+        ? plugins
+            .map(
+              (p) => `<tr><td class="dname">${h(p.name)}</td><td class="mono">${h(p.version)}${d.pins[p.name] ? ' <span class="pill accent">pinned</span>' : ""}</td>
+              <td>${stPill(p.state)}</td><td class="right num">${h(p.restarts ?? "—")}</td><td class="right num">${mb(p.rss_kb)}</td>
+              <td class="mono">${h(p.last_exit ?? "—")}</td><td class="muted">${h((p.update || "").replace(/_/g, " ") || "—")}</td></tr>`,
+            )
+            .join("")
+        : `<tr><td colspan="7"><div class="empty">No plugins reported yet.</div></td></tr>`;
+      $("#d-events").innerHTML = timeline(events.slice(0, 12), nameOf);
+      $("#d-kv").innerHTML = [
+        ["Device id", `<span class="mono">${h(d.id)}</span>`],
+        ["Public key", `<span class="mono">${h(d.public_key)}</span>`],
+        ["Enrolled", stamp(d.enrolled)],
+        ["With token", `<span class="mono">${h(d.enroll_token)}</span>`],
+        ["Rolled back", (s.failed || []).map((f) => `<span class="chip">${h(f[0])} ${h(f[1])}</span>`).join("") || "none"],
+      ]
+        .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`)
+        .join("");
+    },
+  };
+}
+
+// ---------- enrollment ----------
+function enrollView() {
+  return {
+    mount(el) {
+      setNav("#/enroll", "<b>Enrollment</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Enrollment</h1><p>A token lets devices join this fleet. Each device gets its own key; the token is only used once per device.</p></div></div>
+        <div id="reveal"></div>
+        <section class="card"><div class="card-h"><h2>New enrollment token</h2></div>
+          <form class="card-b" id="e-form"><div class="form-row">
+            <div class="field"><label for="e-name">Name</label><input class="input" id="e-name" placeholder="Izmir plant, line 2" required></div>
+            <div class="field"><label for="e-labels">Labels for its devices</label><input class="input mono" id="e-labels" placeholder="site=izmir, line=2"></div>
+            <div class="field"><label for="e-uses">Devices</label><select class="input" id="e-uses"><option value="">Unlimited</option><option>1</option><option>10</option><option>50</option><option>500</option></select></div>
+            <div class="field"><label for="e-exp">Expires</label><select class="input" id="e-exp"><option value="86400">in 1 day</option><option value="604800" selected>in 7 days</option><option value="2592000">in 30 days</option><option value="">never</option></select></div>
+          </div><div class="mt"><button class="btn primary" type="submit">${icon("plus")}Create token</button></div></form></section>
+        <section class="card mt table-wrap"><table><thead><tr><th>Name</th><th>Labels</th><th class="right">Enrolled</th><th class="right">Left</th><th>Expires</th><th>Created</th><th></th></tr></thead>
+          <tbody id="e-rows"></tbody></table></section>`;
+      $("#e-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const labels = Object.fromEntries(
+          $("#e-labels")
+            .value.split(",")
+            .map((p) => p.trim())
+            .filter(Boolean)
+            .map((p) => p.split("=").map((x) => x.trim())),
+        );
+        const body = { name: $("#e-name").value, labels };
+        if ($("#e-uses").value) body.uses = Number($("#e-uses").value);
+        if ($("#e-exp").value) body.expires_in = Number($("#e-exp").value);
+        try {
+          const t = await api("POST", "/enroll-tokens", body);
+          const cmd = `edgeslot agent --fleet ${location.origin} \\\n  --enroll-token ${t.token} \\\n  --repo <your package repository> --every 60`;
+          $("#reveal").innerHTML = `<div class="reveal"><h3>Token created: copy it now</h3>
+            <div class="muted">It is shown only once. Run this on each device (the agent keeps its own key afterwards):</div>
+            <div class="code"><pre id="cmd">${h(cmd)}</pre><button class="btn icon" id="cp" title="Copy">${icon("copy")}</button></div></div>`;
+          $("#cp").addEventListener("click", () => copy(cmd));
+          $("#e-form").reset();
+          this.update();
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+    },
+    async update() {
+      const list = (await api("GET", "/enroll-tokens")).enroll_tokens;
+      $("#e-rows").innerHTML = list.length
+        ? list
+            .sort((a, b) => b.created - a.created)
+            .map((t) => {
+              const expired = t.expires && t.expires < nowS();
+              const exp = !t.expires ? "never" : expired ? `<span class="pill bad">expired</span>` : `in ${dur(t.expires - nowS())}`;
+              return `<tr><td><div class="dname">${h(t.name)}</div><div class="did">${h(t.id)}</div></td>
+                <td>${Object.entries(t.labels || {})
+                  .map(([k, v]) => `<span class="chip">${h(k)}=${h(v)}</span>`)
+                  .join("") || '<span class="faint">—</span>'}</td>
+                <td class="right num">${t.used}</td><td class="right num">${t.uses_left ?? "∞"}</td><td>${exp}</td>
+                <td class="muted">${ago(t.created)} · ${h(t.created_by)}</td>
+                <td class="right"><button class="btn ghost" data-del="${h(t.id)}" title="Delete token">${icon("trash")}</button></td></tr>`;
+            })
+            .join("")
+        : `<tr><td colspan="7"><div class="empty">No enrollment tokens yet.</div></td></tr>`;
+      $$("[data-del]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          if (!confirm("Delete this token? Devices already enrolled stay.")) return;
+          await api("DELETE", `/enroll-tokens/${b.dataset.del}`).catch((e) => toast(e.message));
+          this.update();
+        }),
+      );
+    },
+  };
+}
+
+// ---------- activity ----------
+function activityView() {
+  let filter = "all";
+  return {
+    mount(el) {
+      setNav("#/activity", "<b>Activity</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Activity</h1><p>Every change and every device event, newest first: the fleet's audit trail.</p></div></div>
+        <div class="toolbar"><div class="seg-ctl" id="a-f">
+          ${[
+            ["all", "All"],
+            ["device", "Devices"],
+            ["plugin", "Plugins"],
+            ["operator", "Operators"],
+          ]
+            .map(([k, l]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l}</button>`)
+            .join("")}</div></div>
+        <section class="card"><div class="card-b" id="a-list"></div></section>`;
+      $$("#a-f button").forEach((b) =>
+        b.addEventListener("click", () => {
+          filter = b.dataset.f;
+          $$("#a-f button").forEach((x) => x.classList.toggle("on", x === b));
+          this.update();
+        }),
+      );
+    },
+    async update() {
+      const [ev, devs] = await Promise.all([api("GET", "/events?limit=300"), api("GET", "/devices")]);
+      S.devices = devs.devices;
+      const keep = (e) =>
+        filter === "all" ||
+        (filter === "device" && e.kind.startsWith("device.")) ||
+        (filter === "plugin" && e.kind.startsWith("plugin.")) ||
+        (filter === "operator" && !!e.actor);
+      $("#a-list").innerHTML = timeline(ev.events.filter(keep), nameOf);
+    },
+  };
+}
+
+// ---------- start ----------
+async function start() {
+  try {
+    S.info = await api("GET", "/info");
+  } catch (e) {
+    if (e instanceof AuthError) return renderLogin();
+    $("#app").innerHTML = `<div class="login"><div class="card login-card"><h1>Server unreachable</h1><p>${h(e.message)}</p></div></div>`;
+    return;
+  }
+  renderShell();
+  route();
+  clearInterval(S.timer);
+  S.timer = setInterval(() => {
+    if (!document.hidden) refresh();
+    setLive();
+  }, 5000);
+}
+
+window.addEventListener("hashchange", () => {
+  if ($("#view")) route();
+});
+let resizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => current && current.update && refresh(), 200);
+});
+start();

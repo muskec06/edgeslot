@@ -146,6 +146,17 @@ pub struct Data {
     /// Device request signatures seen recently (replay guard) → time.
     pub seen: BTreeMap<String, u64>,
     pub events: VecDeque<Event>,
+    /// Fleet counts sampled by the server's tick, newest last (memory only).
+    pub history: VecDeque<Sample>,
+}
+
+/// One point of the dashboard's history.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Sample {
+    pub time: u64,
+    pub devices: u64,
+    pub online: u64,
+    pub problems: u64,
 }
 
 /// One kind of record and its folder.

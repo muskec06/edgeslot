@@ -6,7 +6,7 @@ rollouts and configuration) from it. Operators use its API and web panel.
 It is one static binary with its state in a folder (D-138).
 
 Status: server core, operator API, device enrollment and signed heartbeats
-and the agent side (faz-18/02–04). The panel (faz-18/05) follows.
+the agent side and the web panel (faz-18/02–05).
 
 ## Running
 
@@ -45,8 +45,10 @@ it up by copying the folder.
 
 ## Operator API
 
-Every `/api/v1/*` request needs `Authorization: Bearer <token>` (the
-panel sends the same token as the `esf_session` cookie). Answers are JSON;
+Every `/api/v1/*` request needs `Authorization: Bearer <token>` or the
+panel's `esf_session` cookie. A change (anything but GET) made with the
+cookie must also carry `X-Edgeslot-Panel: 1`, which a page on another site
+cannot set (403 `csrf` otherwise). Answers are JSON;
 errors are `{"error": {"code": "...", "message": "..."}}` with a matching
 status. API answers carry `Cache-Control: no-store`.
 
@@ -58,6 +60,9 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/tokens` | id, name, created, last_used (never the token) |
 | `POST /api/v1/tokens` `{"name"}` | 201 `{"id","name","token"}`: the token is shown once |
 | `DELETE /api/v1/tokens/<id>` | 204; a token cannot delete itself (409) |
+| `POST /api/v1/session` `{"token"}` | the panel's login: sets the `esf_session` cookie (HttpOnly, SameSite=Strict, 12 h; Secure behind HTTPS via `X-Forwarded-Proto`); no token needed |
+| `DELETE /api/v1/session` | clears the cookie |
+| `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (memory only) |
 | `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, plugins, versions, arches |
 | `GET /api/v1/devices?q=&state=online\|offline\|revoked\|problem&label=k=v` | device list |
 | `GET /api/v1/devices/<id>` | one device with its last heartbeat (`status`) |
@@ -136,3 +141,19 @@ edgeslot agent --repo https://repo.example/edgeslot --fleet https://fleet.exampl
   rolled back here) and per plugin `rss_kb` and `update` (the slot's last
   update event) to the fields above. The runtime version is the
   `edgeslotd` slot's under `--runtime-root`, else the agent's own.
+
+## Web panel
+
+`http://<server>/` serves the panel, built into the binary (no build step,
+no CDN): overview (stat tiles, online history, fleet health, devices that
+need attention, versions and architectures), devices (search, state
+filter), one device (plugins, desired state: name, channel, labels,
+pinned versions; revoke, remove; activity, identity), enrollment tokens
+(with the agent command to copy) and the activity log. Dark and light
+themes. Its Content-Security-Policy allows nothing from other origins and
+no inline script or style.
+
+`edgeslot-fleet serve --demo 24` adds 24 simulated devices (keys under
+`<data>/demo-keys`) that enroll and report through the same signed paths,
+with six hours of simulated history; the panel shows a banner while it is
+on. Screenshots: `node scripts/panel_shots.js <url> <token> <out-prefix> [scale] [theme]`.

@@ -15,6 +15,9 @@ pub const CLOCK_WINDOW: u64 = 300;
 pub const MISSED_BEATS: u64 = 3;
 /// ... counted with at least this interval.
 pub const MIN_EVERY: u64 = 2;
+/// Seconds between history samples, and how many are kept (24 h).
+pub const SAMPLE_EVERY: u64 = 30;
+pub const SAMPLES: usize = 2880;
 /// The device record is written at most this often for heartbeats alone.
 const WRITE_EVERY: u64 = 60;
 
@@ -73,6 +76,16 @@ fn labels(v: &Value) -> Result<BTreeMap<String, String>, Response> {
 pub fn device_id(public_hex: &str) -> String {
     let d = edgeslotd::sha256::digest(public_hex.as_bytes());
     format!("d{}", &edgeslotd::sha256::hex(&d)[..12])
+}
+
+/// `95 s`, `12 min`, `3 h`, `2 d`.
+pub fn span(s: u64) -> String {
+    match s {
+        0..=119 => format!("{s} s"),
+        120..=7199 => format!("{} min", s / 60),
+        7200..=172_799 => format!("{} h", s / 3600),
+        _ => format!("{} d", s / 86400),
+    }
 }
 
 fn offline_after(every: u64) -> u64 {
@@ -309,7 +322,11 @@ impl App {
                     "device.online",
                     id,
                     "",
-                    format!("{} is online (last seen {gap} s ago)", d.name),
+                    if d.status.is_null() {
+                        format!("{} sent its first heartbeat", d.name)
+                    } else {
+                        format!("{} is back online after {}", d.name, span(gap))
+                    },
                 );
             }
             let version = body["version"].as_str().unwrap_or(&d.version).to_string();
@@ -398,9 +415,38 @@ impl App {
                         "device.offline",
                         &id,
                         "",
-                        format!("{name} is offline (no heartbeat for {} s)", now - seen),
+                        format!(
+                            "{name} went offline (no heartbeat for {})",
+                            span(now - seen)
+                        ),
                     );
                 }
+            }
+        });
+        self.sample(now);
+    }
+
+    /// Records a history sample when one is due.
+    fn sample(&self, now: u64) {
+        let due = self.store.read(|d| {
+            d.history
+                .back()
+                .map_or(true, |s| now.saturating_sub(s.time) >= SAMPLE_EVERY)
+        });
+        if !due {
+            return;
+        }
+        let s = self.summary();
+        let sample = store::Sample {
+            time: now,
+            devices: s["devices"].as_u64().unwrap_or(0),
+            online: s["online"].as_u64().unwrap_or(0),
+            problems: s["problem_devices"].as_u64().unwrap_or(0),
+        };
+        self.store.update(|tx| {
+            tx.data.history.push_back(sample);
+            while tx.data.history.len() > SAMPLES {
+                tx.data.history.pop_front();
             }
         });
     }
@@ -455,6 +501,20 @@ impl App {
         let who = caller.name().to_string();
         Some(match (m, rest) {
             ("GET", ["summary"]) => Response::json(200, &self.summary()),
+            ("GET", ["history"]) => {
+                let since = req
+                    .query("since")
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+                let h: Vec<Value> = self.store.read(|d| {
+                    d.history
+                        .iter()
+                        .filter(|s| s.time >= since)
+                        .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
+                        .collect()
+                });
+                Response::json(200, &json!({ "every": SAMPLE_EVERY, "samples": h }))
+            }
             ("GET", ["devices"]) => {
                 let q = req.query("q").unwrap_or("").to_ascii_lowercase();
                 let state = req.query("state").unwrap_or("");
@@ -669,7 +729,7 @@ impl App {
                     Err(e) => Response::error(500, "store", &e),
                 }
             }
-            (_, ["summary" | "devices" | "enroll-tokens", ..]) => {
+            (_, ["summary" | "history" | "devices" | "enroll-tokens", ..]) => {
                 Response::error(405, "method_not_allowed", "method not allowed")
             }
             _ => return None,

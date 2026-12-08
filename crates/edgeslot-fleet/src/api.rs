@@ -10,6 +10,23 @@ pub const API_VERSION: u32 = 1;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The panel's session cookie: it holds an operator token (step 05).
 pub const COOKIE: &str = "esf_session";
+/// Header the panel sends with every change made through its cookie.
+pub const PANEL_HEADER: &str = "x-edgeslot-panel";
+/// How long a panel session lasts.
+pub const SESSION_SECS: u64 = 12 * 3600;
+
+/// The `Set-Cookie` value for a session (empty value and 0: log out).
+/// `Secure` when the reverse proxy says the browser used HTTPS.
+pub fn session_cookie(req: &Request, token: &str, max_age: u64) -> String {
+    let secure = req
+        .header("x-forwarded-proto")
+        .is_some_and(|p| p.eq_ignore_ascii_case("https"));
+    format!(
+        "{COOKIE}={token}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{}",
+        if secure { "; Secure" } else { "" }
+    )
+}
+
 /// `last_used` of a token is written to disk at most this often.
 const LAST_USED_EVERY: u64 = 300;
 
@@ -18,6 +35,8 @@ pub struct App {
     pub started: u64,
     /// Unix time for tests; 0: the real clock.
     pub clock: std::sync::atomic::AtomicU64,
+    /// Demo mode: simulated devices (`serve --demo`); the panel says so.
+    pub demo: std::sync::atomic::AtomicBool,
 }
 
 /// Who made a request.
@@ -68,6 +87,7 @@ impl App {
             store,
             started: store::now(),
             clock: std::sync::atomic::AtomicU64::new(0),
+            demo: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -107,6 +127,29 @@ impl App {
         })
     }
 
+    /// `POST /api/v1/session` `{"token"}`: checks the token and sets the
+    /// session cookie.
+    fn login(&self, req: &Request) -> Response {
+        let token = serde_json::from_slice::<Value>(&req.body)
+            .ok()
+            .and_then(|v| v["token"].as_str().map(|t| t.trim().to_string()))
+            .unwrap_or_default();
+        let probe = Request {
+            headers: vec![("authorization".into(), format!("Bearer {token}"))],
+            ..Default::default()
+        };
+        match self.operator(&probe) {
+            Some(c) => {
+                let name = c.name().to_string();
+                self.store
+                    .update(|tx| tx.event("session.login", "", &name, "panel login"));
+                Response::json(200, &json!({"name": name}))
+                    .with_header("Set-Cookie", &session_cookie(req, &token, SESSION_SECS))
+            }
+            None => Response::error(401, "unauthorized", "token not valid"),
+        }
+    }
+
     pub fn handle(&self, req: &Request) -> Response {
         let mut resp = self.route(req);
         resp.headers.extend([
@@ -129,21 +172,39 @@ impl App {
             // Device requests carry their own credentials.
             ("POST", ["api", "v1", "enroll"]) => self.enroll(req),
             ("POST", ["api", "v1", "devices", id, "heartbeat"]) => self.heartbeat(req, id),
+            // The panel's login: the operator token becomes a session cookie.
+            ("POST", ["api", "v1", "session"]) => self.login(req),
+            ("DELETE", ["api", "v1", "session"]) => Response::new(204, "text/plain", "")
+                .with_header("Set-Cookie", &session_cookie(req, "", 0)),
             (_, ["api", "v1", rest @ ..]) => {
                 let Some(caller) = self.operator(req) else {
                     return Response::error(401, "unauthorized", "operator token required")
                         .with_header("WWW-Authenticate", "Bearer");
                 };
+                // A cookie rides along with any request the browser makes:
+                // a change through it needs the panel's own header, which a
+                // page on another site cannot set (CSRF).
+                if m != "GET"
+                    && req.header("authorization").is_none()
+                    && req.header(PANEL_HEADER) != Some("1")
+                {
+                    return Response::error(403, "csrf", "X-Edgeslot-Panel: 1 required");
+                }
                 self.operator_api(m, rest, req, &caller)
             }
             (_, ["api", ..]) => Response::error(404, "not_found", "unknown API version"),
+            ("GET", _) => crate::web::page(&req.path),
             _ => Response::error(404, "not_found", "no such page"),
         }
     }
 
     fn operator_api(&self, m: &str, rest: &[&str], req: &Request, caller: &Caller) -> Response {
         match (m, rest) {
-            ("GET", ["info"]) => Response::json(200, &self.info()),
+            ("GET", ["info"]) => {
+                let mut v = self.info();
+                v["operator"] = json!(caller.name());
+                Response::json(200, &v)
+            }
             ("GET", ["events"]) => {
                 let limit = req
                     .query("limit")
@@ -233,6 +294,7 @@ impl App {
             "time": now,
             "started": self.started,
             "uptime": now.saturating_sub(self.started),
+            "demo": self.demo.load(std::sync::atomic::Ordering::Relaxed),
         })
     }
 }
