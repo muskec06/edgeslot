@@ -39,7 +39,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsam](steps/faz-17/01-kapsam.md) | tamam | (9762052) |
-| [02-compose-degisken](steps/faz-17/02-compose-degisken.md) | tamam | (bu commit) |
+| [02-compose-degisken](steps/faz-17/02-compose-degisken.md) | tamam | (5e427cc) |
 | [03-compose-secrets-configs](steps/faz-17/03-compose-secrets-configs.md) | bekliyor |  |
 | [04-yerel-sinir-vm](steps/faz-17/04-yerel-sinir-vm.md) | bekliyor |  |
 | [05-arm-yerel-faz17](steps/faz-17/05-arm-yerel-faz17.md) | bekliyor |  |
@@ -68,7 +68,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Sonraki adımın kullanacağı: docs/steps/faz-17/02-compose-degisken.md; compose.rs `read`, `env_files`
 - Karar: filo paneli, yayın, kart yine ertelendi (kullanıcı kararı)
 
-### faz-17/02-compose-degisken — tamam (bu commit)
+### faz-17/02-compose-degisken — tamam (5e427cc)
 - Ne var: compose.rs `Vars` (`load(dir)`: `.env` + süreç ortamı; `expand()`: `$$`, `$X`, `${X}`, `:-`, `-`, `:+`, `+`, `:?`, `?`, iç içe varsayılan; `expand_value()`), `env_lines()` (env_file ve .env ortak); `services()` her servisin değerlerini açar, tanımsızı nota yazar
 - Sonraki adımın kullanacağı: `Vars` (secrets/configs dosya yolları da açılmış değerlerden gelir)
 - Çalıştır: `cargo test -p edgeslot-tool --lib variables_come`
