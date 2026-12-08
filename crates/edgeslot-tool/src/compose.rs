@@ -65,6 +65,7 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
     let list = v["services"]
         .as_object()
         .ok_or("no `services` in the compose file")?;
+    let vars = Vars::load(dir)?;
     let mut out = Vec::new();
     for (key, s) in list {
         let mut sv = Service {
@@ -72,6 +73,14 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
             ..Service::default()
         };
         let err = |m: String| format!("service {key}: {m}");
+        // `${VAR}` in the service's values (faz-17/02, D-135).
+        let mut unset = Vec::new();
+        let s = &vars.expand_value(s, &mut unset).map_err(err)?;
+        for n in unset {
+            sv.notes.push(format!(
+                "${{{n}}} is not set: empty (set it in .env or the environment)"
+            ));
+        }
         sv.image = match (s["image"].as_str(), s.get("build")) {
             (Some(i), _) => i.to_string(),
             (None, Some(_)) => return Err(err("only `build`, no `image`: build it first".into())),
@@ -80,7 +89,7 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
         sv.command = words(&s["command"]).map_err(err)?;
         sv.entrypoint = words(&s["entrypoint"]).map_err(err)?;
         // `env_file` first, `environment` over it (as Compose).
-        sv.env = env_files(&s["env_file"], dir, &mut sv.notes).map_err(err)?;
+        sv.env = env_files(&s["env_file"], dir, &vars, &mut sv.notes).map_err(err)?;
         for (k, v) in environment(&s["environment"]).map_err(err)? {
             sv.env.retain(|(x, _)| *x != k);
             sv.env.push((k, v));
@@ -426,6 +435,7 @@ fn bytes(v: &str) -> Result<u64, String> {
 fn env_files(
     v: &Value,
     dir: &Path,
+    vars: &Vars,
     notes: &mut Vec<String>,
 ) -> Result<Vec<(String, String)>, String> {
     let entries: Vec<(&str, bool)> = match v {
@@ -456,29 +466,204 @@ fn env_files(
             Err(_) if !required => continue,
             Err(e) => return Err(format!("env_file {}: {e}", f.display())),
         };
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let line = line.strip_prefix("export ").unwrap_or(line);
-            let Some((k, val)) = line.split_once('=') else {
-                notes.push(format!(
-                    "env_file {p}: {line} has no value here (Compose takes it from the host)"
-                ));
-                continue;
+        for (k, val, literal) in env_lines(&text, &format!("env_file {p}"), notes) {
+            let val = if literal {
+                val
+            } else {
+                let mut unset = Vec::new();
+                let v = vars.expand(&val, &mut unset)?;
+                for n in unset {
+                    notes.push(format!("env_file {p}: ${{{n}}} is not set: empty"));
+                }
+                v
             };
-            let val = val.trim();
-            let val = ['"', '\'']
-                .iter()
-                .find_map(|q| val.strip_prefix(*q).and_then(|x| x.strip_suffix(*q)))
-                .unwrap_or(val);
-            let k = k.trim().to_string();
             out.retain(|(x, _)| *x != k);
-            out.push((k, val.to_string()));
+            out.push((k, val));
         }
     }
     Ok(out)
+}
+
+/// `KEY=value` lines of an env file: `#` comments and blank lines skipped,
+/// `export ` taken off, one pair of quotes taken off. (key, value, single
+/// quoted: no `${VAR}` expansion, as Compose.) A bare `KEY` is a note.
+fn env_lines(text: &str, what: &str, notes: &mut Vec<String>) -> Vec<(String, String, bool)> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        let Some((k, val)) = line.split_once('=') else {
+            notes.push(format!(
+                "{what}: {line} has no value here (Compose takes it from the host)"
+            ));
+            continue;
+        };
+        let val = val.trim();
+        let single = val.len() >= 2 && val.starts_with('\'') && val.ends_with('\'');
+        let val = ['"', '\'']
+            .iter()
+            .find_map(|q| val.strip_prefix(*q).and_then(|x| x.strip_suffix(*q)))
+            .unwrap_or(val);
+        out.push((k.trim().to_string(), val.to_string(), single));
+    }
+    out
+}
+
+/// Compose variables (faz-17/02, D-135): the compose folder's `.env`,
+/// under the process environment (which wins).
+pub struct Vars(std::collections::BTreeMap<String, String>);
+
+impl Vars {
+    pub fn load(dir: &Path) -> Result<Vars, String> {
+        let mut m = std::collections::BTreeMap::new();
+        if let Ok(text) = fs::read_to_string(dir.join(".env")) {
+            for (k, v, _) in env_lines(&text, ".env", &mut Vec::new()) {
+                m.insert(k, v);
+            }
+        }
+        for (k, v) in std::env::vars() {
+            m.insert(k, v);
+        }
+        Ok(Vars(m))
+    }
+
+    /// `text` with `$$`, `$NAME`, `${NAME}`, `${NAME:-x}`, `${NAME-x}`,
+    /// `${NAME:+x}`, `${NAME+x}`, `${NAME:?msg}`, `${NAME?msg}` expanded;
+    /// the names used but not set go to `unset` (they are empty).
+    pub fn expand(&self, text: &str, unset: &mut Vec<String>) -> Result<String, String> {
+        let b = text.as_bytes();
+        let mut out = String::new();
+        let mut i = 0;
+        let name_end = |from: usize| {
+            let mut j = from;
+            while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'_') {
+                j += 1;
+            }
+            j
+        };
+        while i < b.len() {
+            if b[i] != b'$' {
+                let c = text[i..].chars().next().unwrap_or_default();
+                out.push(c);
+                i += c.len_utf8();
+                continue;
+            }
+            match b.get(i + 1) {
+                Some(b'$') => {
+                    out.push('$');
+                    i += 2;
+                }
+                Some(b'{') => {
+                    // The matching brace: defaults may hold `${...}`.
+                    let (mut depth, mut j) = (1, i + 2);
+                    while j < b.len() && depth > 0 {
+                        match b[j] {
+                            b'{' => depth += 1,
+                            b'}' => depth -= 1,
+                            _ => {}
+                        }
+                        j += 1;
+                    }
+                    if depth != 0 {
+                        return Err(format!("{text}: unclosed ${{"));
+                    }
+                    let inner = &text[i + 2..j - 1];
+                    let n = name_end(i + 2) - (i + 2);
+                    let (name, rest) = inner.split_at(n);
+                    if name.is_empty() || name.as_bytes()[0].is_ascii_digit() {
+                        return Err(format!("{text}: bad variable ${{{inner}}}"));
+                    }
+                    let val = self.0.get(name);
+                    let (op, arg) = [":-", ":+", ":?", "-", "+", "?"]
+                        .iter()
+                        .find_map(|op| rest.strip_prefix(op).map(|a| (*op, a)))
+                        .unwrap_or(("", rest));
+                    if op.is_empty() && !rest.is_empty() {
+                        return Err(format!("{text}: bad variable ${{{inner}}}"));
+                    }
+                    let set = val.is_some();
+                    let full = val.is_some_and(|v| !v.is_empty());
+                    let got = match op {
+                        ":-" if !full => self.expand(arg, unset)?,
+                        "-" if !set => self.expand(arg, unset)?,
+                        ":+" => {
+                            if full {
+                                self.expand(arg, unset)?
+                            } else {
+                                String::new()
+                            }
+                        }
+                        "+" => {
+                            if set {
+                                self.expand(arg, unset)?
+                            } else {
+                                String::new()
+                            }
+                        }
+                        ":?" if !full => {
+                            return Err(format!(
+                                "{name}: {}",
+                                if arg.is_empty() { "required" } else { arg }
+                            ))
+                        }
+                        "?" if !set => {
+                            return Err(format!(
+                                "{name}: {}",
+                                if arg.is_empty() { "required" } else { arg }
+                            ))
+                        }
+                        _ => {
+                            if !set && op.is_empty() && !unset.iter().any(|u| u == name) {
+                                unset.push(name.to_string());
+                            }
+                            val.cloned().unwrap_or_default()
+                        }
+                    };
+                    out += &got;
+                    i = j;
+                }
+                Some(c) if c.is_ascii_alphabetic() || *c == b'_' => {
+                    let j = name_end(i + 1);
+                    let name = &text[i + 1..j];
+                    match self.0.get(name) {
+                        Some(v) => out += v,
+                        None => {
+                            if !unset.iter().any(|u| u == name) {
+                                unset.push(name.to_string());
+                            }
+                        }
+                    }
+                    i = j;
+                }
+                _ => {
+                    out.push('$');
+                    i += 1;
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Every string in `v` expanded (keys as written).
+    fn expand_value(&self, v: &Value, unset: &mut Vec<String>) -> Result<Value, String> {
+        Ok(match v {
+            Value::String(s) => Value::String(self.expand(s, unset)?),
+            Value::Array(a) => Value::Array(
+                a.iter()
+                    .map(|x| self.expand_value(x, unset))
+                    .collect::<Result<_, _>>()?,
+            ),
+            Value::Object(m) => Value::Object(
+                m.iter()
+                    .map(|(k, x)| Ok((k.clone(), self.expand_value(x, unset)?)))
+                    .collect::<Result<_, String>>()?,
+            ),
+            other => other.clone(),
+        })
+    }
 }
 
 fn environment(v: &Value) -> Result<Vec<(String, String)>, String> {
@@ -723,6 +908,49 @@ mod tests {
         assert_eq!(bytes("1024"), Ok(1024));
         assert_eq!(bytes("512mb"), Ok(512 << 20));
         assert!(bytes("lots").is_err());
+    }
+
+    #[test]
+    fn variables_come_from_dot_env_under_the_environment() {
+        let d = std::env::temp_dir().join(format!("es-vars-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(
+            d.join(".env"),
+            "ES_T_TAG=2.0\nES_T_PORT=1883\nES_T_OVER=from-file\nES_T_EMPTY=\n",
+        )
+        .unwrap();
+        std::env::set_var("ES_T_OVER", "from-process");
+        fs::write(d.join("a.env"), "A=${ES_T_TAG}\nB='${ES_T_TAG}'\n").unwrap();
+        let y = "services:\n  mq:\n    image: eclipse-mosquitto:${ES_T_TAG}\n    ports: [\"${ES_T_PORT}:1883\"]\n    env_file: a.env\n    environment:\n      O: $ES_T_OVER\n      D: ${ES_T_NONE:-dflt}\n      E: ${ES_T_EMPTY-kept}\n      F: ${ES_T_EMPTY:-${ES_T_TAG}}\n      G: ${ES_T_TAG:+yes}${ES_T_NONE:+no}\n      M: $$HOME\n      U: ${ES_T_UNSET}\n";
+        let sv = &services(&crate::yaml::parse(y).unwrap(), &d).unwrap()[0];
+        assert_eq!(sv.image, "eclipse-mosquitto:2.0");
+        assert_eq!(sv.ports, [1883]);
+        let env: std::collections::BTreeMap<&str, &str> = sv
+            .env
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        assert_eq!(env["A"], "2.0");
+        assert_eq!(env["B"], "${ES_T_TAG}");
+        assert_eq!(env["O"], "from-process");
+        assert_eq!(env["D"], "dflt");
+        assert_eq!(env["E"], "");
+        assert_eq!(env["F"], "2.0");
+        assert_eq!(env["G"], "yes");
+        assert_eq!(env["M"], "$HOME");
+        assert_eq!(env["U"], "");
+        assert!(
+            sv.notes
+                .iter()
+                .any(|n| n.contains("${ES_T_UNSET} is not set")),
+            "{:?}",
+            sv.notes
+        );
+        // `:?` stops the import with its message.
+        let y = "services:\n  a:\n    image: x:${ES_T_NONE:?give a tag}\n";
+        let e = services(&crate::yaml::parse(y).unwrap(), &d).unwrap_err();
+        assert!(e.contains("ES_T_NONE: give a tag"), "{e}");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
