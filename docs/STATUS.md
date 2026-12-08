@@ -41,7 +41,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-17/01-kapsam.md) | tamam | (9762052) |
 | [02-compose-degisken](steps/faz-17/02-compose-degisken.md) | tamam | (5e427cc) |
 | [03-compose-secrets-configs](steps/faz-17/03-compose-secrets-configs.md) | tamam | (3b8b32f) |
-| [04-yerel-sinir-vm](steps/faz-17/04-yerel-sinir-vm.md) | tamam | (bu commit) |
+| [04-yerel-sinir-vm](steps/faz-17/04-yerel-sinir-vm.md) | tamam | (57be41c) |
 | [05-arm-yerel-faz17](steps/faz-17/05-arm-yerel-faz17.md) | bekliyor |  |
 | [06-faz17-kapisi](steps/faz-17/06-faz17-kapisi.md) | bekliyor |  |
 
@@ -72,7 +72,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-136
 - Açık/sorun: yerel yolda servis başına tek bağlı dosya kuralı secrets için de geçerli (fazlası not); supervisor testi `a_dependency_that_never_gets_ready…` geçici port çakışmasıyla bir kez düştü: port artık bağlı tutulan soketten (dinlemeyen)
 
-### faz-17/04-yerel-sinir-vm — tamam (bu commit)
+### faz-17/04-yerel-sinir-vm — tamam (57be41c)
 - Ne var: scripts/native_limits_check.py (compose: mosquitto 64m/0.5 CPU, alpine "hog" 16m'de 64 MB doldurur; mirror.gcr.io + blob önbelleği; systemd varsa `systemd-run --scope -p Delegate=yes`; eklenti cgroup'u `slot-<ad>`: memory.max, cpu.max, memory.current, oom_kill; run.json); import.rs `applet_first()`: busybox/toybox bağdan (`/bin/sh`) çağrılınca applet adı ilk argüman (hata düzeltmesi + test)
 - Sonraki adımın kullanacağı: `sudo python3 scripts/native_limits_check.py --label "$L" --out native-limits-aarch64-native.json`
 - Ölçüm (x86 kapsayıcı): cgroup ölçülmedi — "cgroup v2 controller 'memory' not delegated" (RLIMIT_DATA'ya düştü); mosquitto çalışıyor (RSS 1,5 MB), hog 16 MB'da ayıramayıp code 1 ile çıktı, 4 kez yeniden başlatıldı. Kart: ölçülmedi
