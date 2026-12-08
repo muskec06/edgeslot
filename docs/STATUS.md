@@ -40,7 +40,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsam](steps/faz-16/01-kapsam.md) | tamam | (24e463f) |
 | [02-gecici-klasor](steps/faz-16/02-gecici-klasor.md) | tamam | (019781b) |
 | [03-compose-env-file](steps/faz-16/03-compose-env-file.md) | tamam | (8698d8c) |
-| [04-compose-kaynak-siniri](steps/faz-16/04-compose-kaynak-siniri.md) | tamam | (bu commit) |
+| [04-compose-kaynak-siniri](steps/faz-16/04-compose-kaynak-siniri.md) | tamam | (36f6960) |
 | [05-arm-yerel-faz16](steps/faz-16/05-arm-yerel-faz16.md) | bekliyor |  |
 | [06-faz16-kapisi](steps/faz-16/06-faz16-kapisi.md) | bekliyor |  |
 
@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (işlevsel test; x86)
 - Açık/sorun: env_file'daki `${VAR}` açılımı yapılmıyor (Compose yapar); not düşülmüyor
 
-### faz-16/04-compose-kaynak-siniri — tamam (bu commit)
+### faz-16/04-compose-kaynak-siniri — tamam (36f6960)
 - Ne var: compose.rs `bytes()`, `scalar()`, `Service.memory/cpus` (`mem_limit`, `cpus`, `deploy.resources.limits`); import.rs `Options.memory/cpus`, `limits_section()` (yerel `[limits]`), container_package `--memory/--cpus`; container-run HostConfig `Memory`/`NanoCpus`; compose_survey.py servis başına `limits`; testler (compose birim, import iki yol, container-run gövdesi)
 - Sonraki adımın kullanacağı: `mem_limit` içeren compose + survey `limits` alanı; container-run `--memory`
 - Çalıştır: `cargo test -p edgeslot-tool --test import compose_limits`
