@@ -40,7 +40,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-container-aygit](steps/faz-15/02-container-aygit.md) | tamam | (dea54e9) |
 | [03-motor-soket-grubu](steps/faz-15/03-motor-soket-grubu.md) | tamam | (705585e) |
 | [04-onbellek-budama](steps/faz-15/04-onbellek-budama.md) | tamam | (ba09b5d) |
-| [05-arm-yerel-faz15](steps/faz-15/05-arm-yerel-faz15.md) | tamam | (bu commit) |
+| [05-arm-yerel-faz15](steps/faz-15/05-arm-yerel-faz15.md) | tamam | (dda0fe2) |
 | [06-faz15-kapisi](steps/faz-15/06-faz15-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -70,7 +70,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-130
 - Ara rapor: docs/reports/2026-12-07-faz-15-ara-1.md
 
-### faz-15/05-arm-yerel-faz15 — tamam (bu commit)
+### faz-15/05-arm-yerel-faz15 — tamam (dda0fe2)
 - Ne var: arm-native.yml "Faz 15 checks" (container_device_check, engine_group_check, cache prune); scripts/engine_group_check.py (gerçek systemd'de install.sh drop-in'i, soketi bağlayarak ping); devices.rs testi son satırı bekliyor (yarış giderildi)
 - Sonraki adımın kullanacağı: results/2026-12-08-{container-device,engine-group}-aarch64-native.json, cache-prune-aarch64-native.txt
 - Çalıştır: `sudo python3 scripts/engine_group_check.py --out results/<ad>.json` (systemd + podman.socket)
