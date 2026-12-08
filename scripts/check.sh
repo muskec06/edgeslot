@@ -15,7 +15,7 @@ FAILED=0
 # D-132): this run gets its own folder, counted and removed at the end
 # (kept for a look when a stage failed or with EDGESLOT_KEEP_TMP=1). A short name: tests put Unix sockets
 # there (108-byte path limit). 1777 as /tmp: plugins run as other users.
-tmp_before=$(find /tmp -maxdepth 1 -name 'edgeslot-*' 2>/dev/null | wc -l)
+tmp_before=$(find /tmp -maxdepth 1 -name 'edgeslot-*' ! -name 'edgeslot-check.log*' 2>/dev/null | wc -l)
 RUN_TMP="$(mktemp -d /tmp/es.XXXX)" && chmod 1777 "$RUN_TMP" || exit 1
 export TMPDIR="$RUN_TMP"
 touch "$LOG.tmpmark"
@@ -133,11 +133,11 @@ for b in edgeslotd edgeslot container-run; do
 done
 echo "  log   $LOG"
 left=$(find "$RUN_TMP" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
-outside=$(( $(find /tmp -maxdepth 1 -name 'edgeslot-*' 2>/dev/null | wc -l) - tmp_before ))
+outside=$(( $(find /tmp -maxdepth 1 -name 'edgeslot-*' ! -name 'edgeslot-check.log*' 2>/dev/null | wc -l) - tmp_before ))
 echo "info  tmp: $left entries left in TMPDIR by this run, $outside new /tmp/edgeslot-* outside it"
 if [ "$outside" -gt 0 ]; then
     echo "warn  new /tmp/edgeslot-* outside TMPDIR:"
-    find /tmp -maxdepth 1 -name 'edgeslot-*' -newer "$LOG.tmpmark" 2>/dev/null | head -n 5
+    find /tmp -maxdepth 1 -name 'edgeslot-*' ! -name 'edgeslot-check.log*' -newer "$LOG.tmpmark" 2>/dev/null | head -n 5
 fi
 if [ "${EDGESLOT_KEEP_TMP:-0}" = 1 ] || [ "$FAILED" = 1 ]; then
     echo "info  tmp kept: $RUN_TMP"
