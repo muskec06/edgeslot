@@ -195,12 +195,20 @@ edgeslot agent --repo https://repo.example/edgeslot --fleet https://fleet.exampl
 no CDN): overview (stat tiles, online history, fleet health, devices that
 need attention, versions and architectures), devices (search, state
 filter), one device (plugins, desired state: name, channel, labels,
-pinned versions; revoke, remove; activity, identity), enrollment tokens
-(with the agent command to copy) and the activity log. Dark and light
+pinned versions; revoke, remove; activity, identity), releases,
+rollouts (list with progress and success rate; a wizard with a live
+preview of the matching devices, their versions and the wave plan; a
+detail page with the wave timeline, a grid of every target device by
+state, pause/resume/abort/roll back and the rollout's log), enrollment
+tokens (with the agent command to copy) and the activity log. Dark and light
 themes. Its Content-Security-Policy allows nothing from other origins and
 no inline script or style.
 
 `edgeslot-fleet serve --demo 24` adds 24 simulated devices (keys under
 `<data>/demo-keys`) that enroll and report through the same signed paths,
 with six hours of simulated history; the panel shows a banner while it is
-on. Screenshots: `node scripts/panel_shots.js <url> <token> <out-prefix> [scale] [theme]`.
+on. Demo devices follow pins like the agent: they install a pinned
+version 3–10 s later. `modbus-reader 1.5.0` is the demo's bad release:
+it crash-loops, the device rolls it back after 25 s and reports it as
+failed, so a rollout of it halts at the canary and rolls back;
+`mqtt-bridge 2.2.0` is a good one that goes through every wave. Screenshots: `node scripts/panel_shots.js <url> <token> <out-prefix> [scale] [theme]`.

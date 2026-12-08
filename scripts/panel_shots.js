@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Screenshots of the fleet panel against a server in demo mode
 // (faz-18/05). Usage: node scripts/panel_shots.js <base-url> <token> <out-prefix> [scale] [theme]
-// Writes <out-prefix>-{overview,devices,device,enroll,activity}.png.
+// Writes <out-prefix>-{overview,devices,device,releases,enroll,rollout-new,
+// rollout-halted,rollout-live,rollouts,activity}.png.
 const { chromium } = require("playwright");
 
 (async () => {
@@ -44,6 +45,31 @@ const { chromium } = require("playwright");
   await page.click("#e-form button[type=submit]");
   await page.waitForSelector(".reveal");
   await page.screenshot({ path: `${out}-enroll.png`, fullPage: true });
+  // Rollouts (faz-19/03): the demo's bad release halts at the canary and
+  // rolls back; a good one then goes out wave by wave.
+  const startRollout = async (pkg, version, shot) => {
+    await page.goto(`${base}/#/rollouts/new`);
+    await page.waitForSelector("#n-pkg option", { state: "attached" });
+    await page.selectOption("#n-pkg", pkg);
+    await page.selectOption("#n-ver", version);
+    await page.waitForSelector(".plan li");
+    await page.waitForTimeout(400);
+    if (shot) await page.screenshot({ path: `${out}-rollout-new.png`, fullPage: true });
+    await page.click("#n-go");
+    await page.waitForSelector(".waves");
+  };
+  await startRollout("modbus-reader", "1.5.0", true);
+  await page.waitForSelector(".ro-reason.bad", { timeout: 120000 });
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${out}-rollout-halted.png`, fullPage: true });
+  await startRollout("mqtt-bridge", "2.2.0", false);
+  await page.waitForFunction(() => document.querySelectorAll(".dcell.st-healthy").length >= 3, null, { timeout: 180000 });
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${out}-rollout-live.png`, fullPage: true });
+  await page.goto(`${base}/#/rollouts`);
+  await page.waitForSelector("#ro-rows tr.link");
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${out}-rollouts.png`, fullPage: true });
   await page.goto(`${base}/#/activity`);
   await page.waitForSelector(".ev");
   await page.screenshot({ path: `${out}-activity.png`, fullPage: true });

@@ -26,9 +26,61 @@ struct Sim {
     id: String,
     arch: &'static str,
     version: &'static str,
-    plugins: Vec<(&'static str, &'static str)>,
+    plugins: Vec<Plug>,
+    /// Updates this device rolled back after a failed health check.
+    failed: Vec<(String, String)>,
     mem_total: u64,
     booted: u64,
+}
+
+/// One simulated plugin and the update it is going through, if any.
+struct Plug {
+    name: String,
+    version: String,
+    /// Version to install and when.
+    pending: Option<(String, u64)>,
+    /// Version it ran before the last update, and when that update landed.
+    previous: Option<(String, u64)>,
+}
+
+/// The release that crash-loops after installing: it is what the demo's
+/// rollouts halt and roll back on.
+pub const BAD: (&str, &str) = ("modbus-reader", "1.5.0");
+/// How long a bad update crash-loops before the device rolls it back.
+const BAD_FOR: u64 = 25;
+
+impl Sim {
+    /// Follows the server's pins as the agent does: installs a pinned
+    /// version a few seconds later (unless it already rolled that one
+    /// back), and rolls a crash-looping update back on its own.
+    fn follow(&mut self, answer: &Value, t: u64, rng: &mut Lcg) {
+        let pins = answer["pins"].as_object().cloned().unwrap_or_default();
+        for p in self.plugins.iter_mut() {
+            let Some(want) = pins.get(&p.name).and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let skip = self.failed.iter().any(|f| f.0 == p.name && f.1 == want);
+            let queued = p.pending.as_ref().is_some_and(|q| q.0 == want);
+            if p.version != want && !skip && !queued {
+                p.pending = Some((want.to_string(), t + 3 + rng.below(8)));
+            }
+        }
+        for p in self.plugins.iter_mut() {
+            if let Some((v, at)) = p.pending.clone() {
+                if t >= at {
+                    p.previous = Some((std::mem::replace(&mut p.version, v), t));
+                    p.pending = None;
+                }
+            }
+            if let Some((prev, at)) = p.previous.clone() {
+                if (p.name.as_str(), p.version.as_str()) == BAD && t >= at + BAD_FOR {
+                    let bad = std::mem::replace(&mut p.version, prev);
+                    self.failed.push((p.name.clone(), bad));
+                    p.previous = None;
+                }
+            }
+        }
+    }
 }
 
 /// A small deterministic generator: the same demo every time.
@@ -107,13 +159,22 @@ fn heartbeat(sim: &Sim, i: usize, t: u64, rng: &mut Lcg) -> Value {
         .plugins
         .iter()
         .enumerate()
-        .map(|(k, (name, version))| {
-            let bad = fail == Some(k);
+        .map(|(k, p)| {
+            let crash = p
+                .previous
+                .as_ref()
+                .filter(|_| (p.name.as_str(), p.version.as_str()) == BAD);
+            let bad = fail == Some(k) || crash.is_some();
+            let restarts = match crash {
+                Some((_, at)) => 1 + t.saturating_sub(*at) / 4,
+                None if bad => 3 + (t / 60) % 20,
+                None => 0,
+            };
             json!({
-                "name": name,
-                "version": version,
+                "name": p.name,
+                "version": p.version,
                 "state": if bad { "backoff" } else { "running" },
-                "restarts": if bad { 3 + (t / 60) % 20 } else { 0 },
+                "restarts": restarts,
                 "last_exit": if bad { json!("code 1") } else { Value::Null },
                 "rss_kb": 900 + rng.below(2600),
                 "update": "applied",
@@ -129,7 +190,7 @@ fn heartbeat(sim: &Sim, i: usize, t: u64, rng: &mut Lcg) -> Value {
         "mem_total_kb": sim.mem_total,
         "channel": "stable",
         "plugins": plugins,
-        "failed": [],
+        "failed": sim.failed.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
     })
 }
 
@@ -157,6 +218,7 @@ pub fn repo(data: &Path) -> Result<crate::releases::Repo, String> {
             ("modbus-reader", "1.5.0", "canary"),
             ("mqtt-bridge", "2.0.0", "stable"),
             ("mqtt-bridge", "2.1.0", "stable"),
+            ("mqtt-bridge", "2.2.0", "canary"),
             ("meter", "1.0.0", "stable"),
             ("meter", "1.1.0", "stable"),
             ("node-red", "3.1.9", "stable"),
@@ -187,6 +249,42 @@ pub fn repo(data: &Path) -> Result<crate::releases::Repo, String> {
 /// Enrolls `n` simulated devices (keys under `<data>/demo-keys`), backfills
 /// six hours of history and keeps them reporting from a thread.
 pub fn start(app: Arc<App>, n: usize, data: &Path) -> Result<(), String> {
+    let mut fleet = enroll(&app, n, data)?;
+    fleet.beat(&app);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(EVERY));
+        fleet.beat(&app);
+    });
+    Ok(())
+}
+
+/// The simulated devices.
+struct Fleet {
+    sims: Vec<Sim>,
+    rng: Lcg,
+}
+
+impl Fleet {
+    /// One round: every device that is up sends a signed heartbeat and
+    /// follows the answer.
+    fn beat(&mut self, app: &App) {
+        let t = app.now();
+        let n = self.sims.len();
+        for (i, sim) in self.sims.iter_mut().enumerate() {
+            if offline(i, n, t) {
+                continue;
+            }
+            let path = format!("/api/v1/devices/{}/heartbeat", sim.id);
+            let body = heartbeat(sim, i, t, &mut self.rng);
+            let (s, answer) = request(app, "POST", &path, &body, Some((sim, t)));
+            if s == 200 {
+                sim.follow(&answer, t, &mut self.rng);
+            }
+        }
+    }
+}
+
+fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
     app.demo.store(true, Ordering::Relaxed);
     let keys = data.join("demo-keys");
     std::fs::create_dir_all(&keys).map_err(|e| format!("{}: {e}", keys.display()))?;
@@ -231,7 +329,7 @@ pub fn start(app: Arc<App>, n: usize, data: &Path) -> Result<(), String> {
         }
         let body = json!({"token": secret, "public_key": key.public_hex(), "name": name,
                           "arch": arch, "version": version});
-        let (s, v) = request(&app, "POST", "/api/v1/enroll", &body, None);
+        let (s, v) = request(app, "POST", "/api/v1/enroll", &body, None);
         if !(200..300).contains(&s) {
             return Err(format!("demo enroll {name}: {v}"));
         }
@@ -261,7 +359,16 @@ pub fn start(app: Arc<App>, n: usize, data: &Path) -> Result<(), String> {
             id,
             arch,
             version,
-            plugins,
+            plugins: plugins
+                .into_iter()
+                .map(|(name, version)| Plug {
+                    name: name.into(),
+                    version: version.into(),
+                    pending: None,
+                    previous: None,
+                })
+                .collect(),
+            failed: Vec::new(),
             mem_total: [1_015_000, 497_000, 3_900_000, 2_010_000][i % 4],
             booted: now - 3600 * (2 + rng.below(300)),
         });
@@ -283,28 +390,7 @@ pub fn start(app: Arc<App>, n: usize, data: &Path) -> Result<(), String> {
             });
         }
     });
-    let beat = move |app: &App, rng: &mut Lcg| {
-        let t = app.now();
-        for (i, sim) in sims.iter().enumerate() {
-            if offline(i, n, t) {
-                continue;
-            }
-            let path = format!("/api/v1/devices/{}/heartbeat", sim.id);
-            request(
-                app,
-                "POST",
-                &path,
-                &heartbeat(sim, i, t, rng),
-                Some((sim, t)),
-            );
-        }
-    };
-    beat(&app, &mut rng);
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(EVERY));
-        beat(&app, &mut rng);
-    });
-    Ok(())
+    Ok(Fleet { sims, rng })
 }
 
 #[cfg(test)]
@@ -325,6 +411,79 @@ mod tests {
         assert!(s["problem_devices"].as_u64().unwrap() >= 1, "{s}");
         assert!(app.info()["demo"] == true);
         assert!(app.store.read(|d| d.history.len()) > 700);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Runs the demo fleet with a manual clock: beats and rollout ticks
+    /// every 5 s until the rollout settles or `limit` seconds pass.
+    fn run(app: &App, fleet: &mut Fleet, id: &str, limit: u64) -> crate::rollouts::Rollout {
+        let start = app.now();
+        loop {
+            let t = app.now() + EVERY;
+            app.clock.store(t, Ordering::Relaxed);
+            fleet.beat(app);
+            app.rollouts_tick();
+            let r = app.store.read(|d| d.rollouts[id].clone());
+            if r.state != crate::rollouts::State::Running || t - start > limit {
+                return r;
+            }
+        }
+    }
+
+    #[test]
+    fn demo_devices_take_a_good_update_and_roll_back_the_bad_one() {
+        use crate::rollouts::{State, TargetState};
+        let d = std::env::temp_dir().join(format!("es-fleet-demo-ro-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let app = App::new(crate::store::Store::open(&d.join("data")).unwrap());
+        app.clock.store(1_800_000_000, Ordering::Relaxed);
+        let mut fleet = enroll(&app, 12, &d.join("data")).unwrap();
+        fleet.beat(&app);
+        let create = |body: Value| {
+            let r = app
+                .create_rollout(&body, "ops")
+                .map_err(|r| String::from_utf8(r.body).unwrap())
+                .unwrap();
+            let id = r.id.clone();
+            app.store.update(|tx| tx.put(r)).unwrap();
+            id
+        };
+        // The bad release crash-loops on the canaries and the rollout halts.
+        let bad = create(json!({"package": BAD.0, "version": BAD.1, "canary": 2,
+                                "soak": 20, "timeout": 60}));
+        let r = run(&app, &mut fleet, &bad, 600);
+        assert_eq!(r.state, State::RolledBack, "{r:?}");
+        assert!(r
+            .targets
+            .values()
+            .all(|t| t.wave == 0 || t.state == TargetState::Pending));
+        // Back on the old version once the pin is restored.
+        for _ in 0..6 {
+            app.clock.store(app.now() + EVERY, Ordering::Relaxed);
+            fleet.beat(&app);
+        }
+        let canaries: Vec<&Sim> = fleet
+            .sims
+            .iter()
+            .filter(|s| r.targets[&s.id].wave == 0)
+            .collect();
+        assert_eq!(canaries.len(), 2);
+        for s in canaries {
+            assert_eq!(s.plugins[0].version, "1.4.2");
+        }
+        // A good release goes through every wave.
+        let good = create(
+            json!({"package": "mqtt-bridge", "version": "2.2.0", "canary": 2,
+                                 "soak": 20, "timeout": 60, "max_failures": 4}),
+        );
+        let r = run(&app, &mut fleet, &good, 3600);
+        assert_eq!(r.state, State::Done, "{r:?}");
+        let healthy = r
+            .targets
+            .values()
+            .filter(|t| t.state == TargetState::Healthy)
+            .count();
+        assert!(healthy >= 9, "{r:?}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

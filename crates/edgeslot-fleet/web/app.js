@@ -33,6 +33,8 @@ const ICON = {
   ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
+  rocket: '<path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2M9 15l-3-3c1-4 4.5-8.5 13-9-.5 8.5-5 12-9 13z"/><circle cx="14.5" cy="9.5" r="1.5"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
 };
 const icon = (n) =>
@@ -154,6 +156,7 @@ const NAV = [
   ["#/", "Overview", "grid"],
   ["#/devices", "Devices", "chip"],
   ["#/releases", "Releases", "box"],
+  ["#/rollouts", "Rollouts", "rocket"],
   ["#/enroll", "Enrollment", "key"],
   ["#/activity", "Activity", "pulse"],
 ];
@@ -225,6 +228,9 @@ function route() {
   else if (parts[0] === "devices") view = devicesView();
   else if (parts[0] === "enroll") view = enrollView();
   else if (parts[0] === "releases") view = releasesView();
+  else if (parts[0] === "rollouts" && parts[1] === "new") view = newRolloutView();
+  else if (parts[0] === "rollouts" && parts[1]) view = rolloutView(decodeURIComponent(parts[1]));
+  else if (parts[0] === "rollouts") view = rolloutsView();
   else if (parts[0] === "activity") view = activityView();
   else view = overviewView();
   current = view;
@@ -367,6 +373,9 @@ function lineChart(el, samples) {
 
 // ---------- events ----------
 function evClass(kind) {
+  if (/rollout\.(halted|device_failed|rollback)/.test(kind)) return "bad";
+  if (kind === "rollout.done") return "good";
+  if (kind.startsWith("rollout.")) return "accent";
   if (/offline|problem|revoke|delete/.test(kind)) return kind === "device.offline" || kind === "device.revoke" ? "bad" : "warn";
   if (/online|recovered/.test(kind)) return "good";
   if (/enroll|version/.test(kind)) return "accent";
@@ -382,6 +391,10 @@ function evIcon(kind) {
   if (kind.startsWith("token") || kind.startsWith("session")) return "user";
   if (kind === "device.version") return "box";
   if (kind === "server.start") return "server";
+  if (kind === "rollout.halted" || kind === "rollout.rollback") return "back";
+  if (kind === "rollout.device_failed") return "alert";
+  if (kind === "rollout.done") return "check";
+  if (kind.startsWith("rollout.")) return "rocket";
   return "pulse";
 }
 function timeline(events, devName) {
@@ -749,6 +762,352 @@ function releasesView() {
   };
 }
 
+// ---------- rollouts ----------
+const RO_STATE = {
+  running: ["accent", "Running"],
+  paused: ["warn", "Paused"],
+  done: ["good", "Completed"],
+  rolled_back: ["bad", "Rolled back"],
+  aborted: ["", "Aborted"],
+};
+const roPill = (s) => {
+  const [c, l] = RO_STATE[s] || ["", s];
+  return `<span class="pill ${c}">${s === "running" ? '<span class="live-dot"></span>' : ""}${h(l)}</span>`;
+};
+// Device states in a rollout, in the order bars and legends show them.
+const TG = [
+  ["healthy", "Healthy", "s-good"],
+  ["updating", "Updating", "s-acc"],
+  ["failed", "Failed", "s-bad"],
+  ["rolled_back", "Rolled back", "s-warn"],
+  ["skipped", "Skipped", "s-none"],
+  ["pending", "Pending", "s-pend"],
+];
+function roBar(r) {
+  const total = r.total || 1;
+  return `<div class="seg ro-seg">${TG.filter(([k]) => r.counts[k])
+    .map(([k, l, c]) => `<span class="${c}" data-w="${(r.counts[k] / total) * 100}" title="${l}: ${r.counts[k]}"></span>`)
+    .join("")}</div>`;
+}
+function roRate(r) {
+  const ok = r.counts.healthy || 0;
+  const bad = (r.counts.failed || 0) + (r.counts.rolled_back || 0);
+  return ok + bad ? Math.round((ok / (ok + bad)) * 100) : null;
+}
+const roTitle = (r) => `<span class="mono">${h(r.package)}</span> <span class="ro-arrow">→</span> <span class="mono ro-ver">${h(r.version)}</span>`;
+const selText = (sel) =>
+  Object.entries(sel || {})
+    .map(([k, v]) => `<span class="chip">${h(k)}=${h(v)}</span>`)
+    .join("") || '<span class="muted">all devices</span>';
+const parseLabels = (s) =>
+  Object.fromEntries(
+    s
+      .split(",")
+      .map((p) => p.trim())
+      .filter((p) => p.includes("="))
+      .map((p) => p.split("=").map((x) => x.trim())),
+  );
+
+function rolloutsView() {
+  return {
+    mount(el) {
+      setNav("#/rollouts", "<b>Rollouts</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Rollouts</h1><p>Staged updates: a canary first, then waves, each device health-checked before the next wave. A bad release halts and rolls back on its own.</p></div>
+          <a class="btn primary" href="#/rollouts/new">${icon("plus")}New rollout</a></div>
+        <div class="grid g-4" id="ro-tiles"></div>
+        <section class="card mt table-wrap"><table class="ro-table"><thead><tr><th>Release</th><th>State</th><th>Progress</th><th class="right">Success</th><th>Targets</th><th>Started</th></tr></thead>
+          <tbody id="ro-rows"></tbody></table></section>`;
+    },
+    async update() {
+      const list = (await api("GET", "/rollouts")).rollouts.sort((a, b) => b.created - a.created);
+      const active = list.filter((r) => r.state === "running" || r.state === "paused").length;
+      const done = list.filter((r) => r.state === "done").length;
+      const back = list.filter((r) => r.state === "rolled_back").length;
+      const upd = list.reduce((a, r) => a + (r.counts.healthy || 0), 0);
+      $("#ro-tiles").innerHTML = [
+        ["rocket", "Active", active, "running or paused"],
+        ["check", "Completed", done, "every wave healthy"],
+        ["back", "Rolled back", back, "halted by health checks or by hand"],
+        ["chip", "Devices updated", upd, "healthy after a rollout"],
+      ]
+        .map(([ic, l, v, f]) => `<section class="card tile"><div class="tile-label">${icon(ic)}${l}</div><div class="tile-value num">${v}</div><div class="tile-foot">${f}</div></section>`)
+        .join("");
+      $("#ro-rows").innerHTML = list.length
+        ? list
+            .map((r) => {
+              const rate = roRate(r);
+              const settled = r.total - (r.counts.pending || 0) - (r.counts.updating || 0);
+              return `<tr class="link" data-href="#/rollouts/${h(r.id)}"><td><a href="#/rollouts/${h(r.id)}" class="ro-name">${roTitle(r)}</a><div class="did">${h(r.id)}</div></td>
+                <td>${roPill(r.state)}</td>
+                <td class="ro-prog">${roBar(r)}<div class="k">wave ${Math.min(r.wave + 1, r.waves)} of ${r.waves} · ${settled}/${r.total} settled</div></td>
+                <td class="right num">${rate == null ? '<span class="faint">—</span>' : `${rate}%`}</td>
+                <td>${selText(r.selector)}</td>
+                <td class="muted">${ago(r.created)} · ${h(r.created_by)}</td></tr>`;
+            })
+            .join("")
+        : `<tr><td colspan="6"><div class="empty">No rollouts yet. <a href="#/rollouts/new">Start one</a> to update devices in stages.</div></td></tr>`;
+      $$("#ro-rows tr.link").forEach((tr) => tr.addEventListener("click", (e) => {
+        if (!e.target.closest("a")) location.hash = tr.dataset.href;
+      }));
+      applyWidths($("#ro-rows"));
+    },
+  };
+}
+
+const PLANS = [
+  ["25,50,100", "25% → 50% → 100%"],
+  ["10,50,100", "10% → 50% → 100%"],
+  ["50,100", "50% → 100%"],
+  ["100", "All at once after the canary"],
+];
+function newRolloutView() {
+  let releases = null;
+  let timer = null;
+  const form = () => ({
+    package: $("#n-pkg").value,
+    version: $("#n-ver").value,
+    selector: parseLabels($("#n-sel").value),
+    canary: Number($("#n-canary").value) || 1,
+    steps: $("#n-steps").value.split(",").map(Number),
+    soak: Number($("#n-soak").value),
+    max_failures: Number($("#n-fail").value),
+    timeout: Number($("#n-timeout").value),
+  });
+  return {
+    mount(el) {
+      setNav("#/rollouts", `<a href="#/rollouts">Rollouts</a><span class="faint">/</span><b>New</b>`);
+      const demo = S.info && S.info.demo;
+      el.innerHTML = `
+        <div class="hero"><div><h1>New rollout</h1><p>Pick a signed release, the devices it goes to and how carefully it spreads.</p></div></div>
+        <div class="grid g-3">
+          <form class="card" id="n-form"><div class="card-b">
+            <div class="step-h"><span class="step-n">1</span>Release</div>
+            <div class="form-row">
+              <div class="field"><label for="n-pkg">Package</label><select class="input" id="n-pkg"></select></div>
+              <div class="field"><label for="n-ver">Version</label><select class="input mono" id="n-ver"></select></div>
+            </div>
+            <div class="step-h"><span class="step-n">2</span>Devices</div>
+            <div class="field"><label for="n-sel">Label selector <span class="faint">(empty: every device)</span></label>
+              <input class="input mono" id="n-sel" placeholder="site=izmir, env=prod"></div>
+            <div class="sel-hints" id="n-hints"></div>
+            <div class="step-h"><span class="step-n">3</span>Waves and health checks</div>
+            <div class="form-row">
+              <div class="field"><label for="n-canary">Canary devices</label><input class="input num" id="n-canary" type="number" min="1" value="${demo ? 2 : 1}"></div>
+              <div class="field"><label for="n-steps">Then</label><select class="input" id="n-steps">${PLANS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label for="n-soak">Healthy for (s)</label><input class="input num" id="n-soak" type="number" min="0" value="${demo ? 30 : 120}"></div>
+              <div class="field"><label for="n-fail">Halt after failures</label><input class="input num" id="n-fail" type="number" min="1" value="1"></div>
+              <div class="field"><label for="n-timeout">Give up on a device after (s)</label><input class="input num" id="n-timeout" type="number" min="10" value="${demo ? 90 : 900}"></div>
+            </div>
+            <div class="hint">A device counts as healthy once it runs the new version without crashing for the soak time. When failures reach the limit the rollout halts and every updated device is pinned back to the version it ran before.</div>
+            <div class="mt"><button class="btn primary" type="submit" id="n-go">${icon("rocket")}Start rollout</button>
+              <a class="btn ghost" href="#/rollouts">Cancel</a></div>
+          </div></form>
+          <section class="card"><div class="card-h"><h2>Preview</h2></div><div class="card-b" id="n-prev"><div class="empty">Loading…</div></div></section>
+        </div>`;
+      const fillVersions = () => {
+        const p = (releases.packages || []).find((x) => x.name === $("#n-pkg").value);
+        $("#n-ver").innerHTML = p
+          ? p.versions.map((v) => `<option value="${h(v.version)}">${h(v.version)}${v.channels.length ? ` (${h(v.channels.join(", "))})` : ""}</option>`).join("")
+          : "";
+      };
+      const later = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => this.preview(), 250);
+      };
+      $("#n-pkg").addEventListener("change", () => {
+        fillVersions();
+        this.preview();
+      });
+      ["#n-ver", "#n-steps", "#n-canary"].forEach((s) => $(s).addEventListener("change", () => this.preview()));
+      $("#n-sel").addEventListener("input", later);
+      $("#n-canary").addEventListener("input", later);
+      $("#n-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        $("#n-go").disabled = true;
+        try {
+          const r = await api("POST", "/rollouts", form());
+          toast(`Rollout ${r.id} started`);
+          location.hash = `#/rollouts/${r.id}`;
+        } catch (err) {
+          toast(err.message);
+          $("#n-go").disabled = false;
+        }
+      });
+      this.fillVersions = fillVersions;
+    },
+    async update() {
+      if (releases) return;
+      releases = await api("GET", "/releases");
+      const pk = releases.packages || [];
+      if (!pk.length) {
+        $("#n-prev").innerHTML = `<div class="empty">No signed releases to roll out: connect a repository on the server (<span class="mono">--repo</span>).</div>`;
+        $("#n-go").disabled = true;
+        return;
+      }
+      $("#n-pkg").innerHTML = pk.map((p) => `<option>${h(p.name)}</option>`).join("");
+      this.fillVersions();
+      const devs = (await api("GET", "/devices")).devices;
+      S.devices = devs;
+      const seen = {};
+      devs.forEach((d) => Object.entries(d.labels || {}).forEach(([k, v]) => (seen[`${k}=${v}`] = (seen[`${k}=${v}`] || 0) + 1)));
+      $("#n-hints").innerHTML = Object.entries(seen)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([kv, n]) => `<button type="button" class="chip-btn" data-kv="${h(kv)}">${h(kv)} <span class="faint">${n}</span></button>`)
+        .join("");
+      $$("#n-hints [data-kv]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const cur = parseLabels($("#n-sel").value);
+          const [k, v] = b.dataset.kv.split("=");
+          if (cur[k] === v) delete cur[k];
+          else cur[k] = v;
+          $("#n-sel").value = Object.entries(cur).map(([a, c]) => `${a}=${c}`).join(", ");
+          this.preview();
+        }),
+      );
+      this.preview();
+    },
+    async preview() {
+      const f = form();
+      if (!f.package) return;
+      let p;
+      try {
+        p = await api("POST", "/rollouts/preview", f);
+      } catch (e) {
+        $("#n-prev").innerHTML = `<div class="err">${h(e.message)}</div>`;
+        return;
+      }
+      $$("#n-hints [data-kv]").forEach((b) => {
+        const [k, v] = b.dataset.kv.split("=");
+        b.classList.toggle("on", f.selector[k] === v);
+      });
+      $("#n-go").disabled = !p.devices;
+      const vers = Object.entries(p.versions).sort((a, b) => b[1] - a[1]);
+      let cum = 0;
+      $("#n-prev").innerHTML = `
+        <div class="prev-big"><span class="num">${p.devices}</span> device${p.devices === 1 ? "" : "s"} match</div>
+        <div class="k">${selText(f.selector)}</div>
+        <div class="sub-h">Running now</div>
+        <div class="meters">${
+          vers
+            .map(
+              ([v, n]) => `<div class="meter-row"><div class="meter-name mono">${h(v)}${v === f.version ? ' <span class="pill accent">target</span>' : ""}</div>
+            <div class="meter-track"><div class="meter-fill" data-w="${pct(n, p.devices)}"></div></div><div class="meter-val"><b>${n}</b></div></div>`,
+            )
+            .join("") || '<div class="faint">No devices.</div>'
+        }</div>
+        <div class="sub-h">Wave plan</div>
+        <ol class="plan">${p.waves
+          .map((n, i) => {
+            cum += n;
+            return `<li><span class="plan-n">${i === 0 ? "Canary" : `Wave ${i + 1}`}</span><span class="plan-bar"><span data-w="${pct(cum, p.devices)}"></span></span>
+              <span class="num">+${n}</span><span class="faint num">${pct(cum, p.devices)}%</span></li>`;
+          })
+          .join("")}</ol>`;
+      applyWidths($("#n-prev"));
+    },
+  };
+}
+
+function rolloutView(id) {
+  return {
+    mount(el) {
+      setNav("#/rollouts", `<a href="#/rollouts">Rollouts</a><span class="faint">/</span><b class="mono">${h(id)}</b>`);
+      el.innerHTML = `<div id="ro-head"></div><div id="ro-body"><div class="empty">Loading…</div></div>`;
+    },
+    async update() {
+      let r;
+      try {
+        r = await api("GET", `/rollouts/${encodeURIComponent(id)}`);
+      } catch (e) {
+        $("#ro-body").innerHTML = `<section class="card"><div class="card-b empty">${h(e.message)}</div></section>`;
+        return;
+      }
+      const ev = await api("GET", "/events?limit=300");
+      const live = r.state === "running" || r.state === "paused";
+      const acts = [];
+      if (r.state === "running") acts.push(["pause", "Pause", ""]);
+      if (r.state === "paused") acts.push(["resume", "Resume", "primary"]);
+      if (live) acts.push(["abort", "Abort", ""]);
+      if (r.state !== "rolled_back") acts.push(["rollback", "Roll back", "danger"]);
+      $("#ro-head").innerHTML = `
+        <div class="hero"><div><h1>${roTitle(r)}</h1>
+          <p>${roPill(r.state)} · ${selText(r.selector)} · started ${ago(r.created)} by ${h(r.created_by)}</p></div>
+          <div class="ro-acts">${acts.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}">${icon(a === "rollback" ? "back" : a === "resume" ? "rocket" : a === "pause" ? "pause" : "x")}${l}</button>`).join("")}</div></div>
+        ${r.reason ? `<div class="ro-reason ${r.state === "rolled_back" ? "bad" : ""}">${icon(r.state === "rolled_back" ? "alert" : "check")}<div><b>${r.state === "rolled_back" ? "Halted and rolled back" : "Note"}</b><div>${h(r.reason)}</div></div></div>` : ""}`;
+      $$("#ro-head [data-act]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          const a = b.dataset.act;
+          if (a === "rollback" && !confirm("Pin every updated device back to the version it ran before?")) return;
+          if (a === "abort" && !confirm("Stop this rollout? Devices already updated keep the new version.")) return;
+          try {
+            await api("POST", `/rollouts/${encodeURIComponent(id)}/${a}`);
+            toast(`Rollout ${{ pause: "paused", resume: "resumed", abort: "aborted", rollback: "rolled back" }[a]}`);
+          } catch (e) {
+            toast(e.message);
+          }
+          refresh();
+        }),
+      );
+      const targets = Object.entries(r.targets).map(([did, t]) => ({ id: did, ...t }));
+      const rate = roRate(r);
+      const settled = r.total - (r.counts.pending || 0) - (r.counts.updating || 0);
+      // Waves: size and state of each.
+      const waves = Array.from({ length: r.waves }, (_, w) => {
+        const ts = targets.filter((t) => t.wave === w);
+        const c = (s) => ts.filter((t) => t.state === s).length;
+        let st = "pending";
+        if (w < r.wave || (r.state === "done" && w <= r.wave)) st = "done";
+        else if (w === r.wave) st = r.state === "rolled_back" ? "halted" : r.state === "running" ? "active" : r.state === "paused" ? "paused" : r.state === "done" ? "done" : "stopped";
+        if (r.state === "rolled_back" && w < r.wave && ts.some((t) => t.state === "rolled_back")) st = "reverted";
+        return { w, n: ts.length, ok: c("healthy"), bad: c("failed") + c("rolled_back"), st };
+      });
+      const WST = { done: "Done", active: "In progress", paused: "Paused", halted: "Halted", stopped: "Stopped", pending: "Waiting", reverted: "Reverted" };
+      const order = { failed: 0, rolled_back: 1, updating: 2, healthy: 3, skipped: 4, pending: 5 };
+      targets.sort((a, b) => a.wave - b.wave || order[a.state] - order[b.state] || (a.name || "").localeCompare(b.name || ""));
+      const lbl = Object.fromEntries(TG.map(([k, l]) => [k, l]));
+      $("#ro-body").innerHTML = `
+        <div class="grid g-4">
+          <section class="card tile"><div class="tile-label">${icon("pulse")}Progress</div><div class="tile-value num">${pct(settled, r.total)}<small>%</small></div><div class="tile-foot">${settled} of ${r.total} devices settled</div></section>
+          <section class="card tile"><div class="tile-label">${icon("check")}Healthy</div><div class="tile-value num">${r.counts.healthy || 0}</div><div class="tile-foot ${rate === 100 ? "good" : ""}">${rate == null ? "no result yet" : `${rate}% success`}</div></section>
+          <section class="card tile"><div class="tile-label">${icon("alert")}Failed</div><div class="tile-value num">${(r.counts.failed || 0) + (r.counts.rolled_back || 0)}</div><div class="tile-foot ${r.counts.failed || r.counts.rolled_back ? "bad" : ""}">halts at ${r.max_failures}</div></section>
+          <section class="card tile"><div class="tile-label">${icon("clock")}Health check</div><div class="tile-value num">${dur(r.soak)}</div><div class="tile-foot">≤ ${r.max_restarts} restarts · timeout ${dur(r.timeout)}</div></section>
+        </div>
+        <section class="card mt"><div class="card-h"><h2>Waves</h2><div class="right">${roBar(r)}</div></div>
+          <div class="card-b"><ol class="waves">${waves
+            .map(
+              (w) => `<li class="wave ${w.st}"><div class="wave-dot">${icon(w.st === "done" ? "check" : w.st === "halted" || w.st === "reverted" ? "x" : w.st === "active" ? "rocket" : "clock")}</div>
+              <div class="wave-t">${w.w === 0 ? "Canary" : `Wave ${w.w + 1}`}</div>
+              <div class="k">${w.n} device${w.n === 1 ? "" : "s"} · ${WST[w.st]}</div>
+              <div class="k">${w.ok ? `<span class="good-ink">${w.ok} healthy</span>` : ""}${w.ok && w.bad ? " · " : ""}${w.bad ? `<span class="bad-ink">${w.bad} failed</span>` : ""}</div></li>`,
+            )
+            .join("")}</ol></div></section>
+        <div class="grid g-3 mt">
+          <section class="card"><div class="card-h"><h2>Devices</h2><div class="right dlegend">${TG.filter(([k]) => r.counts[k])
+            .map(([k, l, c]) => `<span><i class="${c}"></i>${l} <b class="num">${r.counts[k]}</b></span>`)
+            .join("")}</div></div>
+            <div class="card-b"><div class="dgrid">${targets
+              .map(
+                (t) => `<a class="dcell st-${t.state}" href="#/devices/${h(t.id)}" title="${h(`${t.name || t.id}: ${lbl[t.state]}${t.detail ? ` (${t.detail})` : ""}`)}">
+                <div class="dcell-h"><span class="dcell-dot"></span><span class="dcell-n">${h(t.name || t.id)}</span></div>
+                <div class="dcell-v mono">${t.state === "rolled_back" ? `${h(r.version)} ↩ ${h(t.previous || "—")}` : `${h(t.previous || "—")} → ${h(r.version)}`}</div>
+                <div class="dcell-s">${h(lbl[t.state])}${t.wave === 0 ? " · canary" : ` · wave ${t.wave + 1}`}</div></a>`,
+              )
+              .join("")}</div></div></section>
+          <section class="card"><div class="card-h"><h2>Log</h2></div><div class="card-b">${timeline(
+            ev.events.filter((e) => (e.message || "").startsWith(`${r.id} `)),
+            nameOf,
+          )}</div></section>
+        </div>`;
+      applyWidths($("#ro-body"));
+      applyWidths($("#ro-head"));
+    },
+  };
+}
+
 // ---------- enrollment ----------
 function enrollView() {
   return {
@@ -834,6 +1193,7 @@ function activityView() {
             ["all", "All"],
             ["device", "Devices"],
             ["plugin", "Plugins"],
+            ["rollout", "Rollouts"],
             ["operator", "Operators"],
           ]
             .map(([k, l]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l}</button>`)
@@ -854,6 +1214,7 @@ function activityView() {
         filter === "all" ||
         (filter === "device" && e.kind.startsWith("device.")) ||
         (filter === "plugin" && e.kind.startsWith("plugin.")) ||
+        (filter === "rollout" && e.kind.startsWith("rollout.")) ||
         (filter === "operator" && !!e.actor);
       $("#a-list").innerHTML = timeline(ev.events.filter(keep), nameOf);
     },

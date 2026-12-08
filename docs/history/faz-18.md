@@ -45,3 +45,11 @@
 - Sonraki adımın kullanacağı: `serve --demo`, `node scripts/panel_shots.js`, `/api/v1/summary|history`
 - Çalıştır: `edgeslot-fleet admin token --data D; edgeslot-fleet serve --data D --demo 24` → http://127.0.0.1:8640
 - Ölçüm: aarch64 edgeslot-fleet 766 KB (panel gömülü). Kart: ölçülmedi
+
+### faz-18/06-faz18-kapisi — tamam (365b0f6)
+- Ne var: scripts/gate_faz18.py (enroll, offline, channel, security, memory, panel, units) 7/7; results/2026-12-08-gate-faz18.json; docs/steps/faz-19/01..06; faz raporu
+- Sonraki adımın kullanacağı: D-139; edgeslot-tool kütüphanesi (`fetch::read_index`, `Index`) sunucuya bağımlılık olarak
+- Çalıştır: `python3 scripts/gate_faz18.py --out results/<tarih>-gate-faz18.json`
+- Ölçüm (x86 kapsayıcı): 20 ajan 2,2 s'de bildirdi; çevrimdışı 6,9 s (nabız 2 s); kanal 1,4 s; sunucu RSS 4,3 MB. Kart: ölçülmedi
+- Karar: D-139 (kapı: devam, otomatik — D-137)
+
