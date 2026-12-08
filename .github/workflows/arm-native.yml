@@ -87,6 +87,15 @@ jobs:
           sudo python3 scripts/container_binds_check.py --bin-dir target/release --label "$L" --out container-binds-aarch64-native.json || true
           cargo test -q -p edgeslot-tool --test oci image_pulls > blob-cache-aarch64-native.txt 2>&1 || true
           grep -E '"passed"|"answer"' container-binds-aarch64-native.json || true; tail -3 blob-cache-aarch64-native.txt
+      - name: Faz 15 checks (devices on the container path, engine socket group, cache pruning), native aarch64
+        continue-on-error: true
+        run: |
+          L="cloud VM aarch64 (GitHub ubuntu-24.04-arm)"
+          sudo python3 scripts/container_device_check.py --bin-dir target/release --label "$L" --out container-device-aarch64-native.json || true
+          sudo python3 scripts/engine_group_check.py --label "$L" --out engine-group-aarch64-native.json || true
+          T=$(mktemp -d); mkdir -p $T/blobs/sha256; head -c 3145728 /dev/zero > $T/blobs/sha256/$(printf 'a%.0s' $(seq 64)); head -c 1024 /dev/zero > $T/blobs/sha256/$(printf 'b%.0s' $(seq 64)); touch -d '2 days ago' $T/blobs/sha256/a*
+          { target/release/edgeslot cache prune --dir $T --max-mb 1; ls $T/blobs/sha256 | cut -c1-4; } > cache-prune-aarch64-native.txt 2>&1 || true
+          for f in container-device engine-group; do echo "== $f"; grep -E '"passed"|"socket_|_group"' $f-aarch64-native.json || true; done; cat cache-prune-aarch64-native.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -112,3 +121,6 @@ jobs:
             engine-socket.txt
             container-binds-aarch64-native.json
             blob-cache-aarch64-native.txt
+            container-device-aarch64-native.json
+            engine-group-aarch64-native.json
+            cache-prune-aarch64-native.txt
