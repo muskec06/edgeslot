@@ -35,7 +35,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 19 | OTA ve uzaktan yapılandırma | 7 | tamam (x86; kart ölçülmedi) |
 | 20 | Ürünleşme: roller, uyarılar, günlük, kurulum, demo | 6 | tamam (x86; kart ölçülmedi) |
 | 21 | Operasyon derinliği ve ölçek | 6 | tamam (x86; kart ölçülmedi) |
-| 22 | Anlık kanal ve büyük filo | 6 | aktif (kapı: devam, D-153) |
+| 22 | Anlık kanal ve büyük filo | 8 | aktif (kapı: devam, D-153) |
 
 ## Faz 22
 
@@ -48,7 +48,9 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-buyuk-filo-paneli](steps/faz-22/03-buyuk-filo-paneli.md) | tamam | (1354400) |
 | [04-saha-verisi-gecmisi](steps/faz-22/04-saha-verisi-gecmisi.md) | tamam | (816c2ba) |
 | [05-yedekleme](steps/faz-22/05-yedekleme.md) | bekliyor |  |
-| [06-faz22-kapisi](steps/faz-22/06-faz22-kapisi.md) | bekliyor |  |
+| [06-guvenlik-calisma-zamani](steps/faz-22/06-guvenlik-calisma-zamani.md) | bekliyor |  |
+| [07-guvenlik-filo](steps/faz-22/07-guvenlik-filo.md) | bekliyor |  |
+| [08-faz22-kapisi](steps/faz-22/08-faz22-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
