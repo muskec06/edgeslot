@@ -129,6 +129,23 @@ package. Events: `rollout.create`, `rollout.wave`,
 kept), and exports read every one of them. Back it up by copying the
 folder.
 
+A heartbeat alone rewrites its device's file at most every 5 minutes (a
+new version, a plugin problem or coming back online writes at once), so
+after a server restart `last_seen` may be up to 5 minutes old until the
+next heartbeat.
+
+### Scale
+
+`python3 scripts/fleet_scale.py` measures one server (the shipped musl
+binary) against `N` simulated devices: signed heartbeats over real HTTP,
+one connection each, spread over the 30 s interval, with a panel asking
+for the device list and summary every 5 s; it reads the server's RSS,
+CPU and disk writes from `/proc`. The load generator is
+`crates/edgeslot-fleet/examples/fleet_load.rs`. Results:
+`results/2026-12-09-fleet-scale.json` (x86 cloud VM, 4 CPUs, generator on
+the same machine; not a board). The panel draws at most 500 device rows
+(search narrows them); every other page still loads the whole list.
+
 ## Operator API
 
 Every `/api/v1/*` request needs `Authorization: Bearer <token>` or the
@@ -160,7 +177,7 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
 | `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, plugins, versions, arches, alerts_open, `last_24h` (rollouts, completed, rolled_back, config_changes, config_rollbacks, alerts) |
-| `GET /api/v1/devices?q=&state=online\|offline\|revoked\|problem&label=k=v` | device list |
+| `GET /api/v1/devices?q=&state=online\|offline\|revoked\|problem&label=k=v&offset=&limit=` | `{devices, total}`: filtered, ordered by id, then `offset`/`limit` (default: all); `total` counts the matches |
 | `GET /api/v1/devices/<id>` | one device with its last heartbeat (`status`); lists also carry `mem_trend` (memory of the last hour, one value a minute) |
 | `GET /api/v1/devices/<id>/metrics?span=1h\|6h\|24h` | `{step, span, points:[{time, mem_kb, restarts, running, problems}]}`: 60 s points up to 6 h, 300 s points for 24 h; `restarts` counts the interval's plugin restarts; server memory only, empty after a restart (16 bytes a point, ~10 KB a device) |
 | `GET /api/v1/devices/<id>/events` | that device's events, newest first |

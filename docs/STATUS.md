@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-21/04-olcek
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-09-faz-20-faz-sonu.md
+**Sıradaki adım:** faz-21/05-saha-verisi
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-09-faz-21-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86)
 
 ## Fazlar
@@ -45,7 +45,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-cihaz-metrikleri](steps/faz-21/01-cihaz-metrikleri.md) | tamam | (cbd2b92) |
 | [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | tamam | (4410297) |
 | [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | tamam | (ce84e0a) |
-| [04-olcek](steps/faz-21/04-olcek.md) | bekliyor |  |
+| [04-olcek](steps/faz-21/04-olcek.md) | tamam | (bu commit) |
 | [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | bekliyor |  |
 | [06-faz21-kapisi](steps/faz-21/06-faz21-kapisi.md) | bekliyor |  |
 
@@ -60,14 +60,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-21/01-cihaz-metrikleri — tamam (cbd2b92)
-- Ne var: edgeslot-fleet metrics.rs (Metrics: record, view, trend, forget; 6 sa/60 s + 24 sa/300 s halka, 16 baytlık nokta); nabızda kayıt; `GET /devices/<id>/metrics?span=1h|6h|24h`, listede `mem_trend`; demo 6 saat geriye doldurur, belleği dalgalı; panelde cihaz sayfasında "Metrics" kartı (bellek çizgisi, aralık başına yeniden başlatma çubukları, ipucu), listede bellek eğilim çizgisi
-- Sonraki adımın kullanacağı: `App::metrics` (nabız gövdesinden; yeni alan eklenirse `Point`'e)
-- Çalıştır: `cargo test -p edgeslot-fleet --lib metrics`
-- Ölçüm (x86): demo 48 cihazda sunucu RSS açılışta 4,5 MB, panel turundan sonra 9,3 MB; tahmin 5000 cihaz × ~10 KB ≈ 52 MB metrik (ölçülmedi → faz-21/04)
-- Karar: D-148
-- Açık/sorun: nabız gecikmesi ve CPU yok (ajan göndermiyor); sunucu yeniden başlayınca metrikler boş
 
 ### faz-21/02-uzaktan-eylemler — tamam (4410297)
 - Ne var: edgeslotd supervisor.rs (RESTART_STAMP: damga değişince eklenti durumundan bağımsız yeniden başlar); edgeslot-fleet actions.rs (Action kaydı, actions_api, actions_result, for_heartbeat, mark_sent, TTL 10 dk); edgeslot-tool fleet.rs (ActionRequest, restart_plugin, Fleet::run_actions, fleet-actions.json); demo cihazları yanıtlar; panelde eklenti satırında yeniden başlat düğmesi + durum notu, Activity'de "Actions"
@@ -84,3 +76,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (işlevsel); results/panel/2026-12-09-dark-alerts-formats.png
 - Karar: D-150
 - Açık/sorun: gerçek Slack/Teams'e gönderilmedi (dış hesap gerekir); biçimler belgelere göre
+
+### faz-21/04-olcek — tamam (bu commit)
+- Ne var: examples/fleet_load.rs (N sanal cihaz, imzalı nabız, gerçek HTTP, panel yoklaması, /proc ölçümü), scripts/fleet_scale.py; düzeltmeler: liste kilit altında yalnız düz satır kopyalar (Row), `offset`/`limit`/`total`, nonce budaması saniyede bir, summary ayırmasız, kayıt yazımı 300 s'de bir, panel en çok 500 satır çizer; `Signer::from_seed`
+- Sonraki adımın kullanacağı: `GET /devices?offset=&limit=` → `{devices,total}`
+- Çalıştır: `python3 scripts/fleet_scale.py --devices 5000 --seconds 60`
+- Ölçüm (x86 VM, 4 CPU, musl ikili, 30 s nabız, panel 5 s): p99 1000: 2,3 ms · 5000: 2,4 ms · 10000: 12,3 ms (önce 35 ms); RSS 10/40/76 MB; CPU %1,8/7,5/14; disk 16/75/141 KB/s; kart ölçülmedi
+- Karar: D-151
+- Açık/sorun: tam cihaz listesi 10000'de 117 ms (3,3 MB), panel sayfaları hâlâ tamamını çekiyor; tek sıçrama max 240 ms

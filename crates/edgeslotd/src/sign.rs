@@ -134,6 +134,13 @@ impl Signer {
         })
     }
 
+    /// A key from its 32-byte seed (simulated devices, load tests).
+    pub fn from_seed(seed: [u8; 32]) -> Self {
+        Self {
+            kp: KeyPair::from_seed(Seed::new(seed)),
+        }
+    }
+
     pub fn public(&self) -> PublicKey {
         self.kp.pk
     }

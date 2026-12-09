@@ -125,6 +125,8 @@ function setTheme(t) {
 setTheme(localStorage.getItem("esf-theme") || "dark");
 
 // ---------- state ----------
+// The device list draws at most this many rows.
+const MAX_ROWS = 500;
 const S = { info: null, summary: null, devices: [], refreshed: 0, timer: null, filter: { q: "", state: "all" } };
 
 // ---------- login ----------
@@ -738,8 +740,11 @@ function devicesView() {
           return d.name.toLowerCase().includes(q) || d.id.includes(q);
         })
         .sort((a, b) => ["problem", "offline", "online", "revoked"].indexOf(devState(a)) - ["problem", "offline", "online", "revoked"].indexOf(devState(b)) || a.name.localeCompare(b.name));
+      // Thousands of rows make the page slow; the search narrows them.
+      const shown = rows.slice(0, MAX_ROWS);
+      const more = rows.length > shown.length ? `<tr><td colspan="9"><div class="empty">Showing ${shown.length} of ${rows.length} devices: search by name, id or label=value to narrow.</div></td></tr>` : "";
       $("#rows").innerHTML = rows.length
-        ? rows
+        ? shown
             .map((d) => {
               const st = devState(d);
               const labels = Object.entries(d.labels || {})
@@ -757,7 +762,7 @@ function devicesView() {
                 <td>${labels || '<span class="faint">—</span>'}</td>
                 <td class="right muted" title="${d.last_seen ? stamp(d.last_seen) : ""}">${ago(d.last_seen)}</td></tr>`;
             })
-            .join("")
+            .join("") + more
         : `<tr><td colspan="9"><div class="empty">${S.devices.length ? "No device matches." : "No devices yet. Create an enrollment token to add one."}</div></td></tr>`;
       $$("#rows tr.link").forEach((tr) => tr.addEventListener("click", () => (location.hash = `#/devices/${tr.dataset.id}`)));
     },

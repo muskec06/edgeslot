@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-09",
+  "machine": {
+    "arch": "x86_64",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cpus": 4,
+    "mem_mb": 16087,
+    "kernel": "6.18.44-fc-v1422",
+    "note": "x86 cloud VM; load generator on the same machine; not a board"
+  },
+  "target": "5000 devices, 30 s heartbeats: p99 < 100 ms, no errors",
+  "server_binary": "target/x86_64-unknown-linux-musl/release/edgeslot-fleet",
+  "target_met": true,
+  "runs": [
+    {
+      "client_lag_ms_p99": 0.717,
+      "devices": 1000,
+      "enroll_s": 0.69,
+      "errors": {},
+      "every_s": 30,
+      "heartbeats": 11001,
+      "heartbeats_per_s": 33.34,
+      "latency_ms": {
+        "max": 49.758,
+        "p50": 0.614,
+        "p90": 1.199,
+        "p99": 2.271
+      },
+      "measured_s": 330,
+      "panel_ms": {
+        "devices_bytes": 335075,
+        "devices_max": 15.318,
+        "devices_p50": 10.928,
+        "summary_max": 3.389,
+        "summary_p50": 1.622
+      },
+      "server": {
+        "cpu_percent": 1.83,
+        "disk_write_kb_per_s": 15.65,
+        "rss_end_kb": 10212,
+        "rss_idle_kb": 1744,
+        "rss_max_kb": 10212
+      },
+      "data_kb": 1346,
+      "server_workers": 8,
+      "wall_s": 361.7
+    },
+    {
+      "client_lag_ms_p99": 0.417,
+      "devices": 5000,
+      "enroll_s": 3.79,
+      "errors": {},
+      "every_s": 30,
+      "heartbeats": 55001,
+      "heartbeats_per_s": 166.67,
+      "latency_ms": {
+        "max": 26.904,
+        "p50": 0.447,
+        "p90": 0.817,
+        "p99": 2.431
+      },
+      "measured_s": 330,
+      "panel_ms": {
+        "devices_bytes": 1670045,
+        "devices_max": 74.853,
+        "devices_p50": 57.08,
+        "summary_max": 14.208,
+        "summary_p50": 8.656
+      },
+      "server": {
+        "cpu_percent": 7.51,
+        "disk_write_kb_per_s": 75.33,
+        "rss_end_kb": 40364,
+        "rss_idle_kb": 1696,
+        "rss_max_kb": 40364
+      },
+      "data_kb": 6729,
+      "server_workers": 8,
+      "wall_s": 369.1
+    },
+    {
+      "client_lag_ms_p99": 0.42,
+      "devices": 10000,
+      "enroll_s": 9.92,
+      "errors": {},
+      "every_s": 30,
+      "heartbeats": 110001,
+      "heartbeats_per_s": 333.34,
+      "latency_ms": {
+        "max": 240.358,
+        "p50": 0.401,
+        "p90": 0.825,
+        "p99": 12.275
+      },
+      "measured_s": 330,
+      "panel_ms": {
+        "devices_bytes": 3304476,
+        "devices_max": 312.973,
+        "devices_p50": 116.929,
+        "summary_max": 24.963,
+        "summary_p50": 19.451
+      },
+      "server": {
+        "cpu_percent": 14.06,
+        "disk_write_kb_per_s": 141.13,
+        "rss_end_kb": 76148,
+        "rss_idle_kb": 1732,
+        "rss_max_kb": 76148
+      },
+      "data_kb": 13457,
+      "server_workers": 8,
+      "wall_s": 376.0
+    }
+  ],
+  "before_fixes": {
+    "note": "10000 devices, glibc build (target/release), 120 s window, before the faz-21/04 changes: whole device list built under the store lock, replay-nonce map pruned on every request",
+    "latency_ms_p99": 35.05,
+    "latency_ms_max": 107.3,
+    "cpu_percent": 33.08,
+    "panel_devices_ms_p50": 152.4,
+    "rss_end_kb": 356764
+  }
+}

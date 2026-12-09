@@ -160,6 +160,8 @@ pub struct Data {
     pub live: BTreeMap<String, Live>,
     /// Device request signatures seen recently (replay guard) → time.
     pub seen: BTreeMap<String, u64>,
+    /// When `seen` was last pruned (once a second, not per request).
+    pub seen_pruned: u64,
     pub events: VecDeque<Event>,
     /// Size at which the event log rotates; 0: [`EVENTS_MAX_BYTES`].
     pub events_max: u64,

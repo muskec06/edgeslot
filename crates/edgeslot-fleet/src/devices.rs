@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::api::{App, Caller};
@@ -18,8 +19,10 @@ pub const MIN_EVERY: u64 = 2;
 /// Seconds between history samples, and how many are kept (24 h).
 pub const SAMPLE_EVERY: u64 = 30;
 pub const SAMPLES: usize = 2880;
-/// The device record is written at most this often for heartbeats alone.
-const WRITE_EVERY: u64 = 60;
+/// The device record is written at most this often for heartbeats alone
+/// (a version, plugin problem or coming back online writes at once); at
+/// 10 000 devices one file every 30 ms (faz-21/04).
+const WRITE_EVERY: u64 = 300;
 
 pub const H_DEVICE: &str = "x-edgeslot-device";
 pub const H_TIME: &str = "x-edgeslot-time";
@@ -106,6 +109,47 @@ pub(crate) fn problems(status: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// A device as the list shows it (plain fields: copied under the store's
+/// lock with few allocations, serialized after it).
+#[derive(Serialize)]
+pub struct Row {
+    id: String,
+    name: String,
+    arch: String,
+    version: String,
+    labels: BTreeMap<String, String>,
+    channel: String,
+    pins: BTreeMap<String, String>,
+    enrolled: u64,
+    last_seen: u64,
+    every: u64,
+    online: bool,
+    revoked: bool,
+    problems: Vec<String>,
+    plugins: usize,
+    uptime: Option<u64>,
+    mem_kb: Option<u64>,
+    mem_trend: Vec<u32>,
+}
+
+/// Whether a plugin of this heartbeat is failing (without collecting names).
+fn has_problem(status: &Value) -> bool {
+    status["plugins"].as_array().is_some_and(|ps| {
+        ps.iter()
+            .any(|p| matches!(p["state"].as_str(), Some("failed" | "backoff")))
+    })
+}
+
+/// Counts `key` without allocating when it is there already.
+fn count(m: &mut BTreeMap<String, u64>, key: &str) {
+    match m.get_mut(key) {
+        Some(n) => *n += 1,
+        None => {
+            m.insert(key.to_string(), 1);
+        }
+    }
+}
+
 impl App {
     pub(crate) fn is_online(&self, d: &Device, live: Option<&Live>, now: u64) -> bool {
         !d.revoked
@@ -117,32 +161,39 @@ impl App {
     /// A device as the operator API shows it.
     pub fn device_view(&self, d: &Device, live: Option<&Live>, full: bool) -> Value {
         let now = self.now();
-        let last_seen = live.map_or(d.last_seen, |l| l.last_seen.max(d.last_seen));
-        let mut v = json!({
-            "id": d.id,
-            "name": d.name,
-            "arch": d.arch,
-            "version": d.version,
-            "labels": d.labels,
-            "channel": d.channel,
-            "pins": d.pins,
-            "enrolled": d.enrolled,
-            "last_seen": last_seen,
-            "every": d.every,
-            "online": self.is_online(d, live, now),
-            "revoked": d.revoked,
-            "problems": problems(&d.status),
-            "plugins": d.status["plugins"].as_array().map_or(0, Vec::len),
-            "uptime": d.status["uptime"],
-            "mem_kb": d.status["mem_kb"],
-            "mem_trend": self.metrics.trend(&d.id, now),
-        });
+        let mut row = self.device_row(d, live, now);
+        row.mem_trend = self.metrics.trend(&d.id, now);
+        let mut v = serde_json::to_value(row).unwrap_or(Value::Null);
         if full {
             v["status"] = d.status.clone();
             v["public_key"] = json!(d.public_key);
             v["enroll_token"] = json!(d.enroll_token);
         }
         v
+    }
+
+    /// A device's list row without its memory trend (that comes from
+    /// [`crate::metrics::Metrics`], outside the store's lock).
+    fn device_row(&self, d: &Device, live: Option<&Live>, now: u64) -> Row {
+        Row {
+            id: d.id.clone(),
+            name: d.name.clone(),
+            arch: d.arch.clone(),
+            version: d.version.clone(),
+            labels: d.labels.clone(),
+            channel: d.channel.clone(),
+            pins: d.pins.clone(),
+            enrolled: d.enrolled,
+            last_seen: live.map_or(d.last_seen, |l| l.last_seen.max(d.last_seen)),
+            every: d.every,
+            online: self.is_online(d, live, now),
+            revoked: d.revoked,
+            problems: problems(&d.status),
+            plugins: d.status["plugins"].as_array().map_or(0, Vec::len),
+            uptime: d.status["uptime"].as_u64(),
+            mem_kb: d.status["mem_kb"].as_u64(),
+            mem_trend: Vec::new(),
+        }
     }
 
     /// `POST /api/v1/enroll` (no operator token: the enrollment token is
@@ -290,9 +341,14 @@ impl App {
             return Err(Response::error(403, "revoked", "device revoked"));
         }
         let fresh = self.store.update(|tx| {
-            tx.data
-                .seen
-                .retain(|_, t| now.saturating_sub(*t) <= 2 * CLOCK_WINDOW);
+            // Pruning walks every nonce of the last 10 minutes (hundreds of
+            // thousands at 10 000 devices): once a second is enough.
+            if tx.data.seen_pruned != now {
+                tx.data.seen_pruned = now;
+                tx.data
+                    .seen
+                    .retain(|_, t| now.saturating_sub(*t) <= 2 * CLOCK_WINDOW);
+            }
             tx.data.seen.insert(format!("{id} {nonce}"), now).is_none()
         });
         if !fresh {
@@ -479,12 +535,12 @@ impl App {
                 if self.is_online(dev, d.live.get(&dev.id), now) {
                     online += 1;
                 }
-                if !problems(&dev.status).is_empty() {
+                if has_problem(&dev.status) {
                     problem_devices += 1;
                 }
                 plugins += dev.status["plugins"].as_array().map_or(0, Vec::len);
-                *versions.entry(dev.version.clone()).or_default() += 1;
-                *arches.entry(dev.arch.clone()).or_default() += 1;
+                count(&mut versions, &dev.version);
+                count(&mut arches, &dev.arch);
             }
             let active = d.devices.len() - revoked;
             let since = now.saturating_sub(86_400);
@@ -551,30 +607,59 @@ impl App {
                 let q = req.query("q").unwrap_or("").to_ascii_lowercase();
                 let state = req.query("state").unwrap_or("");
                 let label = req.query("label").and_then(|l| l.split_once('='));
-                let list: Vec<Value> = self.store.read(|d| {
-                    d.devices
-                        .values()
-                        .map(|dev| self.device_view(dev, d.live.get(&dev.id), false))
-                        .filter(|v| {
-                            q.is_empty()
-                                || v["name"]
-                                    .as_str()
-                                    .unwrap_or("")
-                                    .to_ascii_lowercase()
-                                    .contains(&q)
-                                || v["id"].as_str().unwrap_or("").contains(&q)
-                        })
-                        .filter(|v| match state {
-                            "online" => v["online"] == true,
-                            "offline" => v["online"] == false && v["revoked"] == false,
-                            "revoked" => v["revoked"] == true,
-                            "problem" => v["problems"].as_array().is_some_and(|p| !p.is_empty()),
-                            _ => true,
-                        })
-                        .filter(|v| label.map_or(true, |(k, val)| v["labels"][k] == val))
-                        .collect()
+                let offset = req
+                    .query("offset")
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0);
+                let limit = req
+                    .query("limit")
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(usize::MAX);
+                let now = self.now();
+                // Filters on the records, rows only for the page: the lock
+                // is held for milliseconds even with 10 000 devices.
+                let (total, mut list) = self.store.read(|d| {
+                    let mut total = 0;
+                    let mut rows = Vec::new();
+                    for dev in d.devices.values() {
+                        let live = d.live.get(&dev.id);
+                        let keep = (q.is_empty()
+                            || dev.name.to_ascii_lowercase().contains(&q)
+                            || dev.id.contains(&q))
+                            && match state {
+                                "online" => self.is_online(dev, live, now),
+                                "offline" => !dev.revoked && !self.is_online(dev, live, now),
+                                "revoked" => dev.revoked,
+                                "problem" => has_problem(&dev.status),
+                                _ => true,
+                            }
+                            && label.map_or(true, |(k, v)| {
+                                dev.labels.get(k).map(String::as_str) == Some(v)
+                            });
+                        if keep {
+                            if total >= offset && rows.len() < limit {
+                                rows.push(self.device_row(dev, live, now));
+                            }
+                            total += 1;
+                        }
+                    }
+                    (total, rows)
                 });
-                Response::json(200, &json!({ "devices": list }))
+                for r in &mut list {
+                    r.mem_trend = self.metrics.trend(&r.id, now);
+                }
+                #[derive(Serialize)]
+                struct List {
+                    devices: Vec<Row>,
+                    total: usize,
+                }
+                let mut body = serde_json::to_vec(&List {
+                    devices: list,
+                    total,
+                })
+                .unwrap_or_default();
+                body.push(b'\n');
+                Response::new(200, "application/json", body)
             }
             ("GET", ["devices", id, "metrics"]) => {
                 if !self.store.read(|d| d.devices.contains_key(*id)) {
@@ -902,6 +987,47 @@ mod tests {
 
     const BEAT: &str = r#"{"version":"0.0.1","arch":"aarch64","every":10,"uptime":5,"mem_kb":900,
         "plugins":[{"name":"meter","version":"1.0.0","state":"running","restarts":0}]}"#;
+
+    #[test]
+    fn the_device_list_pages_after_filtering() {
+        let t = setup("page");
+        let tok = t.enroll_token(r#"{"name":"many"}"#);
+        let mut ids = Vec::new();
+        for i in 0..5 {
+            let k = t.key(&format!("p{i}"));
+            let (s, v) = t.enroll(&tok, &k, &format!("gw-{i}"));
+            assert_eq!(s, 201, "{v}");
+            ids.push(v["device"].as_str().unwrap().to_string());
+        }
+        ids.sort();
+        let (_, l) = t.call("GET", "/api/v1/devices", "", true);
+        assert_eq!(
+            (l["devices"].as_array().unwrap().len(), l["total"].as_u64()),
+            (5, Some(5))
+        );
+        assert!(l["devices"][0]["mem_trend"].is_array());
+        let (_, l) = t.call("GET", "/api/v1/devices?limit=2&offset=1", "", true);
+        let got: Vec<&str> = l["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            (got, l["total"].as_u64()),
+            (vec![ids[1].as_str(), ids[2].as_str()], Some(5))
+        );
+        let (_, l) = t.call("GET", "/api/v1/devices?q=gw-3&limit=10", "", true);
+        assert_eq!(
+            (l["devices"][0]["name"].as_str(), l["total"].as_u64()),
+            (Some("gw-3"), Some(1))
+        );
+        let (_, l) = t.call("GET", "/api/v1/devices?offset=9", "", true);
+        assert_eq!(
+            (l["devices"].as_array().unwrap().len(), l["total"].as_u64()),
+            (0, Some(5))
+        );
+    }
 
     #[test]
     fn a_device_enrolls_and_sends_signed_heartbeats() {
