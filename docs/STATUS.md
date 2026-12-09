@@ -46,7 +46,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-anlik-kanal](steps/faz-22/01-anlik-kanal.md) | tamam | (7556314) |
 | [02-canli-konu](steps/faz-22/02-canli-konu.md) | tamam | (68b3e8b) |
 | [03-buyuk-filo-paneli](steps/faz-22/03-buyuk-filo-paneli.md) | tamam | (1354400) |
-| [04-saha-verisi-gecmisi](steps/faz-22/04-saha-verisi-gecmisi.md) | tamam | (bu commit) |
+| [04-saha-verisi-gecmisi](steps/faz-22/04-saha-verisi-gecmisi.md) | tamam | (816c2ba) |
 | [05-yedekleme](steps/faz-22/05-yedekleme.md) | bekliyor |  |
 | [06-faz22-kapisi](steps/faz-22/06-faz22-kapisi.md) | bekliyor |  |
 
@@ -78,7 +78,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86, 10 000 cihaz, 30 s nabız, panel 5 s): panel turu 32 KB (eski 3,0 MB), nabız p99 7,3 ms (eski 21,8 ms), liste isteği p50 24 ms (eski 129 ms); results/2026-12-09-fleet-panel.json
 - Karar: D-156
 
-### faz-22/04-saha-verisi-gecmisi — tamam (bu commit)
+### faz-22/04-saha-verisi-gecmisi — tamam (816c2ba)
 - Ne var: fleet metrics.rs (`Ring`: 288 × f32, 5 dk, zaman örtük; `record_preview`, `preview_view`, `preview_keys`, `PREVIEW_KEYS` = 8); `GET /devices/<id>/preview?plugin=&key=&span=`; cihaz görünümünde `preview_history`; demo 24 sa doldurur
 - Panel: Live data hücresine tıklayınca grafik (`liveChart`, `liveLabel`; seriesChart'a `fit`, `gap`, `tick`, `empty` seçenekleri)
 - Yalnız eklentinin yeniden yazdığı değer kaydedilir (`time` değişmezse nokta yok)
