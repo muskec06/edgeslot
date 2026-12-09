@@ -296,9 +296,16 @@ pub fn start(app: Arc<App>, n: usize, data: &Path) -> Result<(), String> {
         }
     }
     fleet.beat(&app);
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(EVERY));
-        fleet.beat(&app);
+    std::thread::spawn(move || {
+        let mut last = app.now();
+        loop {
+            std::thread::sleep(Duration::from_secs(crate::logs::FOLLOW_EVERY));
+            if app.now().saturating_sub(last) >= EVERY {
+                last = app.now();
+                fleet.beat(&app);
+            }
+            fleet.logs(&app);
+        }
     });
     Ok(())
 }
@@ -325,6 +332,77 @@ impl Fleet {
             if s == 200 {
                 sim.follow(&answer, t, &mut self.rng);
             }
+        }
+    }
+}
+
+/// A made-up log line of a demo plugin at time `t`.
+fn log_line(plugin: &str, t: u64, rng: &mut Lcg) -> String {
+    let ts = crate::groups::utc(t);
+    let r = rng.next();
+    let ms = 4 + r % 40;
+    match plugin {
+        "modbus-reader" => match r % 9 {
+            0 => format!("{ts} WARN  unit 3: timeout after 250 ms, retrying"),
+            _ => format!(
+                "{ts} INFO  poll unit {} regs 40001..40016 ok in {ms} ms",
+                1 + r % 4
+            ),
+        },
+        "mqtt-bridge" => match r % 11 {
+            0 => format!("{ts} INFO  broker keepalive ok (rtt {ms} ms)"),
+            _ => format!(
+                "{ts} INFO  published {} values to plant/line-{}/telemetry",
+                8 + r % 9,
+                1 + r % 3
+            ),
+        },
+        _ => match r % 7 {
+            0 => format!("{ts} DEBUG flow tick, queue depth {}", r % 5),
+            _ => format!(
+                "{ts} INFO  {plugin}: processed batch of {} records in {ms} ms",
+                10 + r % 90
+            ),
+        },
+    }
+}
+
+impl Fleet {
+    /// Answers the panel's log watches like an agent would.
+    fn logs(&mut self, app: &App) {
+        let t = app.now();
+        let n = self.sims.len();
+        for (i, sim) in self.sims.iter().enumerate() {
+            let reqs = app.logs.requests(&sim.id, t);
+            if reqs.is_empty() || offline(i, n, t) {
+                continue;
+            }
+            let items: Vec<Value> = reqs
+                .iter()
+                .map(|r| {
+                    let plugin = r["plugin"].as_str().unwrap_or("");
+                    if !sim.plugins.iter().any(|p| p.name == plugin) {
+                        return json!({"plugin": plugin, "error": format!("/var/lib/edgeslot/{plugin}/plugin.log: No such file or directory (os error 2)")});
+                    }
+                    let (from, count) = match r["offset"].as_u64() {
+                        Some(o) => (t - EVERY.min(2), o),
+                        None => (t - 120, 0),
+                    };
+                    let lines = if count == 0 { 40 } else { 1 + self.rng.next() % 2 };
+                    let data: String = (0..lines)
+                        .map(|k| log_line(plugin, from + k * (t - from) / lines, &mut self.rng) + "\n")
+                        .collect();
+                    json!({"plugin": plugin, "offset": count + data.len() as u64, "data": data})
+                })
+                .collect();
+            let path = format!("/api/v1/devices/{}/logs/upload", sim.id);
+            request(
+                app,
+                "POST",
+                &path,
+                &json!({ "logs": items }),
+                Some((sim, t)),
+            );
         }
     }
 }

@@ -49,6 +49,8 @@ pub struct App {
     pub limiter: crate::users::Limiter,
     /// Alert first-seen times and the webhook queue (memory only).
     pub alerts: crate::alerts::Alerts,
+    /// Live plugin log watches (memory only).
+    pub logs: crate::logs::Logs,
 }
 
 /// Loads the server key from the data folder, making it on the first run.
@@ -132,6 +134,7 @@ impl App {
             sessions: Default::default(),
             limiter: Default::default(),
             alerts: Default::default(),
+            logs: Default::default(),
         }
     }
 
@@ -236,6 +239,7 @@ impl App {
             // Device requests carry their own credentials.
             ("POST", ["api", "v1", "enroll"]) => self.enroll(req),
             ("POST", ["api", "v1", "devices", id, "heartbeat"]) => self.heartbeat(req, id),
+            ("POST", ["api", "v1", "devices", id, "logs", "upload"]) => self.logs_upload(req, id),
             // The panel's login: the operator token becomes a session cookie.
             ("POST", ["api", "v1", "session"]) => self.login(req),
             ("DELETE", ["api", "v1", "session"]) => {
@@ -302,6 +306,7 @@ impl App {
                 Response::json(200, &v)
             }
             ("GET", ["events"]) => self.events_api(req),
+            ("POST", ["devices", id, "logs"]) => self.logs_watch(req, id, caller),
             ("GET", ["tokens"]) => {
                 let list: Vec<Value> = self.store.read(|d| {
                     d.tokens

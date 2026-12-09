@@ -43,6 +43,78 @@ pub struct ConfigItem {
     pub content: Option<String>,
 }
 
+/// A plugin log someone watches in the panel: the next bytes from
+/// `offset`, or the last `lines` lines when it is the first upload.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LogRequest {
+    pub plugin: String,
+    pub offset: Option<u64>,
+    pub lines: u64,
+}
+
+/// Most bytes of one plugin's log in one upload.
+pub const LOG_CHUNK: u64 = 64 * 1024;
+
+fn log_requests(v: &Value) -> Vec<LogRequest> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .map(|l| LogRequest {
+            plugin: l["plugin"].as_str().unwrap_or("").into(),
+            offset: l["offset"].as_u64(),
+            lines: l["lines"].as_u64().unwrap_or(200).min(2000),
+        })
+        .filter(|l| safe_name(&l.plugin, true) && !l.plugin.starts_with('.'))
+        .take(8)
+        .collect()
+}
+
+/// Reads what a log request asks for from edgeslotd's
+/// `<state-dir>/<plugin>/plugin.log`: `{plugin, offset, data, reset?,
+/// error?}`. A log shorter than the offset was rotated: it is read from
+/// its start and `reset` says so.
+pub fn read_log(state_dir: &Path, r: &LogRequest) -> Value {
+    use std::io::{Read, Seek, SeekFrom};
+    let path = state_dir.join(&r.plugin).join("plugin.log");
+    let mut f = match fs::File::open(&path) {
+        Ok(f) => f,
+        Err(e) => {
+            return json!({"plugin": r.plugin, "error": format!("{}: {e}", path.display())});
+        }
+    };
+    let len = f.metadata().map_or(0, |m| m.len());
+    let (from, reset) = match r.offset {
+        None => (len.saturating_sub(LOG_CHUNK), false),
+        Some(o) if o > len => (0, true),
+        Some(o) => (o, false),
+    };
+    let mut buf = Vec::new();
+    let read = f
+        .seek(SeekFrom::Start(from))
+        .and_then(|_| (&mut f).take(LOG_CHUNK).read_to_end(&mut buf));
+    if let Err(e) = read {
+        return json!({"plugin": r.plugin, "error": format!("{}: {e}", path.display())});
+    }
+    let offset = from + buf.len() as u64;
+    let mut text = String::from_utf8_lossy(&buf).into_owned();
+    if r.offset.is_none() {
+        // The first upload: whole lines only, the last `lines` of them.
+        if from > 0 {
+            text = text
+                .split_once('\n')
+                .map_or(String::new(), |(_, t)| t.to_string());
+        }
+        let lines: Vec<&str> = text.split_inclusive('\n').collect();
+        let keep = lines.len().saturating_sub(r.lines as usize);
+        text = lines[keep..].concat();
+    }
+    let mut v = json!({"plugin": r.plugin, "offset": offset, "data": text});
+    if reset {
+        v["reset"] = json!(true);
+    }
+    v
+}
+
 /// What the server wants this device to run.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Desired {
@@ -50,6 +122,8 @@ pub struct Desired {
     pub pins: BTreeMap<String, String>,
     pub configs: Vec<ConfigItem>,
     pub server_key: Option<String>,
+    /// Plugin logs to upload (someone is watching).
+    pub logs: Vec<LogRequest>,
 }
 
 impl Desired {
@@ -79,6 +153,7 @@ impl Desired {
                 })
                 .collect(),
             server_key: v["server_key"].as_str().map(String::from),
+            logs: log_requests(&v["logs"]),
         }
     }
 }
@@ -308,6 +383,34 @@ impl Fleet {
             .map_err(|e| format!("{}: {e}", url.to_url_string()))?;
         let v = serde_json::from_slice(&out).unwrap_or(Value::Null);
         Ok((reply.status, v))
+    }
+
+    /// Uploads the asked-for plugin logs, again every few seconds while
+    /// the server keeps asking, until `until`.
+    pub fn follow_logs(
+        &self,
+        mut reqs: Vec<LogRequest>,
+        state_dir: &Path,
+        until: std::time::Instant,
+    ) -> Result<(), String> {
+        let Some(id) = &self.id else { return Ok(()) };
+        let path = format!("api/v1/devices/{id}/logs/upload");
+        while !reqs.is_empty() {
+            let items: Vec<Value> = reqs.iter().map(|r| read_log(state_dir, r)).collect();
+            let body = json!({ "logs": items }).to_string();
+            let (status, v) = self.post(&path, body.as_bytes(), true)?;
+            if status != 200 {
+                return Err(format!("upload: http {status}"));
+            }
+            reqs = log_requests(&v["logs"]);
+            let wait =
+                std::time::Duration::from_secs(v["every"].as_u64().unwrap_or(2).clamp(1, 10));
+            if reqs.is_empty() || std::time::Instant::now() + wait >= until {
+                break;
+            }
+            std::thread::sleep(wait);
+        }
+        Ok(())
     }
 
     /// Enrolls with the enrollment token; keeps the id.

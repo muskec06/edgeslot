@@ -19,7 +19,7 @@ const USAGE: &str = "usage:
   edgeslot install <name>[@version] --repo <url|folder|oci://registry/ns> [--channel C] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
   edgeslot agent --repo <url|folder|oci://registry/ns> [--channel C] [--every <s>|--once] [--want a,b] [--report <dir|url>] [--device <id>]
                  [--trust <dir>] [--cache <dir>] [--root <slots-folder>] [--runtime-root <dir>]
-                 [--fleet <url> [--enroll-token <ese_...>] [--device-key <file.key>]]
+                 [--fleet <url> [--enroll-token <ese_...>] [--device-key <file.key>] [--state-dir <edgeslotd state>]]
   edgeslot import <image-ref|docker-save.tar> -o <file.slot> --sign <name.key> [--name N] [--version V]
                   [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
                   [--container <container-run binary>]... [--engine-socket <path>] [--split] [--lib <file.so>]...
@@ -54,6 +54,7 @@ struct Opts {
     report: Option<String>,
     device: Option<String>,
     runtime_root: Option<PathBuf>,
+    state_dir: PathBuf,
     fleet: Option<String>,
     enroll_token: Option<String>,
     device_key: PathBuf,
@@ -99,6 +100,9 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         report: None,
         device: None,
         runtime_root: None,
+        state_dir: std::env::var_os("EDGESLOT_STATE_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/var/lib/edgeslot")),
         fleet: None,
         enroll_token: None,
         device_key: PathBuf::from(edgeslot_tool::fleet::DEFAULT_KEY),
@@ -195,6 +199,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--report" => o.report = Some(val()?),
             "--device" => o.device = Some(val()?),
             "--runtime-root" => o.runtime_root = Some(val()?.into()),
+            "--state-dir" => o.state_dir = val()?.into(),
             "--reports" => o.reports = Some(val()?.into()),
             "--min-ok" => o.min_ok = val()?.parse().map_err(|_| "--min-ok needs a number")?,
             "--max-restarts" => {
@@ -357,6 +362,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 None => None,
             };
             loop {
+                let mut logs = Vec::new();
                 if let Some(f) = fleet.as_mut() {
                     // The server's desired state for this round: its
                     // channel (else --channel) and pinned versions.
@@ -369,6 +375,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             eprintln!("agent: {m}");
                         }
                     }
+                    logs = want.logs.clone();
                     a.channel = want.channel.unwrap_or_else(|| o.channel.clone());
                     a.pins = want.pins;
                 }
@@ -379,6 +386,15 @@ fn run(args: &[String]) -> Result<(), String> {
                 for e in &r.errors {
                     eprintln!("agent: {e}");
                 }
+                let next =
+                    std::time::Instant::now() + std::time::Duration::from_millis(jitter(o.every));
+                // Someone is watching a plugin's log: send what is new
+                // every couple of seconds until the next round.
+                if let Some(f) = fleet.as_ref() {
+                    if let Err(e) = f.follow_logs(logs, &o.state_dir, next) {
+                        eprintln!("agent: fleet logs: {e}");
+                    }
+                }
                 if o.once {
                     return if r.errors.is_empty() {
                         Ok(())
@@ -386,7 +402,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         Err("round had errors".into())
                     };
                 }
-                std::thread::sleep(std::time::Duration::from_millis(jitter(o.every)));
+                std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
             }
         }
         ["import-compose", ..] => {

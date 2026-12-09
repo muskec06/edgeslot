@@ -366,6 +366,7 @@ impl App {
                 "time": now,
                 "server_key": self.key.as_ref().map(|k| k.public_hex()),
                 "configs": crate::configs::for_heartbeat(&tx.data, &d),
+                "logs": self.logs.requests(id, now),
             });
             let written = if write {
                 tx.put(d).map_err(|e| Response::error(500, "store", &e))?;

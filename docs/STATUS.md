@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-20/03-canli-gunluk
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-20/04-kurulum
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-08-faz-19-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86)
 
@@ -43,7 +43,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kullanicilar-roller](steps/faz-20/01-kullanicilar-roller.md) | tamam | (3ed92aa) |
 | [02-uyarilar](steps/faz-20/02-uyarilar.md) | tamam | (acba4d7) |
-| [03-canli-gunluk](steps/faz-20/03-canli-gunluk.md) | bekliyor |  |
+| [03-canli-gunluk](steps/faz-20/03-canli-gunluk.md) | tamam | (bu commit) |
 | [04-kurulum](steps/faz-20/04-kurulum.md) | bekliyor |  |
 | [05-yatirimci-demo](steps/faz-20/05-yatirimci-demo.md) | bekliyor |  |
 | [06-faz20-kapisi](steps/faz-20/06-faz20-kapisi.md) | bekliyor |  |
@@ -60,13 +60,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-19/06-faz19-kapisi — tamam (b1f9a84)
-- Ne var: scripts/gate_faz19.py (20 sanal kart, her biri gerçek edgeslotd + ajan; kayıt, iyi/kötü dağıtım, config rev/geri alma, denetim dışa aktarma, panel, birim testleri), results/2026-12-08-gate-faz19.json, Faz 20 adım dosyaları
-- Sonraki adımın kullanacağı: `GATE_QUICK=1 python3 scripts/gate_faz19.py` (panel/birim atlanır, ~1,5 dk)
-- Çalıştır: `python3 scripts/gate_faz19.py --out results/<tarih>-gate-faz19.json`
-- Ölçüm (x86): 20 kart 2,4 s'de kayıtlı; iyi dağıtım 4 dalgada 43 s; kötü sürüm 6 s'de durdu (yalnız 2 kanarya kurdu, edgeslotd ikisinde de geri aldı); config rev 20 kartta ~5 s; kart ölçülmedi
-- Karar: D-141 (kapı: devam, Faz 20)
-
 ### faz-20/01-kullanicilar-roller — tamam (3ed92aa)
 - Ne var: edgeslot-fleet users.rs (Role, User, pbkdf2/hash_password/verify_password, Sessions, Limiter, required(), users_api), api.rs Caller{token,name,role} + rol denetimi (403 + access.denied), Token.role; `admin user NAME --role`; panelde kullanıcı adı/parola girişi, "Users & access" (kullanıcılar + API jetonları), "Your account" (parola), izleyicide değiştirme denetimleri gizli
 - Sonraki adımın kullanacağı: `crate::users::required(m, rest)`, `Caller.role`; uyarı kuralları operator, hedefler admin olabilir
@@ -82,3 +75,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (işlevsel); results/panel/2026-12-09-dark-alerts.png, demo 24'te ~1 dk'da 5 açık uyarı, konsol hatası yok
 - Karar: D-143
 - Açık/sorun: panelin genel adresi bilinmediği için bildirimde panel bağlantısı yok (`--public-url` adayı)
+
+### faz-20/03-canli-gunluk — tamam (bu commit)
+- Ne var: edgeslot-fleet logs.rs (Logs, Watch, requests, logs_watch, logs_upload); nabız yanıtında `logs`; edgeslot-tool fleet.rs (LogRequest, read_log, Fleet::follow_logs), ajan `--state-dir`; demo cihazları sahte günlük satırı yollar; panelde cihaz sayfasında "Logs" kartı (eklenti seçimi, canlı, takip, WARN/ERROR renkli)
+- Sonraki adımın kullanacağı: ajan systemd biriminde `--state-dir` edgeslotd'unkiyle aynı olmalı
+- Çalıştır: `cargo test -p edgeslot-tool --test fleet a_watched_plugin_log`
+- Ölçüm: yok (işlevsel); results/panel/2026-12-09-dark-device-logs.png, konsol hatası yok
+- Karar: D-144
+- Açık/sorun: izleme sırasında ajan yalnız günlük yükler, kurulum turu `--every`'de kalır; satırlar yalnız sunucu belleğinde

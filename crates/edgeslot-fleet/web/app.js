@@ -641,6 +641,55 @@ function deviceView(id) {
       if (!this.drawn) this.layout();
       this.fill(ev.events);
     },
+    // Live log: asks every 2 s while this page is open; the device sends
+    // what is new (docs/FLEET.md, "Live logs").
+    logs() {
+      const box = $("#lg-box");
+      const view = this;
+      const sel = $("#lg-plugin");
+      const names = ((d.status && d.status.plugins) || []).map((p) => p.name).sort();
+      sel.innerHTML = names.map((n) => `<option>${h(n)}</option>`).join("") || "<option value=''>no plugins</option>";
+      const bad = names.find((n) => (d.problems || []).includes(n));
+      if (bad) sel.value = bad;
+      const hint = role() === "viewer" ? "Watching logs needs the operator role." : `Pick a plugin and press Watch: the device starts sending within one heartbeat (${dur(d.every || 60)}).`;
+      box.innerHTML = `<span class="lg-hint">${h(hint)}</span>`;
+      const STATE = { waiting: ["Waiting for the device…", "warn"], live: ["Live", "good"], stale: ["No data for a while", "warn"], offline: ["Device offline: it sends when it is back", "bad"], error: ["Error", "bad"] };
+      let lg = null;
+      const lineHtml = ([n, t]) => {
+        const cls = /\b(ERROR|FATAL|panic)\b/.test(t) ? "e" : /\bWARN/.test(t) ? "w" : /\bDEBUG\b/.test(t) ? "d" : "";
+        return `<span class="ln ${cls}" data-n="${n}">${h(t)}</span>\n`;
+      };
+      const poll = async () => {
+        if (current !== view || !lg || !$("#lg-box")) return;
+        try {
+          const r = await api("POST", `/devices/${encodeURIComponent(id)}/logs`, lg.next == null ? { plugin: lg.plugin } : { plugin: lg.plugin, after: lg.next });
+          if (!lg || r.plugin !== lg.plugin) return;
+          if (r.lines.length) {
+            if (lg.next == null) box.innerHTML = "";
+            box.insertAdjacentHTML("beforeend", r.lines.map(lineHtml).join(""));
+            lg.next = r.next;
+            while (box.childElementCount > 2000) box.firstElementChild.remove();
+            if ($("#lg-follow").checked) box.scrollTop = box.scrollHeight;
+          }
+          const [txt, cls] = STATE[r.state] || [r.state, ""];
+          $("#lg-state").innerHTML = `<span class="pill ${cls}">${h(txt)}</span>${r.error ? ` <span class="muted">${h(r.error)}</span>` : ""}${lg.next != null ? ` <span class="faint">${box.childElementCount} lines</span>` : ""}`;
+        } catch (e) {
+          if (e instanceof AuthError) return;
+          $("#lg-state").innerHTML = `<span class="pill bad">${h(e.message)}</span>`;
+        }
+        clearTimeout(view.lgTimer);
+        view.lgTimer = setTimeout(poll, 2000);
+      };
+      const go = () => {
+        if (!sel.value) return;
+        lg = { plugin: sel.value, next: null };
+        box.innerHTML = `<span class="lg-hint">Asking ${h(d.name)} for the ${h(sel.value)} log…</span>`;
+        $("#lg-go").innerHTML = `${icon("pulse")}Watching`;
+        poll();
+      };
+      $("#lg-go").addEventListener("click", go);
+      sel.addEventListener("change", () => lg && go());
+    },
     layout() {
       this.drawn = true;
       this.el.innerHTML = `
@@ -665,6 +714,11 @@ function deviceView(id) {
               <div class="mt"><button class="btn primary" type="submit">Save changes</button></div>
             </form></section>
         </div>
+        <section class="card mt" id="d-logs"><div class="card-h"><h2>Logs</h2><span class="sub" id="lg-state"></span>
+            <div class="right lg-ctl"><select class="input" id="lg-plugin" aria-label="Plugin"></select>
+              <button class="btn primary" id="lg-go" type="button">${icon("pulse")}Watch</button>
+              <label class="lg-follow"><input type="checkbox" id="lg-follow" checked>Follow</label></div></div>
+          <pre class="logbox" id="lg-box"></pre></section>
         <div class="grid g-2 mt">
           <section class="card"><div class="card-h"><h2>Activity</h2></div><div class="card-b" id="d-events"></div></section>
           <section class="card"><div class="card-h"><h2>Identity</h2></div><div class="card-b"><dl class="kv" id="d-kv"></dl></div></section>
@@ -673,6 +727,7 @@ function deviceView(id) {
         Object.entries(m)
           .map(([k, v]) => `${k}=${v}`)
           .join(", ");
+      this.logs();
       $("#f-name").value = d.name;
       $("#f-channel").value = d.channel;
       $("#f-labels").value = kv(d.labels);

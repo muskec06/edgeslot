@@ -183,6 +183,26 @@ only the scheme and host of a webhook URL.
 | `POST /api/v1/alert-rules/<id>/test` | 202: a test message to each webhook |
 | `POST /api/v1/alerts/<id>/ack` | 200: silenced, by whom |
 
+### Live logs
+
+`POST /api/v1/devices/<id>/logs` `{"plugin","after"?}` (operator) opens a
+watch on a plugin's log, or keeps it open, and answers the lines after
+the cursor `after`: `{"lines":[[n,text]...],"next","state"}` with state
+`waiting`, `live`, `stale`, `offline` or `error`. The panel asks every
+2 s; a watch nobody asked about for 60 s closes. Lines live in the
+server's memory only (the last 2000 per watch).
+
+The device's heartbeat answer lists the open watches
+(`"logs":[{"plugin","lines"}|{"plugin","offset"}]`). The agent reads
+`<state-dir>/<plugin>/plugin.log` (`--state-dir`, default
+`$EDGESLOT_STATE_DIR` or `/var/lib/edgeslot`, edgeslotd's) and posts it,
+signed like a heartbeat, to `POST /api/v1/devices/<id>/logs/upload`
+`{"logs":[{"plugin","offset","data","reset"?,"error"?}]}`: first the last
+200 lines, then what follows the offset, at most 64 KiB a time; a log
+shorter than the offset was rotated and is read from its start. The
+answer names the watches still open and `every` (2 s): the agent keeps
+uploading until none is left or its next round is due.
+
 ## Device identity
 
 - On its first run the agent makes an Ed25519 key pair

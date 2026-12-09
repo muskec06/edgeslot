@@ -4,7 +4,7 @@
 // Writes <out-prefix>-{overview,devices,device,releases,enroll,config-new,
 // config-edit,config,configs,rollout-new,
 // rollout-halted,rollout-live,rollouts,groups,activity,users,login,
-// viewer,account,alerts}.png.
+// viewer,account,alerts,device-logs}.png.
 const { chromium } = require("playwright");
 
 (async () => {
@@ -38,6 +38,14 @@ const { chromium } = require("playwright");
   await page.waitForSelector("#d-plugins tr");
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${out}-device.png`, fullPage: true });
+  // Live log of a plugin (faz-20/03): the demo devices answer like agents.
+  await page.click("#lg-go");
+  await page.waitForSelector("#lg-box .ln", { timeout: 30000 });
+  const before = await page.$$eval("#lg-box .ln", (l) => l.length);
+  await page.waitForFunction((n) => document.querySelectorAll("#lg-box .ln").length > n, before, { timeout: 30000 });
+  await page.$eval("#d-logs", (e) => e.scrollIntoView());
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${out}-device-logs.png` });
   await page.goto(`${base}/#/releases`);
   await page.waitForSelector(".pkg-ic");
   await page.waitForTimeout(300);

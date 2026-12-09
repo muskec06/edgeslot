@@ -534,7 +534,7 @@ a.who:hover { background: var(--surface-2); }
 .card.narrow { max-width: 520px; }
 td select.input { width: auto; padding: 4px 30px 4px 9px; }
 /* A viewer sees no controls that change anything. */
-[data-role="viewer"] .main :is(#d-form, #n-form, #c-form, #cf-form, #b-form, #e-form, #forget, #r-refresh, [data-act], [data-back], [data-pick], [data-del], #al-form, [data-ack], [data-rtoggle], [data-rtest], [data-rdel], .btn.primary):not(#p-form *) { display: none; }
+[data-role="viewer"] .main :is(#d-form, #n-form, #c-form, #cf-form, #b-form, #e-form, #forget, #r-refresh, [data-act], [data-back], [data-pick], [data-del], #al-form, [data-ack], #lg-go, .lg-follow, [data-rtoggle], [data-rtest], [data-rdel], .btn.primary):not(#p-form *) { display: none; }
 .login-card .field + .field, .card.narrow .field + .field { margin-top: 12px; }
 
 /* alerts */
@@ -549,3 +549,15 @@ td .dname svg { width: 14px; height: 14px; vertical-align: -2px; color: var(--te
 .tile-value.bad { color: var(--critical-ink); }
 .alert-badge:not([hidden]) + .live { margin-left: 0; }
 .nowrap { white-space: nowrap; }
+
+/* live logs */
+.lg-ctl { display: flex; align-items: center; gap: 8px; }
+.lg-ctl select.input { width: auto; min-width: 160px; padding: 6px 30px 6px 10px; }
+.lg-follow { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 13px; cursor: pointer; }
+.logbox { margin: 0; height: 340px; overflow: auto; padding: 14px 18px; background: var(--surface-0, #070708); border-top: 1px solid var(--border); font-family: var(--mono); font-size: 12px; line-height: 1.6; color: var(--text-secondary); white-space: pre-wrap; word-break: break-all; border-radius: 0 0 var(--radius) var(--radius); }
+:root[data-theme="light"] .logbox { background: #f6f7f9; }
+.logbox .ln.w { color: var(--warning); }
+.logbox .ln.e { color: var(--critical-ink); }
+.logbox .ln.d { color: var(--text-faint); }
+.lg-hint { color: var(--text-faint); font-family: var(--font, inherit); }
+#lg-state .pill { margin-left: 8px; }

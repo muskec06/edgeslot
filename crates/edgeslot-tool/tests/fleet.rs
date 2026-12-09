@@ -114,6 +114,8 @@ impl Env {
         let dev = self.d.join(format!("gw-{n}"));
         let out = Command::new(BIN)
             .args(["agent", "--once", "--every", "5", "--want", "meter"])
+            .arg("--state-dir")
+            .arg(dev.join("state"))
             .args(["--device", &format!("gw-{n}"), "--fleet", url])
             .args(["--enroll-token", &self.enroll])
             .arg("--repo")
@@ -360,4 +362,68 @@ fn agents_apply_signed_configuration_and_refuse_bad_signatures() {
         kinds.contains(&"config.create") && kinds.contains(&"config.rollback"),
         "{kinds:?}"
     );
+}
+
+#[test]
+fn a_watched_plugin_log_streams_to_the_panel() {
+    let e = Env::new("logs");
+    e.round(1, &e.url);
+    let id = e.id(1);
+    let log = e.d.join("gw-1/state/meter/plugin.log");
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let text: String = (0..300).map(|i| format!("line {i}\n")).collect();
+    fs::write(&log, text).unwrap();
+    let watch = |after: Option<u64>| {
+        let body = match after {
+            Some(a) => format!(r#"{{"plugin":"meter","after":{a}}}"#),
+            None => r#"{"plugin":"meter"}"#.to_string(),
+        };
+        let (s, v) = e.call("POST", &format!("/api/v1/devices/{id}/logs"), &body);
+        assert_eq!(s, 200, "{v}");
+        v
+    };
+    assert_eq!(watch(None)["state"], "waiting");
+    // While the agent follows, two more lines arrive (one rotated away).
+    let late = log.clone();
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let mut f = fs::OpenOptions::new().append(true).open(&late).unwrap();
+        std::io::Write::write_all(&mut f, b"late line\n").unwrap();
+    });
+    let err = e.round(1, &e.url);
+    writer.join().unwrap();
+    let v = watch(None);
+    let lines: Vec<&str> = v["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l[1].as_str().unwrap())
+        .collect();
+    assert_eq!(lines.first(), Some(&"line 100"), "{err}");
+    assert_eq!(lines.last(), Some(&"late line"), "{err}");
+    assert_eq!(lines.len(), 201);
+    // The cursor returns only what is new.
+    let next = v["next"].as_u64().unwrap();
+    assert!(watch(Some(next))["lines"].as_array().unwrap().is_empty());
+    // A missing log is reported, not fatal.
+    let (s, _) = e.call(
+        "POST",
+        &format!("/api/v1/devices/{id}/logs"),
+        r#"{"plugin":"ghost"}"#,
+    );
+    assert_eq!(s, 200);
+    e.round(1, &e.url);
+    let (_, v) = e.call(
+        "POST",
+        &format!("/api/v1/devices/{id}/logs"),
+        r#"{"plugin":"ghost"}"#,
+    );
+    assert_eq!(v["state"], "error");
+    assert!(v["error"].as_str().unwrap().contains("plugin.log"));
+    let (s, _) = e.call(
+        "POST",
+        &format!("/api/v1/devices/{id}/logs"),
+        r#"{"plugin":"../etc"}"#,
+    );
+    assert_eq!(s, 400);
 }
