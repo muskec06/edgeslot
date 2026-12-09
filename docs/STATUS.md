@@ -42,7 +42,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kullanicilar-roller](steps/faz-20/01-kullanicilar-roller.md) | tamam | (3ed92aa) |
-| [02-uyarilar](steps/faz-20/02-uyarilar.md) | tamam | (bu commit) |
+| [02-uyarilar](steps/faz-20/02-uyarilar.md) | tamam | (acba4d7) |
 | [03-canli-gunluk](steps/faz-20/03-canli-gunluk.md) | bekliyor |  |
 | [04-kurulum](steps/faz-20/04-kurulum.md) | bekliyor |  |
 | [05-yatirimci-demo](steps/faz-20/05-yatirimci-demo.md) | bekliyor |  |
@@ -75,7 +75,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-142
 - Açık/sorun: oturumlar bellekte (çok örnekli sunucuda paylaşılmaz); CLI ile çalışırken rolü değişen kullanıcıyı sunucu yeniden başlatmadan görmez
 
-### faz-20/02-uyarilar — tamam (bu commit)
+### faz-20/02-uyarilar — tamam (acba4d7)
 - Ne var: edgeslot-fleet alerts.rs (AlertRule, Alert, hits, alerts_tick, enqueue, deliver_due, alert_api); devices.rs tick'te alerts_tick, summary.alerts_open; main.rs teslim iş parçacığı; demo 4 yalnız-panel kuralı; panelde Alerts sayfası, üst çubukta açık uyarı rozeti, Activity "Alerts" filtresi
 - Sonraki adımın kullanacağı: `GET /api/v1/alerts`, `/alert-rules`, olay türleri `alert.open|resolved|sent|failed|ack|rule`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib alerts`
