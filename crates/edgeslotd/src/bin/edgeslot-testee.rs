@@ -193,6 +193,96 @@ fn main() {
             }
             forever();
         }
+        // ring-reopen <topic>: subscribes, then tries to reopen the ring it
+        // was given read-only as writable, through /proc/self/fd.
+        // proc-peek <word>: finds another process whose command line holds
+        // <word> and tries to reach its descriptors and memory via /proc.
+        "proc-peek" => {
+            let me = std::process::id().to_string();
+            let end = std::time::Instant::now() + Duration::from_secs(5);
+            let pid = loop {
+                let found = std::fs::read_dir("/proc").unwrap().flatten().find_map(|e| {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    if n == me || !n.bytes().all(|b| b.is_ascii_digit()) {
+                        return None;
+                    }
+                    let cmd = std::fs::read(format!("/proc/{n}/cmdline")).ok()?;
+                    let cmd = String::from_utf8_lossy(&cmd).replace('\0', " ");
+                    (cmd.contains("edgeslot-testee") && cmd.contains(&arg(1))).then_some(n)
+                });
+                if let Some(p) = found {
+                    break p;
+                }
+                if std::time::Instant::now() > end {
+                    println!("probe seen=no fd=none mem=none");
+                    forever();
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            let show = |r: std::io::Result<()>| match r {
+                Ok(()) => "ok".to_string(),
+                Err(e) => format!("err{}", e.raw_os_error().unwrap_or(0)),
+            };
+            // Reopening a descriptor of the other process is the real reach.
+            let fd = match std::fs::read_dir(format!("/proc/{pid}/fd")) {
+                Err(e) => show(Err(e)),
+                Ok(dir) => {
+                    let mut r = "none".to_string();
+                    for e in dir.flatten() {
+                        let open = std::fs::OpenOptions::new().read(true).open(e.path());
+                        r = show(open.map(|_| ()));
+                        if r == "ok" {
+                            break;
+                        }
+                    }
+                    r
+                }
+            };
+            let mem = show(std::fs::File::open(format!("/proc/{pid}/mem")).map(|_| ()));
+            let euid = |p: &str| {
+                let st = std::fs::read_to_string(format!("/proc/{p}/status")).unwrap_or_default();
+                st.lines()
+                    .find_map(|l| l.strip_prefix("Uid:"))
+                    .and_then(|l| l.split_whitespace().nth(1).map(str::to_string))
+                    .unwrap_or("?".into())
+            };
+            println!(
+                "probe seen=yes fd={fd} mem={mem} euid={} other={}",
+                euid("self"),
+                euid(&pid)
+            );
+            forever();
+        }
+        "ring-reopen" => {
+            // Speaks the protocol itself, as a hostile plugin would, to keep
+            // the read-only ring descriptor the SDK closes after mapping.
+            use edgeslot_proto::msg::{Kind, Msg};
+            use edgeslot_proto::wire;
+            let raw = std::env::var(edgeslot_proto::CONTROL_FD_ENV).unwrap();
+            let sock = edgeslot_sdk::map::inherited_fd(raw.parse().unwrap()).unwrap();
+            let hello = Msg::Hello {
+                version: edgeslot_proto::PROTOCOL_VERSION,
+            };
+            wire::send(&sock, &hello, &[]).unwrap();
+            wire::recv(&sock).unwrap().unwrap();
+            let open = Msg::Open {
+                kind: Kind::Subscribe,
+                topic: arg(1),
+            };
+            wire::send(&sock, &open, &[]).unwrap();
+            let (_, fds) = wire::recv(&sock).unwrap().unwrap();
+            let ring = std::os::fd::AsRawFd::as_raw_fd(&fds[0]);
+            let r = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(format!("/proc/self/fd/{ring}"));
+            let res = match r {
+                Ok(_) => "ok".to_string(),
+                Err(e) => format!("err{}", e.raw_os_error().unwrap_or(0)),
+            };
+            println!("probe tried={} rw={res}", fds.len().min(1));
+            forever();
+        }
         "stdout-reopen" => {
             // Opens its stdout and stderr again by name, as a program
             // writing to an image's log link (/var/log/x -> /dev/stdout).

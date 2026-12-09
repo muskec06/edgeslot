@@ -163,8 +163,8 @@ config then.
 ### The 20 convertible images, imported as is
 
 `scripts/import_batch.py` imports each of the 20 with `--arch x86_64` and
-no other option, runs it under `edgeslotd` (as root, so plugins run as
-`nobody` in the sandbox) and reads the slot's `run.json` (x86_64
+no other option, runs it under `edgeslotd` (as root, so plugins ran as
+`nobody` in the sandbox; each has a user of its own since faz-22/06) and reads the slot's `run.json` (x86_64
 container). **11 of 20 work unchanged** (2026-12-05 after faz-7/03, raw
 data `results/2026-12-05-import-batch-lowport.json`; 8 after faz-7/02,
 `results/2026-12-05-import-batch-layout.json`; 5 before,

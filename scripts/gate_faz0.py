@@ -8,7 +8,7 @@ real edgeslotd daemon on x86 and checks the phase goal end to end:
 4. idle daemon memory <= 5 MB,
 5. shutdown leaves no plugin process behind.
 
-Needs root (private /dev per plugin, plugins run as nobody).
+Needs root (private /dev per plugin, plugins run as other users).
 Usage: python3 scripts/gate_faz0.py [--out results/<date>-<name>.json]
          [--prebuilt <dir>] [--machine <label>] [--no-memory]
 --prebuilt uses binaries from <dir> instead of building (e.g. armv7 binaries
@@ -112,7 +112,7 @@ def main():
     if opt("--prebuilt"):
         REL = os.path.abspath(opt("--prebuilt"))
     if os.geteuid() != 0:
-        print("gate_faz0: needs root (private /dev and run-as-nobody are part of the gate)")
+        print("gate_faz0: needs root (private /dev and plugin users are part of the gate)")
         return 2
     if not opt("--prebuilt"):
         print("gate_faz0: building release binaries")

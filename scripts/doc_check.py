@@ -41,7 +41,7 @@ def blocks(path):
 
 def run(code, bin_dir):
     work = tempfile.mkdtemp(prefix="doc-check-")
-    os.chmod(work, 0o755)  # plugins run as nobody when root runs the daemon
+    os.chmod(work, 0o755)  # plugins run as their own users when root runs the daemon
     for name in LINKS:
         os.symlink(os.path.join(ROOT, name), os.path.join(work, name))
     env = dict(os.environ, PATH=bin_dir + ":" + os.environ["PATH"])

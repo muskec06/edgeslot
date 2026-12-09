@@ -202,14 +202,16 @@ what yours does):
   paths only via `needs.read` / `needs.write`;
 - seccomp: mounts, namespaces, module loading, ptrace, bpf, io_uring and
   clock changes refused; no IPv4/IPv6 sockets unless `net = "open"`;
-- as root: its own user (`nobody`), a private `/dev` and an empty network
-  namespace;
+- as root: a user and group of its own (one per plugin, from 262144 up),
+  a private `/dev` and an empty network namespace;
 - `oom_score_adj` 500 (the runtime asks for -500): when the whole machine
   runs out of memory the kernel kills a plugin, which is restarted, not the
   runtime.
 
 Missing kernel features are reported as warnings; `strict = true` in a
 manifest refuses to start the plugin instead.
+
+Threat model and audit results: [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Measurements
 

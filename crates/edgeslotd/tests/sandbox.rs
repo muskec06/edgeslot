@@ -40,11 +40,23 @@ fn plugin(dir: &Path, name: &str, args: &[&str], extra: &str) -> Loaded {
 /// Runs the plugins and returns each one's `probe ...` line.
 fn probe(dir: &Path, plugins: Vec<Loaded>) -> (Supervisor, Vec<String>) {
     let names: Vec<String> = plugins.iter().map(|p| p.manifest.name.clone()).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    probe_as(dir, plugins, &names, RunAs::Same)
+}
+
+/// Runs the plugins as `run_as` and returns the `probe ...` line of each
+/// plugin in `names`.
+fn probe_as(
+    dir: &Path,
+    plugins: Vec<Loaded>,
+    names: &[&str],
+    run_as: RunAs,
+) -> (Supervisor, Vec<String>) {
     let cfg = Config {
         state_dir: dir.join("state"),
         stop_grace: Duration::from_millis(200),
         cgroup: false,
-        run_as: RunAs::Same,
+        run_as,
         ..Config::default()
     };
     let (mut sup, _) = Supervisor::new(cfg, plugins).unwrap();
@@ -54,7 +66,7 @@ fn probe(dir: &Path, plugins: Vec<Loaded>) -> (Supervisor, Vec<String>) {
         let end = Instant::now() + Duration::from_secs(10);
         loop {
             sup.tick();
-            let log = fs::read_to_string(sup.log_path(&n)).unwrap_or_default();
+            let log = fs::read_to_string(sup.log_path(n)).unwrap_or_default();
             if let Some(l) = log.lines().find(|l| l.starts_with("probe ")) {
                 lines.push(l.to_string());
                 break;
@@ -678,4 +690,93 @@ fn busy_retry<T>(mut f: impl FnMut() -> std::io::Result<T>) -> T {
         }
     }
     panic!("binary stayed busy")
+}
+
+/// A subscriber gets the ring read-only; reopening that descriptor by its
+/// /proc path must not hand it a writable one (it could then corrupt what
+/// every other subscriber of the topic reads).
+#[test]
+fn a_subscriber_cannot_reopen_its_ring_writable() {
+    let d = tmp("ring-reopen");
+    fs::set_permissions(&d, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let publ = plugin(
+        &d,
+        "rpub",
+        &["pub", "t", "100000"],
+        "[[publish]]\ntopic = \"t\"\nrecord_size = 64\n",
+    );
+    let mut sub = plugin(
+        &d,
+        "rsub",
+        &["ring-reopen", "t"],
+        "[[subscribe]]\ntopic = \"t\"\nrecord_size = 64\n",
+    );
+    let exe = d.join("edgeslot-testee");
+    fs::copy(TESTEE, &exe).unwrap();
+    sub.manifest.exec = exe.display().to_string();
+    let run_as = if rustix::process::geteuid().is_root() {
+        RunAs::User {
+            uid: 65534,
+            gid: 65534,
+        }
+    } else {
+        RunAs::Same
+    };
+    let cfg = Config {
+        state_dir: d.join("state"),
+        stop_grace: Duration::from_millis(200),
+        cgroup: false,
+        run_as,
+        ..Config::default()
+    };
+    let (mut sup, _) = Supervisor::new(cfg, vec![publ, sub]).unwrap();
+    sup.start_all();
+    let end = Instant::now() + Duration::from_secs(10);
+    let line = loop {
+        sup.tick();
+        let log = fs::read_to_string(sup.log_path("rsub")).unwrap_or_default();
+        if let Some(l) = log.lines().find(|l| l.starts_with("probe ")) {
+            break l.to_string();
+        }
+        assert!(Instant::now() < end, "{log}\n{:?}", sup.status());
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    sup.shutdown();
+    assert_eq!(field(&line, "tried"), "1", "{line}");
+    assert_ne!(field(&line, "rw"), "ok", "{line}");
+}
+
+/// Plugins may share a user (every plugin is `nobody` under a root runtime
+/// without subordinate ids): one must still not reach another's descriptors
+/// or memory through /proc.
+#[test]
+fn a_plugin_cannot_reach_another_plugins_descriptors() {
+    let d = tmp("proc-peek");
+    let victim = plugin(
+        &d,
+        "victim",
+        &["pub", "secret-topic", "100000"],
+        "[[publish]]\ntopic = \"secret-topic\"\nrecord_size = 64\n",
+    );
+    let peek = plugin(&d, "peek", &["proc-peek", "secret-topic"], "");
+    let (mut sup, lines) = probe_as(&d, vec![victim, peek], &["peek"], RunAs::Auto);
+    sup.shutdown();
+    let line = &lines[0];
+    if field(line, "seen") == "no" {
+        // A pid namespace already hides the other plugin: nothing to reach.
+        return;
+    }
+    assert_ne!(field(line, "fd"), "ok", "{line}");
+    assert_ne!(field(line, "mem"), "ok", "{line}");
+    if rustix::process::geteuid().is_root() {
+        // A root runtime gives each plugin a user of its own (faz-22/06):
+        // the kernel's same-user checks keep them apart even without
+        // Landlock.
+        assert_ne!(field(line, "euid"), field(line, "other"), "{line}");
+        let first = edgeslotd::supervisor::ROOT_IDS.uid.0;
+        assert!(
+            field(line, "euid").parse::<u32>().unwrap() >= first,
+            "{line}"
+        );
+    }
 }

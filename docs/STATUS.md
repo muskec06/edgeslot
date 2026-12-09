@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-22/06-guvenlik-calisma-zamani
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-22/07-guvenlik-filo
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-09-faz-22-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86)
 
@@ -48,7 +48,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-buyuk-filo-paneli](steps/faz-22/03-buyuk-filo-paneli.md) | tamam | (1354400) |
 | [04-saha-verisi-gecmisi](steps/faz-22/04-saha-verisi-gecmisi.md) | tamam | (816c2ba) |
 | [05-yedekleme](steps/faz-22/05-yedekleme.md) | tamam | (995aa3e) |
-| [06-guvenlik-calisma-zamani](steps/faz-22/06-guvenlik-calisma-zamani.md) | bekliyor |  |
+| [06-guvenlik-calisma-zamani](steps/faz-22/06-guvenlik-calisma-zamani.md) | tamam | (bu commit) |
 | [07-guvenlik-filo](steps/faz-22/07-guvenlik-filo.md) | bekliyor |  |
 | [08-faz22-kapisi](steps/faz-22/08-faz22-kapisi.md) | bekliyor |  |
 
@@ -63,14 +63,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-22/03-buyuk-filo-paneli — tamam (1354400)
-- Ne var: fleet devices.rs `list()` (q etiket eşleşmesi, `selector`, `state=healthy|degraded|attention|active`, `sort=status|name`, `counts=1`), `GET /device-names`; özet `degraded`, `plugins_online`, `top_labels`; olay ve uyarılarda `device_name`
-- Panel (app.js): cihaz sayfası sunucuda sayfalı (100, `PAGE`, `STATE_Q`), genel bakış yalnız dikkat isteyen 5 cihaz; seçici sayımları sunucuda; hiçbir sayfa tam listeyi çekmiyor (`S.devices` kalktı, `S.names` önbelleği)
-- Test: devices.rs `the_list_sorts_by_status_counts_and_matches_selectors`; panel_shots (240 demo cihaz) hatasız
-- Çalıştır: `python3 scripts/fleet_scale.py --devices 10000 --seconds 60 [--panel-full]`
-- Ölçüm (x86, 10 000 cihaz, 30 s nabız, panel 5 s): panel turu 32 KB (eski 3,0 MB), nabız p99 7,3 ms (eski 21,8 ms), liste isteği p50 24 ms (eski 129 ms); results/2026-12-09-fleet-panel.json
-- Karar: D-156
 
 ### faz-22/04-saha-verisi-gecmisi — tamam (816c2ba)
 - Ne var: fleet metrics.rs (`Ring`: 288 × f32, 5 dk, zaman örtük; `record_preview`, `preview_view`, `preview_keys`, `PREVIEW_KEYS` = 8); `GET /devices/<id>/preview?plugin=&key=&span=`; cihaz görünümünde `preview_history`; demo 24 sa doldurur
@@ -87,3 +79,13 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-159, D-160
 - Ek düzeltme (check'i kıran `sdks` takılmasının kökü): Python SDK bekleyen sayacını atomik olmayan oku-yaz ile değiştiriyordu, C abonesinin artışı kayboluyor ve C 3600 s uyuyordu. Python artık `FUTEX_WAKE_OP` ile atomik; C ve Rust aboneleri en çok 1 s uyuyup yeniden bakıyor (ring.rs `a_miscounted_waiter_still_gets_the_record`); PROTOCOL.md güncellendi. Kötü niyetli eklenti sayacı bozarsa artık yalnız gecikme olur (06 güvenlik adımında da not edilecek)
 - Açık: token CLI'ya argümanla değil `$EDGESLOT_FLEET_TOKEN` ile verilir (ps'de görünmesin)
+
+### faz-22/06-guvenlik-calisma-zamani — tamam (bu commit)
+- Ne var: docs/SECURITY.md (tehdit modeli, bulgu tablosu R1–R6); bus.rs halka memfd `fchmod 0400`; supervisor.rs `ROOT_IDS`, `Slot.ids`, `give_tree`, `write_work_file`; testee `ring-reopen`, `proc-peek`; scripts/audit_deps.py
+- Bulgular: R1 yüksek (abone halkayı /proc'tan yazılabilir açıyordu), R2 yüksek (kökte tüm eklentiler `nobody`: Landlock'suz kartta birbirinin aygıt fd'lerine erişim), R3 orta (iş klasöründe FIFO çalışma zamanını kilitliyordu) — üçü düzeltildi + regresyon testi; R5 düşük (serde_json 1.0.157); R6 orta kabul (kök değil + subuid yok)
+- Sonraki adımın kullanacağı: SECURITY.md'ye "Audit faz-22/07" bölümü eklenir; `python3 -I scripts/audit_deps.py Cargo.lock <advisory-db>`
+- Çalıştır: `cargo test -p edgeslotd --test sandbox`
+- Ölçüm: yok (x86 bulut konteyneri; kartta Landlock durumu ölçülmedi)
+- Karar: D-161 (D-024'ün yerine)
+- Açık: `cargo audit` kurulu değil, yerine çevrimdışı RustSec eşlemesi (results/2026-12-09-dep-audit.json); eski kurulumlarda eklenti id'si değişir, iş klasörü ilk açılışta devredilir
+

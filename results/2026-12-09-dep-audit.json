@@ -1,0 +1,11 @@
+{
+  "what": "Cargo.lock against the RustSec advisory database (scripts/audit_deps.py; cargo audit not installed)",
+  "machine": "x86_64 cloud container",
+  "advisory_db_commit": "94bf588",
+  "advisory_db_date": "2026-12-09",
+  "registry_crates": 26,
+  "before": {"serde_json": "1.0.154", "apply": ["RUSTSEC-2026-0649", "RUSTSEC-2026-0650", "RUSTSEC-2026-0659"]},
+  "reachable": "none: 0649/0650 need serde_json's raw_value feature (off), 0659 needs maps with bool keys (none)",
+  "after": {"serde_json": "1.0.157", "apply": []},
+  "informational_not_applying": ["RUSTSEC-2026-0486 rustix xattr (patched 1.1.6, lock has 1.1.6)"]
+}

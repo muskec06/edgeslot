@@ -53,7 +53,8 @@ pub struct Config {
 /// User plugins run as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunAs {
-    /// `nobody` (65534) when the runtime is root, else the runtime's user.
+    /// A root runtime: a user and group of its own for every plugin
+    /// ([`ROOT_IDS`]); else the runtime's user, or one of its subuid range.
     Auto,
     /// The runtime's own user.
     Same,
@@ -67,8 +68,12 @@ pub enum RunAs {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Isolation {
     pub dev_hidden: bool,
-    /// `Some(uid)` when plugins run as another user.
+    /// `Some(uid)` when plugins run as another user (with `own_ids`, the
+    /// first id of that range).
     pub uid: Option<u32>,
+    /// A root runtime under `RunAs::Auto`: each plugin runs as an id of
+    /// [`ROOT_IDS`] of its own (faz-22/06), so plugins never share a user.
+    pub own_ids: Option<crate::subids::SubIds>,
     /// Sandbox features in effect (all off when `Config::sandbox` is false).
     pub sandbox: crate::sandbox::Support,
     /// `net = "none"` plugins get an empty network namespace.
@@ -164,6 +169,8 @@ struct Slot {
     initializing: bool,
     /// Offset of the plugin's id in the subuid range (faz-10/04).
     subid: Option<u32>,
+    /// User and group the plugin runs as, when not the runtime's own.
+    ids: Option<(u32, u32)>,
     /// Since when it waits for its `after` (faz-12/02).
     waiting_since: Option<Instant>,
     /// The installed slot's configuration stamp when it was last started
@@ -360,8 +367,13 @@ impl Supervisor {
             },
             netns: cfg.sandbox && probe_net_namespace(),
             subids: None,
+            own_ids: None,
         };
         let mut isolation = isolation;
+        if rustix::process::geteuid().is_root() && cfg.run_as == RunAs::Auto {
+            isolation.own_ids = Some(ROOT_IDS);
+            isolation.uid = Some(ROOT_IDS.uid.0);
+        }
         if !rustix::process::geteuid().is_root() && cfg.run_as == RunAs::Auto {
             match crate::subids::usable() {
                 Ok(ids) => isolation.subids = Some(ids),
@@ -421,13 +433,16 @@ impl Supervisor {
         let name = loaded.manifest.name.clone();
         let work = self.cfg.state_dir.join(&name).join("work");
         fs::create_dir_all(&work)?;
-        if let Some(uid) = self.isolation.uid {
-            let gid = run_as_gid(self.cfg.run_as);
-            rustix::fs::chown(
-                &work,
-                Some(rustix::process::Uid::from_raw(uid)),
-                Some(rustix::process::Gid::from_raw(gid)),
-            )?;
+        let ids = match (self.isolation.own_ids, self.isolation.uid) {
+            (Some(own), _) => {
+                let off = crate::subids::assign(&self.cfg.state_dir, &name, &own)?;
+                Some(own.ids(off))
+            }
+            (None, Some(uid)) => Some((uid, run_as_gid(self.cfg.run_as))),
+            (None, None) => None,
+        };
+        if let Some((uid, gid)) = ids {
+            give_tree(&work, uid, gid)?;
         }
         let subid = self
             .isolation
@@ -454,6 +469,7 @@ impl Supervisor {
             run_written: None,
             initializing: false,
             subid,
+            ids,
             waiting_since: None,
             config_stamp: None,
             restart_stamp: None,
@@ -1073,6 +1089,61 @@ fn set_cloexec(fd: i32) {
 
 const NOBODY: u32 = 65534;
 
+/// Ids a root runtime gives its plugins, one user and group each (offset
+/// kept in `<state>/<name>/subid`). Above the 16-bit ids of the user
+/// database and systemd's dynamic users, below its container range
+/// (524288...) and well below 2^31.
+pub const ROOT_IDS: crate::subids::SubIds = crate::subids::SubIds {
+    uid: (0x0004_0000, 0x0001_0000),
+    gid: (0x0004_0000, 0x0001_0000),
+    tools: "",
+};
+
+/// Gives `dir` and everything under it to `uid:gid`, unless `dir` already
+/// belongs to them (a state folder of a plugin that ran as another user
+/// before, e.g. `nobody` up to faz-22/05). Walks by descriptor with
+/// `O_NOFOLLOW`: a link the plugin left (or swaps in) is changed itself,
+/// never followed out of the folder.
+fn give_tree(dir: &Path, uid: u32, gid: u32) -> io::Result<()> {
+    use rustix::fs::{AtFlags, Mode, OFlags};
+    let ids = (
+        Some(rustix::process::Uid::from_raw(uid)),
+        Some(rustix::process::Gid::from_raw(gid)),
+    );
+    let flags =
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let top = rustix::fs::open(dir, flags, Mode::empty())?;
+    let st = rustix::fs::fstat(&top)?;
+    if st.st_uid == uid && st.st_gid == gid {
+        return Ok(());
+    }
+    fn walk(
+        d: &std::os::fd::OwnedFd,
+        ids: (Option<Uid>, Option<Gid>),
+        flags: OFlags,
+    ) -> io::Result<()> {
+        rustix::fs::fchown(d, ids.0, ids.1)?;
+        for e in rustix::fs::Dir::read_from(d)? {
+            let e = e?;
+            let name = e.file_name();
+            if name == c"." || name == c".." {
+                continue;
+            }
+            match rustix::fs::openat(d, name, flags, Mode::empty()) {
+                Ok(sub) => walk(&sub, ids, flags)?,
+                // Not a folder (or a link to one): change the entry itself.
+                Err(rustix::io::Errno::NOTDIR | rustix::io::Errno::LOOP) => {
+                    rustix::fs::chownat(d, name, ids.0, ids.1, AtFlags::SYMLINK_NOFOLLOW)?
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
+    }
+    use rustix::process::{Gid, Uid};
+    walk(&top, ids, flags)
+}
+
 fn run_as_gid(r: RunAs) -> u32 {
     match r {
         RunAs::User { gid, .. } => gid,
@@ -1103,17 +1174,17 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
     // The plugin's user owns its output pipe, so it can open it again by
     // name: /dev/stdout, /proc/self/fd/1, or an image's log file linked
     // there (faz-9/02). A pipe is mode 0600, owned by its creator.
-    if let Some(uid) = env.isolation.uid {
+    if let Some((uid, gid)) = slot.ids {
         rustix::fs::fchown(
             &wr,
             Some(rustix::process::Uid::from_raw(uid)),
-            Some(rustix::process::Gid::from_raw(run_as_gid(cfg.run_as))),
+            Some(rustix::process::Gid::from_raw(gid)),
         )?;
     }
     // Control socket. Both ends stay close-on-exec in the runtime; only the
     // forked child clears the flag on its end (see `ChildSetup::run`), so a
     // concurrent spawn elsewhere can never inherit it.
-    let owner = env.isolation.uid.map(|u| (u, run_as_gid(cfg.run_as)));
+    let owner = slot.ids;
     make_work_dirs(&work, &m.work_dirs, owner)?;
     copy_config(&work, &slot.loaded, owner)?;
     link_slot(&work, &std::path::absolute(slot.loaded.dir())?)?;
@@ -1165,7 +1236,7 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
     // A root runtime runs the plugin as another user: give it the group of
     // each such port (dialout), not the node's owner. Root's group never.
     let mut groups = Vec::new();
-    if env.isolation.uid.is_some() {
+    if slot.ids.is_some() {
         for src in at.iter().map(|(s, _)| *s).chain(m.needs.engine.as_deref()) {
             let gid = rustix::fs::stat(src)
                 .map_err(|e| io::Error::other(format!("{src}: {e}")))?
@@ -1218,11 +1289,7 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
         data_limit: slot.prepared.data_limit,
         control: plugin_end,
         hide_dev: env.isolation.dev_hidden,
-        ids: env
-            .isolation
-            .uid
-            .map(|uid| (uid, run_as_gid(cfg.run_as)))
-            .or(sub.map(|s| s.2)),
+        ids: slot.ids.or(sub.map(|s| s.2)),
         new_netns: env.isolation.netns && m.needs.net == Net::None,
         bind_low: m.needs.bind_low_ports,
         dev_nodes,
@@ -1675,7 +1742,6 @@ fn private_dev_mounts(nodes: &[DevNode]) -> io::Result<()> {
 /// folder belongs to the plugin: the folder is opened without following
 /// links and each file is created relative to it with O_NOFOLLOW.
 fn copy_config(work: &Path, l: &Loaded, owner: Option<(u32, u32)>) -> io::Result<()> {
-    use rustix::fs::{fchown, openat, Gid, Mode, OFlags, Uid};
     let Some(src) = installed_slot(l).map(|s| s.join(CONFIG_DIR)) else {
         return Ok(());
     };
@@ -1688,19 +1754,40 @@ fn copy_config(work: &Path, l: &Loaded, owner: Option<(u32, u32)>) -> io::Result
         if name.to_string_lossy().starts_with('.') || !e.file_type()?.is_file() {
             continue;
         }
-        let data = fs::read(e.path())?;
-        let fd = openat(
-            &dir,
-            name.as_os_str(),
-            OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::from_raw_mode(0o644),
-        )?;
-        if let Some((uid, gid)) = owner {
-            fchown(&fd, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid)))?;
-        }
-        io::Write::write_all(&mut fs::File::from(fd), &data)?;
+        write_work_file(&dir, name.as_os_str(), &fs::read(e.path())?, owner)?;
     }
     Ok(())
+}
+
+/// Writes `data` as `name` in a folder of the plugin's work folder. The
+/// plugin may have put anything there under that name: a link is not
+/// followed, a FIFO does not block the runtime (O_NONBLOCK), and only a
+/// regular file is truncated and written.
+fn write_work_file(
+    dir: &std::os::fd::OwnedFd,
+    name: &std::ffi::OsStr,
+    data: &[u8],
+    owner: Option<(u32, u32)>,
+) -> io::Result<()> {
+    use rustix::fs::{fchown, openat, Gid, Mode, OFlags, Uid};
+    let fd = openat(
+        dir,
+        name,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::from_raw_mode(0o644),
+    )
+    .map_err(|e| io::Error::other(format!("{}: {e}", name.to_string_lossy())))?;
+    if !rustix::fs::FileType::from_raw_mode(rustix::fs::fstat(&fd)?.st_mode).is_file() {
+        return Err(io::Error::other(format!(
+            "{}: not a regular file",
+            name.to_string_lossy()
+        )));
+    }
+    rustix::fs::ftruncate(&fd, 0)?;
+    if let Some((uid, gid)) = owner {
+        fchown(&fd, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid)))?;
+    }
+    io::Write::write_all(&mut fs::File::from(fd), data)
 }
 
 /// Creates the manifest's `work_dirs` under `work`, owned by the plugin's
@@ -1993,4 +2080,67 @@ fn probe_mount_namespace() -> bool {
         });
     }
     matches!(cmd.spawn(), Err(e) if e.raw_os_error() == Some(SUPPORTED))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn a_state_folder_is_handed_over_without_following_links() {
+        if !rustix::process::geteuid().is_root() {
+            eprintln!("note: not root, cannot chown; skipped");
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("give-tree-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let (work, outside) = (d.join("work"), d.join("outside"));
+        fs::create_dir_all(work.join("a/b")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("secret"), "x").unwrap();
+        fs::write(work.join("a/b/data"), "y").unwrap();
+        std::os::unix::fs::symlink(outside.join("secret"), work.join("file-link")).unwrap();
+        std::os::unix::fs::symlink(&outside, work.join("a/dir-link")).unwrap();
+        give_tree(&work, 4242, 4343).unwrap();
+        for p in ["", "a", "a/b", "a/b/data", "file-link", "a/dir-link"] {
+            let md = fs::symlink_metadata(work.join(p)).unwrap();
+            assert_eq!((md.uid(), md.gid()), (4242, 4343), "{p}");
+        }
+        for p in [outside.clone(), outside.join("secret")] {
+            assert_eq!(fs::metadata(&p).unwrap().uid(), 0, "{}", p.display());
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_config_file_never_blocks_on_or_writes_through_what_the_plugin_left() {
+        use rustix::fs::{Mode, OFlags};
+        let d = std::env::temp_dir().join(format!("work-file-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("outside"), "keep").unwrap();
+        std::os::unix::fs::symlink(d.join("outside"), d.join("link.toml")).unwrap();
+        rustix::fs::mknodat(
+            rustix::fs::CWD,
+            d.join("fifo.toml"),
+            rustix::fs::FileType::Fifo,
+            Mode::from_raw_mode(0o644),
+            0,
+        )
+        .unwrap();
+        fs::create_dir(d.join("dir.toml")).unwrap();
+        fs::write(d.join("plain.toml"), "old and longer").unwrap();
+        let dir = rustix::fs::open(&d, OFlags::DIRECTORY | OFlags::RDONLY, Mode::empty()).unwrap();
+        let w = |n: &str| write_work_file(&dir, std::ffi::OsStr::new(n), b"new", None);
+        assert!(w("link.toml").is_err());
+        assert!(w("fifo.toml").is_err());
+        assert!(w("dir.toml").is_err());
+        w("plain.toml").unwrap();
+        w("fresh.toml").unwrap();
+        assert_eq!(fs::read_to_string(d.join("outside")).unwrap(), "keep");
+        assert_eq!(fs::read_to_string(d.join("plain.toml")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(d.join("fresh.toml")).unwrap(), "new");
+        fs::remove_dir_all(&d).unwrap();
+    }
 }

@@ -56,6 +56,11 @@ impl Topic {
         rustix::io::pwrite(&ring, &header, 0)?;
         // Subscribers get a read-only descriptor: they cannot map the ring
         // writable, so they cannot corrupt what other subscribers read.
+        // The memfd's own mode is 0777, so a subscriber could otherwise
+        // reopen that descriptor writable through /proc/self/fd/N: drop the
+        // mode to owner-read. Open descriptors keep their access; a reopen
+        // needs write permission (or CAP_DAC_OVERRIDE, which plugins lack).
+        rustix::fs::fchmod(&ring, rustix::fs::Mode::RUSR)?;
         let ring_ro = rustix::fs::open(
             format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&ring)),
             OFlags::RDONLY | OFlags::CLOEXEC,
