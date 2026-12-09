@@ -43,7 +43,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-cihaz-metrikleri](steps/faz-21/01-cihaz-metrikleri.md) | tamam | (cbd2b92) |
-| [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | tamam | (bu commit) |
+| [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | tamam | (4410297) |
 | [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | bekliyor |  |
 | [04-olcek](steps/faz-21/04-olcek.md) | bekliyor |  |
 | [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | bekliyor |  |
@@ -77,7 +77,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-148
 - Açık/sorun: nabız gecikmesi ve CPU yok (ajan göndermiyor); sunucu yeniden başlayınca metrikler boş
 
-### faz-21/02-uzaktan-eylemler — tamam (bu commit)
+### faz-21/02-uzaktan-eylemler — tamam (4410297)
 - Ne var: edgeslotd supervisor.rs (RESTART_STAMP: damga değişince eklenti durumundan bağımsız yeniden başlar); edgeslot-fleet actions.rs (Action kaydı, actions_api, actions_result, for_heartbeat, mark_sent, TTL 10 dk); edgeslot-tool fleet.rs (ActionRequest, restart_plugin, Fleet::run_actions, fleet-actions.json); demo cihazları yanıtlar; panelde eklenti satırında yeniden başlat düğmesi + durum notu, Activity'de "Actions"
 - Sonraki adımın kullanacağı: olaylar `action.request|done|failed`; yeni eylem türü `ACTIONS`'a + ajan `run_actions` eşlemesine
 - Çalıştır: `cargo test -p edgeslot-tool --test fleet remote_restart` ve `cargo test -p edgeslotd --test live_update restart_stamp`
