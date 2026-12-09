@@ -135,6 +135,7 @@ impl App {
             "plugins": d.status["plugins"].as_array().map_or(0, Vec::len),
             "uptime": d.status["uptime"],
             "mem_kb": d.status["mem_kb"],
+            "mem_trend": self.metrics.trend(&d.id, now),
         });
         if full {
             v["status"] = d.status.clone();
@@ -385,6 +386,9 @@ impl App {
             );
             Ok(answer)
         });
+        if r.is_ok() {
+            self.metrics.record(id, now, &body);
+        }
         match r {
             Ok(v) => Response::json(200, &v),
             Err(r) => r,
@@ -570,6 +574,18 @@ impl App {
                 });
                 Response::json(200, &json!({ "devices": list }))
             }
+            ("GET", ["devices", id, "metrics"]) => {
+                if !self.store.read(|d| d.devices.contains_key(*id)) {
+                    return Some(Response::error(404, "not_found", "no such device"));
+                }
+                let span = match req.query("span").unwrap_or("6h") {
+                    "1h" => 3600,
+                    "6h" => 21600,
+                    "24h" => 86400,
+                    _ => return Some(Response::error(400, "bad_span", "span: 1h, 6h or 24h")),
+                };
+                Response::json(200, &self.metrics.view(id, span, self.now()))
+            }
             ("GET", ["devices", id]) => match self.store.read(|d| {
                 d.devices
                     .get(*id)
@@ -678,7 +694,10 @@ impl App {
                     Ok::<_, String>(gone)
                 });
                 match r {
-                    Ok(Some(_)) => Response::new(204, "text/plain", ""),
+                    Ok(Some(_)) => {
+                        self.metrics.forget(id);
+                        Response::new(204, "text/plain", "")
+                    }
                     Ok(None) => Response::error(404, "not_found", "no such device"),
                     Err(e) => Response::error(500, "store", &e),
                 }
@@ -912,6 +931,24 @@ mod tests {
             (Some(1), Some(1))
         );
         assert_eq!(sum["versions"]["0.0.1"], 1);
+        // Metrics from the heartbeat (faz-21/01).
+        let (s, m) = t.call(
+            "GET",
+            &format!("/api/v1/devices/{id}/metrics?span=1h"),
+            "",
+            true,
+        );
+        assert_eq!(s, 200, "{m}");
+        assert_eq!(m["points"][0]["mem_kb"], 900);
+        assert_eq!(m["points"][0]["running"], 1);
+        assert_eq!(d["mem_trend"], json!([900]));
+        let bad = format!("/api/v1/devices/{id}/metrics?span=2d");
+        assert_eq!(t.call("GET", &bad, "", true).0, 400);
+        assert_eq!(
+            t.call("GET", "/api/v1/devices/dffffffffffff/metrics", "", true)
+                .0,
+            404
+        );
 
         // The same nonce again is a replay; another device's key, a
         // changed body, a stale clock: all refused.

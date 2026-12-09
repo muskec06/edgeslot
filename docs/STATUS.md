@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-21/01-cihaz-metrikleri
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-21/02-uzaktan-eylemler
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-09-faz-20-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86)
 
@@ -42,7 +42,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-cihaz-metrikleri](steps/faz-21/01-cihaz-metrikleri.md) | bekliyor |  |
+| [01-cihaz-metrikleri](steps/faz-21/01-cihaz-metrikleri.md) | tamam | (bu commit) |
 | [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | bekliyor |  |
 | [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | bekliyor |  |
 | [04-olcek](steps/faz-21/04-olcek.md) | bekliyor |  |
@@ -61,14 +61,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-20/04-kurulum — tamam (ffe3ff3)
-- Ne var: edgeslot-fleet dist.rs (`GET /install.sh`, `/dist/<dosya>`, `/dist/keys/<ad>.pub`, `/dist/fleet.env`), `serve --dist DIR [--dist-repo] [--dist-channel]`; install.sh `--fleet --enroll-token --name` (jeton 600 izinli agent.env'de, birimde Delegate=yes, `--prefix`'te birimler yazılır); packaging/edgeslot-fleet.service, Caddyfile.example; panel Enrollment tek satır komutu; check.sh'de ShellCheck aşaması
-- Sonraki adımın kullanacağı: `curl -fsSL <sunucu>/install.sh | sudo sh -s -- --fleet <sunucu> --enroll-token ese_...`
-- Çalıştır: `FLEET_BIN=target/x86_64-unknown-linux-musl/release/edgeslot-fleet sh scripts/test_install_sh.sh <dist>`
-- Ölçüm: yok (işlevsel); kurulum testi 22/22 (7'si filo), ShellCheck temiz; results/panel/2026-12-09-dark-enroll-install.png
-- Karar: D-145
-- Açık/sorun: gerçek systemd'li temiz kapsayıcıda/kartta denenmedi (--prefix ile sınandı); sürüm anahtarı ilk kullanımda güvenle alınıyor
-
 ### faz-20/05-yatirimci-demo — tamam (f66785b)
 - Ne var: edgeslot-fleet demo.rs (`serve --demo N --story`: CHAPTERS 8 bölüm, Story, act, operate, Fleet::tell; kocaeli 110–220 s çevrimdışı, `poll_ms = 0` reddi); info'da `story`; summary'de `last_24h`; panelde hikâye bandı ve "Last 24 hours" kartı; scripts/demo_video.js; docs/DEMO.md (TR/EN konuşma akışı, sorular)
 - Sonraki adımın kullanacağı: `node scripts/demo_video.js <url> <token> <dir>` (çıkış 1 = konsol hatası), `GET /api/v1/info` → `story.chapter`
@@ -84,3 +76,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): uyarı 8 s'de FIRING, geri gelince 122 s'de RESOLVED; günlük satırı 2 s'de; kapsayıcı kurulumu kayıtlı (x86_64); edgeslot-fleet musl x86_64 1,96 MB, aarch64 1,70 MB, gömülü panel 153 KB; kart ölçülmedi
 - Karar: D-147 (kapı: devam, Faz 21; boyut kabul)
 - Açık/sorun: RESOLVED bildirimi açılış mesajını tekrarlıyor ("is offline") → faz-21/03
+
+### faz-21/01-cihaz-metrikleri — tamam (bu commit)
+- Ne var: edgeslot-fleet metrics.rs (Metrics: record, view, trend, forget; 6 sa/60 s + 24 sa/300 s halka, 16 baytlık nokta); nabızda kayıt; `GET /devices/<id>/metrics?span=1h|6h|24h`, listede `mem_trend`; demo 6 saat geriye doldurur, belleği dalgalı; panelde cihaz sayfasında "Metrics" kartı (bellek çizgisi, aralık başına yeniden başlatma çubukları, ipucu), listede bellek eğilim çizgisi
+- Sonraki adımın kullanacağı: `App::metrics` (nabız gövdesinden; yeni alan eklenirse `Point`'e)
+- Çalıştır: `cargo test -p edgeslot-fleet --lib metrics`
+- Ölçüm (x86): demo 48 cihazda sunucu RSS açılışta 4,5 MB, panel turundan sonra 9,3 MB; tahmin 5000 cihaz × ~10 KB ≈ 52 MB metrik (ölçülmedi → faz-21/04)
+- Karar: D-148
+- Açık/sorun: nabız gecikmesi ve CPU yok (ajan göndermiyor); sunucu yeniden başlayınca metrikler boş

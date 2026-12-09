@@ -11,6 +11,7 @@ pub mod dist;
 pub mod groups;
 pub mod http;
 pub mod logs;
+pub mod metrics;
 pub mod releases;
 pub mod rollouts;
 pub mod store;

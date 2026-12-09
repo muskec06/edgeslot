@@ -4,7 +4,7 @@
 // Writes <out-prefix>-{overview,devices,device,releases,enroll,config-new,
 // config-edit,config,configs,rollout-new,
 // rollout-halted,rollout-live,rollouts,groups,activity,users,login,
-// viewer,account,alerts,device-logs}.png.
+// viewer,account,alerts,device-logs,device-metrics}.png.
 const { chromium } = require("playwright");
 
 (async () => {
@@ -38,6 +38,14 @@ const { chromium } = require("playwright");
   await page.waitForSelector("#d-plugins tr");
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${out}-device.png`, fullPage: true });
+  // Metrics (faz-21/01): memory and restarts, the 24 h view.
+  await page.waitForSelector("#m-mem svg");
+  await page.click('#m-span button[data-span="24h"]');
+  await page.waitForTimeout(400);
+  await page.$eval("#d-metrics", (e) => e.scrollIntoView());
+  await page.mouse.move(700, 330);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${out}-device-metrics.png` });
   // Live log of a plugin (faz-20/03): the demo devices answer like agents.
   await page.click("#lg-go");
   await page.waitForSelector("#lg-box .ln", { timeout: 30000 });

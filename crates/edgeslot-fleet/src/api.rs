@@ -53,6 +53,8 @@ pub struct App {
     pub alerts: crate::alerts::Alerts,
     /// Live plugin log watches (memory only).
     pub logs: crate::logs::Logs,
+    /// Per-device metrics from heartbeats (memory only).
+    pub metrics: crate::metrics::Metrics,
     /// Release files for device installation (`serve --dist`).
     pub dist: Option<crate::dist::Dist>,
 }
@@ -140,6 +142,7 @@ impl App {
             limiter: Default::default(),
             alerts: Default::default(),
             logs: Default::default(),
+            metrics: Default::default(),
             dist: None,
         }
     }

@@ -191,6 +191,25 @@ fn offline(i: usize, n: usize, t: u64) -> bool {
     (i == n - 1 && n > 4) || mix(i, t / 300) % 70 == 0
 }
 
+/// Memory in use: a slow per-device wave (a 4 h triangle, 15-25 % of the
+/// total), a little noise, and more while a plugin crash-loops.
+fn memory(sim: &Sim, i: usize, t: u64, rng: &mut Lcg) -> u64 {
+    let period = 4 * 3600;
+    let phase = (t + i as u64 * 1777) % period;
+    let tri = if phase < period / 2 {
+        phase
+    } else {
+        period - phase
+    };
+    let base = sim.mem_total * 15 / 100 + sim.mem_total / 10 * tri / (period / 2);
+    let crash = if failing(i, sim.plugins.len(), t).is_some() {
+        sim.mem_total / 50
+    } else {
+        0
+    };
+    base + crash + rng.below(sim.mem_total / 200 + 1)
+}
+
 fn heartbeat(sim: &Sim, i: usize, t: u64, rng: &mut Lcg) -> Value {
     let fail = failing(i, sim.plugins.len(), t);
     let plugins: Vec<Value> = sim
@@ -224,7 +243,7 @@ fn heartbeat(sim: &Sim, i: usize, t: u64, rng: &mut Lcg) -> Value {
         "arch": sim.arch,
         "every": EVERY,
         "uptime": t.saturating_sub(sim.booted),
-        "mem_kb": sim.mem_total / 5 + rng.below(sim.mem_total / 10),
+        "mem_kb": memory(sim, i, t, rng),
         "mem_total_kb": sim.mem_total,
         "channel": "stable",
         "plugins": plugins,
@@ -705,6 +724,16 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
             });
         }
     });
+    // And each device's metrics, a heartbeat a minute.
+    for k in (1..=6 * 60u64).rev() {
+        let t = now - k * 60;
+        for (i, sim) in sims.iter().enumerate() {
+            if !offline(i, n, t) {
+                app.metrics
+                    .record(&sim.id, t, &heartbeat(sim, i, t, &mut rng));
+            }
+        }
+    }
     Ok(Fleet {
         sims,
         rng,

@@ -161,7 +161,8 @@ status. API answers carry `Cache-Control: no-store`.
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
 | `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, plugins, versions, arches, alerts_open, `last_24h` (rollouts, completed, rolled_back, config_changes, config_rollbacks, alerts) |
 | `GET /api/v1/devices?q=&state=online\|offline\|revoked\|problem&label=k=v` | device list |
-| `GET /api/v1/devices/<id>` | one device with its last heartbeat (`status`) |
+| `GET /api/v1/devices/<id>` | one device with its last heartbeat (`status`); lists also carry `mem_trend` (memory of the last hour, one value a minute) |
+| `GET /api/v1/devices/<id>/metrics?span=1h\|6h\|24h` | `{step, span, points:[{time, mem_kb, restarts, running, problems}]}`: 60 s points up to 6 h, 300 s points for 24 h; `restarts` counts the interval's plugin restarts; server memory only, empty after a restart (16 bytes a point, ~10 KB a device) |
 | `GET /api/v1/devices/<id>/events` | that device's events, newest first |
 | `PATCH /api/v1/devices/<id>` `{"name","labels","channel","pins"}` | the changed device; any field may be left out |
 | `POST /api/v1/devices/<id>/revoke` | 204; the device's requests get 403 from now on |

@@ -311,6 +311,112 @@ function demoText() {
 }
 
 // ---------- charts ----------
+// One measure over time (a device's metrics): a line with a light area, or
+// bars per interval; gaps where the device sent nothing; crosshair and
+// tooltip on hover.
+function seriesChart(el, pts, o) {
+  if (!pts.length) {
+    el.innerHTML = `<div class="empty">No heartbeats in this period.</div>`;
+    return;
+  }
+  const W = Math.max(280, el.clientWidth || 520);
+  const H = 200,
+    L = 56,
+    R = 12,
+    T = 10,
+    B = 24;
+  const t1 = Math.max(nowS(), pts[pts.length - 1].time + o.step),
+    t0 = t1 - o.span;
+  const max = Math.max(...pts.map((p) => p[o.key]), o.ints ? 4 : 1);
+  const nice = (v) => {
+    const e = Math.pow(10, Math.floor(Math.log10(v)));
+    const f = v / e;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e;
+  };
+  const stepY = o.ints ? Math.max(1, Math.ceil(nice(max / 4))) : nice(max / 4);
+  const top = Math.ceil(max / stepY) * stepY;
+  const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+  const y = (v) => T + (1 - v / top) * (H - T - B);
+  let grid = "";
+  for (let k = 0; k * stepY <= top + 1e-9; k++) {
+    const v = k * stepY;
+    grid += `<line class="${v ? "gridline" : "baseline"}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`;
+    grid += `<text class="tick" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v ? o.fmt(v) : "0"}</text>`;
+  }
+  for (let i = 0; i <= 4; i++) {
+    const t = t0 + ((t1 - t0) * i) / 4;
+    grid += `<text class="tick" x="${x(t)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${clock(t)}</text>`;
+  }
+  let marks = "";
+  if (o.kind === "line") {
+    // Runs of consecutive points: a missing interval breaks the line.
+    const runs = [];
+    pts.forEach((p, i) => {
+      if (!i || p.time - pts[i - 1].time > o.step * 1.5) runs.push([]);
+      runs[runs.length - 1].push(p);
+    });
+    for (const r of runs) {
+      const xs = r.map((p) => x(p.time + o.step / 2));
+      const line = r.map((p, i) => `${i ? "L" : "M"}${xs[i].toFixed(1)},${y(p[o.key]).toFixed(1)}`).join("");
+      marks += `<path class="area1" d="${line}L${xs[xs.length - 1].toFixed(1)},${y(0)}L${xs[0].toFixed(1)},${y(0)}Z"/>`;
+      marks += r.length > 1 ? `<path class="line l1" d="${line}"/>` : `<circle class="dot d1" r="3" cx="${xs[0]}" cy="${y(r[0][o.key])}"/>`;
+    }
+  } else {
+    const bw = Math.max(1, ((W - L - R) * o.step) / o.span - 2);
+    for (const p of pts) {
+      const v = p[o.key];
+      if (!v) continue;
+      const bx = x(p.time) + 1,
+        by = y(v),
+        rr = Math.min(4, bw / 2, y(0) - by);
+      // Rounded at the data end, square on the baseline.
+      marks += `<path class="mbar" d="M${bx},${y(0)}V${by + rr}Q${bx},${by} ${bx + rr},${by}H${bx + bw - rr}Q${bx + bw},${by} ${bx + bw},${by + rr}V${y(0)}Z"/>`;
+    }
+  }
+  el.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${h(o.label)} over time">
+      ${grid}${marks}
+      <g class="hover" visibility="hidden"><line class="cross" y1="${T}" y2="${H - B}"/><circle class="dot d1" r="4.5"/></g>
+      <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" class="hit"/>
+    </svg>`;
+  const svg = $("svg", el),
+    g = $(".hover", el),
+    tip = $("#tip");
+  $(".hit", el).addEventListener("mousemove", (ev) => {
+    const r = svg.getBoundingClientRect();
+    const t = t0 + ((((ev.clientX - r.left) / r.width) * W - L) / (W - L - R)) * (t1 - t0);
+    let best = pts[0];
+    for (const p of pts) if (Math.abs(p.time + o.step / 2 - t) < Math.abs(best.time + o.step / 2 - t)) best = p;
+    const cx = x(best.time + o.step / 2);
+    g.setAttribute("visibility", "visible");
+    $("line", g).setAttribute("x1", cx);
+    $("line", g).setAttribute("x2", cx);
+    $("circle", g).setAttribute("cx", cx);
+    $("circle", g).setAttribute("cy", y(best[o.key]));
+    tip.innerHTML = `<div class="t-h">${stamp(best.time)}</div>
+      <div class="t-r"><i class="c1"></i>${h(o.label)}<b>${o.fmt(best[o.key])}</b></div>
+      <div class="t-r"><i></i>Plugins running<b>${best.running}${best.problems ? ` · ${best.problems} failing` : ""}</b></div>`;
+    tip.classList.add("on");
+    tip.style.left = `${Math.min(ev.clientX + 14, window.innerWidth - 220)}px`;
+    tip.style.top = `${ev.clientY + 14}px`;
+  });
+  $(".hit", el).addEventListener("mouseleave", () => {
+    g.setAttribute("visibility", "hidden");
+    tip.classList.remove("on");
+  });
+}
+
+// The device list's memory trend: the last hour as a small line.
+function spark(vals) {
+  if (!vals || vals.length < 2) return "";
+  const W = 64,
+    H = 18;
+  const lo = Math.min(...vals),
+    hi = Math.max(...vals);
+  const span = hi - lo || 1;
+  const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * W).toFixed(1)},${(H - 2 - ((v - lo) / span) * (H - 4)).toFixed(1)}`).join(" ");
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${pts}"/></svg>`;
+}
 function healthBar(s) {
   const healthy = Math.max(0, s.online - s.problem_devices_online);
   const parts = [
@@ -641,7 +747,7 @@ function devicesView() {
                 <td class="mono">${h(d.version)} <span class="faint">${h(d.arch)}</span></td>
                 <td><span class="pill ${d.channel === "stable" ? "" : "accent"}">${h(d.channel)}</span></td>
                 <td>${plug}</td>
-                <td class="right num">${mb(d.mem_kb)}</td>
+                <td class="right num"><span class="mem-cell">${spark(d.mem_trend)}${mb(d.mem_kb)}</span></td>
                 <td class="right num">${dur(d.uptime)}</td>
                 <td>${labels || '<span class="faint">—</span>'}</td>
                 <td class="right muted" title="${d.last_seen ? stamp(d.last_seen) : ""}">${ago(d.last_seen)}</td></tr>`;
@@ -668,6 +774,18 @@ function deviceView(id) {
       d = dev;
       if (!this.drawn) this.layout();
       this.fill(ev.events);
+      await this.metrics();
+    },
+    // Memory and restarts from the heartbeats (server memory only).
+    async metrics() {
+      const m = await api("GET", `/devices/${encodeURIComponent(id)}/metrics?span=${this.span}`);
+      if (!$("#m-mem")) return;
+      const pts = m.points;
+      const per = m.step >= 300 ? "5 min" : "minute";
+      $("#m-sub").textContent = pts.length ? `one point per ${per} · kept in server memory` : "";
+      $("#m-step").textContent = `per ${per}`;
+      seriesChart($("#m-mem"), pts, { key: "mem_kb", fmt: mb, kind: "line", step: m.step, span: m.span, label: "Memory used" });
+      seriesChart($("#m-rst"), pts, { key: "restarts", fmt: (v) => String(v), kind: "bar", step: m.step, span: m.span, label: "Plugin restarts", ints: true });
     },
     // Live log: asks every 2 s while this page is open; the device sends
     // what is new (docs/FLEET.md, "Live logs").
@@ -728,6 +846,12 @@ function deviceView(id) {
             <button class="btn ghost" id="forget" title="Remove from the list">${icon("trash")}</button>
           </div></div>
         <div class="grid g-4" id="d-tiles"></div>
+        <section class="card mt" id="d-metrics"><div class="card-h"><h2>Metrics</h2><span class="sub" id="m-sub"></span>
+            <div class="right seg-ctl" id="m-span">${["1h", "6h", "24h"].map((x) => `<button data-span="${x}" class="${x === "6h" ? "on" : ""}">${x}</button>`).join("")}</div></div>
+          <div class="card-b grid g-2 metrics">
+            <div><div class="m-title">Memory used</div><div class="chart m-chart" id="m-mem"></div></div>
+            <div><div class="m-title">Plugin restarts <span class="faint" id="m-step"></span></div><div class="chart m-chart" id="m-rst"></div></div>
+          </div></section>
         <div class="grid g-3 mt">
           <section class="card"><div class="card-h"><h2>Plugins</h2><span class="sub" id="d-psub"></span></div>
             <div class="table-wrap"><table><thead><tr><th>Plugin</th><th>Version</th><th>State</th><th class="right">Restarts</th><th class="right">Memory</th><th>Last exit</th><th>Last update</th></tr></thead>
@@ -756,6 +880,14 @@ function deviceView(id) {
           .map(([k, v]) => `${k}=${v}`)
           .join(", ");
       this.logs();
+      this.span = "6h";
+      $$("#m-span button").forEach((b) =>
+        b.addEventListener("click", () => {
+          this.span = b.dataset.span;
+          $$("#m-span button").forEach((x) => x.classList.toggle("on", x === b));
+          this.metrics();
+        }),
+      );
       $("#f-name").value = d.name;
       $("#f-channel").value = d.channel;
       $("#f-labels").value = kv(d.labels);
