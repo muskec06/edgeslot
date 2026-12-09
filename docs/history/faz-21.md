@@ -35,4 +35,4 @@
 | [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | tamam | (ce84e0a) |
 | [04-olcek](steps/faz-21/04-olcek.md) | tamam | (f50310a) |
 | [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | tamam | (bc6e1c1) |
-| [06-faz21-kapisi](steps/faz-21/06-faz21-kapisi.md) | tamam | (bu commit) |
+| [06-faz21-kapisi](steps/faz-21/06-faz21-kapisi.md) | tamam | (6ac6a9c) |
