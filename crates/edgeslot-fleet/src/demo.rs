@@ -380,6 +380,27 @@ impl Fleet {
             let (s, answer) = request(app, "POST", &path, &body, Some((sim, t)));
             if s == 200 {
                 sim.follow(&answer, t, &mut self.rng);
+                // Remote restarts: done at once, as the agent reports them.
+                let results: Vec<Value> = answer["actions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|a| {
+                        let pid = 400 + self.rng.below(30_000);
+                        json!({"id": a["id"], "state": "done",
+                               "result": format!("restarted (pid {pid} → {}, running)", pid + 1 + self.rng.below(40))})
+                    })
+                    .collect();
+                if !results.is_empty() {
+                    let path = format!("/api/v1/devices/{}/actions/result", sim.id);
+                    request(
+                        app,
+                        "POST",
+                        &path,
+                        &json!({ "results": results }),
+                        Some((sim, t)),
+                    );
+                }
             }
         }
     }

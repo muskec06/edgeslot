@@ -32,6 +32,14 @@
 - Karar: D-145
 - Açık/sorun: gerçek systemd'li temiz kapsayıcıda/kartta denenmedi (--prefix ile sınandı); sürüm anahtarı ilk kullanımda güvenle alınıyor
 
+### faz-20/05-yatirimci-demo — tamam (f66785b)
+- Ne var: edgeslot-fleet demo.rs (`serve --demo N --story`: CHAPTERS 8 bölüm, Story, act, operate, Fleet::tell; kocaeli 110–220 s çevrimdışı, `poll_ms = 0` reddi); info'da `story`; summary'de `last_24h`; panelde hikâye bandı ve "Last 24 hours" kartı; scripts/demo_video.js; docs/DEMO.md (TR/EN konuşma akışı, sorular)
+- Sonraki adımın kullanacağı: `node scripts/demo_video.js <url> <token> <dir>` (çıkış 1 = konsol hatası), `GET /api/v1/info` → `story.chapter`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib story`
+- Ölçüm: yok (işlevsel); results/demo/2026-12-09-story.mp4 (6 dk gerçek zaman, 4× hızla 92 s, 1280 px) + 10 görüntü; demo_video konsol hatası yok; 548 test
+- Karar: D-146
+- Açık/sorun: hikâye veri klasörü başına bir kez anlamlı (tekrar için yeni `--data`); demo uyarı kuralı device.offline 1 dk
+
 ## Faz 20
 
 **Ürünleşme: kullanıcılar/roller, uyarılar, canlı günlük, tek satır kurulum, yatırımcı demosu (kapı kararı: devam, D-141). Kart yok (D-049). Lisans tescilli (D-101).**

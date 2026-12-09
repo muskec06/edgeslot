@@ -169,11 +169,17 @@ struct Slot {
     /// The installed slot's configuration stamp when it was last started
     /// (faz-19/04): a new one restarts the plugin.
     config_stamp: Option<Vec<u8>>,
+    /// The installed slot's restart stamp when it was last started
+    /// (faz-21/02): a new one restarts the plugin, whatever its state.
+    restart_stamp: Option<Vec<u8>>,
 }
 
 /// Name of the stamp the agent writes in a slot after changing its
 /// configuration files (edgeslot_tool::fleet::CONFIG_STAMP).
 pub const CONFIG_STAMP: &str = "config.stamp";
+/// Name of the stamp the agent writes in a slot when the operator asks to
+/// restart the plugin (edgeslot_tool::fleet::RESTART_STAMP).
+pub const RESTART_STAMP: &str = "restart.stamp";
 /// Folder of a slot's configuration files (a dot folder: install's
 /// recovery removes other folders than versions); copied to
 /// [`WORK_CONFIG_DIR`] in the plugin's work folder each time it starts.
@@ -192,6 +198,10 @@ fn installed_slot(l: &Loaded) -> Option<PathBuf> {
 
 fn config_stamp(l: &Loaded) -> Option<Vec<u8>> {
     fs::read(installed_slot(l)?.join(CONFIG_STAMP)).ok()
+}
+
+fn restart_stamp(l: &Loaded) -> Option<Vec<u8>> {
+    fs::read(installed_slot(l)?.join(RESTART_STAMP)).ok()
 }
 
 /// In `<state-dir>/<name>/`: the `[init]` command has succeeded.
@@ -446,6 +456,7 @@ impl Supervisor {
             subid,
             waiting_since: None,
             config_stamp: None,
+            restart_stamp: None,
         })
     }
 
@@ -561,7 +572,21 @@ impl Supervisor {
                 continue;
             };
             if let Some(i) = self.slots.iter().position(|s| s.loaded.file == file) {
-                // Same version: restart it when its configuration changed.
+                // Same version: restart it when asked to, even when it is
+                // waiting to be restarted or gave up after failures.
+                let asked = restart_stamp(&self.slots[i].loaded);
+                if asked.is_some() && asked != self.slots[i].restart_stamp {
+                    self.stop(i);
+                    self.slots[i].failures = 0;
+                    self.start(i);
+                    self.slots[i].restart_stamp = asked;
+                    out.push(format!(
+                        "{}: restart requested, restarted",
+                        self.slots[i].loaded.manifest.name
+                    ));
+                    continue;
+                }
+                // Restart it when its configuration changed.
                 let stamp = config_stamp(&self.slots[i].loaded);
                 if stamp != self.slots[i].config_stamp && self.slots[i].pid.is_some() {
                     self.stop(i);
@@ -735,6 +760,7 @@ impl Supervisor {
         slot.ready = Arc::default();
         slot.initializing = slot.loaded.manifest.init.is_some() && !init_done.exists();
         slot.config_stamp = config_stamp(&slot.loaded);
+        slot.restart_stamp = restart_stamp(&slot.loaded);
         let env = SpawnEnv {
             cfg: &self.cfg,
             bus: &self.bus,

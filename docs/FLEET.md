@@ -223,6 +223,26 @@ only the scheme and host of a webhook URL.
 | `POST /api/v1/alert-rules/<id>/test` | 202: a test message to each webhook |
 | `POST /api/v1/alerts/<id>/ack` | 200: silenced, by whom |
 
+### Remote actions
+
+`POST /api/v1/devices/<id>/actions` `{"action":"restart-plugin","plugin"}`
+(operator) queues a restart: 201 the action; 404 no such device or plugin
+not installed on it; 409 a restart of that plugin is already on its way or
+the device is revoked; 400 another action. `GET .../actions` lists the
+last 20 (`state`: `queued`, `sent`, `done`, `failed`, or `expired` after
+10 minutes). The heartbeat answer carries the open ones
+(`"actions":[{"id","action","plugin"}]`), so a request reaches the device
+with its next heartbeat. The agent writes the slot's `restart.stamp`
+(the action id); edgeslotd restarts that plugin when the stamp changes,
+whatever its state (crash-looping or given up included), and the agent
+waits up to 15 s for another pid in `run.json`, then reports, signed:
+`POST /api/v1/devices/<id>/actions/result`
+`{"results":[{"id","state":"done"|"failed","result"}]}`. Results are kept in
+`<cache>/fleet-actions.json` (the last 50), so a lost report is sent again
+and never restarts twice. Events: `action.request`, `action.done`,
+`action.failed`. Only the plugin's process restarts; nothing is written to
+field devices.
+
 ### Live logs
 
 `POST /api/v1/devices/<id>/logs` `{"plugin","after"?}` (operator) opens a

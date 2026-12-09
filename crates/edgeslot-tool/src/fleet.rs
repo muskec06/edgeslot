@@ -29,6 +29,73 @@ pub const CONFIG_DIR: &str = ".config";
 /// The slot's configuration stamp: one line per applied set; edgeslotd
 /// restarts the plugin when it changes.
 pub const CONFIG_STAMP: &str = "config.stamp";
+/// The stamp the agent writes in a plugin's slot to have edgeslotd restart
+/// it (edgeslotd::supervisor::RESTART_STAMP).
+pub const RESTART_STAMP: &str = "restart.stamp";
+/// In the cache: results of the remote actions already carried out, so a
+/// lost report is sent again instead of restarting twice.
+pub const ACTIONS_FILE: &str = "fleet-actions.json";
+/// How long the agent waits for edgeslotd to restart a plugin.
+pub const RESTART_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// A remote action from the heartbeat answer (faz-21/02).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActionRequest {
+    pub id: String,
+    pub action: String,
+    pub plugin: String,
+}
+
+fn run_state(slot: &Path) -> (Option<u64>, String) {
+    let v: Value = fs::read(slot.join("run.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(Value::Null);
+    (
+        v["pid"].as_u64(),
+        v["state"].as_str().unwrap_or("").to_string(),
+    )
+}
+
+/// Restarts `plugin` under `root` through edgeslotd: writes the restart
+/// stamp and waits for the run file to show another process.
+pub fn restart_plugin(
+    root: &Path,
+    plugin: &str,
+    id: &str,
+    wait: std::time::Duration,
+) -> (bool, String) {
+    if !safe_name(plugin, false) {
+        return (false, "bad plugin name".into());
+    }
+    let slot = root.join(plugin);
+    if !slot.is_dir() {
+        return (false, format!("{plugin} is not installed"));
+    }
+    let (before, _) = run_state(&slot);
+    let tmp = slot.join(format!("{RESTART_STAMP}.new"));
+    if let Err(e) =
+        fs::write(&tmp, format!("{id}\n")).and_then(|_| fs::rename(&tmp, slot.join(RESTART_STAMP)))
+    {
+        return (false, format!("{}: {e}", slot.display()));
+    }
+    let end = std::time::Instant::now() + wait;
+    loop {
+        let (pid, state) = run_state(&slot);
+        if pid.is_some() && pid != before {
+            let was = before.map_or("none".to_string(), |p| p.to_string());
+            let now = pid.map_or(String::new(), |p| p.to_string());
+            return (true, format!("restarted (pid {was} → {now}, {state})"));
+        }
+        if std::time::Instant::now() >= end {
+            return (
+                false,
+                format!("edgeslotd did not restart it within {} s", wait.as_secs()),
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
 
 /// One configuration file the server wants on the device.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -124,6 +191,8 @@ pub struct Desired {
     pub server_key: Option<String>,
     /// Plugin logs to upload (someone is watching).
     pub logs: Vec<LogRequest>,
+    /// Remote actions to carry out.
+    pub actions: Vec<ActionRequest>,
 }
 
 impl Desired {
@@ -154,6 +223,18 @@ impl Desired {
                 .collect(),
             server_key: v["server_key"].as_str().map(String::from),
             logs: log_requests(&v["logs"]),
+            actions: v["actions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(16)
+                .map(|a| ActionRequest {
+                    id: a["id"].as_str().unwrap_or("").into(),
+                    action: a["action"].as_str().unwrap_or("").into(),
+                    plugin: a["plugin"].as_str().unwrap_or("").into(),
+                })
+                .filter(|a| safe_name(&a.id, false))
+                .collect(),
         }
     }
 }
@@ -383,6 +464,51 @@ impl Fleet {
             .map_err(|e| format!("{}: {e}", url.to_url_string()))?;
         let v = serde_json::from_slice(&out).unwrap_or(Value::Null);
         Ok((reply.status, v))
+    }
+
+    /// Carries out the remote actions (once each: results are kept in the
+    /// cache) and reports them, signed. Returns lines for the log.
+    pub fn run_actions(&self, reqs: &[ActionRequest], root: &Path, cache: &Path) -> Vec<String> {
+        let Some(id) = &self.id else { return vec![] };
+        if reqs.is_empty() {
+            return vec![];
+        }
+        let file = cache.join(ACTIONS_FILE);
+        let mut done: Vec<Value> = fs::read(&file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let mut out = Vec::new();
+        let mut results = Vec::new();
+        for r in reqs {
+            if let Some(prev) = done.iter().find(|d| d["id"] == r.id.as_str()) {
+                results.push(prev.clone());
+                continue;
+            }
+            let (ok, text) = match r.action.as_str() {
+                "restart-plugin" => restart_plugin(root, &r.plugin, &r.id, RESTART_WAIT),
+                other => (false, format!("unknown action {other}")),
+            };
+            out.push(format!("action {} {} {}: {text}", r.id, r.action, r.plugin));
+            let v =
+                json!({"id": r.id, "state": if ok { "done" } else { "failed" }, "result": text});
+            done.push(v.clone());
+            results.push(v);
+        }
+        let keep = done.len().saturating_sub(50);
+        done.drain(..keep);
+        let _ = fs::write(&file, serde_json::to_vec(&done).unwrap_or_default());
+        let body = json!({ "results": results }).to_string();
+        match self.post(
+            &format!("api/v1/devices/{id}/actions/result"),
+            body.as_bytes(),
+            true,
+        ) {
+            Ok((200, _)) => {}
+            Ok((s, _)) => out.push(format!("action report: http {s}")),
+            Err(e) => out.push(format!("action report: {e}")),
+        }
+        out
     }
 
     /// Uploads the asked-for plugin logs, again every few seconds while

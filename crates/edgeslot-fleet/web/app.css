@@ -550,7 +550,7 @@ a.who:hover { background: var(--surface-2); }
 .card.narrow { max-width: 520px; }
 td select.input { width: auto; padding: 4px 30px 4px 9px; }
 /* A viewer sees no controls that change anything. */
-[data-role="viewer"] .main :is(#d-form, #n-form, #c-form, #cf-form, #b-form, #e-form, #forget, #r-refresh, [data-act], [data-back], [data-pick], [data-del], #al-form, [data-ack], #lg-go, .lg-follow, [data-rtoggle], [data-rtest], [data-rdel], .btn.primary):not(#p-form *) { display: none; }
+[data-role="viewer"] .main :is(#d-form, #n-form, #c-form, #cf-form, #b-form, #e-form, #forget, #r-refresh, [data-act], [data-back], [data-pick], [data-del], #al-form, [data-ack], #lg-go, .lg-follow, [data-rtoggle], [data-rtest], [data-rdel], [data-restart], .btn.primary):not(#p-form *) { display: none; }
 .login-card .field + .field, .card.narrow .field + .field { margin-top: 12px; }
 
 /* alerts */
@@ -577,3 +577,13 @@ td .dname svg { width: 14px; height: 14px; vertical-align: -2px; color: var(--te
 .logbox .ln.d { color: var(--text-faint); }
 .lg-hint { color: var(--text-faint); font-family: var(--font, inherit); }
 #lg-state .pill { margin-left: 8px; }
+.btn.sm { padding: 4px 9px; font-size: 12.5px; gap: 5px; }
+.btn.sm svg { width: 13px; height: 13px; }
+td.nowrap { white-space: nowrap; }
+.btn.icon-only { padding: 5px 7px; }
+.btn.icon-only svg { width: 15px; height: 15px; }
+.act-note { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 450; color: var(--text-secondary); margin-top: 2px; }
+.act-note svg { width: 12px; height: 12px; }
+.act-note.good { color: var(--good-ink); }
+.act-note.bad { color: var(--critical-ink); }
+.act-note.accent { color: var(--accent-ink); }

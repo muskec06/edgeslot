@@ -427,3 +427,67 @@ fn a_watched_plugin_log_streams_to_the_panel() {
     );
     assert_eq!(s, 400);
 }
+
+/// Remote restart (faz-21/02): the operator's request rides on the
+/// heartbeat answer; the agent writes the slot's restart stamp, sees a new
+/// process in the run file (here a thread plays edgeslotd) and reports it.
+#[test]
+fn a_remote_restart_reaches_the_plugin_and_reports_back() {
+    let e = Env::new("restart");
+    e.round(1, &e.url);
+    let id = e.id(1);
+    let slot = e.d.join("gw-1/slots/meter");
+    fs::write(slot.join("run.json"), r#"{"pid": 100, "state": "running"}"#).unwrap();
+    e.round(1, &e.url);
+    let ask = |plugin: &str| {
+        e.call(
+            "POST",
+            &format!("/api/v1/devices/{id}/actions"),
+            &format!(r#"{{"action":"restart-plugin","plugin":"{plugin}"}}"#),
+        )
+    };
+    let (s, v) = ask("meter");
+    assert_eq!(s, 201, "{v}");
+    assert_eq!(v["state"], "queued");
+    assert_eq!(ask("meter").0, 409, "one at a time");
+    assert_eq!(ask("ghost").0, 404);
+    let (s, _) = e.call(
+        "POST",
+        &format!("/api/v1/devices/{id}/actions"),
+        r#"{"action":"reboot","plugin":"meter"}"#,
+    );
+    assert_eq!(s, 400);
+
+    let stamp = slot.join("restart.stamp");
+    let run = slot.join("run.json");
+    let fake = std::thread::spawn(move || {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !stamp.exists() && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        fs::write(&run, r#"{"pid": 101, "state": "running"}"#).unwrap();
+        fs::read_to_string(&stamp).unwrap_or_default()
+    });
+    let err = e.round(1, &e.url);
+    let stamped = fake.join().unwrap();
+    assert_eq!(stamped.trim(), v["id"].as_str().unwrap());
+    assert!(err.contains("restarted (pid 100 → 101"), "{err}");
+    let (_, list) = e.call("GET", &format!("/api/v1/devices/{id}/actions"), "");
+    let a = &list["actions"][0];
+    assert_eq!(a["state"], "done", "{list}");
+    assert!(a["result"].as_str().unwrap().contains("pid 100 → 101"));
+    // Done is done: the next round neither restarts nor reports again.
+    let err = e.round(1, &e.url);
+    assert!(!err.contains("action "), "{err}");
+    let (_, ev) = e.call("GET", "/api/v1/events?limit=50", "");
+    let kinds: Vec<&str> = ev["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["kind"].as_str().unwrap())
+        .collect();
+    assert!(
+        kinds.contains(&"action.request") && kinds.contains(&"action.done"),
+        "{kinds:?}"
+    );
+}

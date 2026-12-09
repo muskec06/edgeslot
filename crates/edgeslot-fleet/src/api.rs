@@ -252,6 +252,9 @@ impl App {
             ("POST", ["api", "v1", "enroll"]) => self.enroll(req),
             ("POST", ["api", "v1", "devices", id, "heartbeat"]) => self.heartbeat(req, id),
             ("POST", ["api", "v1", "devices", id, "logs", "upload"]) => self.logs_upload(req, id),
+            ("POST", ["api", "v1", "devices", id, "actions", "result"]) => {
+                self.actions_result(req, id)
+            }
             // The panel's login: the operator token becomes a session cookie.
             ("POST", ["api", "v1", "session"]) => self.login(req),
             ("DELETE", ["api", "v1", "session"]) => {
@@ -319,6 +322,9 @@ impl App {
             }
             ("GET", ["events"]) => self.events_api(req),
             ("POST", ["devices", id, "logs"]) => self.logs_watch(req, id, caller),
+            (m @ ("GET" | "POST"), ["devices", id, "actions"]) => {
+                self.actions_api(m, id, req, caller)
+            }
             ("GET", ["tokens"]) => {
                 let list: Vec<Value> = self.store.read(|d| {
                     d.tokens

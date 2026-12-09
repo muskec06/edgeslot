@@ -218,3 +218,62 @@ fn a_new_config_stamp_restarts_the_plugin_with_the_new_files() {
     );
     let _ = fs::remove_dir_all(&d);
 }
+
+/// Remote restart (faz-21/02): a new `restart.stamp` restarts that plugin
+/// only; the same stamp again does nothing.
+#[test]
+fn a_new_restart_stamp_restarts_only_that_plugin() {
+    let d = tmp("restart");
+    let root = d.join("slots");
+    let open = Trust::AllowUnsigned;
+    install::install(&package(&d, "meter", "1.0", ""), &root, &open).unwrap();
+    install::install(&package(&d, "other", "1.0", ""), &root, &open).unwrap();
+    let state = d.join("state");
+    let log = d.join("daemon.log");
+    let mut daemon = Command::new(EDGESLOTD)
+        .args([
+            "run",
+            root.to_str().unwrap(),
+            "--state-dir",
+            state.to_str().unwrap(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let first = wait_for(&mut daemon, "meter", "1.0");
+    let other = wait_for(&mut daemon, "other", "1.0");
+    let restarted = |daemon: &mut Child, before: u32| {
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            let pid = wait_for(daemon, "meter", "1.0");
+            if pid != before {
+                return pid;
+            }
+            assert!(Instant::now() < end, "not restarted");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    fs::write(root.join("meter").join("restart.stamp"), "a1\n").unwrap();
+    let second = restarted(&mut daemon, first);
+    // The same stamp: nothing; another one: restarted again.
+    std::thread::sleep(Duration::from_millis(2500));
+    assert_eq!(wait_for(&mut daemon, "meter", "1.0"), second);
+    fs::write(root.join("meter").join("restart.stamp"), "a2\n").unwrap();
+    restarted(&mut daemon, second);
+    assert_eq!(wait_for(&mut daemon, "other", "1.0"), other);
+
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(daemon.id() as i32).unwrap(),
+        rustix::process::Signal::TERM,
+    )
+    .unwrap();
+    assert!(daemon.wait().unwrap().success());
+    let text = fs::read_to_string(&log).unwrap();
+    assert_eq!(
+        text.matches("meter: restart requested, restarted").count(),
+        2,
+        "{text}"
+    );
+    let _ = fs::remove_dir_all(&d);
+}

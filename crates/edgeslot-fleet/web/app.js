@@ -39,6 +39,7 @@ const ICON = {
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',
+  restart: '<path d="M20 12a8 8 0 11-2.34-5.66"/><path d="M20 4v5h-5"/>',
 };
 const icon = (n) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n] || ""}</svg>`;
@@ -542,6 +543,9 @@ function evClass(kind) {
   if (kind === "config.rollback" || kind === "config.delete") return "warn";
   if (kind.startsWith("config.")) return "accent";
   if (kind.startsWith("rollout.")) return "accent";
+  if (kind === "action.failed") return "bad";
+  if (kind === "action.done") return "good";
+  if (kind.startsWith("action.")) return "accent";
   if (/offline|problem|revoke|delete/.test(kind)) return kind === "device.offline" || kind === "device.revoke" ? "bad" : "warn";
   if (/online|recovered/.test(kind)) return "good";
   if (/enroll|version/.test(kind)) return "accent";
@@ -565,6 +569,7 @@ function evIcon(kind) {
   if (kind.startsWith("rollout.")) return "rocket";
   if (kind === "config.rollback") return "back";
   if (kind.startsWith("config.")) return "sliders";
+  if (kind.startsWith("action.")) return "restart";
   return "pulse";
 }
 function timeline(events, devName) {
@@ -770,8 +775,13 @@ function deviceView(id) {
       this.drawn = false;
     },
     async update() {
-      const [dev, ev] = await Promise.all([api("GET", `/devices/${encodeURIComponent(id)}`), api("GET", `/devices/${encodeURIComponent(id)}/events`)]);
+      const [dev, ev, acts] = await Promise.all([
+        api("GET", `/devices/${encodeURIComponent(id)}`),
+        api("GET", `/devices/${encodeURIComponent(id)}/events`),
+        api("GET", `/devices/${encodeURIComponent(id)}/actions`),
+      ]);
       d = dev;
+      this.actions = acts.actions;
       if (!this.drawn) this.layout();
       this.fill(ev.events);
       await this.metrics();
@@ -854,7 +864,7 @@ function deviceView(id) {
           </div></section>
         <div class="grid g-3 mt">
           <section class="card"><div class="card-h"><h2>Plugins</h2><span class="sub" id="d-psub"></span></div>
-            <div class="table-wrap"><table><thead><tr><th>Plugin</th><th>Version</th><th>State</th><th class="right">Restarts</th><th class="right">Memory</th><th>Last exit</th><th>Last update</th></tr></thead>
+            <div class="table-wrap"><table><thead><tr><th>Plugin</th><th>Version</th><th>State</th><th class="right">Restarts</th><th class="right">Memory</th><th>Last exit</th><th>Last update</th><th></th></tr></thead>
             <tbody id="d-plugins"></tbody></table></div></section>
           <section class="card"><div class="card-h"><h2>Desired state</h2><span class="sub">applied on the next heartbeat</span></div>
             <form class="card-b" id="d-form">
@@ -880,6 +890,20 @@ function deviceView(id) {
           .map(([k, v]) => `${k}=${v}`)
           .join(", ");
       this.logs();
+      // Restart a plugin: sent with the device's next heartbeat.
+      $("#d-plugins").addEventListener("click", async (ev) => {
+        const b = ev.target.closest("[data-restart]");
+        if (!b) return;
+        b.disabled = true;
+        try {
+          await api("POST", `/devices/${encodeURIComponent(id)}/actions`, { action: "restart-plugin", plugin: b.dataset.restart });
+          toast(`Restart of ${b.dataset.restart} requested: the device gets it with its next heartbeat (every ${dur(d.every || 60)}).`);
+          refresh();
+        } catch (e) {
+          b.disabled = false;
+          toast(e.message);
+        }
+      });
       this.span = "6h";
       $$("#m-span button").forEach((b) =>
         b.addEventListener("click", () => {
@@ -955,15 +979,32 @@ function deviceView(id) {
       $("#d-psub").textContent = plugins.length ? `${plugins.length} installed` : "";
       const stPill = (x) =>
         x === "running" ? `<span class="pill good">running</span>` : x === "failed" || x === "backoff" ? `<span class="pill bad">${h(x)}</span>` : `<span class="pill">${h(x)}</span>`;
+      // The latest restart of each plugin in the last 10 minutes.
+      const recent = {};
+      for (const a of this.actions || []) if (!recent[a.plugin] && nowS() - a.created < 600) recent[a.plugin] = a;
+      const busy = (n) => recent[n] && ["queued", "sent"].includes(recent[n].state);
+      const actionPill = (n) => {
+        const a = recent[n];
+        if (!a) return "";
+        const [cls, text] = {
+          queued: ["accent", "restart queued"],
+          sent: ["accent", "restarting…"],
+          done: ["good", `restarted ${ago(a.finished)}`],
+          failed: ["bad", "restart failed"],
+          expired: ["warn", "restart not delivered"],
+        }[a.state] || ["", a.state];
+        return `<div class="act-note ${cls}" title="${h(a.result || `asked by ${a.created_by}`)}">${icon("restart")}${h(text)}</div>`;
+      };
       $("#d-plugins").innerHTML = plugins.length
         ? plugins
             .map(
-              (p) => `<tr><td class="dname">${h(p.name)}</td><td class="mono">${h(p.version)}${d.pins[p.name] ? ' <span class="pill accent">pinned</span>' : ""}</td>
+              (p) => `<tr><td class="dname nowrap">${h(p.name)}${actionPill(p.name)}</td><td class="mono">${h(p.version)}${d.pins[p.name] ? ' <span class="pill accent">pinned</span>' : ""}</td>
               <td>${stPill(p.state)}</td><td class="right num">${h(p.restarts ?? "—")}</td><td class="right num">${mb(p.rss_kb)}</td>
-              <td class="mono">${h(p.last_exit ?? "—")}</td><td class="muted">${h((p.update || "").replace(/_/g, " ") || "—")}</td></tr>`,
+              <td class="mono">${h(p.last_exit ?? "—")}</td><td class="muted">${h((p.update || "").replace(/_/g, " ") || "—")}</td>
+              <td class="right nowrap"><button class="btn ghost sm icon-only" data-restart="${h(p.name)}" title="Restart ${h(p.name)} on the device" aria-label="Restart ${h(p.name)}"${busy(p.name) ? " disabled" : ""}>${icon("restart")}</button></td></tr>`,
             )
             .join("")
-        : `<tr><td colspan="7"><div class="empty">No plugins reported yet.</div></td></tr>`;
+        : `<tr><td colspan="8"><div class="empty">No plugins reported yet.</div></td></tr>`;
       $("#d-events").innerHTML = timeline(events.slice(0, 12), nameOf);
       $("#d-kv").innerHTML = [
         ["Device id", `<span class="mono">${h(d.id)}</span>`],
@@ -1913,6 +1954,7 @@ function activityView() {
     ["rollout.", "Rollouts"],
     ["config.", "Configuration"],
     ["alert.", "Alerts"],
+    ["action.", "Actions"],
     ["token.,session.,enroll", "Access"],
   ];
   const query = (extra) => {

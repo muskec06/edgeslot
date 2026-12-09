@@ -375,6 +375,11 @@ fn run(args: &[String]) -> Result<(), String> {
                             eprintln!("agent: {m}");
                         }
                     }
+                    if let Some(root) = a.roots.first() {
+                        for m in f.run_actions(&want.actions, root, &o.cache) {
+                            eprintln!("agent: {m}");
+                        }
+                    }
                     logs = want.logs.clone();
                     a.channel = want.channel.unwrap_or_else(|| o.channel.clone());
                     a.pins = want.pins;
