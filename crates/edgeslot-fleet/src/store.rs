@@ -402,6 +402,70 @@ impl Store {
     }
 }
 
+/// The record kinds, as folder names.
+pub const KINDS: [&str; 9] = [
+    "tokens",
+    "users",
+    "enroll",
+    "devices",
+    "rollouts",
+    "configs",
+    "alert-rules",
+    "alerts",
+    "actions",
+];
+
+fn table_json<T: Record>(
+    d: &mut Data,
+    out: &mut Vec<(String, Vec<u8>, u32)>,
+) -> Result<(), String> {
+    let mut bytes = serde_json::to_vec(&*T::table(d)).map_err(|e| e.to_string())?;
+    bytes.push(b'\n');
+    out.push((format!("records/{}.json", T::KIND), bytes, 0o600));
+    Ok(())
+}
+
+impl Store {
+    /// A consistent copy of the state (faz-22/05), taken under the lock:
+    /// each kind's records from memory as one `records/<kind>.json` (an
+    /// object by id), the event logs and the server key. Devices appear
+    /// with their latest heartbeat even when its record was not written
+    /// yet (D-151).
+    pub fn backup_members(&self) -> Result<Vec<(String, Vec<u8>, u32)>, String> {
+        let mut out = Vec::new();
+        let mut g = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        let d = &mut *g;
+        table_json::<Token>(d, &mut out)?;
+        table_json::<crate::users::User>(d, &mut out)?;
+        table_json::<EnrollToken>(d, &mut out)?;
+        table_json::<Device>(d, &mut out)?;
+        table_json::<crate::rollouts::Rollout>(d, &mut out)?;
+        table_json::<crate::configs::ConfigSet>(d, &mut out)?;
+        table_json::<crate::alerts::AlertRule>(d, &mut out)?;
+        table_json::<crate::alerts::Alert>(d, &mut out)?;
+        table_json::<crate::actions::Action>(d, &mut out)?;
+        // The event logs: appended and rotated under this lock.
+        for p in event_files(&self.dir) {
+            let name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_string();
+            let bytes = fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            out.push((name, bytes, 0o600));
+        }
+        drop(g);
+        for (name, mode) in [("server.key", 0o600), ("server.pub", 0o644)] {
+            match fs::read(self.dir.join(name)) {
+                Ok(b) => out.push((name.to_string(), b, mode)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("{name}: {e}")),
+            }
+        }
+        Ok(out)
+    }
+}
+
 impl Tx<'_> {
     /// Writes a record to disk, then to memory.
     pub fn put<T: Record>(&mut self, r: T) -> Result<(), String> {

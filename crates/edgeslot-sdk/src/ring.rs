@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 use edgeslot_proto::layout::{self, *};
 use rustix::thread::futex;
 
+/// Longest futex sleep of a waiting subscriber before it looks again.
+const MAX_SLEEP: Duration = Duration::from_secs(1);
+
 use crate::map::Mapping;
 
 /// Parameters of a topic as granted by the runtime.
@@ -214,7 +217,12 @@ impl Subscriber {
             if let Some(n) = self.try_recv(buf) {
                 return Some(n);
             }
-            let left = deadline.checked_duration_since(Instant::now())?;
+            // At most 1 s asleep, then look again: the waiter count is in
+            // memory every subscriber can write, and one that miscounts
+            // (or a hostile plugin) must not leave this one asleep for good.
+            let left = deadline
+                .checked_duration_since(Instant::now())?
+                .min(MAX_SLEEP);
             self.s.waiters().fetch_add(1, Ordering::SeqCst);
             // Re-check after announcing ourselves so a concurrent send
             // either sees the waiter or is visible here.
@@ -259,6 +267,36 @@ pub(crate) mod tests {
             })
             .collect();
         (Publisher::from_fds(ring, sig, info).unwrap(), subs)
+    }
+
+    /// A waiter count another plugin zeroed (the Python SDK's non-atomic
+    /// update did, faz-22/05) costs latency, not the record.
+    #[test]
+    fn a_miscounted_waiter_still_gets_the_record() {
+        let (ring, sig, info) = topic(16, 8);
+        let mut s = Subscriber::from_fds(ring.try_clone().unwrap(), sig.try_clone().unwrap(), info)
+            .unwrap();
+        // Another plugin's view of the same signal page.
+        let other =
+            Publisher::from_fds(ring.try_clone().unwrap(), sig.try_clone().unwrap(), info).unwrap();
+        let mut p = Publisher::from_fds(ring, sig, info).unwrap();
+        let t = std::thread::spawn(move || {
+            let mut buf = [0u8; 16];
+            let t0 = Instant::now();
+            let n = s.recv_timeout(&mut buf, Duration::from_secs(10));
+            (n, t0.elapsed())
+        });
+        let end = Instant::now() + Duration::from_secs(5);
+        while other.s.waiters().load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < end, "the subscriber never waited");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        other.s.waiters().store(0, Ordering::SeqCst);
+        p.send(&7u64.to_le_bytes()).unwrap();
+        let (n, took) = t.join().unwrap();
+        assert_eq!(n, Some(8));
+        assert!(took < Duration::from_secs(3), "{took:?}");
     }
 
     #[test]

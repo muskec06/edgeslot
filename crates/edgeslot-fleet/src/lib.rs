@@ -5,6 +5,7 @@
 pub mod actions;
 pub mod alerts;
 pub mod api;
+pub mod backup;
 pub mod configs;
 pub mod demo;
 pub mod devices;

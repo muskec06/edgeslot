@@ -36,7 +36,7 @@ KINDS = {"serial": 0, "i2c": 1, "gpio": 2}
 _FUTEX = {"x86_64": 202, "aarch64": 98, "armv7l": 240, "armv6l": 240, "i686": 240}.get(
     platform.machine()
 )
-_FUTEX_WAIT, _FUTEX_WAKE = 0, 1
+_FUTEX_WAIT, _FUTEX_WAKE, _FUTEX_WAKE_OP = 0, 1, 5
 _libc = ctypes.CDLL(None, use_errno=True)
 # Longest sleep without a wake-up (covers a lost waiter-count update).
 POLL_FALLBACK = 0.05
@@ -64,6 +64,30 @@ def _futex(addr, op, val, timeout=None):
     if timeout is not None:
         ts = ctypes.byref(_Timespec(int(timeout), int((timeout % 1) * 1e9)))
     _libc.syscall(ctypes.c_long(_FUTEX), ctypes.c_void_p(addr), op, ctypes.c_uint32(val), ts, None, 0)
+
+
+def _futex_add(addr, delta, wake=0):
+    """Adds `delta` (-2048..2047) to the shared u32 at `addr` atomically and
+    wakes up to `wake` waiters on it: FUTEX_WAKE_OP, the one atomic
+    read-modify-write Python can do on shared memory. A plain `+=` would
+    lose another plugin's concurrent update (a C subscriber's waiter count
+    lost this way slept until its timeout)."""
+    if _FUTEX is None:
+        v = ctypes.c_uint32.from_address(addr)
+        v.value = (v.value + delta) & 0xFFFFFFFF
+        return
+    # FUTEX_OP_ADD on uaddr2 (= addr), then wake `wake` on uaddr (= addr);
+    # nr_wake2 = 0, so the comparison part does nothing.
+    op = (1 << 28) | ((delta & 0xFFF) << 12)
+    _libc.syscall(
+        ctypes.c_long(_FUTEX),
+        ctypes.c_void_p(addr),
+        _FUTEX_WAKE_OP,
+        ctypes.c_uint32(wake),
+        ctypes.c_void_p(0),
+        ctypes.c_void_p(addr),
+        ctypes.c_uint32(op),
+    )
 
 
 def _str(s):
@@ -103,6 +127,7 @@ class Topic:
         self._notify = ctypes.c_uint32.from_buffer(self.signal, 0)
         self._waiters = ctypes.c_uint32.from_buffer(self.signal, 4)
         self._notify_addr = ctypes.addressof(self._notify)
+        self._waiters_addr = ctypes.addressof(self._waiters)
         self.next = self._write_seq()
         self.lost = 0
 
@@ -123,9 +148,8 @@ class Topic:
         self.ring[off + 16 : off + 16 + len(data)] = data
         struct.pack_into("<Q", self.ring, off, 2 * seq + 2)
         struct.pack_into("<Q", self.ring, OFF_WRITE_SEQ, seq + 1)
-        self._notify.value = (self._notify.value + 1) & 0xFFFFFFFF
-        if self._waiters.value:
-            _futex(self._notify_addr, _FUTEX_WAKE, 0x7FFFFFFF)
+        # One atomic step: the counter moves on and every waiter wakes.
+        _futex_add(self._notify_addr, 1, 0x7FFFFFFF)
 
     def try_recv(self):
         """The next record as bytes, or None if there is nothing new."""
@@ -162,10 +186,10 @@ class Topic:
             left = POLL_FALLBACK if end is None else min(end - time.monotonic(), POLL_FALLBACK)
             if end is not None and end - time.monotonic() <= 0:
                 return None
-            self._waiters.value += 1
+            _futex_add(self._waiters_addr, 1)
             if self._write_seq() <= self.next:
                 _futex(self._notify_addr, _FUTEX_WAIT, seen, max(left, 0))
-            self._waiters.value = max(self._waiters.value - 1, 0)
+            _futex_add(self._waiters_addr, -1)
 
 
 class Client:

@@ -1,6 +1,7 @@
 //! `edgeslot-fleet`: the fleet server.
 
 use std::net::TcpListener;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
@@ -17,6 +18,10 @@ const USAGE: &str = "usage:
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer]
                        (reads the password from stdin; sets it again if the user exists)
+  edgeslot-fleet admin backup -o FILE (--url URL | --data DIR)
+                       (--url: from the running server, admin token in $EDGESLOT_FLEET_TOKEN;
+                        --data: from a stopped server's folder)
+  edgeslot-fleet admin restore FILE --data DIR   (DIR must be empty or missing)
   edgeslot-fleet --version
 
 The server speaks plain HTTP: put it behind a TLS reverse proxy (docs/FLEET.md).
@@ -38,6 +43,8 @@ struct Args {
     dist_repo: Option<String>,
     dist_channel: String,
     public_url: Option<String>,
+    out: Option<PathBuf>,
+    url: Option<String>,
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
@@ -57,6 +64,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
         dist_repo: None,
         dist_channel: "stable".into(),
         public_url: None,
+        out: None,
+        url: None,
     };
     let mut it = args.iter();
     while let Some(k) = it.next() {
@@ -73,6 +82,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--dist-repo" => a.dist_repo = Some(val()?),
             "--dist-channel" => a.dist_channel = val()?,
             "--public-url" => a.public_url = Some(val()?),
+            "-o" | "--out" => a.out = Some(PathBuf::from(val()?)),
+            "--url" => a.url = Some(val()?),
             "--role" => {
                 a.role = edgeslot_fleet::users::Role::parse(&val()?)
                     .ok_or("--role: admin, operator or viewer")?;
@@ -97,6 +108,13 @@ fn run(args: &[String]) -> Result<(), String> {
         Some("serve") => {
             let a = parse(&args[1..])?;
             let store = Store::open(&a.data)?;
+            // One server a data folder; offline backups check it too.
+            let _lock = edgeslotd::lockfile::try_lock(&a.data.join(LOCK))
+                .map_err(|e| format!("{}: {e}", a.data.display()))?
+                .ok_or(format!(
+                    "{}: another edgeslot-fleet serves this folder",
+                    a.data.display()
+                ))?;
             if store.read(|d| d.tokens.is_empty() && d.users.is_empty()) {
                 eprintln!(
                     "edgeslot-fleet: nobody can sign in yet: edgeslot-fleet admin user NAME --data {}",
@@ -244,8 +262,84 @@ fn run(args: &[String]) -> Result<(), String> {
             eprintln!("user {name} ({}) saved", a.role.as_str());
             Ok(())
         }
+        Some("admin") if args.get(1).map(String::as_str) == Some("backup") => backup(&args[2..]),
+        Some("admin") if args.get(1).map(String::as_str) == Some("restore") => {
+            let file = PathBuf::from(args.get(2).ok_or(USAGE)?);
+            let a = parse(&args[3..])?;
+            if !args[3..].iter().any(|x| x == "--data") {
+                return Err("admin restore: --data DIR needed (an empty or new folder)".into());
+            }
+            let info = edgeslot_fleet::backup::restore(&file, &a.data)?;
+            eprintln!(
+                "restored a backup of edgeslot-fleet {} into {}: {}",
+                info["version"].as_str().unwrap_or("?"),
+                a.data.display(),
+                info["records"]
+            );
+            Ok(())
+        }
         _ => Err(USAGE.into()),
     }
+}
+
+/// The lock file `serve` holds in its data folder.
+const LOCK: &str = "serve.lock";
+
+/// `admin backup`: from the running server (`--url`, consistent under its
+/// lock) or from the folder of a stopped one (`--data`).
+fn backup(args: &[String]) -> Result<(), String> {
+    let a = parse(args)?;
+    let out = a.out.clone().ok_or("admin backup: -o FILE needed")?;
+    let tmp = out.with_extension("partial");
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)
+        .map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let r = match &a.url {
+        Some(url) => {
+            let token = std::env::var("EDGESLOT_FLEET_TOKEN")
+                .map_err(|_| "admin backup --url: an admin token in $EDGESLOT_FLEET_TOKEN")?;
+            let url = edgeslot_tool::http::Url::parse(&format!(
+                "{}/api/v1/backup",
+                url.trim_end_matches('/')
+            ))?;
+            let headers = [("Authorization".to_string(), format!("Bearer {token}"))];
+            edgeslot_tool::http::request("GET", &url, &headers, None, &mut f)
+                .map_err(|e| e.to_string())
+                .and_then(|r| match r.status {
+                    200 => Ok(()),
+                    s => Err(format!("backup request: HTTP {s}")),
+                })
+        }
+        None => {
+            let lock = edgeslotd::lockfile::try_lock(&a.data.join(LOCK))
+                .map_err(|e| format!("{}: {e}", a.data.display()))?;
+            if lock.is_none() {
+                Err(format!(
+                    "{}: a server is running on this folder: use --url (consistent under its lock)",
+                    a.data.display()
+                ))
+            } else {
+                Store::open(&a.data)
+                    .and_then(|s| edgeslot_fleet::backup::create(&s, &mut f).map(|_| ()))
+            }
+        }
+    };
+    let r = r.and_then(|()| f.sync_all().map_err(|e| e.to_string()));
+    if let Err(e) = r {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    std::fs::rename(&tmp, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let size = std::fs::metadata(&out).map_or(0, |m| m.len());
+    eprintln!(
+        "backup written to {} ({size} bytes); it holds the server key: keep it like the data folder",
+        out.display()
+    );
+    Ok(())
 }
 
 fn main() -> ExitCode {

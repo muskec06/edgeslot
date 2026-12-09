@@ -62,3 +62,11 @@ Start with `next = write_seq` (only new records). To read:
 To wait: `seen = notify`; try to read; if nothing, `waiters += 1`
 (atomic), re-check `write_seq`, `FUTEX_WAIT(notify, seen, timeout)`,
 `waiters -= 1`. A wake-up is only a hint: always re-check.
+
+Both counters are shared with every other plugin on the topic: update
+them with atomic instructions only (a language without them, such as
+Python, uses `FUTEX_WAKE_OP` with `FUTEX_OP_ADD`). A plain read-modify-
+write loses other plugins' updates: a lost `waiters += 1` left a C
+subscriber asleep while records arrived (faz-22/05). Sleep at most 1 s
+before looking again, so a miscounting or hostile plugin costs latency,
+never records.

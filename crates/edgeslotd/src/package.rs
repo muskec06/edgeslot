@@ -315,6 +315,42 @@ fn read_all<R: Read>(
     Ok((text, sig_text))
 }
 
+// ---- plain archives -------------------------------------------------
+
+/// Writes a plain archive: `members` (name, bytes, mode) in order, then
+/// [`SUMS`] over them. The package format without a manifest; the fleet
+/// server's backups use it (faz-22/05).
+pub fn write_archive(w: impl Write, members: &[(String, Vec<u8>, u32)]) -> io::Result<()> {
+    let mut t = TarWriter { w };
+    let mut sums = String::new();
+    for (name, data, mode) in members {
+        t.add(name, data, *mode)?;
+        sums.push_str(&format!("{}  {name}\n", sha256::hex(&sha256::digest(data))));
+    }
+    t.add(SUMS, sums.as_bytes(), 0o644)?;
+    t.finish()?;
+    Ok(())
+}
+
+/// Reads an archive [`write_archive`] wrote: regular files with safe
+/// names only, within the package limits, every member checked against
+/// [`SUMS`]. A [`SIGNATURE`] member is not allowed.
+pub fn read_archive(r: impl Read) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut r = io::BufReader::new(r);
+    let mut out = Vec::new();
+    let (_, signature) = read_all(&mut r, |name, size, data| {
+        let mut buf = Vec::with_capacity(size.min(MAX_MEMBER) as usize);
+        data.read_to_end(&mut buf)
+            .map_err(|e| format!("{name}: truncated: {e}"))?;
+        out.push((name.to_string(), buf));
+        Ok(())
+    })?;
+    if signature.is_some() {
+        return Err(format!("{SIGNATURE}: not expected in an archive"));
+    }
+    Ok(out)
+}
+
 // ---- pack / inspect / extract ---------------------------------------
 
 /// What a package holds.

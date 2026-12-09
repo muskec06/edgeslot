@@ -306,7 +306,10 @@ int es_recv(es_topic *t, void *buf, size_t cap, int timeout_ms) {
         uint32_t seen = __atomic_load_n(ES__NOTIFY(t), __ATOMIC_SEQ_CST);
         int n = es__try(t, buf, cap);
         if (n >= 0) return n;
-        struct timespec left = { 3600, 0 };
+        /* At most 1 s asleep, then look again: the waiter count lives in
+         * memory every subscriber can write, and one that miscounts must
+         * not leave this one asleep for good. */
+        struct timespec left = { 1, 0 };
         if (timeout_ms >= 0) {
             struct timespec now;
             clock_gettime(CLOCK_MONOTONIC, &now);
@@ -314,6 +317,7 @@ int es_recv(es_topic *t, void *buf, size_t cap, int timeout_ms) {
             left.tv_nsec = end.tv_nsec - now.tv_nsec;
             if (left.tv_nsec < 0) { left.tv_sec--; left.tv_nsec += 1000000000L; }
             if (left.tv_sec < 0) { errno = EAGAIN; return -1; }
+            if (left.tv_sec >= 1) { left.tv_sec = 1; left.tv_nsec = 0; }
         }
         __atomic_fetch_add(ES__WAITERS(t), 1, __ATOMIC_SEQ_CST);
         if (__atomic_load_n(ES__WSEQ(t), __ATOMIC_SEQ_CST) <= t->next)

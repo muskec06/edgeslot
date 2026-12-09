@@ -600,3 +600,61 @@ fn a_waiting_agent_gets_a_restart_in_seconds() {
     let _ = agent.wait();
     assert!(took < std::time::Duration::from_secs(5), "{took:?}");
 }
+
+/// faz-22/05: a backup of the running server, restored into a new folder
+/// and served there; the device's agent reports to it with its own key and
+/// id, without enrolling again, and trusts its signed configuration.
+#[test]
+fn an_agent_reports_to_a_server_restored_from_a_backup() {
+    let e = Env::new("restore");
+    e.round(1, &e.url);
+    let id = e.id(1);
+    let (s, c) = e.call(
+        "POST",
+        "/api/v1/configs",
+        r#"{"plugin":"meter","file":"meter.toml","selector":{"site":"lab"},"content":"rate = 5\n"}"#,
+    );
+    assert_eq!(s, 201, "{c}");
+
+    // The backup, as the API gives it to an admin.
+    let r = e.app.handle(&Request {
+        method: "GET".into(),
+        path: "/api/v1/backup".into(),
+        headers: vec![("authorization".into(), format!("Bearer {}", e.op))],
+        ..Default::default()
+    });
+    assert_eq!(r.status, 200);
+    let file = e.d.join("backup.tar");
+    fs::write(&file, &r.body).unwrap();
+    let info = edgeslot_fleet::backup::restore(&file, &e.d.join("fleet2")).unwrap();
+    assert_eq!(info["records"]["devices"], 1);
+
+    let app2 = Arc::new(App::new(Store::open(&e.d.join("fleet2")).unwrap()));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url2 = format!("http://{}", listener.local_addr().unwrap());
+    let a = Arc::clone(&app2);
+    let handler: Arc<http::Handler> = Arc::new(move |r: &Request| a.handle(r));
+    std::thread::spawn(move || {
+        http::serve(listener, 2, handler, Arc::new(AtomicBool::new(false)), true)
+    });
+    let before = app2.store.read(|d| d.devices[&id].last_seen);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let err = e.round(1, &url2);
+    assert_eq!(e.id(1), id, "{err}");
+    let after = app2
+        .store
+        .read(|d| (d.devices.len(), d.devices[&id].last_seen));
+    assert_eq!(after.0, 1, "enrolled again: {err}");
+    assert!(
+        after.1 > before,
+        "no signed heartbeat reached the restored server: {err}"
+    );
+    // The restored server signs with the same key: the config is applied.
+    assert!(!err.contains("signature"), "{err}");
+    let cfg = e.d.join("gw-1/slots/meter/.config/meter.toml");
+    assert_eq!(
+        fs::read_to_string(&cfg).unwrap_or_default(),
+        "rate = 5\n",
+        "{err}"
+    );
+}

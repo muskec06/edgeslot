@@ -52,7 +52,7 @@ impl Role {
 pub fn required(method: &str, rest: &[&str]) -> Role {
     match rest {
         ["users", "me", ..] => Role::Viewer,
-        ["users" | "tokens", ..] => Role::Admin,
+        ["users" | "tokens" | "backup", ..] => Role::Admin,
         _ if method == "GET" => Role::Viewer,
         _ => Role::Operator,
     }
@@ -580,6 +580,7 @@ mod tests {
         assert_eq!(required("POST", &["rollouts"]), Role::Operator);
         assert_eq!(required("GET", &["users"]), Role::Admin);
         assert_eq!(required("GET", &["tokens"]), Role::Admin);
+        assert_eq!(required("GET", &["backup"]), Role::Admin);
         assert_eq!(required("POST", &["users", "me", "password"]), Role::Viewer);
         assert!(
             valid_name("ayse_k")

@@ -126,8 +126,32 @@ package. Events: `rollout.create`, `rollout.wave`,
 `enroll/`, ...) written atomically (temporary file, fsync, rename), and
 `events.jsonl`, append-only; the newest 5000 events stay in memory. Past
 8 MiB the log rotates to `events.1.jsonl` (older ones move up; four are
-kept), and exports read every one of them. Back it up by copying the
-folder.
+kept), and exports read every one of them. `serve` holds a lock on
+`DIR/serve.lock`: one server a folder.
+
+### Backup and restore
+
+```
+EDGESLOT_FLEET_TOKEN=esf_... edgeslot-fleet admin backup -o fleet.tar --url http://127.0.0.1:8640
+edgeslot-fleet admin backup -o fleet.tar --data DIR        # a stopped server
+edgeslot-fleet admin restore fleet.tar --data NEWDIR       # empty or missing
+```
+
+A backup is taken by the running server under its lock
+(`GET /api/v1/backup`, admin only), so records, event logs and key agree;
+devices appear with their latest heartbeat even when their file was not
+rewritten yet. `--data` reads a folder directly and refuses one a server
+is running on. The file (mode 0600) is a plain archive: `BACKUP.json`
+(format, server version, time, record counts), `records/<kind>.json` (each
+kind's records by id), the event logs, `server.key` and `server.pub`, then
+`SHA256SUMS` over everything. It holds the server key (devices trust
+configuration it signs) and token hashes: keep it like the data folder.
+Restore checks every sum and refuses a newer format or a backup of a
+newer edgeslot-fleet before writing anything, then writes the folder and
+opens it to compare the counts. Devices keep their keys and ids: they
+report to the restored server without enrolling again (at the same URL,
+or after their `--fleet` is changed). Metrics, field data history and
+the fleet history chart are memory only and start empty.
 
 A heartbeat alone rewrites its device's file at most every 5 minutes (a
 new version, a plugin problem or coming back online writes at once), so
@@ -169,6 +193,7 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/events?format=csv\|json&...` | every matching event on disk (rotated logs too, at most 100 000), newest first, as a download; CSV columns `time,utc,kind,device,actor,message` (a value starting with `= + - @` gets a `'`) |
 | `GET /api/v1/groups?by=<label>` | devices per value of the label (default `site`): devices, online, degraded, runtime versions, channels, plugins; the label keys in use |
 | `POST /api/v1/devices/bulk` `{"selector","labels","remove_labels","channel"}` | changes every device the selector picks (`{}`: all); an event per device plus `device.bulk` |
+| `GET /api/v1/backup` | admin: the state as a backup archive (see Backup and restore) |
 | `GET /api/v1/tokens` | id, name, role, created, last_used (never the token) |
 | `POST /api/v1/tokens` `{"name","role"}` | 201 `{"id","name","role","token"}`: the token is shown once; role defaults to admin |
 | `DELETE /api/v1/tokens/<id>` | 204; a token cannot delete itself (409) |

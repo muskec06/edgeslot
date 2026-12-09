@@ -5,6 +5,7 @@ pub mod control;
 pub mod devices;
 pub mod install;
 pub mod limits;
+pub mod lockfile;
 pub mod logfile;
 pub mod manifest;
 pub mod mounts;

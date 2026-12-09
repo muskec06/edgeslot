@@ -342,6 +342,36 @@ impl App {
             (m @ ("GET" | "POST"), ["devices", id, "actions"]) => {
                 self.actions_api(m, id, req, caller)
             }
+            ("GET", ["backup"]) => {
+                // A consistent copy of the state (faz-22/05); it holds the
+                // server key and token hashes: keep it like the data folder.
+                let mut bytes = Vec::new();
+                match crate::backup::create(&self.store, &mut bytes) {
+                    Ok(info) => {
+                        let r = self.store.update(|tx| {
+                            tx.event(
+                                "backup.create",
+                                "",
+                                caller.name(),
+                                format!("backup of {} bytes", bytes.len()),
+                            );
+                            Ok::<_, String>(())
+                        });
+                        if let Err(e) = r {
+                            return Response::error(500, "store", &e);
+                        }
+                        let name = format!(
+                            "edgeslot-fleet-backup-{}.tar",
+                            info["created"].as_u64().unwrap_or(0)
+                        );
+                        Response::new(200, "application/x-tar", bytes).with_header(
+                            "Content-Disposition",
+                            &format!("attachment; filename=\"{name}\""),
+                        )
+                    }
+                    Err(e) => Response::error(500, "backup", &e),
+                }
+            }
             ("GET", ["tokens"]) => {
                 let list: Vec<Value> = self.store.read(|d| {
                     d.tokens
@@ -404,7 +434,7 @@ impl App {
                     Err(e) => Response::error(500, "store", &e),
                 }
             }
-            (_, ["info" | "events" | "tokens" | "releases", ..]) => {
+            (_, ["info" | "events" | "tokens" | "releases" | "backup", ..]) => {
                 Response::error(405, "method_not_allowed", "method not allowed")
             }
             _ => self

@@ -104,3 +104,106 @@ fn the_server_answers_with_and_without_a_token() {
         "{out}"
     );
 }
+
+/// faz-22/05: a backup from the running server (under its lock), restored
+/// into a new folder; the folder of a running server is not read directly,
+/// nor served twice.
+#[test]
+fn a_running_server_is_backed_up_and_restored() {
+    let (srv, token) = start("backup");
+    let dir = std::env::temp_dir().join(format!("es-fleet-bk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("b.tar");
+    let out = Command::new(BIN)
+        .args(["admin", "backup", "-o"])
+        .arg(&file)
+        .args(["--url", &format!("http://{}", srv.addr)])
+        .env("EDGESLOT_FLEET_TOKEN", &token)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0, "{mode:o}");
+    // Without the token: refused, no file left.
+    let out = Command::new(BIN)
+        .args(["admin", "backup", "-o"])
+        .arg(dir.join("no.tar"))
+        .args(["--url", &format!("http://{}", srv.addr)])
+        .env("EDGESLOT_FLEET_TOKEN", "esf_wrong")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(!dir.join("no.tar").exists() && !dir.join("no.partial").exists());
+    // The running server's folder: not read, not served a second time.
+    let out = Command::new(BIN)
+        .args(["admin", "backup", "-o"])
+        .arg(dir.join("direct.tar"))
+        .arg("--data")
+        .arg(&srv.data)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("use --url"),
+        "{out:?}"
+    );
+    let out = Command::new(BIN)
+        .args(["serve", "--quiet", "--listen", "127.0.0.1:0", "--data"])
+        .arg(&srv.data)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("another edgeslot-fleet"),
+        "{out:?}"
+    );
+    // Restored: the token works on a server started from the copy.
+    let out = Command::new(BIN)
+        .args(["admin", "restore"])
+        .arg(&file)
+        .arg("--data")
+        .arg(dir.join("data"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let mut child = Command::new(BIN)
+        .args(["serve", "--quiet", "--listen", "127.0.0.1:0", "--data"])
+        .arg(dir.join("data"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let addr = line.trim().rsplit("http://").next().unwrap().to_string();
+    let r = exchange(
+        &addr,
+        &format!("GET /api/v1/info HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"),
+    );
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(r.starts_with("HTTP/1.1 200"), "{r}");
+    // A stopped server's folder is read directly.
+    let out = Command::new(BIN)
+        .args(["admin", "backup", "-o"])
+        .arg(dir.join("offline.tar"))
+        .arg("--data")
+        .arg(dir.join("data"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    // Once restored, the folder is not empty: a second restore is refused.
+    let out = Command::new(BIN)
+        .args(["admin", "restore"])
+        .arg(&file)
+        .arg("--data")
+        .arg(dir.join("data"))
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let _ = std::fs::remove_dir_all(&dir);
+}
