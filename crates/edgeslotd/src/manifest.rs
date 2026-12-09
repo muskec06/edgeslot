@@ -79,6 +79,56 @@ pub struct Manifest {
     /// [`AFTER_TIMEOUT_DEFAULT`].
     #[serde(default)]
     pub after_timeout: Option<u32>,
+    /// `[fleet]`: what the fleet panel may show of this plugin.
+    #[serde(default)]
+    pub fleet: Fleet,
+}
+
+/// `[fleet] preview = ["voltage", "energy"]`: the keys of the plugin's
+/// preview file (`$EDGESLOT_PREVIEW`) the fleet agent may send, at most
+/// [`edgeslot_proto::PREVIEW_MAX`]. Values are only read, never written to
+/// the field.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fleet {
+    #[serde(default)]
+    pub preview: Vec<String>,
+}
+
+pub use edgeslot_proto::{PREVIEW_FILE, PREVIEW_MAX};
+
+/// Reads a plugin's preview file (the plugin writes it, so a link is not
+/// followed and a FIFO does not block): at most `max` bytes, else an error;
+/// with its modification time.
+pub fn read_preview_file(
+    path: &Path,
+    max: u64,
+) -> std::io::Result<(Vec<u8>, std::time::SystemTime)> {
+    use rustix::fs::{Mode, OFlags};
+    use std::io::Read;
+    let fd = rustix::fs::open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let f = std::fs::File::from(fd);
+    let meta = f.metadata()?;
+    if !meta.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    let mut buf = Vec::new();
+    f.take(max + 1).read_to_end(&mut buf)?;
+    if buf.len() as u64 > max {
+        return Err(std::io::Error::other("too large"));
+    }
+    Ok((buf, meta.modified()?))
+}
+
+/// A preview key: 1-32 of a-z, A-Z, 0-9, `_`, `-`, `.`.
+pub fn valid_preview_key(k: &str) -> bool {
+    (1..=32).contains(&k.len())
+        && k.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
 }
 
 /// Default of `after_timeout`: a dependency that never says it is ready
@@ -452,6 +502,22 @@ pub fn validate(file: &Path, m: &Manifest) -> Vec<Diag> {
     }
     if m.exec.trim().is_empty() {
         out.push(diag(file, "exec", "must not be empty"));
+    }
+    if m.fleet.preview.len() > edgeslot_proto::PREVIEW_MAX {
+        out.push(diag(
+            file,
+            "fleet.preview",
+            format!("at most {} keys", edgeslot_proto::PREVIEW_MAX),
+        ));
+    }
+    for k in &m.fleet.preview {
+        if !valid_preview_key(k) {
+            out.push(diag(
+                file,
+                "fleet.preview",
+                format!("{k:?}: 1-32 of letters, digits, '_', '-', '.'"),
+            ));
+        }
     }
     for (k, v) in &m.env {
         let name_ok = k

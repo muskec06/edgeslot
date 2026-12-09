@@ -1216,6 +1216,12 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
         .env(edgeslot_proto::PLUGIN_NAME_ENV, &m.name)
         .env(edgeslot_proto::CONTROL_FD_ENV, control_fd)
         .envs(engine_env.iter().map(|e| (crate::manifest::ENGINE_ENV, e)))
+        .envs((!m.fleet.preview.is_empty()).then(|| {
+            (
+                edgeslot_proto::PREVIEW_ENV,
+                work.join(edgeslot_proto::PREVIEW_FILE),
+            )
+        }))
         .current_dir(&work)
         .stdin(Stdio::null())
         .stdout(Stdio::from(wr))

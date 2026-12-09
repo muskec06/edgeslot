@@ -366,7 +366,12 @@ fn run(args: &[String]) -> Result<(), String> {
                 if let Some(f) = fleet.as_mut() {
                     // The server's desired state for this round: its
                     // channel (else --channel) and pinned versions.
-                    let (want, err) = f.heartbeat(&a.heartbeat_body(o.every));
+                    let mut body = a.heartbeat_body(o.every);
+                    let preview = edgeslot_tool::fleet::previews(&a.roots, &o.state_dir);
+                    if !preview.is_empty() {
+                        body["preview"] = preview.into();
+                    }
+                    let (want, err) = f.heartbeat(&body);
                     if let Some(e) = err {
                         eprintln!("agent: fleet: {e}");
                     }

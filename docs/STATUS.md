@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-21/05-saha-verisi
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-21/06-faz21-kapisi
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-09-faz-21-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86)
 
@@ -46,7 +46,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | tamam | (4410297) |
 | [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | tamam | (ce84e0a) |
 | [04-olcek](steps/faz-21/04-olcek.md) | tamam | (f50310a) |
-| [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | bekliyor |  |
+| [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | tamam | (bu commit) |
 | [06-faz21-kapisi](steps/faz-21/06-faz21-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -60,14 +60,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-21/02-uzaktan-eylemler — tamam (4410297)
-- Ne var: edgeslotd supervisor.rs (RESTART_STAMP: damga değişince eklenti durumundan bağımsız yeniden başlar); edgeslot-fleet actions.rs (Action kaydı, actions_api, actions_result, for_heartbeat, mark_sent, TTL 10 dk); edgeslot-tool fleet.rs (ActionRequest, restart_plugin, Fleet::run_actions, fleet-actions.json); demo cihazları yanıtlar; panelde eklenti satırında yeniden başlat düğmesi + durum notu, Activity'de "Actions"
-- Sonraki adımın kullanacağı: olaylar `action.request|done|failed`; yeni eylem türü `ACTIONS`'a + ajan `run_actions` eşlemesine
-- Çalıştır: `cargo test -p edgeslot-tool --test fleet remote_restart` ve `cargo test -p edgeslotd --test live_update restart_stamp`
-- Ölçüm: yok (işlevsel); 556 test; gerçek edgeslotd PID değişimi testte doğrulandı (x86); results/panel/2026-12-09-dark-device-restart.png
-- Karar: D-149
-- Açık/sorun: istek bir sonraki nabızla gider (kurulum varsayılanı 300 s); "şimdi güncelle" çıkarıldı (ajan her nabızda zaten tur atıyor; anlamı için itme kanalı gerekir)
 
 ### faz-21/03-bildirim-baglantilari — tamam (ce84e0a)
 - Ne var: edgeslot-fleet alerts.rs (Format, target: `slack:`/`teams:`/`generic:` öneki veya ana makineden tanıma, render: Slack metni + bağlantı, Teams Adaptive Card 1.4; resolved_message türe göre "geri geldi" metni; App::alert_link); `--public-url` (info'da `public_url`); panelde biçim seçimi + bağlantı ipucu
@@ -84,3 +76,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 VM, 4 CPU, musl ikili, 30 s nabız, panel 5 s): p99 1000: 2,3 ms · 5000: 2,4 ms · 10000: 12,3 ms (önce 35 ms); RSS 10/40/76 MB; CPU %1,8/7,5/14; disk 16/75/141 KB/s; kart ölçülmedi
 - Karar: D-151
 - Açık/sorun: tam cihaz listesi 10000'de 117 ms (3,3 MB), panel sayfaları hâlâ tamamını çekiyor; tek sıçrama max 240 ms
+
+### faz-21/05-saha-verisi — tamam (bu commit)
+- Ne var: manifest `[fleet] preview` (edgeslotd manifest.rs Fleet, read_preview_file; supervisor `EDGESLOT_PREVIEW` = work/.edgeslot-preview.json); modbus-reader preview.rs (10 s'de bir atomik yazım); ajan fleet.rs `previews()` (O_NOFOLLOW, 8 KiB, yalnız bildirilen anahtarlar) → nabızda `preview`; sunucu clean_preview, cihaz görünümünde `preview`; panel "Live data" kartı (birim soneki, bayat işareti); demo sayaç/sıcaklık değerleri
+- Sonraki adımın kullanacağı: `GET /devices/<id>` → `preview{plugin:{values,time}}`
+- Çalıştır: `cargo test -p modbus-reader --test plugin declared_preview` ve `cargo test -p edgeslot-tool --test fleet declared_preview`
+- Ölçüm: yok (işlevsel, x86); results/panel/2026-12-09-dark-device-live.png
+- Karar: D-152
+- Açık/sorun: zincir iki testte (gerçek süpervizör+sim → dosya; ajan → sunucu), tek süreçte birleşik değil (kapıda); eski edgeslotd `[fleet]`'li manifesti reddeder; edgeslotd `sdks` testi check yükü altında bir kez 60 s zaman aşımı verdi (tek başına 2 s, yeniden check temiz)

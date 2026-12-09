@@ -1,7 +1,9 @@
 //! `modbus-reader` plugin: polls configured registers over Modbus RTU (the
 //! serial port the runtime passed in) or Modbus TCP and publishes one record
 //! per point per cycle on `<topic>`, plus running error counters on
-//! `<topic>/stats`. Read-only: it only sends function codes 3 and 4.
+//! `<topic>/stats`. Read-only: it only sends function codes 3 and 4. With
+//! `[fleet] preview` in its manifest it also keeps the latest values in
+//! `$EDGESLOT_PREVIEW` for the fleet panel.
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -52,6 +54,9 @@ fn run(cfg: Config) -> std::io::Result<()> {
         cfg.points.len()
     );
 
+    let mut preview = modbus_reader::preview::Preview::from_env(
+        cfg.points.iter().map(|p| p.name.clone()).collect(),
+    );
     let mut stats = Stats::default();
     let mut next = Instant::now();
     loop {
@@ -91,6 +96,14 @@ fn run(cfg: Config) -> std::io::Result<()> {
                 value,
             };
             values.send_with(record::VALUE_RECORD as usize, |b| v.encode(b))?;
+            if let Some(p) = preview.as_mut() {
+                p.set(i, value);
+            }
+        }
+        if let Some(p) = preview.as_mut() {
+            if let Err(e) = p.flush(Instant::now()) {
+                eprintln!("modbus-reader: preview: {e}");
+            }
         }
         stats_out.send_with(record::STATS_RECORD as usize, |b| stats.encode(b))?;
 

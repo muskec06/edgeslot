@@ -6,6 +6,7 @@
 
 pub mod config;
 pub mod frame;
+pub mod preview;
 pub mod record;
 pub mod sim;
 pub mod transport;

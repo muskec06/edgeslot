@@ -182,6 +182,69 @@ pub fn read_log(state_dir: &Path, r: &LogRequest) -> Value {
     v
 }
 
+/// The longest preview file read, and the longest string value sent.
+pub const PREVIEW_READ_MAX: u64 = 8 * 1024;
+pub const PREVIEW_STRING_MAX: usize = 64;
+
+/// The latest values of the plugins that declare `[fleet] preview`:
+/// `{plugin: {"values": {key: value}, "time": <file mtime>}}`. Only the
+/// declared keys, at most 16, numbers, booleans and strings up to 64
+/// characters. The file is the plugin's (`<state-dir>/<plugin>/work/
+/// .edgeslot-preview.json`), so it is opened without following a link and
+/// read only up to 8 KiB.
+pub fn previews(roots: &[PathBuf], state_dir: &Path) -> serde_json::Map<String, Value> {
+    let mut out = serde_json::Map::new();
+    for root in roots {
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        let mut slots: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        slots.sort();
+        for slot in slots {
+            let Some(cur) = edgeslotd::install::current_dir(&slot) else {
+                continue;
+            };
+            let file = cur.join(edgeslotd::manifest::MANIFEST_FILE);
+            let Ok(text) = fs::read_to_string(&file) else {
+                continue;
+            };
+            let Ok(m) = edgeslotd::manifest::parse(&file, &text) else {
+                continue;
+            };
+            if m.fleet.preview.is_empty() || !safe_name(&m.name, false) {
+                continue;
+            }
+            let path = state_dir
+                .join(&m.name)
+                .join("work")
+                .join(edgeslotd::manifest::PREVIEW_FILE);
+            if let Some(v) = read_preview(&path, &m.fleet.preview) {
+                out.insert(m.name.clone(), v);
+            }
+        }
+    }
+    out
+}
+
+fn read_preview(path: &Path, keys: &[String]) -> Option<Value> {
+    let (buf, modified) = edgeslotd::manifest::read_preview_file(path, PREVIEW_READ_MAX).ok()?;
+    let all: serde_json::Map<String, Value> = serde_json::from_slice(&buf).ok()?;
+    let mut values = serde_json::Map::new();
+    for k in keys.iter().take(edgeslotd::manifest::PREVIEW_MAX) {
+        let v = match all.get(k) {
+            Some(v @ (Value::Number(_) | Value::Bool(_))) => v.clone(),
+            Some(Value::String(t)) => json!(t.chars().take(PREVIEW_STRING_MAX).collect::<String>()),
+            _ => continue,
+        };
+        values.insert(k.clone(), v);
+    }
+    let time = modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map_or(0, |d| d.as_secs());
+    Some(json!({"values": values, "time": time}))
+}
+
 /// What the server wants this device to run.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Desired {

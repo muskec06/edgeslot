@@ -110,6 +110,25 @@ Used when a new version is installed under a running runtime (see
 A version that fails either check is replaced by the previous one, and
 the reason is written to `slots/<name>/update.json`.
 
+## `[fleet]`: values for the fleet panel
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `preview` | list of strings | `[]` | Keys (1-32 of letters, digits, `_`, `-`, `.`; at most 16) of the plugin's latest values the fleet agent may send with its heartbeat, shown on the device page as "Live data". |
+
+With `preview` set the runtime puts `EDGESLOT_PREVIEW` in the plugin's
+environment: a file in its work folder (`.edgeslot-preview.json`) where
+the plugin keeps a JSON object of its latest values, rewritten now and
+then (write a temporary file and rename it; every few seconds is plenty,
+the heartbeat comes every few minutes). The agent reads it without
+following links, at most 8 KiB, and sends only the declared keys whose
+values are numbers, booleans or strings (cut to 64 characters). Nothing
+goes the other way: the panel cannot write to the field. A key ending in
+a unit suffix (`_kwh`, `_kw`, `_w`, `_v`, `_a`, `_hz`, `_c`, `_pct`, ...)
+is shown with that unit. `modbus-reader` writes its points' last good
+values (`--point energy_kwh:holding:256:f32`). An older runtime refuses
+a manifest with `[fleet]`.
+
 ## `[init]`: once, before the first start
 
 What an image's entrypoint did for an empty data folder (`initdb`):

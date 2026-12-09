@@ -329,7 +329,16 @@ offline after three missed intervals (at least 2 s each); a plugin whose
 state is `failed` or `backoff` (edgeslotd's run.json) is a problem. Events: `device.online`,
 `device.offline`, `device.version`, `plugin.problem`, `plugin.recovered`.
 The device record is written to disk when something changes and at most
-once a minute otherwise.
+every 5 minutes otherwise.
+
+`preview` (optional): `{plugin: {"values": {key: value}, "time"}}`, the
+latest values of plugins that declare `[fleet] preview` (docs/MANIFEST.md),
+`time` when the plugin wrote them. The server keeps the last one (32
+plugins, 16 values each, numbers, booleans or strings up to 64
+characters) and shows it as `preview` in `GET /api/v1/devices/<id>`; the
+panel's device page has a "Live data" card (values older than three
+heartbeat intervals are marked stale). No history: what the plugin
+measures stays its business; the fleet shows that data flows.
 
 ## Agent
 

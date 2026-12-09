@@ -491,3 +491,47 @@ fn a_remote_restart_reaches_the_plugin_and_reports_back() {
         "{kinds:?}"
     );
 }
+
+/// A plugin declaring `[fleet] preview` has its latest values (the file the
+/// runtime names in `$EDGESLOT_PREVIEW`) carried by the heartbeat: only the
+/// declared keys, and never through a link the plugin planted.
+#[test]
+fn declared_preview_values_reach_the_server() {
+    let e = Env::new("preview");
+    e.round(1, &e.url);
+    let id = e.id(1);
+    let cur = e.d.join(format!("gw-1/slots/meter/{}", e.running(1)));
+    let manifest = cur.join("slot.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        format!("{text}[fleet]\npreview = [\"voltage\", \"energy\"]\n"),
+    )
+    .unwrap();
+    let work = e.d.join("gw-1/state/meter/work");
+    fs::create_dir_all(&work).unwrap();
+    let file = work.join(".edgeslot-preview.json");
+    fs::write(
+        &file,
+        r#"{"voltage": 231.4, "energy": 1520.25, "secret": "no"}"#,
+    )
+    .unwrap();
+    e.round(1, &e.url);
+    let (_, d) = e.call("GET", &format!("/api/v1/devices/{id}"), "");
+    let p = &d["preview"]["meter"];
+    assert_eq!(
+        p["values"],
+        serde_json::json!({"voltage": 231.4, "energy": 1520.25}),
+        "{d}"
+    );
+    assert!(p["time"].as_u64().unwrap() > 1_700_000_000);
+
+    // A link instead of the file: nothing is read through it.
+    fs::remove_file(&file).unwrap();
+    let outside = e.d.join("outside.json");
+    fs::write(&outside, r#"{"voltage": 1}"#).unwrap();
+    std::os::unix::fs::symlink(&outside, &file).unwrap();
+    e.round(1, &e.url);
+    let (_, d) = e.call("GET", &format!("/api/v1/devices/{id}"), "");
+    assert_eq!(d["preview"], serde_json::json!({}), "{d}");
+}

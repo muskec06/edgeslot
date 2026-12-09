@@ -125,6 +125,15 @@ function setTheme(t) {
 setTheme(localStorage.getItem("esf-theme") || "dark");
 
 // ---------- state ----------
+// Preview key suffixes and the units they stand for (longest first).
+const LIVE_UNITS = [
+  ["_kwh", "kWh"], ["_wh", "Wh"], ["_kw", "kW"], ["_w", "W"], ["_kva", "kVA"], ["_kvar", "kvar"], ["_v", "V"], ["_a", "A"],
+  ["_hz", "Hz"], ["_pct", "%"], ["_c", "°C"], ["_bar", "bar"], ["_m3", "m³"], ["_rpm", "rpm"], ["_pf", "PF"],
+];
+function liveUnit(k) {
+  return LIVE_UNITS.filter(([x]) => k.endsWith(x) && k.length > x.length).sort((a, b) => b[0].length - a[0].length)[0];
+}
+
 // The device list draws at most this many rows.
 const MAX_ROWS = 500;
 const S = { info: null, summary: null, devices: [], refreshed: 0, timer: null, filter: { q: "", state: "all" } };
@@ -861,6 +870,8 @@ function deviceView(id) {
             <button class="btn ghost" id="forget" title="Remove from the list">${icon("trash")}</button>
           </div></div>
         <div class="grid g-4" id="d-tiles"></div>
+        <section class="card mt" id="d-live" hidden><div class="card-h"><h2>Live data</h2><span class="sub">latest values the plugins report · read only</span></div>
+          <div class="card-b" id="d-live-b"></div></section>
         <section class="card mt" id="d-metrics"><div class="card-h"><h2>Metrics</h2><span class="sub" id="m-sub"></span>
             <div class="right seg-ctl" id="m-span">${["1h", "6h", "24h"].map((x) => `<button data-span="${x}" class="${x === "6h" ? "on" : ""}">${x}</button>`).join("")}</div></div>
           <div class="card-b grid g-2 metrics">
@@ -959,6 +970,32 @@ function deviceView(id) {
         location.hash = "#/devices";
       });
     },
+    // Values from plugins that declare [fleet] preview; a key's suffix
+    // names its unit (energy_kwh → "Energy", kWh).
+    live() {
+      const pv = d.preview || {};
+      const names = Object.keys(pv).filter((n) => Object.keys(pv[n].values || {}).length);
+      $("#d-live").hidden = !names.length;
+      if (!names.length) return;
+      const stale = 3 * (d.every || 60);
+      $("#d-live-b").innerHTML = names
+        .map((n) => {
+          const p = pv[n];
+          const old = !p.time || nowS() - p.time > stale;
+          const cells = Object.entries(p.values)
+            .map(([k, v]) => {
+              const u = liveUnit(k);
+              const label = (u ? k.slice(0, -u[0].length) : k).replace(/[_.-]+/g, " ").trim();
+              const val = typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(v);
+              return `<div class="live-cell"><div class="live-k">${h(label.charAt(0).toUpperCase() + label.slice(1))}</div>
+                <div class="live-v num">${h(val)}<small>${u ? h(u[1]) : ""}</small></div></div>`;
+            })
+            .join("");
+          return `<div class="live-p"><div class="live-h"><b>${h(n)}</b><span class="${old ? "pill warn" : "faint"}">${p.time ? (old ? "stale · " : "") + "updated " + ago(p.time) : "no time"}</span></div>
+            <div class="live-grid${old ? " is-old" : ""}">${cells}</div></div>`;
+        })
+        .join("");
+    },
     fill(events) {
       const st = devState(d);
       const s = d.status || {};
@@ -980,6 +1017,7 @@ function deviceView(id) {
           <div class="tile-value num">${h(v)}</div><div class="tile-foot">${h(f)}</div></section>`,
         )
         .join("");
+      this.live();
       const plugins = s.plugins || [];
       $("#d-psub").textContent = plugins.length ? `${plugins.length} installed` : "";
       const stPill = (x) =>

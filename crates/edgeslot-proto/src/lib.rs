@@ -18,3 +18,14 @@ pub const CONTROL_FD_ENV: &str = "EDGESLOT_CONTROL_FD";
 
 /// Environment variable holding the plugin's name.
 pub const PLUGIN_NAME_ENV: &str = "EDGESLOT_PLUGIN";
+
+/// Environment variable naming the file where a plugin that declares
+/// `[fleet] preview` keeps its latest values (a JSON object), for the fleet
+/// panel. Set only for such plugins.
+pub const PREVIEW_ENV: &str = "EDGESLOT_PREVIEW";
+
+/// That file's name in the plugin's work folder.
+pub const PREVIEW_FILE: &str = ".edgeslot-preview.json";
+
+/// At most this many preview values are sent.
+pub const PREVIEW_MAX: usize = 16;

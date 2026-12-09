@@ -132,6 +132,39 @@ pub struct Row {
     mem_trend: Vec<u32>,
 }
 
+/// A heartbeat's `preview` as the server keeps it: at most 32 plugins with
+/// safe names, 16 values each (numbers, booleans, strings up to 64
+/// characters) and the time the plugin wrote them. `None`: nothing to keep.
+fn clean_preview(v: &Value) -> Option<Value> {
+    let ok_key = |k: &str| {
+        (1..=64).contains(&k.len())
+            && k.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+    };
+    let mut out = serde_json::Map::new();
+    for (plugin, p) in v.as_object()?.iter().take(32) {
+        if !ok_key(plugin) {
+            continue;
+        }
+        let mut values = serde_json::Map::new();
+        for (k, x) in p["values"].as_object().into_iter().flatten().take(16) {
+            let x = match x {
+                Value::Number(_) | Value::Bool(_) => x.clone(),
+                Value::String(t) => json!(t.chars().take(64).collect::<String>()),
+                _ => continue,
+            };
+            if ok_key(k) {
+                values.insert(k.clone(), x);
+            }
+        }
+        out.insert(
+            plugin.clone(),
+            json!({"values": values, "time": p["time"].as_u64().unwrap_or(0)}),
+        );
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
 /// Whether a plugin of this heartbeat is failing (without collecting names).
 fn has_problem(status: &Value) -> bool {
     status["plugins"].as_array().is_some_and(|ps| {
@@ -165,6 +198,7 @@ impl App {
         row.mem_trend = self.metrics.trend(&d.id, now);
         let mut v = serde_json::to_value(row).unwrap_or(Value::Null);
         if full {
+            v["preview"] = d.status.get("preview").cloned().unwrap_or(json!({}));
             v["status"] = d.status.clone();
             v["public_key"] = json!(d.public_key);
             v["enroll_token"] = json!(d.enroll_token);
@@ -403,6 +437,12 @@ impl App {
             }
             d.every = body["every"].as_u64().unwrap_or(d.every).min(86400);
             d.status = body.clone();
+            if let Some(o) = d.status.as_object_mut() {
+                match clean_preview(&body["preview"]) {
+                    Some(p) => o.insert("preview".into(), p),
+                    None => o.remove("preview"),
+                };
+            }
             let after = problems(&d.status);
             for p in after.iter().filter(|p| !before.contains(p)) {
                 tx.event("plugin.problem", id, "", format!("{p} is not running"));
@@ -987,6 +1027,36 @@ mod tests {
 
     const BEAT: &str = r#"{"version":"0.0.1","arch":"aarch64","every":10,"uptime":5,"mem_kb":900,
         "plugins":[{"name":"meter","version":"1.0.0","state":"running","restarts":0}]}"#;
+
+    #[test]
+    fn a_heartbeat_preview_is_kept_cleaned() {
+        let t = setup("preview");
+        let tok = t.enroll_token(r#"{"name":"pv"}"#);
+        let k = t.key("pv");
+        let id = t.enroll(&tok, &k, "gw-pv").1["device"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let long = "x".repeat(100);
+        let body = json!({"version": "0.0.1", "every": 10, "plugins": [], "preview": {
+            "meter": {"values": {"voltage": 230.1, "on": true, "label": long, "nested": {"a": 1},
+                                 "bad key": 1}, "time": 1234},
+            "../x": {"values": {"a": 1}},
+        }});
+        let (s, _) = t.signed(&k, &id, &body.to_string(), t.app.now());
+        assert_eq!(s, 200);
+        let (_, d) = t.call("GET", &format!("/api/v1/devices/{id}"), "", true);
+        assert_eq!(
+            d["preview"],
+            json!({"meter": {"values": {"voltage": 230.1, "on": true, "label": "x".repeat(64)},
+                             "time": 1234}})
+        );
+        // A heartbeat without one drops it.
+        let (s, _) = t.signed(&k, &id, BEAT, t.app.now());
+        assert_eq!(s, 200);
+        let (_, d) = t.call("GET", &format!("/api/v1/devices/{id}"), "", true);
+        assert_eq!(d["preview"], json!({}));
+    }
 
     #[test]
     fn the_device_list_pages_after_filtering() {

@@ -233,3 +233,46 @@ fn tcp_reads_from_loopback_simulator() {
         .all(|v| v.status == record::STATUS_OK && v.value == 6_553_710.0));
     sup.shutdown();
 }
+
+/// With `[fleet] preview` the runtime names a file in the plugin's work
+/// folder and the reader keeps its latest values there (what the fleet
+/// agent sends to the panel).
+#[test]
+fn declared_preview_gets_the_latest_values() {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    std::thread::spawn(move || Sim::new(3, 50).serve_tcp(l));
+    let d = tmp("preview");
+    let p = plugin(
+        &d,
+        &[
+            "--tcp",
+            &addr,
+            "--unit",
+            "3",
+            "--poll-ms",
+            "20",
+            "--topic",
+            "meter/values",
+            "--point",
+            "e:holding:10:u32",
+        ],
+        &format!("[needs]\nconnect = [{addr:?}]\n\n[fleet]\npreview = [\"e\"]\n"),
+    );
+    let mut sup = start(&d, p, FakeDevices::new());
+    let file = d.join("state/meter/work").join(manifest::PREVIEW_FILE);
+    let end = Instant::now() + Duration::from_secs(10);
+    let text = loop {
+        sup.tick();
+        if let Ok((b, _)) = manifest::read_preview_file(&file, 4096) {
+            let t = String::from_utf8(b).unwrap();
+            if t.contains("\"e\"") {
+                break t;
+            }
+        }
+        assert!(Instant::now() < end, "no preview at {}", file.display());
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(text, r#"{"e":6553710}"#);
+    sup.shutdown();
+}

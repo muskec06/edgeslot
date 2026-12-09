@@ -249,7 +249,40 @@ fn heartbeat(sim: &Sim, i: usize, t: u64, rng: &mut Lcg) -> Value {
         "plugins": plugins,
         "failed": sim.failed.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
         "configs": sim.configs,
+        "preview": preview(sim, i, t, fail),
     })
+}
+
+/// What the demo's plugins measure: the meter reader's grid values (energy
+/// counting up through the day) and the cabinet temperature; a plugin that
+/// is failing keeps its last values, so they age in the panel.
+fn preview(sim: &Sim, i: usize, t: u64, fail: Option<usize>) -> Value {
+    let mut out = serde_json::Map::new();
+    let wave = |period: u64, phase: u64| {
+        let x = ((t + phase) % period) as f64 / period as f64 * std::f64::consts::TAU;
+        x.sin()
+    };
+    let round = |v: f64, d: i32| (v * 10f64.powi(d)).round() / 10f64.powi(d);
+    for (k, p) in sim.plugins.iter().enumerate() {
+        let at = if fail == Some(k) { t - t % 900 } else { t };
+        let values = match p.name.as_str() {
+            "modbus-reader" => {
+                let kw = 18.0 + (i % 7) as f64 * 4.0 + 6.0 * wave(3600, i as u64 * 311);
+                let kwh = 120_000.0 + i as f64 * 9_731.0 + (at as f64 / 3600.0 % 10_000.0) * 22.0;
+                json!({"voltage_v": round(229.0 + 3.0 * wave(600, i as u64 * 97), 1),
+                       "current_a": round(kw * 1000.0 / 230.0 / 3.0, 1),
+                       "power_kw": round(kw, 2),
+                       "energy_kwh": round(kwh, 1)})
+            }
+            "meter" => {
+                json!({"temperature_c": round(31.0 + (i % 5) as f64 + 4.0 * wave(7200, i as u64 * 53), 1),
+                              "humidity_pct": round(42.0 + 8.0 * wave(5400, i as u64 * 7), 0)})
+            }
+            _ => continue,
+        };
+        out.insert(p.name.clone(), json!({"values": values, "time": at}));
+    }
+    Value::Object(out)
 }
 
 /// A real signed package repository for the demo (`<data>/demo-repo`,

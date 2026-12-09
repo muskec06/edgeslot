@@ -4,7 +4,7 @@
 // Writes <out-prefix>-{overview,devices,device,releases,enroll,config-new,
 // config-edit,config,configs,rollout-new,
 // rollout-halted,rollout-live,rollouts,groups,activity,users,login,
-// viewer,account,alerts,device-logs,device-metrics,device-restart}.png.
+// viewer,account,alerts,device-logs,device-metrics,device-restart,device-live}.png.
 const { chromium } = require("playwright");
 
 (async () => {
@@ -38,6 +38,11 @@ const { chromium } = require("playwright");
   await page.waitForSelector("#d-plugins tr");
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${out}-device.png`, fullPage: true });
+  // Live data (faz-21/05): the demo plugins' latest values.
+  await page.waitForSelector("#d-live:not([hidden]) .live-cell");
+  await page.$eval("#d-live", (e) => e.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `${out}-device-live.png` });
   // Remote restart (faz-21/02): the demo device answers on its next heartbeat.
   await page.click("[data-restart]");
   await page.waitForFunction(() => /restarted/.test(document.querySelector("#d-plugins").textContent), null, { timeout: 30000 });
