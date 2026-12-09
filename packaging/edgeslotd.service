@@ -11,6 +11,8 @@ ExecStart=/var/lib/edgeslot/runtime/edgeslotd/current/edgeslotd run /var/lib/edg
 Restart=always
 RestartSec=1
 KillMode=mixed
+# Hands edgeslotd its cgroup v2 subtree for plugin [limits] (D-015).
+Delegate=yes
 
 [Install]
 WantedBy=multi-user.target

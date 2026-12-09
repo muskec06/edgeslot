@@ -13,6 +13,7 @@ use edgeslot_fleet::store::Store;
 const USAGE: &str = "usage:
   edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet] [--demo N]
                        [--repo <url|folder|oci://registry/ns> [--trust DIR] [--repo-every 30]]
+                       [--dist DIR [--dist-repo URL] [--dist-channel stable]]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer]
                        (reads the password from stdin; sets it again if the user exists)
@@ -32,6 +33,9 @@ struct Args {
     trust: PathBuf,
     repo_every: u64,
     role: edgeslot_fleet::users::Role,
+    dist: Option<PathBuf>,
+    dist_repo: Option<String>,
+    dist_channel: String,
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
@@ -46,6 +50,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
         trust: PathBuf::from(edgeslotd::sign::DEFAULT_TRUST_DIR),
         repo_every: 30,
         role: edgeslot_fleet::users::Role::Admin,
+        dist: None,
+        dist_repo: None,
+        dist_channel: "stable".into(),
     };
     let mut it = args.iter();
     while let Some(k) = it.next() {
@@ -57,6 +64,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--name" => a.name = val()?,
             "--demo" => a.demo = val()?.parse().map_err(|_| "--demo: a number of devices")?,
             "--quiet" => a.quiet = true,
+            "--dist" => a.dist = Some(PathBuf::from(val()?)),
+            "--dist-repo" => a.dist_repo = Some(val()?),
+            "--dist-channel" => a.dist_channel = val()?,
             "--role" => {
                 a.role = edgeslot_fleet::users::Role::parse(&val()?)
                     .ok_or("--role: admin, operator or viewer")?;
@@ -91,6 +101,22 @@ fn run(args: &[String]) -> Result<(), String> {
             if let Some(url) = &a.repo {
                 let trust = edgeslotd::sign::Trust::from_dir(&a.trust)?;
                 app.repo = Some(edgeslot_fleet::releases::Repo::new(url, trust)?);
+            }
+            if let Some(dir) = &a.dist {
+                if !dir.join("SHA256SUMS").is_file() {
+                    return Err(format!(
+                        "--dist {}: no SHA256SUMS (scripts/release.sh output expected)",
+                        dir.display()
+                    ));
+                }
+                app.dist = Some(edgeslot_fleet::dist::Dist {
+                    dir: dir.clone(),
+                    // Devices pull from the server's own repository unless
+                    // they reach it under another address.
+                    repo: a.dist_repo.clone().or_else(|| a.repo.clone()),
+                    channel: a.dist_channel.clone(),
+                    trust: a.repo.as_ref().map(|_| a.trust.clone()),
+                });
             }
             if a.demo > 0 && app.repo.is_none() {
                 app.repo = Some(edgeslot_fleet::demo::repo(&a.data)?);

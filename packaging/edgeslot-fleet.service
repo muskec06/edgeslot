@@ -1,0 +1,33 @@
+# The fleet server (docs/FLEET.md, "Running the server"). Copy the binary to
+# /usr/local/bin and the release files to /var/lib/edgeslot-fleet/dist, make
+# the first admin with
+#   echo 'a long password' | sudo -u edgeslot-fleet edgeslot-fleet admin user admin --data /var/lib/edgeslot-fleet
+# and put a TLS reverse proxy in front (Caddyfile.example).
+[Unit]
+Description=Edgeslot fleet server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=edgeslot-fleet
+ExecStart=/usr/local/bin/edgeslot-fleet serve --listen 127.0.0.1:8640 --data /var/lib/edgeslot-fleet --dist /var/lib/edgeslot-fleet/dist --repo https://repo.example/edge/ --trust /etc/edgeslot/trusted
+StateDirectory=edgeslot-fleet
+StateDirectoryMode=0700
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

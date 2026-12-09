@@ -82,13 +82,48 @@ check repo_agent_first_round "[ $rc = 0 ] && [ -L '$P3/var/lib/edgeslot/slots/me
 sh "$installer" --uninstall --purge --prefix "$P3" >"$t/purge3.log" 2>&1
 check purge_removes_agent "[ ! -e '$P3/var/cache/edgeslot' ] && [ ! -e '$P3/usr/local/bin/edgeslot' ]"
 
+# --fleet (faz-20/04): a fleet server serves install.sh, the release files
+# and fleet.env; one command installs, trusts the repository key the
+# server names, enrolls the device and writes the units. Needs
+# FLEET_BIN (edgeslot-fleet) and curl; skipped otherwise (busybox VMs).
+if [ -n "${FLEET_BIN:-}" ] && command -v curl >/dev/null 2>&1; then
+    mkdir -p "$t/fleet-trust"
+    cp "$t/repokey.pub" "$t/fleet-trust/"
+    "$FLEET_BIN" admin token --data "$t/fleet" 2>/dev/null >"$t/op"
+    "$FLEET_BIN" serve --listen 127.0.0.1:0 --data "$t/fleet" --quiet --dist "$dist" \
+        --repo "$t/repo" --trust "$t/fleet-trust" >"$t/fleet.out" 2>"$t/fleet.log" &
+    fleetd=$!
+    i=0
+    while [ $i -lt 50 ] && ! grep -q listening "$t/fleet.out"; do sleep 0.2; i=$((i + 1)); done
+    url=$(sed -n 's/.*listening on \(http[^ ]*\).*/\1/p' "$t/fleet.out")
+    tok=$(curl -fsS -H "Authorization: Bearer $(cat "$t/op")" -H 'Content-Type: application/json' \
+        -d '{"name":"install test","labels":{"site":"lab"}}' "$url/api/v1/enroll-tokens" | sed -n 's/.*"token":"\(ese_[0-9a-f]*\)".*/\1/p')
+    P5="$t/root5"
+    curl -fsSL "$url/install.sh" | sh -s -- --fleet "$url" --enroll-token "$tok" --name gw-install \
+        --want meter --prefix "$P5" >"$t/fleetinst.log" 2>&1
+    rc=$?
+    check fleet_install "[ $rc = 0 ] && [ -x '$P5/var/lib/edgeslot/runtime/edgeslotd/current/edgeslotd' ] && [ -L '$P5/var/lib/edgeslot/slots/meter/current' ]"
+    check fleet_repo_key "[ -f '$P5/etc/edgeslot/trusted/repokey.pub' ]"
+    check fleet_enrolled "grep -q 'enrolled as device' '$t/fleetinst.log' && curl -fsS -H \"Authorization: Bearer \$(cat '$t/op')\" '$url/api/v1/devices' | grep -q '\"name\":\"gw-install\"'"
+    check fleet_token_private "[ \"\$(stat -c %a '$P5/etc/edgeslot/agent.env')\" = 600 ] && grep -q '^EDGESLOT_ENROLL_TOKEN=ese_' '$P5/etc/edgeslot/agent.env'"
+    check fleet_units "grep -qx 'Delegate=yes' '$P5/etc/systemd/system/edgeslotd.service' && grep -q -- '--fleet $url --device gw-install' '$P5/etc/systemd/system/edgeslot-agent.service' && grep -qx 'EnvironmentFile=-/etc/edgeslot/agent.env' '$P5/etc/systemd/system/edgeslot-agent.service' && ! grep -q ese_ '$P5/etc/systemd/system/edgeslot-agent.service'"
+    sh "$installer" --fleet "$url" --enroll-token nope --prefix "$t/root6" >"$t/fleetbad.log" 2>&1
+    rc=$?
+    check fleet_bad_token_refused "[ $rc != 0 ] && grep -q 'starts with ese_' '$t/fleetbad.log'"
+    sh "$installer" --uninstall --purge --prefix "$P5" >>"$t/fleetinst.log" 2>&1
+    check fleet_purge "[ ! -e '$P5/etc/edgeslot' ] && [ ! -e '$P5/etc/systemd/system/edgeslot-agent.service' ]"
+    kill "$fleetd" 2>/dev/null
+else
+    echo "SKIP fleet (FLEET_BIN or curl missing)"
+fi
+
 sh "$installer" --uninstall --prefix "$P" >"$t/un.log" 2>&1
 check uninstall_keeps_plugins "[ ! -e '$lib/runtime' ] && [ ! -e '$P/usr/local/bin/edgeslotd' ] && [ ! -e '$tool' ] && [ ! -e '$P/etc/apparmor.d/edgeslotd' ] && [ -L '$lib/slots/meter/current' ] && [ -d '$P/etc/edgeslot/trusted' ]"
 sh "$installer" --uninstall --purge --prefix "$P" >"$t/purge.log" 2>&1
 check purge "[ ! -e '$lib' ] && [ ! -e '$P/etc/edgeslot' ]"
 
 if [ "$fails" != 0 ]; then
-    for f in install bad again daemon repo agent engine; do
+    for f in install bad again daemon repo agent engine fleetinst fleet; do
         echo "--- $f.log"
         tail -n 15 "$t/$f.log" 2>/dev/null | sed 's/^/log: /'
     done

@@ -23,6 +23,45 @@ picks a free port).
 Limits: request header 16 KiB, body 1 MiB, bodies only with
 `Content-Length` (no chunked uploads), keep-alive with a 15 s idle timeout.
 
+As a service: packaging/edgeslot-fleet.service (its own user, a state
+directory, systemd hardening) and packaging/Caddyfile.example (Caddy gets
+the certificate and passes `X-Forwarded-Proto`). Back up the data folder:
+it holds the records, the event log and `server.key`, whose public half
+the devices trust for configuration.
+
+## Installing a device
+
+Start the server with the release files (scripts/release.sh output) and
+the repository its devices pull from:
+
+```
+edgeslot-fleet serve ... --repo https://repo.example/edge/ --trust /etc/edgeslot/trusted \
+    --dist /var/lib/edgeslot-fleet/dist [--dist-repo URL] [--dist-channel stable]
+```
+
+It then serves, without sign-in, `GET /install.sh` (scripts/install.sh),
+`GET /dist/<file>`, `GET /dist/keys/<name>.pub` (the `--trust` keys) and
+`GET /dist/fleet.env` (`repo=`, `channel=`, `key=` lines; `--dist-repo`
+when devices reach the repository under another address). The Enrollment
+page then shows one command per token:
+
+```
+curl -fsSL https://fleet.example/install.sh | sudo sh -s -- \
+  --fleet https://fleet.example --enroll-token ese_... [--name gw-01]
+```
+
+install.sh picks the architecture, checks every file against SHA256SUMS
+and the runtime slot against the release signature, trusts the
+repository keys the server names, installs the runtime and the agent,
+runs a first round (which enrolls the device) and sets up both services:
+systemd with `Delegate=yes` for edgeslotd (cgroup v2 plugin limits),
+OpenRC, or a printed command. The enrollment token is written to
+`/etc/edgeslot/agent.env` (mode 600; systemd `EnvironmentFile`, OpenRC
+`/etc/conf.d/edgeslot-agent`), never into the unit. `--prefix DIR`
+installs into a folder (for images): the units are written, not enabled.
+The release key comes with the release files (trust on first use); check
+its fingerprint against a second source.
+
 ## Releases
 
 `serve --repo <url|folder|oci://registry/ns> --trust <dir>` makes the server

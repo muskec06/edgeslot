@@ -13,11 +13,11 @@ rustup target add aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf >/de
 
 if ! command -v qemu-aarch64 >/dev/null; then
     if command -v apt-get >/dev/null && [ "$(id -u)" = 0 ]; then
-        apt-get install -y -qq qemu-user mosquitto mosquitto-clients >/dev/null 2>&1 \
-            || { apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq qemu-user mosquitto mosquitto-clients >/dev/null 2>&1; } \
+        apt-get install -y -qq qemu-user mosquitto mosquitto-clients shellcheck >/dev/null 2>&1 \
+            || { apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq qemu-user mosquitto mosquitto-clients shellcheck >/dev/null 2>&1; } \
             || echo "setup: qemu-user not installed; ARM smoke test will be skipped"
     elif command -v apt-get >/dev/null && command -v sudo >/dev/null; then
-        sudo apt-get install -y -qq qemu-user mosquitto mosquitto-clients >/dev/null 2>&1 \
+        sudo apt-get install -y -qq qemu-user mosquitto mosquitto-clients shellcheck >/dev/null 2>&1 \
             || echo "setup: qemu-user not installed; ARM smoke test will be skipped"
     else
         echo "setup: qemu-user not installed; ARM smoke test will be skipped"

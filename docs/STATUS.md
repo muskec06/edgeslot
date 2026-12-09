@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-20/04-kurulum
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-08-faz-19-faz-sonu.md
+**Sıradaki adım:** faz-20/05-yatirimci-demo
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-09-faz-20-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86)
 
 ## Fazlar
@@ -44,7 +44,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kullanicilar-roller](steps/faz-20/01-kullanicilar-roller.md) | tamam | (3ed92aa) |
 | [02-uyarilar](steps/faz-20/02-uyarilar.md) | tamam | (acba4d7) |
 | [03-canli-gunluk](steps/faz-20/03-canli-gunluk.md) | tamam | (ad9ce3c) |
-| [04-kurulum](steps/faz-20/04-kurulum.md) | bekliyor |  |
+| [04-kurulum](steps/faz-20/04-kurulum.md) | tamam | (bu commit) |
 | [05-yatirimci-demo](steps/faz-20/05-yatirimci-demo.md) | bekliyor |  |
 | [06-faz20-kapisi](steps/faz-20/06-faz20-kapisi.md) | bekliyor |  |
 
@@ -59,14 +59,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-20/01-kullanicilar-roller — tamam (3ed92aa)
-- Ne var: edgeslot-fleet users.rs (Role, User, pbkdf2/hash_password/verify_password, Sessions, Limiter, required(), users_api), api.rs Caller{token,name,role} + rol denetimi (403 + access.denied), Token.role; `admin user NAME --role`; panelde kullanıcı adı/parola girişi, "Users & access" (kullanıcılar + API jetonları), "Your account" (parola), izleyicide değiştirme denetimleri gizli
-- Sonraki adımın kullanacağı: `crate::users::required(m, rest)`, `Caller.role`; uyarı kuralları operator, hedefler admin olabilir
-- Çalıştır: `cargo test -p edgeslot-fleet --lib users`; `echo 'parola12345' | edgeslot-fleet admin user ayse --data D`
-- Ölçüm: yok (işlevsel); panel görüntüleri results/panel/2026-12-08-dark-{users,login,viewer,account}.png, konsol hatası yok
-- Karar: D-142
-- Açık/sorun: oturumlar bellekte (çok örnekli sunucuda paylaşılmaz); CLI ile çalışırken rolü değişen kullanıcıyı sunucu yeniden başlatmadan görmez
 
 ### faz-20/02-uyarilar — tamam (acba4d7)
 - Ne var: edgeslot-fleet alerts.rs (AlertRule, Alert, hits, alerts_tick, enqueue, deliver_due, alert_api); devices.rs tick'te alerts_tick, summary.alerts_open; main.rs teslim iş parçacığı; demo 4 yalnız-panel kuralı; panelde Alerts sayfası, üst çubukta açık uyarı rozeti, Activity "Alerts" filtresi
@@ -83,3 +75,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (işlevsel); results/panel/2026-12-09-dark-device-logs.png, konsol hatası yok
 - Karar: D-144
 - Açık/sorun: izleme sırasında ajan yalnız günlük yükler, kurulum turu `--every`'de kalır; satırlar yalnız sunucu belleğinde
+
+### faz-20/04-kurulum — tamam (bu commit)
+- Ne var: edgeslot-fleet dist.rs (`GET /install.sh`, `/dist/<dosya>`, `/dist/keys/<ad>.pub`, `/dist/fleet.env`), `serve --dist DIR [--dist-repo] [--dist-channel]`; install.sh `--fleet --enroll-token --name` (jeton 600 izinli agent.env'de, birimde Delegate=yes, `--prefix`'te birimler yazılır); packaging/edgeslot-fleet.service, Caddyfile.example; panel Enrollment tek satır komutu; check.sh'de ShellCheck aşaması
+- Sonraki adımın kullanacağı: `curl -fsSL <sunucu>/install.sh | sudo sh -s -- --fleet <sunucu> --enroll-token ese_...`
+- Çalıştır: `FLEET_BIN=target/x86_64-unknown-linux-musl/release/edgeslot-fleet sh scripts/test_install_sh.sh <dist>`
+- Ölçüm: yok (işlevsel); kurulum testi 22/22 (7'si filo), ShellCheck temiz; results/panel/2026-12-09-dark-enroll-install.png
+- Karar: D-145
+- Açık/sorun: gerçek systemd'li temiz kapsayıcıda/kartta denenmedi (--prefix ile sınandı); sürüm anahtarı ilk kullanımda güvenle alınıyor

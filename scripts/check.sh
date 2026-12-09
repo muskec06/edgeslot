@@ -45,6 +45,11 @@ smoke() { # qemu, binary
 stage fmt    cargo fmt --all -- --check
 stage clippy cargo clippy --workspace --all-targets -- -D warnings
 stage test   cargo test --workspace -q
+if command -v shellcheck >/dev/null; then
+    stage shellcheck shellcheck -s sh scripts/install.sh scripts/test_install_sh.sh
+else
+    echo "  skip  shellcheck (not installed)"
+fi
 stage seccomp-tables bash -c 'python3 scripts/gen_seccomp_tables.py >/dev/null && git diff --exit-code crates/edgeslotd/src/sandbox_tables.rs'
 for t in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-unknown-linux-musl i686-unknown-linux-musl; do
     stage "build-$t" cargo build -q --release -p edgeslotd -p edgeslot-tool -p container-run -p edgeslot-fleet --target "$t"
@@ -82,7 +87,8 @@ release_dry() {
         $es install "$d/dist/edgeslotd-"*.slot --root "$d/rt" --trust "$d/trusted" >/dev/null &&
         "$d/rt/edgeslotd/current/edgeslotd" --version | grep -q '^edgeslotd ' &&
         $es inspect "$d/dist/meter-"*.slot | grep -q "signed   [0-9a-f]" &&
-        sh scripts/test_install_sh.sh "$d/dist" >"$d/ish.log" 2>&1 ||
+        FLEET_BIN=target/x86_64-unknown-linux-musl/release/edgeslot-fleet \
+            sh scripts/test_install_sh.sh "$d/dist" >"$d/ish.log" 2>&1 ||
         { cat "$d/ish.log" 2>/dev/null; false; }
     local rc=$?; rm -rf "$d"; return $rc
 }

@@ -5,7 +5,16 @@
 #                 [--prefix <dir>] [--no-service] [--with-examples]
 #                 [--repo <url|folder> [--want a,b] [--repo-key <file.pub>] [--channel C] [--every <s>]]
 #                 [--engine-group]
+#   sh install.sh --fleet <server URL> --enroll-token <ese_...> [--name <device name>] [...]
 #   sh install.sh --uninstall [--purge] [--prefix <dir>]
+#
+#   curl -fsSL https://fleet.example/install.sh | sudo sh -s -- --fleet https://fleet.example --enroll-token ese_...
+#
+# --fleet joins a fleet server (docs/FLEET.md, "Installing a device"): the
+# release files come from <server>/dist unless --from says otherwise, the
+# package repository, channel and its keys from <server>/dist/fleet.env, and
+# the update agent reports to the server. The enrollment token goes to
+# /etc/edgeslot/agent.env (mode 600), not into the service definition.
 #
 # Picks this machine's architecture, checks the binary against SHA256SUMS,
 # trusts the release key (/etc/edgeslot/trusted), installs the runtime as a
@@ -26,6 +35,7 @@ set -eu
 
 from="" key="" prefix="" service=1 examples=0 uninstall=0 purge=0
 repo="" wanted="" repo_key="" channel="stable" every=300 engine_group=0
+fleet="" enroll_token="${EDGESLOT_ENROLL_TOKEN:-}" name="" channel_set=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --from) from="$2"; shift 2 ;;
@@ -38,7 +48,10 @@ while [ $# -gt 0 ]; do
         --repo) repo="$2"; shift 2 ;;
         --want) wanted="$2"; shift 2 ;;
         --repo-key) repo_key="$2"; shift 2 ;;
-        --channel) channel="$2"; shift 2 ;;
+        --channel) channel="$2"; channel_set=1; shift 2 ;;
+        --fleet) fleet="${2%/}"; shift 2 ;;
+        --enroll-token) enroll_token="$2"; shift 2 ;;
+        --name) name="$2"; shift 2 ;;
         --every) every="$2"; shift 2 ;;
         --engine-group) engine_group=1; shift ;;
         *) echo "install.sh: unknown option $1" >&2; exit 2 ;;
@@ -55,6 +68,8 @@ cache="$prefix/var/cache/edgeslot"
 agent_unit="$prefix/etc/systemd/system/edgeslot-agent.service"
 agent_initd="$prefix/etc/init.d/edgeslot-agent"
 aa_profile="$prefix/etc/apparmor.d/edgeslotd"
+agent_env="$prefix/etc/edgeslot/agent.env"
+agent_conf="$prefix/etc/conf.d/edgeslot-agent"
 engine_dropin="$prefix/etc/systemd/system/podman.socket.d/edgeslot.conf"
 say() { echo "install.sh: $*"; }
 die() { echo "install.sh: $*" >&2; exit 1; }
@@ -78,7 +93,7 @@ stop_service() {
 if [ "$uninstall" = 1 ]; then
     stop_service
     if [ -f "$aa_profile" ] && has_apparmor; then apparmor_parser -R "$aa_profile" 2>/dev/null || true; fi
-    rm -f "$unit" "$initd" "$bin" "$tool" "$agent_unit" "$agent_initd" "$aa_profile"
+    rm -f "$unit" "$initd" "$bin" "$tool" "$agent_unit" "$agent_initd" "$aa_profile" "$agent_env" "$agent_conf"
     if [ -f "$engine_dropin" ]; then
         rm -f "$engine_dropin"
         rmdir "$(dirname "$engine_dropin")" 2>/dev/null || true
@@ -92,11 +107,17 @@ if [ "$uninstall" = 1 ]; then
     else
         say "removed the runtime; kept $lib/slots and $etc (--purge removes them)"
     fi
-    has_systemd && systemctl daemon-reload || true
+    if has_systemd; then systemctl daemon-reload; fi
     exit 0
 fi
 
-[ -n "$from" ] || die "--from <dist folder or URL> is required"
+if [ -n "$fleet" ]; then
+    case "$fleet" in http://* | https://*) ;; *) die "--fleet needs an http(s) URL" ;; esac
+    [ -n "$enroll_token" ] || die "--fleet needs --enroll-token (or EDGESLOT_ENROLL_TOKEN)"
+    case "$enroll_token" in ese_*) ;; *) die "an enrollment token starts with ese_" ;; esac
+    [ -n "$from" ] || from="$fleet/dist"
+fi
+[ -n "$from" ] || die "--from <dist folder or URL> (or --fleet <server URL>) is required"
 case "$(uname -m)" in
     aarch64 | arm64) arch=aarch64 ;;
     armv7* | armv8l) arch=armv7 ;;
@@ -123,8 +144,23 @@ fetch_checked() {  # fetch_checked <file>: fetch and compare with SHA256SUMS
     fetch "$1"
     want=$(sed -n "s/^\([0-9a-f]*\)  $1\$/\1/p" "$work/SHA256SUMS")
     got=$(sha256sum "$work/$1" | cut -d' ' -f1)
-    [ -n "$want" ] && [ "$want" = "$got" ] || die "$1 does not match SHA256SUMS"
+    if [ -z "$want" ] || [ "$want" != "$got" ]; then die "$1 does not match SHA256SUMS"; fi
 }
+
+# What the fleet server says about its repository (fleet.env: plain
+# key=value lines, read without evaluating them).
+fleet_keys=""
+if [ -n "$fleet" ]; then
+    from_was="$from"; from="$fleet/dist"
+    fetch fleet.env || die "$fleet/dist/fleet.env: the server was not started with --dist"
+    from="$from_was"
+    val() { sed -n "s/^$1=//p" "$work/fleet.env"; }
+    [ -n "$repo" ] || repo=$(val repo | head -n 1)
+    [ "$channel_set" = 1 ] || channel=$(val channel | head -n 1)
+    [ -n "$channel" ] || channel=stable
+    fleet_keys=$(val key)
+    [ -n "$repo" ] || die "the fleet server names no package repository: give --repo"
+fi
 
 fetch SHA256SUMS
 version=$(sed -n 's/^[0-9a-f]*  edgeslotd-\(.*\)\.slot$/\1/p' "$work/SHA256SUMS" | head -n 1)
@@ -152,6 +188,15 @@ fi
 mkdir -p "$etc/trusted" "$lib/slots" "$lib/runtime" "$(dirname "$bin")"
 cp "$key" "$etc/trusted/$(basename "$key")"
 [ -z "$repo_key" ] || cp "$repo_key" "$etc/trusted/$(basename "$repo_key")"
+for k in $fleet_keys; do
+    case "$k" in *.pub) ;; *) continue ;; esac
+    case "$k" in */* | .*) continue ;; esac
+    from_was="$from"; from="$fleet/dist/keys"
+    fetch "$k" || die "$fleet/dist/keys/$k: not served"
+    from="$from_was"
+    cp "$work/$k" "$etc/trusted/$k"
+    say "trusting the repository key $k from the fleet server"
+done
 
 stop_service
 # The plain binary verifies the signed runtime slot and installs it.
@@ -208,20 +253,39 @@ fi
 # runtime starts), then as a service; it keeps every installed package and
 # the runtime on the newest version of the channel.
 agent_args="--repo $repo --channel $channel${wanted:+ --want $wanted} --root ${lib#"$prefix"}/slots --runtime-root ${lib#"$prefix"}/runtime"
+[ -z "$fleet" ] || agent_args="$agent_args --fleet $fleet${name:+ --device $name}"
+if [ -n "$fleet" ]; then
+    # The token is a secret: readable by root only, handed to the agent
+    # through its environment (systemd EnvironmentFile, OpenRC conf.d).
+    umask 077
+    printf 'EDGESLOT_ENROLL_TOKEN=%s\n' "$enroll_token" >"$agent_env"
+    mkdir -p "$(dirname "$agent_conf")"
+    printf 'export EDGESLOT_ENROLL_TOKEN=%s\n' "$enroll_token" >"$agent_conf"
+    umask 022
+fi
 if [ -n "$repo" ]; then
     mkdir -p "$cache"
-    if "$tool" agent --once --repo "$repo" --channel "$channel" ${wanted:+--want "$wanted"} --trust "$etc/trusted" --cache "$cache" \
-        --root "$lib/slots" --runtime-root "$lib/runtime"; then
+    if EDGESLOT_ENROLL_TOKEN="$enroll_token" "$tool" agent --once --repo "$repo" --channel "$channel" ${wanted:+--want "$wanted"} \
+        --trust "$etc/trusted" --cache "$cache" --root "$lib/slots" --runtime-root "$lib/runtime" \
+        ${fleet:+--fleet "$fleet" --device-key "$etc/device.key" --state-dir "$lib"} ${name:+--device "$name"}; then
         say "update agent: first round done ($repo, channel $channel)"
     else
         say "update agent: first round failed; the service retries every ${every}s"
     fi
+    if [ -n "$fleet" ]; then
+        id=$(cat "$cache/fleet-device" 2>/dev/null || true)
+        if [ -n "$id" ]; then say "fleet: enrolled as device $id at $fleet"
+        else say "fleet: not enrolled yet; the agent keeps trying"; fi
+    fi
 fi
 
 run="${current#"$prefix"} run ${lib#"$prefix"}/slots --runtime-root ${lib#"$prefix"}/runtime"
-if [ "$service" = 1 ]; then
-    if has_systemd; then
-        cat >"$unit" <<EOF
+# systemd units; under --prefix they are written too (for images) but not
+# enabled. Delegate=yes hands edgeslotd its cgroup v2 subtree, where it
+# sets each plugin's memory and CPU limits (D-015).
+write_units() {
+    mkdir -p "$(dirname "$unit")"
+    cat >"$unit" <<EOF
 [Unit]
 Description=Edgeslot plugin runtime
 After=network.target
@@ -231,21 +295,20 @@ ExecStart=$run
 Restart=always
 RestartSec=1
 KillMode=mixed
+Delegate=yes
 
 [Install]
 WantedBy=multi-user.target
 EOF
-        systemctl daemon-reload
-        systemctl enable --now edgeslotd
-        say "service: systemd (systemctl status edgeslotd)"
-        if [ -n "$repo" ]; then
-            cat >"$agent_unit" <<EOF
+    [ -n "$repo" ] || return 0
+    cat >"$agent_unit" <<EOF
 [Unit]
 Description=Edgeslot update agent
 After=network-online.target edgeslotd.service
 Wants=network-online.target
 
 [Service]
+EnvironmentFile=-/etc/edgeslot/agent.env
 ExecStart=/usr/local/bin/edgeslot agent $agent_args --every $every
 Restart=always
 RestartSec=30
@@ -253,7 +316,15 @@ RestartSec=30
 [Install]
 WantedBy=multi-user.target
 EOF
-            systemctl daemon-reload
+}
+[ -z "$prefix" ] || write_units
+if [ "$service" = 1 ]; then
+    if has_systemd; then
+        write_units
+        systemctl daemon-reload
+        systemctl enable --now edgeslotd
+        say "service: systemd (systemctl status edgeslotd)"
+        if [ -n "$repo" ]; then
             systemctl enable --now edgeslot-agent
             say "update agent: systemd (systemctl status edgeslot-agent)"
         fi

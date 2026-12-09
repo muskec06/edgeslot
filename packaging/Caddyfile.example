@@ -1,0 +1,10 @@
+# TLS in front of the fleet server (docs/FLEET.md): Caddy gets and renews
+# the certificate on its own. Replace the name; open ports 80 and 443.
+fleet.example.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:8640 {
+		# The server marks the session cookie Secure and counts failed
+		# logins per client address from these.
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

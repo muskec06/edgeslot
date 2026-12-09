@@ -51,6 +51,8 @@ pub struct App {
     pub alerts: crate::alerts::Alerts,
     /// Live plugin log watches (memory only).
     pub logs: crate::logs::Logs,
+    /// Release files for device installation (`serve --dist`).
+    pub dist: Option<crate::dist::Dist>,
 }
 
 /// Loads the server key from the data folder, making it on the first run.
@@ -135,6 +137,7 @@ impl App {
             limiter: Default::default(),
             alerts: Default::default(),
             logs: Default::default(),
+            dist: None,
         }
     }
 
@@ -236,6 +239,9 @@ impl App {
         let m = if m == "HEAD" { "GET" } else { m };
         match (m, seg.as_slice()) {
             ("GET", ["healthz"]) => Response::new(200, "text/plain", "ok\n"),
+            // Device installation: public, like any download.
+            ("GET", ["install.sh"]) => self.install_sh(),
+            ("GET", ["dist", rest @ ..]) => self.dist_file(rest),
             // Device requests carry their own credentials.
             ("POST", ["api", "v1", "enroll"]) => self.enroll(req),
             ("POST", ["api", "v1", "devices", id, "heartbeat"]) => self.heartbeat(req, id),
@@ -393,6 +399,8 @@ impl App {
             "started": self.started,
             "uptime": now.saturating_sub(self.started),
             "demo": self.demo.load(std::sync::atomic::Ordering::Relaxed),
+            "dist": self.dist.is_some(),
+            "dist_repo": self.dist.as_ref().map(|d| d.repo.is_some()),
         })
     }
 }
