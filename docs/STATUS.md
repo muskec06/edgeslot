@@ -47,7 +47,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-canli-konu](steps/faz-22/02-canli-konu.md) | tamam | (68b3e8b) |
 | [03-buyuk-filo-paneli](steps/faz-22/03-buyuk-filo-paneli.md) | tamam | (1354400) |
 | [04-saha-verisi-gecmisi](steps/faz-22/04-saha-verisi-gecmisi.md) | tamam | (816c2ba) |
-| [05-yedekleme](steps/faz-22/05-yedekleme.md) | tamam | (bu commit) |
+| [05-yedekleme](steps/faz-22/05-yedekleme.md) | tamam | (995aa3e) |
 | [06-guvenlik-calisma-zamani](steps/faz-22/06-guvenlik-calisma-zamani.md) | bekliyor |  |
 | [07-guvenlik-filo](steps/faz-22/07-guvenlik-filo.md) | bekliyor |  |
 | [08-faz22-kapisi](steps/faz-22/08-faz22-kapisi.md) | bekliyor |  |
@@ -80,7 +80,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86 musl, 10 000 cihaz): önizlemesiz 62 MB; 8 anahtar geçmişi 211 MB (+149 MB); 16 anahtar 350 MB idi → 8'e indirildi; nabız p99 8,2 ms. results/2026-12-09-fleet-field-history.json
 - Karar: D-157
 
-### faz-22/05-yedekleme — tamam (bu commit)
+### faz-22/05-yedekleme — tamam (995aa3e)
 - Ne var: fleet backup.rs (`create`, `restore`, `FORMAT`, `INFO`), store.rs `backup_members` (kilit altında bellekteki kayıtlar, olay günlükleri, sunucu anahtarı), `GET /api/v1/backup` (admin); CLI `admin backup -o F (--url|--data)`, `admin restore F --data DIR`; edgeslotd `package::{write_archive, read_archive}`, `lockfile::try_lock`; `serve` veri klasörünü kilitler
 - Biçim: ustar + SHA256SUMS; tür başına tek `records/<kind>.json` (4096 üye sınırı yüzünden); daha yeni biçim/sürüm reddedilir; geri yükleme yalnız boş klasöre, sayılar karşılaştırılır
 - Test: backup.rs iki birim testi; tests/serve.rs `a_running_server_is_backed_up_and_restored`; edgeslot-tool tests/fleet.rs `an_agent_reports_to_a_server_restored_from_a_backup` (gerçek ajan, yeniden kayıtsız imzalı nabız + imzalı config)
