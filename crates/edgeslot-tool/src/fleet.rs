@@ -602,6 +602,20 @@ impl Fleet {
         Ok(())
     }
 
+    /// Waits up to `secs` seconds for the server to have work for this
+    /// device (`POST .../wait`): `Some(true)` woken, `Some(false)` nothing
+    /// came, `None` the server has no such endpoint (an older one).
+    pub fn wait(&self, secs: u64) -> Result<Option<bool>, String> {
+        let Some(id) = &self.id else { return Ok(None) };
+        let body = json!({ "timeout": secs }).to_string();
+        let (status, v) = self.post(&format!("api/v1/devices/{id}/wait"), body.as_bytes(), true)?;
+        match status {
+            200 => Ok(Some(v["wake"] == true)),
+            404 | 405 => Ok(None),
+            s => Err(format!("wait: http {s}")),
+        }
+    }
+
     /// Enrolls with the enrollment token; keeps the id.
     pub fn enroll(&mut self, arch: &str, version: &str) -> Result<String, String> {
         let Some(token) = &self.enroll_token else {

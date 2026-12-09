@@ -263,13 +263,19 @@ fn rotate(dir: &Path) -> std::io::Result<()> {
 pub struct Store {
     dir: PathBuf,
     data: Mutex<Data>,
+    /// Called with (kind, id) for each record written, after the change
+    /// (the lock released): the server wakes waiting devices with it.
+    on_put: std::sync::OnceLock<Box<PutHook>>,
 }
+
+pub type PutHook = dyn Fn(&str, &str) + Send + Sync;
 
 /// A change in progress: records written through it are on disk when the
 /// call returns.
 pub struct Tx<'a> {
     dir: &'a Path,
     pub data: MutexGuard<'a, Data>,
+    touched: Vec<(&'static str, String)>,
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -330,6 +336,7 @@ impl Store {
         Ok(Store {
             dir: dir.to_path_buf(),
             data: Mutex::new(d),
+            on_put: Default::default(),
         })
     }
 
@@ -376,8 +383,22 @@ impl Store {
         let mut tx = Tx {
             dir: &self.dir,
             data: self.data.lock().unwrap_or_else(|p| p.into_inner()),
+            touched: Vec::new(),
         };
-        f(&mut tx)
+        let r = f(&mut tx);
+        let touched = std::mem::take(&mut tx.touched);
+        drop(tx);
+        if let Some(hook) = self.on_put.get() {
+            for (kind, id) in touched {
+                hook(kind, &id);
+            }
+        }
+        r
+    }
+
+    /// Sets the hook told about every record written (once).
+    pub fn on_put(&self, hook: Box<PutHook>) {
+        let _ = self.on_put.set(hook);
     }
 }
 
@@ -391,6 +412,7 @@ impl Tx<'_> {
         let mut bytes = serde_json::to_vec_pretty(&r).map_err(|e| e.to_string())?;
         bytes.push(b'\n');
         write_atomic(&self.dir.join(T::KIND).join(format!("{id}.json")), &bytes)?;
+        self.touched.push((T::KIND, id.clone()));
         T::table(&mut self.data).insert(id, r);
         Ok(())
     }

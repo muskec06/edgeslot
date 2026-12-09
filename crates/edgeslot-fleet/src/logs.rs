@@ -131,6 +131,8 @@ impl App {
         w.asked = now;
         if fresh {
             w.by = caller.name().to_string();
+            // A waiting device starts uploading now.
+            self.parker.wake(id);
         }
         let lines: Vec<Value> = w
             .lines

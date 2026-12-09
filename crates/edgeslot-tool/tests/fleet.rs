@@ -535,3 +535,68 @@ fn declared_preview_values_reach_the_server() {
     let (_, d) = e.call("GET", &format!("/api/v1/devices/{id}"), "");
     assert_eq!(d["preview"], serde_json::json!({}), "{d}");
 }
+
+/// With a 300 s heartbeat the agent waits at the server between rounds: a
+/// restart asked for reaches it in seconds, not at the next heartbeat.
+#[test]
+fn a_waiting_agent_gets_a_restart_in_seconds() {
+    let e = Env::new("wait");
+    e.round(1, &e.url);
+    let id = e.id(1);
+    let slot = e.d.join("gw-1/slots/meter");
+    fs::write(slot.join("run.json"), r#"{"pid": 200, "state": "running"}"#).unwrap();
+    let dev = e.d.join("gw-1");
+    let mut agent = Command::new(BIN)
+        .args(["agent", "--every", "300", "--want", "meter"])
+        .arg("--state-dir")
+        .arg(dev.join("state"))
+        .args(["--device", "gw-1", "--fleet", &e.url])
+        .arg("--repo")
+        .arg(e.d.join("repo"))
+        .arg("--trust")
+        .arg(&e.trust)
+        .arg("--cache")
+        .arg(dev.join("cache"))
+        .arg("--root")
+        .arg(dev.join("slots"))
+        .arg("--device-key")
+        .arg(dev.join("key").join("device.key"))
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let until = |what: &str, secs: u64, f: &dyn Fn() -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        while !f() {
+            assert!(std::time::Instant::now() < end, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    until("the agent waits at the server", 20, &|| {
+        e.app.parker.len() == 1
+    });
+
+    let stamp = slot.join("restart.stamp");
+    let run = slot.join("run.json");
+    std::thread::spawn(move || {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !stamp.exists() && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        fs::write(&run, r#"{"pid": 201, "state": "running"}"#).unwrap();
+    });
+    let t0 = std::time::Instant::now();
+    let (s, a) = e.call(
+        "POST",
+        &format!("/api/v1/devices/{id}/actions"),
+        r#"{"action":"restart-plugin","plugin":"meter"}"#,
+    );
+    assert_eq!(s, 201, "{a}");
+    until("the restart is done", 15, &|| {
+        let (_, l) = e.call("GET", &format!("/api/v1/devices/{id}/actions"), "");
+        l["actions"][0]["state"] == "done"
+    });
+    let took = t0.elapsed();
+    let _ = agent.kill();
+    let _ = agent.wait();
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+}

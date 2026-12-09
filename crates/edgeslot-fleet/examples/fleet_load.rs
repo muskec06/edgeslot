@@ -29,6 +29,7 @@ struct Args {
     pid: Option<u32>,
     seed: u64,
     panel: u64,
+    waiters: usize,
 }
 
 fn args() -> Result<Args, String> {
@@ -43,6 +44,7 @@ fn args() -> Result<Args, String> {
         pid: None,
         seed: 1,
         panel: 5,
+        waiters: 0,
     };
     let v: Vec<String> = std::env::args().skip(1).collect();
     let mut it = v.iter();
@@ -66,6 +68,7 @@ fn args() -> Result<Args, String> {
             "--pid" => a.pid = Some(num()? as u32),
             "--seed" => a.seed = num()?,
             "--panel-every" => a.panel = num()?,
+            "--waiters" => a.waiters = num()? as usize,
             _ => return Err(format!("unknown argument {k}")),
         }
     }
@@ -223,10 +226,19 @@ fn heartbeat(i: usize, round: u64) -> Vec<u8> {
 /// One heartbeat: (latency µs, status or 0 on a transport error).
 fn beat(host: &str, d: &Device, i: usize, round: u64, nonce: u64) -> (u64, u16) {
     let path = format!("/api/v1/devices/{}/heartbeat", d.id);
-    let body = heartbeat(i, round);
+    signed(host, d, &path, &heartbeat(i, round), nonce)
+}
+
+/// One `wait` at the server, as an agent between heartbeats: the status.
+fn wait(host: &str, d: &Device, nonce: u64) -> u16 {
+    let path = format!("/api/v1/devices/{}/wait", d.id);
+    signed(host, d, &path, br#"{"timeout":25}"#, nonce).1
+}
+
+fn signed(host: &str, d: &Device, path: &str, body: &[u8], nonce: u64) -> (u64, u16) {
     let t = unix();
     let nonce = format!("{nonce:016x}");
-    let sig = d.key.sign_request("POST", &path, t, &nonce, &body);
+    let sig = d.key.sign_request("POST", path, t, &nonce, body);
     let h = vec![
         ("X-Edgeslot-Device".to_string(), d.id.clone()),
         ("X-Edgeslot-Time".into(), t.to_string()),
@@ -234,7 +246,7 @@ fn beat(host: &str, d: &Device, i: usize, round: u64, nonce: u64) -> (u64, u16) 
         ("X-Edgeslot-Signature".into(), sig),
     ];
     let start = Instant::now();
-    let s = call(host, "POST", &path, &h, &body).map_or(0, |(s, _)| s);
+    let s = call(host, "POST", path, &h, body).map_or(0, |(s, _)| s);
     (start.elapsed().as_micros() as u64, s)
 }
 
@@ -358,6 +370,39 @@ fn run(a: &Args) -> Result<Value, String> {
         })
     };
 
+    // Devices waiting at the server between heartbeats (one thread each,
+    // small stacks): connections the server holds without a worker.
+    let wait_errors = Arc::new(AtomicU64::new(0));
+    let wait_answers = Arc::new(AtomicU64::new(0));
+    let mut waiters = Vec::new();
+    for i in 0..a.waiters.min(devices.len()) {
+        let (devices, stop, nonce, errs, answers) = (
+            Arc::clone(&devices),
+            Arc::clone(&stop),
+            Arc::clone(&nonce),
+            Arc::clone(&wait_errors),
+            Arc::clone(&wait_answers),
+        );
+        let host = a.host.clone();
+        let t = std::thread::Builder::new()
+            .stack_size(128 * 1024)
+            .spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let n = nonce.fetch_add(1, Ordering::Relaxed);
+                    match wait(&host, &devices[i], n) {
+                        200 => {
+                            answers.fetch_add(1, Ordering::Relaxed);
+                        }
+                        _ => {
+                            errs.fetch_add(1, Ordering::Relaxed);
+                            std::thread::sleep(Duration::from_secs(1));
+                        }
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        waiters.push(t);
+    }
     let n = devices.len();
     let step = Duration::from_secs(a.every).as_nanos() / n as u128;
     let start = Instant::now();
@@ -397,6 +442,8 @@ fn run(a: &Args) -> Result<Value, String> {
     let after = a.pid.and_then(sample).map(|p| (p, Instant::now()));
     stop.store(true, Ordering::Relaxed);
     let _ = poller.join();
+    // Waiters end with their current wait (at most 25 s): not joined.
+    drop(waiters);
 
     let mut lat = std::mem::take(&mut *lat.lock().unwrap());
     let mut lag = std::mem::take(&mut *lag.lock().unwrap());
@@ -432,6 +479,9 @@ fn run(a: &Args) -> Result<Value, String> {
                      "devices_bytes": list_bytes,
                      "summary_p50": pct(&mut summary, 0.5), "summary_max": pct(&mut summary, 1.0)},
         "server": server,
+        "waiters": a.waiters.min(n),
+        "wait_answers": wait_answers.load(Ordering::Relaxed),
+        "wait_errors": wait_errors.load(Ordering::Relaxed),
     }))
 }
 

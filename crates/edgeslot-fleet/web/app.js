@@ -913,7 +913,7 @@ function deviceView(id) {
         b.disabled = true;
         try {
           await api("POST", `/devices/${encodeURIComponent(id)}/actions`, { action: "restart-plugin", plugin: b.dataset.restart });
-          toast(`Restart of ${b.dataset.restart} requested: the device gets it with its next heartbeat (every ${dur(d.every || 60)}).`);
+          toast(`Restart of ${b.dataset.restart} requested: a connected device gets it in seconds, otherwise with its next heartbeat.`);
           refresh();
         } catch (e) {
           b.disabled = false;

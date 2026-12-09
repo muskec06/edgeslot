@@ -11,6 +11,9 @@ use edgeslot_tool::repo;
 use edgeslotd::sign::{Signer, Trust, DEFAULT_TRUST_DIR};
 use edgeslotd::{install, package};
 
+/// The longest one `wait` at the fleet server lasts (its own limit is 25 s).
+const WAIT_SECS: u64 = 25;
+
 const USAGE: &str = "usage:
   edgeslot repo add <repo-folder|oci://registry/ns> <file.slot>... --sign <name.key> [--channel stable]
   edgeslot repo promote <repo-folder|oci://registry/ns> <name> <version> <channel> --sign <name.key> [--reports <dir> [--min-ok N] [--max-restarts N]]
@@ -362,6 +365,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 None => None,
             };
             loop {
+                let started = std::time::Instant::now();
                 let mut logs = Vec::new();
                 if let Some(f) = fleet.as_mut() {
                     // The server's desired state for this round: its
@@ -412,7 +416,39 @@ fn run(args: &[String]) -> Result<(), String> {
                         Err("round had errors".into())
                     };
                 }
-                std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
+                // Until the next round, wait at the fleet server: it answers
+                // early when an operator asks for something (faz-22/01).
+                // Something was installed: report it now, not a whole
+                // interval later (the panel acts on what is installed).
+                let mut woken = !r.installed.is_empty() && fleet.is_some();
+                if let (Some(f), false) = (fleet.as_ref(), woken) {
+                    loop {
+                        let left = next.saturating_duration_since(std::time::Instant::now());
+                        if left < std::time::Duration::from_secs(1) {
+                            break;
+                        }
+                        match f.wait(left.as_secs().min(WAIT_SECS)) {
+                            Ok(Some(true)) => {
+                                woken = true;
+                                break;
+                            }
+                            Ok(Some(false)) => {}
+                            Ok(None) => break,
+                            Err(e) => {
+                                eprintln!("agent: fleet wait: {e}");
+                                break;
+                            }
+                        }
+                    }
+                }
+                if woken {
+                    // At most one round every 2 s, whatever the server says.
+                    std::thread::sleep(
+                        std::time::Duration::from_secs(2).saturating_sub(started.elapsed()),
+                    );
+                } else {
+                    std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
+                }
             }
         }
         ["import-compose", ..] => {

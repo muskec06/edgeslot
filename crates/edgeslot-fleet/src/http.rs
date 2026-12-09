@@ -5,11 +5,12 @@
 //! idle timeout, bodies only with Content-Length (no chunked uploads), and
 //! hard limits on the header and body sizes.
 
+use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -64,6 +65,167 @@ pub struct Response {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    /// Instead of answering now, hand the connection to a [`Parker`]: it
+    /// is answered when its key is woken or its deadline passes (this
+    /// response then). The worker thread goes back to the pool.
+    pub park: Option<Park>,
+}
+
+/// A connection waiting in a [`Parker`].
+#[derive(Clone)]
+pub struct Park {
+    pub parker: Arc<Parker>,
+    pub key: String,
+    /// The key's generation when the handler looked for work: a wake in
+    /// between answers at once.
+    pub generation: u64,
+    pub deadline: Instant,
+    /// The answer to a wake.
+    pub woken: Box<Response>,
+}
+
+impl std::fmt::Debug for Park {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Park({})", self.key)
+    }
+}
+
+struct Parked {
+    stream: TcpStream,
+    deadline: Instant,
+    timeout: Response,
+    woken: Response,
+}
+
+/// Long-poll connections held without a thread each (a device waiting for
+/// work, faz-22/01): [`Parker::wake`] answers every connection of a key.
+#[derive(Default)]
+pub struct Parker {
+    inner: Mutex<ParkerInner>,
+}
+
+#[derive(Default)]
+struct ParkerInner {
+    waiting: HashMap<String, Vec<Parked>>,
+    generation: HashMap<String, u64>,
+    all: u64,
+    count: usize,
+}
+
+/// At most this many connections wait at once; more are answered at once.
+pub const MAX_PARKED: usize = 50_000;
+
+fn answer(p: Parked, woken: bool) {
+    let mut s = p.stream;
+    let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
+    let r = if woken { &p.woken } else { &p.timeout };
+    let _ = write_response(&mut s, r, false, false);
+    let _ = s.shutdown(std::net::Shutdown::Both);
+}
+
+impl Parker {
+    /// A parker whose deadlines a thread checks every `tick` (it ends with
+    /// the parker).
+    pub fn start(tick: Duration) -> Arc<Parker> {
+        let p = Arc::new(Parker::default());
+        let weak: Weak<Parker> = Arc::downgrade(&p);
+        thread::spawn(move || loop {
+            thread::sleep(tick);
+            match weak.upgrade() {
+                Some(p) => p.expire(Instant::now()),
+                None => return,
+            }
+        });
+        p
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, ParkerInner> {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The key's generation now (wakes of the key and of all keys count).
+    pub fn generation(&self, key: &str) -> u64 {
+        let g = self.lock();
+        g.generation.get(key).copied().unwrap_or(0) + g.all
+    }
+
+    /// Connections waiting now.
+    pub fn len(&self) -> usize {
+        self.lock().count
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn park(&self, p: &Park, stream: TcpStream, timeout: Response) {
+        let parked = Parked {
+            stream,
+            deadline: p.deadline,
+            timeout,
+            woken: (*p.woken).clone(),
+        };
+        let mut g = self.lock();
+        let now = g.generation.get(&p.key).copied().unwrap_or(0) + g.all;
+        if now != p.generation {
+            drop(g);
+            return answer(parked, true);
+        }
+        if g.count >= MAX_PARKED {
+            drop(g);
+            return answer(parked, false);
+        }
+        g.count += 1;
+        g.waiting.entry(p.key.clone()).or_default().push(parked);
+    }
+
+    /// Answers the key's waiting connections (and any that park with an
+    /// older generation).
+    pub fn wake(&self, key: &str) {
+        let list = {
+            let mut g = self.lock();
+            *g.generation.entry(key.to_string()).or_default() += 1;
+            let list = g.waiting.remove(key).unwrap_or_default();
+            g.count -= list.len();
+            list
+        };
+        for p in list {
+            answer(p, true);
+        }
+    }
+
+    /// Answers every waiting connection.
+    pub fn wake_all(&self) {
+        let all: Vec<Parked> = {
+            let mut g = self.lock();
+            g.all += 1;
+            g.count = 0;
+            g.waiting.drain().flat_map(|(_, v)| v).collect()
+        };
+        for p in all {
+            answer(p, true);
+        }
+    }
+
+    /// Answers the connections whose deadline has passed.
+    pub fn expire(&self, now: Instant) {
+        let mut due = Vec::new();
+        {
+            let mut g = self.lock();
+            let mut n = 0;
+            g.waiting.retain(|_, v| {
+                let (gone, keep): (Vec<_>, Vec<_>) = v.drain(..).partition(|p| p.deadline <= now);
+                n += gone.len();
+                due.extend(gone);
+                *v = keep;
+                !v.is_empty()
+            });
+            g.count -= n;
+        }
+        for p in due {
+            answer(p, false);
+        }
+    }
 }
 
 impl Response {
@@ -72,6 +234,7 @@ impl Response {
             status,
             headers: vec![("Content-Type".into(), content_type.into())],
             body: body.into(),
+            park: None,
         }
     }
 
@@ -313,6 +476,14 @@ fn connection(stream: TcpStream, handler: &Handler, quiet: bool) {
                 started.elapsed().as_micros()
             );
         }
+        if let Some(p) = resp.park.clone() {
+            let mut timeout = resp;
+            timeout.park = None;
+            // A parked connection is answered once, then closed.
+            drop(reader);
+            p.parker.park(&p, writer, timeout);
+            return;
+        }
         if write_response(&mut writer, &resp, req.method == "HEAD", keep_alive).is_err()
             || !keep_alive
         {
@@ -384,6 +555,81 @@ mod tests {
         assert_eq!(r.cookie("esf"), Some("tok"));
         assert_eq!(r.body, b"hello");
         assert_eq!(r.segments(), vec!["api", "v1", "x y"]);
+    }
+
+    /// A server whose `/wait/<key>` parks for 2 s and whose
+    /// `/wake/<key>` wakes it.
+    fn parking_server() -> (String, Arc<Parker>) {
+        let parker = Parker::start(Duration::from_millis(50));
+        let p = parker.clone();
+        let handler: Arc<Handler> = Arc::new(move |r: &Request| {
+            let seg = r.segments();
+            match seg[..] {
+                ["wait", key] => {
+                    let mut resp = Response::new(200, "text/plain", "timeout");
+                    resp.park = Some(Park {
+                        parker: p.clone(),
+                        key: key.into(),
+                        generation: r
+                            .query("gen")
+                            .and_then(|g| g.parse().ok())
+                            .unwrap_or_else(|| p.generation(key)),
+                        deadline: Instant::now() + Duration::from_secs(2),
+                        woken: Box::new(Response::new(200, "text/plain", "woken")),
+                    });
+                    resp
+                }
+                ["wake", key] => {
+                    p.wake(key);
+                    Response::new(200, "text/plain", "ok")
+                }
+                _ => Response::new(404, "text/plain", ""),
+            }
+        });
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        // One worker: a parked connection must not hold it.
+        thread::spawn(move || serve(l, 1, handler, Arc::new(AtomicBool::new(false)), true));
+        (addr, parker)
+    }
+
+    fn get(addr: &str, path: &str) -> String {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        write!(s, "GET {path} HTTP/1.1\r\nConnection: close\r\n\r\n").unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out.rsplit("\r\n\r\n").next().unwrap().to_string()
+    }
+
+    #[test]
+    fn parked_connections_wake_or_time_out_without_a_worker() {
+        let (addr, parker) = parking_server();
+        let a = addr.clone();
+        let t0 = Instant::now();
+        let waiting = thread::spawn(move || get(&a, "/wait/d1"));
+        let a = addr.clone();
+        let other = thread::spawn(move || get(&a, "/wait/d2"));
+        let end = Instant::now() + Duration::from_secs(5);
+        while parker.len() < 2 {
+            assert!(Instant::now() < end, "not parked");
+            thread::sleep(Duration::from_millis(10));
+        }
+        // The only worker is free: it serves the wake.
+        assert_eq!(get(&addr, "/wake/d1"), "ok");
+        assert_eq!(waiting.join().unwrap(), "woken");
+        assert!(t0.elapsed() < Duration::from_secs(2));
+        assert_eq!(other.join().unwrap(), "timeout");
+        assert!(t0.elapsed() >= Duration::from_secs(2));
+        assert!(parker.is_empty());
+        // A wake between looking for work and parking answers at once.
+        let g = parker.generation("d3");
+        parker.wake("d3");
+        let t1 = Instant::now();
+        assert_eq!(get(&addr, &format!("/wait/d3?gen={g}")), "woken");
+        assert!(t1.elapsed() < Duration::from_secs(1));
+        parker.wake_all();
+        assert_eq!(parker.generation("d3"), g + 2);
     }
 
     #[test]

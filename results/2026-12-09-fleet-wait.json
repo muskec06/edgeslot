@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-09",
+  "machine": {
+    "arch": "x86_64",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cpus": 4,
+    "mem_mb": 16087,
+    "kernel": "6.18.44-fc-v1422",
+    "note": "x86 cloud VM; load generator on the same machine; not a board"
+  },
+  "target": "5000 devices, 30 s heartbeats: p99 < 100 ms, no errors",
+  "server_binary": "target/x86_64-unknown-linux-musl/release/edgeslot-fleet",
+  "target_met": true,
+  "runs": [
+    {
+      "client_lag_ms_p99": 0.908,
+      "devices": 5000,
+      "enroll_s": 6.9,
+      "errors": {},
+      "every_s": 30,
+      "heartbeats": 10001,
+      "heartbeats_per_s": 166.68,
+      "latency_ms": {
+        "max": 34.689,
+        "p50": 0.442,
+        "p90": 0.654,
+        "p99": 8.056
+      },
+      "measured_s": 60,
+      "panel_ms": {
+        "devices_bytes": 1499840,
+        "devices_max": 66.343,
+        "devices_p50": 51.432,
+        "summary_max": 13.789,
+        "summary_p50": 7.441
+      },
+      "server": {
+        "cpu_percent": 13.63,
+        "disk_write_kb_per_s": 0.07,
+        "rss_end_kb": 46748,
+        "rss_idle_kb": 1628,
+        "rss_max_kb": 48712
+      },
+      "wait_answers": 18210,
+      "wait_errors": 0,
+      "waiters": 5000,
+      "data_kb": 6729,
+      "server_workers": 8,
+      "wall_s": 98.7
+    }
+  ]
+}

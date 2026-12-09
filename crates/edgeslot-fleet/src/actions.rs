@@ -190,7 +190,10 @@ impl App {
             Ok(a)
         });
         match r {
-            Ok(a) => Response::json(201, &a.view(now)),
+            Ok(a) => {
+                self.parker.wake(id);
+                Response::json(201, &a.view(now))
+            }
             Err(r) => r,
         }
     }

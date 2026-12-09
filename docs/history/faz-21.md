@@ -24,6 +24,14 @@
 - Karar: D-150
 - Açık/sorun: gerçek Slack/Teams'e gönderilmedi (dış hesap gerekir); biçimler belgelere göre
 
+### faz-21/04-olcek — tamam (f50310a)
+- Ne var: examples/fleet_load.rs (N sanal cihaz, imzalı nabız, gerçek HTTP, panel yoklaması, /proc ölçümü), scripts/fleet_scale.py; düzeltmeler: liste kilit altında yalnız düz satır kopyalar (Row), `offset`/`limit`/`total`, nonce budaması saniyede bir, summary ayırmasız, kayıt yazımı 300 s'de bir, panel en çok 500 satır çizer; `Signer::from_seed`
+- Sonraki adımın kullanacağı: `GET /devices?offset=&limit=` → `{devices,total}`
+- Çalıştır: `python3 scripts/fleet_scale.py --devices 5000 --seconds 60`
+- Ölçüm (x86 VM, 4 CPU, musl ikili, 30 s nabız, panel 5 s): p99 1000: 2,3 ms · 5000: 2,4 ms · 10000: 12,3 ms (önce 35 ms); RSS 10/40/76 MB; CPU %1,8/7,5/14; disk 16/75/141 KB/s; kart ölçülmedi
+- Karar: D-151
+- Açık/sorun: tam cihaz listesi 10000'de 117 ms (3,3 MB), panel sayfaları hâlâ tamamını çekiyor; tek sıçrama max 240 ms
+
 ## Faz 21
 
 **Operasyon derinliği ve ölçek: cihaz metrikleri, uzaktan eylemler, bildirim bağlantıları, ölçek ölçümü, saha verisi önizlemesi (kapı kararı: devam, D-147). Kart yok (D-049). Lisans tescilli (D-101).**

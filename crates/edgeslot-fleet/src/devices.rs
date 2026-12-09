@@ -12,6 +12,9 @@ use crate::store::{self, Device, EnrollToken, Live};
 
 /// A request's time may differ from the server's by this much.
 pub const CLOCK_WINDOW: u64 = 300;
+/// The longest a device's `wait` request is held (below common reverse
+/// proxy read timeouts of 60 s).
+pub const WAIT_MAX: u64 = 25;
 /// A device is offline after this many missed heartbeats ...
 pub const MISSED_BEATS: u64 = 3;
 /// ... counted with at least this interval.
@@ -491,6 +494,40 @@ impl App {
             Ok(v) => Response::json(200, &v),
             Err(r) => r,
         }
+    }
+
+    /// `POST /api/v1/devices/<id>/wait` (signed, `{"timeout"?}` seconds,
+    /// at most [`WAIT_MAX`]): answers `{"wake":true}` as soon as the
+    /// device has something to come for (a queued action, a log watch, a
+    /// changed record or configuration), else `{"wake":false}` at the
+    /// timeout. The connection waits without a worker thread.
+    pub fn wait(&self, req: &Request, id: &str) -> Response {
+        // Before looking for work: a wake from here on answers at once.
+        let generation = self.parker.generation(id);
+        if let Err(r) = self.device_auth(req, id) {
+            return r;
+        }
+        let b: Value = serde_json::from_slice(&req.body).unwrap_or_default();
+        let secs = b["timeout"].as_u64().unwrap_or(WAIT_MAX).clamp(1, WAIT_MAX);
+        let now = self.now();
+        let queued = self.store.read(|d| {
+            d.actions
+                .values()
+                .any(|a| a.device == id && a.state == "queued")
+        });
+        let woken = Response::json(200, &json!({"wake": true}));
+        if queued || !self.logs.requests(id, now).is_empty() {
+            return woken;
+        }
+        let mut r = Response::json(200, &json!({"wake": false}));
+        r.park = Some(crate::http::Park {
+            parker: self.parker.clone(),
+            key: id.to_string(),
+            generation,
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(secs),
+            woken: Box::new(woken),
+        });
+        r
     }
 
     /// Marks devices offline whose heartbeats stopped; the server calls it

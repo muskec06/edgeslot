@@ -259,7 +259,7 @@ the device is revoked; 400 another action. `GET .../actions` lists the
 last 20 (`state`: `queued`, `sent`, `done`, `failed`, or `expired` after
 10 minutes). The heartbeat answer carries the open ones
 (`"actions":[{"id","action","plugin"}]`), so a request reaches the device
-with its next heartbeat. The agent writes the slot's `restart.stamp`
+with its next heartbeat, at once when it waits at the server (below). The agent writes the slot's `restart.stamp`
 (the action id); edgeslotd restarts that plugin when the stamp changes,
 whatever its state (crash-looping or given up included), and the agent
 waits up to 15 s for another pid in `run.json`, then reports, signed:
@@ -339,6 +339,24 @@ characters) and shows it as `preview` in `GET /api/v1/devices/<id>`; the
 panel's device page has a "Live data" card (values older than three
 heartbeat intervals are marked stale). No history: what the plugin
 measures stays its business; the fleet shows that data flows.
+
+### Waiting for work
+
+Between heartbeats an agent waits at the server:
+`POST /api/v1/devices/<id>/wait` `{"timeout"?}`, signed like a heartbeat,
+held up to 25 s and answered `{"wake":true}` as soon as there is
+something for the device (a queued remote action, a log watch opened,
+its record changed: pins, channel, labels, a rollout wave; any
+configuration changed), else `{"wake":false}`. Woken, the agent runs a
+round at once (at most one every 2 s); an agent that installed something
+reports it at once too. So a restart asked in the panel reaches a device
+with a 300 s heartbeat in about a second (0.55 s on x86 with edgeslotd).
+A waiting connection holds no worker thread, only a socket: give the
+server enough file descriptors (`LimitNOFILE=65536` in
+packaging/edgeslot-fleet.service) and keep a reverse proxy's read timeout
+above 25 s (nginx's default 60 s is fine). Measured: 5000 devices all
+waiting, heartbeats p99 8 ms (results/2026-12-09-fleet-wait.json, x86).
+An older server answers 404 and the agent sleeps as before.
 
 ## Agent
 

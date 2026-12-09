@@ -60,6 +60,8 @@ pub struct App {
     /// The panel's address as people reach it (`--public-url`): links in
     /// notifications.
     pub public_url: Option<String>,
+    /// Devices waiting for work (`POST .../wait`, faz-22/01).
+    pub parker: std::sync::Arc<crate::http::Parker>,
 }
 
 /// Loads the server key from the data folder, making it on the first run.
@@ -133,7 +135,17 @@ impl App {
                 None
             }
         };
+        let parker = crate::http::Parker::start(std::time::Duration::from_millis(500));
+        // A device record written (pins, channel, labels by an operator or a
+        // rollout) or a configuration changed: waiting devices come for it.
+        let p = parker.clone();
+        store.on_put(Box::new(move |kind, id| match kind {
+            "devices" => p.wake(id),
+            "configs" => p.wake_all(),
+            _ => {}
+        }));
         App {
+            parker,
             key,
             store,
             started: store::now(),
@@ -256,6 +268,7 @@ impl App {
             ("POST", ["api", "v1", "enroll"]) => self.enroll(req),
             ("POST", ["api", "v1", "devices", id, "heartbeat"]) => self.heartbeat(req, id),
             ("POST", ["api", "v1", "devices", id, "logs", "upload"]) => self.logs_upload(req, id),
+            ("POST", ["api", "v1", "devices", id, "wait"]) => self.wait(req, id),
             ("POST", ["api", "v1", "devices", id, "actions", "result"]) => {
                 self.actions_result(req, id)
             }
