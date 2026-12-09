@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-21/06-faz21-kapisi
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-09-faz-21-ara.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86)
+**Sıradaki adım:** faz-22/01-anlik-kanal
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-09-faz-21-faz-sonu.md
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86)
 
 ## Fazlar
 
@@ -34,20 +34,21 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 18 | Filo sunucusu, cihaz kaydı, web paneli | 6 | tamam (x86; kart ölçülmedi) |
 | 19 | OTA ve uzaktan yapılandırma | 7 | tamam (x86; kart ölçülmedi) |
 | 20 | Ürünleşme: roller, uyarılar, günlük, kurulum, demo | 6 | tamam (x86; kart ölçülmedi) |
-| 21 | Operasyon derinliği ve ölçek | 6 | aktif (kapı: devam, D-147) |
+| 21 | Operasyon derinliği ve ölçek | 6 | tamam (x86; kart ölçülmedi) |
+| 22 | Anlık kanal ve büyük filo | 6 | aktif (kapı: devam, D-153) |
 
-## Faz 21
+## Faz 22
 
-**Operasyon derinliği ve ölçek: cihaz metrikleri, uzaktan eylemler, bildirim bağlantıları, ölçek ölçümü, saha verisi önizlemesi (kapı kararı: devam, D-147). Kart yok (D-049). Lisans tescilli (D-101).**
+**Anlık kanal ve büyük filo: cihaza saniyeler içinde ulaşan istekler, yeni konulu eklentinin yeniden başlatmasız kurulumu, 10 000 cihazda hafif panel, saha verisi geçmişi, yedekleme (kapı kararı: devam, D-153). Kart yok (D-049). Lisans tescilli (D-101).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-cihaz-metrikleri](steps/faz-21/01-cihaz-metrikleri.md) | tamam | (cbd2b92) |
-| [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | tamam | (4410297) |
-| [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | tamam | (ce84e0a) |
-| [04-olcek](steps/faz-21/04-olcek.md) | tamam | (f50310a) |
-| [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | tamam | (bc6e1c1) |
-| [06-faz21-kapisi](steps/faz-21/06-faz21-kapisi.md) | bekliyor |  |
+| [01-anlik-kanal](steps/faz-22/01-anlik-kanal.md) | bekliyor |  |
+| [02-canli-konu](steps/faz-22/02-canli-konu.md) | bekliyor |  |
+| [03-buyuk-filo-paneli](steps/faz-22/03-buyuk-filo-paneli.md) | bekliyor |  |
+| [04-saha-verisi-gecmisi](steps/faz-22/04-saha-verisi-gecmisi.md) | bekliyor |  |
+| [05-yedekleme](steps/faz-22/05-yedekleme.md) | bekliyor |  |
+| [06-faz22-kapisi](steps/faz-22/06-faz22-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -60,14 +61,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-21/03-bildirim-baglantilari — tamam (ce84e0a)
-- Ne var: edgeslot-fleet alerts.rs (Format, target: `slack:`/`teams:`/`generic:` öneki veya ana makineden tanıma, render: Slack metni + bağlantı, Teams Adaptive Card 1.4; resolved_message türe göre "geri geldi" metni; App::alert_link); `--public-url` (info'da `public_url`); panelde biçim seçimi + bağlantı ipucu
-- Sonraki adımın kullanacağı: genel JSON'da yeni alanlar `message`, `url`
-- Çalıştır: `cargo test -p edgeslot-fleet --lib alerts`
-- Ölçüm: yok (işlevsel); results/panel/2026-12-09-dark-alerts-formats.png
-- Karar: D-150
-- Açık/sorun: gerçek Slack/Teams'e gönderilmedi (dış hesap gerekir); biçimler belgelere göre
 
 ### faz-21/04-olcek — tamam (f50310a)
 - Ne var: examples/fleet_load.rs (N sanal cihaz, imzalı nabız, gerçek HTTP, panel yoklaması, /proc ölçümü), scripts/fleet_scale.py; düzeltmeler: liste kilit altında yalnız düz satır kopyalar (Row), `offset`/`limit`/`total`, nonce budaması saniyede bir, summary ayırmasız, kayıt yazımı 300 s'de bir, panel en çok 500 satır çizer; `Signer::from_seed`
@@ -84,3 +77,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (işlevsel, x86); results/panel/2026-12-09-dark-device-live.png
 - Karar: D-152
 - Açık/sorun: zincir iki testte (gerçek süpervizör+sim → dosya; ajan → sunucu), tek süreçte birleşik değil (kapıda); eski edgeslotd `[fleet]`'li manifesti reddeder; edgeslotd `sdks` testi check yükü altında bir kez 60 s zaman aşımı verdi (tek başına 2 s, yeniden check temiz)
+
+### faz-21/06-faz21-kapisi — tamam (bu commit)
+- Ne var: scripts/gate_faz21.py (metrics, restart, field, alerts, scale, units; `--keep`/`--quick`), results/2026-12-09-gate-faz21.json (6/6), demo 24 saat geri doldurur, Faz 22 adım dosyaları, faz raporu
+- Sonraki adımın kullanacağı: kapı düzeni (iki gerçek kart: testee + modbus-reader/modbus-sim)
+- Çalıştır: `python3 scripts/gate_faz21.py --out results/<tarih>-gate-faz21.json` (~8 dk)
+- Ölçüm (x86): gerçek edgeslotd'de yeniden başlatma 3,0 s (nabız 2 s); FIRING 6,5 s, RESOLVED geri gelişten 122 s; saha değeri ilk turda (5 s yaşında); 5000 cihaz p99 2,3 ms, RSS 33 MB; edgeslot-fleet musl x86_64 2,06 MB; kart ölçülmedi
+- Karar: D-153 (kapı: devam, Faz 22)
+- Açık/sorun: yeni konulu eklenti edgeslotd yeniden başlatması ister (kapıda bir kez yeniden başlatıldı) → faz-22/02

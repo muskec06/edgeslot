@@ -1,0 +1,118 @@
+{
+  "machine": "x86_64 container (x86; board: not measured)",
+  "metrics": {
+    "device": "bursa-gw-18",
+    "24h": {
+      "status": 200,
+      "step": 300,
+      "points": 284,
+      "covers_h": 24.0
+    },
+    "1h": {
+      "status": 200,
+      "step": 60,
+      "points": 61,
+      "covers_h": 1.0
+    },
+    "list_has_trend": true
+  },
+  "grid_installed_after_s": 0.5,
+  "boards_up_s": 2.01,
+  "restart": {
+    "request": 201,
+    "state": "done",
+    "result": "restarted (pid 7024 → 7035, running)",
+    "done_after_s": 3.01,
+    "pids": [
+      7024,
+      7035
+    ],
+    "wall_s": 3.01,
+    "edgeslotd_logged": false,
+    "new_pid_alive": true
+  },
+  "field": {
+    "preview": {
+      "grid": {
+        "time": 1796823917,
+        "values": {
+          "energy_kwh": 6553.71,
+          "power_kw": 0.7
+        }
+      }
+    },
+    "arrived_after_s": 0.0,
+    "age_s": 5,
+    "file": true
+  },
+  "alerts": {
+    "rule": 201,
+    "firing_after_s": 6.5,
+    "generic": {
+      "url": "https://fleet.example.com/#/devices/dadaac4c4063d",
+      "message": "gw-1 is offline (last heartbeat 7 s ago)"
+    },
+    "slack_text": "[edgeslot] FIRING Gate offline: gw-1 is offline (last heartbeat 7 s ago)\n<https://fleet.example.com/#/devices/dadaac4c4063d|Open in Edgeslot>",
+    "teams": {
+      "contentType": "application/vnd.microsoft.card.adaptive",
+      "type": "AdaptiveCard",
+      "open_url": "https://fleet.example.com/#/devices/dadaac4c4063d"
+    },
+    "resolved_after_s": 122.01,
+    "resolved_message": "gw-1 is back online (alert open 2 min)",
+    "wall_s": 128.51
+  },
+  "scale": {
+    "rc": 0,
+    "devices": 5000,
+    "latency_ms": {
+      "max": 26.088,
+      "p50": 0.397,
+      "p90": 0.564,
+      "p99": 2.296
+    },
+    "errors": {},
+    "server": {
+      "cpu_percent": 6.4,
+      "disk_write_kb_per_s": 0.07,
+      "rss_end_kb": 33168,
+      "rss_idle_kb": 1400,
+      "rss_max_kb": 33168
+    },
+    "panel_ms": {
+      "devices_bytes": 1500358,
+      "devices_max": 71.433,
+      "devices_p50": 48.285,
+      "summary_max": 9.831,
+      "summary_p50": 7.698
+    },
+    "machine": {
+      "arch": "x86_64",
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+      "cpus": 4,
+      "mem_mb": 16087,
+      "kernel": "6.18.44-fc-v1422",
+      "note": "x86 cloud VM; load generator on the same machine; not a board"
+    }
+  },
+  "units": {
+    "fleet": true,
+    "agent": true,
+    "modbus_plugin": true,
+    "live_update": true
+  },
+  "size": {
+    "edgeslot_fleet_x86_64_musl_bytes": 2059048,
+    "panel_assets_bytes": 166505
+  },
+  "checks": {
+    "metrics": true,
+    "restart": true,
+    "field": true,
+    "alerts": true,
+    "scale": true,
+    "units": true
+  },
+  "pass": 6,
+  "total": 6
+}

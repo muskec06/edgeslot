@@ -15,3 +15,24 @@
 - Ölçüm: yok (işlevsel); 556 test; gerçek edgeslotd PID değişimi testte doğrulandı (x86); results/panel/2026-12-09-dark-device-restart.png
 - Karar: D-149
 - Açık/sorun: istek bir sonraki nabızla gider (kurulum varsayılanı 300 s); "şimdi güncelle" çıkarıldı (ajan her nabızda zaten tur atıyor; anlamı için itme kanalı gerekir)
+
+### faz-21/03-bildirim-baglantilari — tamam (ce84e0a)
+- Ne var: edgeslot-fleet alerts.rs (Format, target: `slack:`/`teams:`/`generic:` öneki veya ana makineden tanıma, render: Slack metni + bağlantı, Teams Adaptive Card 1.4; resolved_message türe göre "geri geldi" metni; App::alert_link); `--public-url` (info'da `public_url`); panelde biçim seçimi + bağlantı ipucu
+- Sonraki adımın kullanacağı: genel JSON'da yeni alanlar `message`, `url`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib alerts`
+- Ölçüm: yok (işlevsel); results/panel/2026-12-09-dark-alerts-formats.png
+- Karar: D-150
+- Açık/sorun: gerçek Slack/Teams'e gönderilmedi (dış hesap gerekir); biçimler belgelere göre
+
+## Faz 21
+
+**Operasyon derinliği ve ölçek: cihaz metrikleri, uzaktan eylemler, bildirim bağlantıları, ölçek ölçümü, saha verisi önizlemesi (kapı kararı: devam, D-147). Kart yok (D-049). Lisans tescilli (D-101).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-cihaz-metrikleri](steps/faz-21/01-cihaz-metrikleri.md) | tamam | (cbd2b92) |
+| [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | tamam | (4410297) |
+| [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | tamam | (ce84e0a) |
+| [04-olcek](steps/faz-21/04-olcek.md) | tamam | (f50310a) |
+| [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | tamam | (bc6e1c1) |
+| [06-faz21-kapisi](steps/faz-21/06-faz21-kapisi.md) | tamam | (bu commit) |

@@ -337,8 +337,11 @@ pub fn repo(data: &Path) -> Result<crate::releases::Repo, String> {
     Ok(r)
 }
 
+/// How much history the demo makes up at start (the panel's longest view).
+const BACKFILL: u64 = 24 * 3600;
+
 /// Enrolls `n` simulated devices (keys under `<data>/demo-keys`), backfills
-/// six hours of history and keeps them reporting from a thread.
+/// a day of history and keeps them reporting from a thread.
 pub fn start(app: Arc<App>, n: usize, data: &Path, story: bool) -> Result<(), String> {
     let mut fleet = prepare(&app, n, data, story)?;
     std::thread::spawn(move || {
@@ -761,9 +764,9 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
             booted: now - 3600 * (2 + rng.below(300)),
         });
     }
-    // Six hours of history from the same model, every 30 s.
+    // A day of history from the same model, every 30 s.
     app.store.update(|tx| {
-        let steps = 6 * 3600 / crate::devices::SAMPLE_EVERY;
+        let steps = BACKFILL / crate::devices::SAMPLE_EVERY;
         for k in (1..=steps).rev() {
             let t = now - k * crate::devices::SAMPLE_EVERY;
             let off = (0..n).filter(|&i| offline(i, n, t)).count() as u64;
@@ -779,7 +782,7 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
         }
     });
     // And each device's metrics, a heartbeat a minute.
-    for k in (1..=6 * 60u64).rev() {
+    for k in (1..=BACKFILL / 60).rev() {
         let t = now - k * 60;
         for (i, sim) in sims.iter().enumerate() {
             if !offline(i, n, t) {
