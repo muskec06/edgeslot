@@ -274,6 +274,27 @@ pub fn repo(data: &Path) -> Result<crate::releases::Repo, String> {
 /// six hours of history and keeps them reporting from a thread.
 pub fn start(app: Arc<App>, n: usize, data: &Path) -> Result<(), String> {
     let mut fleet = enroll(&app, n, data)?;
+    if app.store.read(|d| d.alert_rules.is_empty()) {
+        for (name, kind, minutes) in [
+            ("Device offline", "device.offline", 2),
+            ("Plugin not running", "plugin.problem", 1),
+            ("Rollout halted", "rollout.halted", 0),
+            ("Configuration refused", "config.failed", 0),
+        ] {
+            let r = crate::alerts::AlertRule {
+                id: format!("al-demo-{}", kind.replace('.', "-")),
+                name: name.into(),
+                kind: kind.into(),
+                minutes,
+                selector: Default::default(),
+                targets: vec![],
+                enabled: true,
+                created: app.now(),
+                created_by: "demo".into(),
+            };
+            app.store.update(|tx| tx.put(r))?;
+        }
+    }
     fleet.beat(&app);
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(EVERY));

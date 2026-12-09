@@ -4,7 +4,7 @@
 // Writes <out-prefix>-{overview,devices,device,releases,enroll,config-new,
 // config-edit,config,configs,rollout-new,
 // rollout-halted,rollout-live,rollouts,groups,activity,users,login,
-// viewer,account}.png.
+// viewer,account,alerts}.png.
 const { chromium } = require("playwright");
 
 (async () => {
@@ -122,6 +122,23 @@ const { chromium } = require("playwright");
   await page.screenshot({ path: `${out}-activity.png`, fullPage: true });
   const csv = await page.evaluate(async () => (await fetch(document.querySelector("#x-csv").href)).text());
   if (!csv.startsWith("time,utc,kind,device,actor,message") || !csv.includes("rollout.")) errors.push(`bad CSV export: ${csv.slice(0, 200)}`);
+  // Alerts (faz-20/02): the demo's rules have opened alerts by now.
+  await page.goto(`${base}/#/alerts`);
+  await page.waitForSelector("#al-rules tr");
+  await page.fill("#al-name", "Izmir gateways offline");
+  await page.selectOption("#al-kind", "device.offline");
+  await page.fill("#al-sel", "site=izmir");
+  await page.fill("#al-url", "https://hooks.example.com/services/T000/B000/XXXX");
+  await page.click("#al-form button[type=submit]");
+  await page.waitForFunction(() => document.querySelector("#al-rules").textContent.includes("Izmir gateways offline"));
+  await page.waitForSelector("#al-open .alert-row", { timeout: 120000 });
+  if (await page.isHidden("#alert-badge")) errors.push("open alerts but no badge in the top bar");
+  // A tall viewport: a full-page capture of a page longer than the
+  // window misplaces the sticky sidebar.
+  await page.setViewportSize({ width: 1440, height: 1700 });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${out}-alerts.png` });
+  await page.setViewportSize({ width: 1440, height: 900 });
   // Users and roles (faz-20/01): an admin adds users; a viewer sees no
   // controls that change anything.
   await page.goto(`${base}/#/users`);

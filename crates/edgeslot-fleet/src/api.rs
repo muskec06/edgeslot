@@ -47,6 +47,8 @@ pub struct App {
     pub sessions: crate::users::Sessions,
     /// Failed logins per client address.
     pub limiter: crate::users::Limiter,
+    /// Alert first-seen times and the webhook queue (memory only).
+    pub alerts: crate::alerts::Alerts,
 }
 
 /// Loads the server key from the data folder, making it on the first run.
@@ -129,6 +131,7 @@ impl App {
             repo: None,
             sessions: Default::default(),
             limiter: Default::default(),
+            alerts: Default::default(),
         }
     }
 
@@ -366,6 +369,7 @@ impl App {
             }
             _ => self
                 .users_api(m, rest, req, caller)
+                .or_else(|| self.alert_api(m, rest, req, caller))
                 .or_else(|| self.group_api(m, rest, req, caller))
                 .or_else(|| self.device_api(m, rest, req, caller))
                 .or_else(|| self.rollout_api(m, rest, req, caller))

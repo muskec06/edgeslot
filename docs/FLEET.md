@@ -152,6 +152,37 @@ A refused request answers 403 `forbidden` and logs `access.denied`;
 failed logins log `session.failed`. Behind a reverse proxy on the same
 machine the limit counts the last `X-Forwarded-For` address.
 
+### Alerts
+
+A rule watches one condition on the devices its label selector picks and
+opens an alert once the condition has held for `minutes`:
+
+| Kind | Condition |
+| --- | --- |
+| `device.offline` | no heartbeat (since the last one; default 5 min) |
+| `plugin.problem` | a plugin `failed` or in `backoff` on an online device |
+| `rollout.halted` | health checks halted and rolled back a rollout (24 h, or until a newer rollout of the package) |
+| `config.failed` | a device refused the current revision of a configuration |
+
+An alert resolves after its condition has been gone for 2 minutes (one
+page for a flapping device). Opening and resolving each POST JSON to the
+rule's webhooks: `{"text","state":"open|resolved","rule","alert"}` (the
+`text` field makes it a Slack/Teams message). https goes through the
+system `curl` like package downloads. A failed post is retried after 5,
+10 and 20 s, then given up; `alert.sent` / `alert.failed` record each.
+"Silence" (`POST /alerts/<id>/ack`) stops further posts until the alert
+resolves. A rule without webhooks shows in the panel only. Viewers see
+only the scheme and host of a webhook URL.
+
+| Route | |
+| --- | --- |
+| `GET /api/v1/alerts` | `open`, the last 100 `closed`, `rules` (with `open` counts) |
+| `POST /api/v1/alert-rules` `{"name","kind","minutes","selector","targets"}` | 201 (operator) |
+| `PATCH /api/v1/alert-rules/<id>` `{"enabled"}` | 200 (operator) |
+| `DELETE /api/v1/alert-rules/<id>` | 204; its open alerts close quietly |
+| `POST /api/v1/alert-rules/<id>/test` | 202: a test message to each webhook |
+| `POST /api/v1/alerts/<id>/ack` | 200: silenced, by whom |
+
 ## Device identity
 
 - On its first run the agent makes an Ed25519 key pair

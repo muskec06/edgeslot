@@ -534,5 +534,18 @@ a.who:hover { background: var(--surface-2); }
 .card.narrow { max-width: 520px; }
 td select.input { width: auto; padding: 4px 30px 4px 9px; }
 /* A viewer sees no controls that change anything. */
-[data-role="viewer"] .main :is(#d-form, #n-form, #c-form, #cf-form, #b-form, #e-form, #forget, #r-refresh, [data-act], [data-back], [data-pick], [data-del], .btn.primary):not(#p-form *) { display: none; }
+[data-role="viewer"] .main :is(#d-form, #n-form, #c-form, #cf-form, #b-form, #e-form, #forget, #r-refresh, [data-act], [data-back], [data-pick], [data-del], #al-form, [data-ack], [data-rtoggle], [data-rtest], [data-rdel], .btn.primary):not(#p-form *) { display: none; }
 .login-card .field + .field, .card.narrow .field + .field { margin-top: 12px; }
+
+/* alerts */
+.alert-badge { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; margin-right: 14px; padding: 4px 10px; border-radius: 999px; background: rgba(220, 60, 61, 0.14); color: var(--critical-ink); font-size: 12.5px; font-weight: 550; text-decoration: none; }
+.alert-badge[hidden] { display: none; }
+.alert-badge svg { width: 14px; height: 14px; }
+.nav .count.hot { color: var(--critical-ink); font-weight: 600; }
+.alert-row .ev-time .btn { padding: 4px 9px; font-size: 12.5px; }
+tr.off td { opacity: 0.5; }
+td .dname svg { width: 14px; height: 14px; vertical-align: -2px; color: var(--text-secondary); }
+.field.grow { flex: 1; grid-column: 1 / -1; }
+.tile-value.bad { color: var(--critical-ink); }
+.alert-badge:not([hidden]) + .live { margin-left: 0; }
+.nowrap { white-space: nowrap; }

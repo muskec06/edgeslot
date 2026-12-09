@@ -21,6 +21,7 @@ const ICON = {
   up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   down: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
   alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+  bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -173,6 +174,7 @@ const NAV = [
   ["#/rollouts", "Rollouts", "rocket"],
   ["#/configs", "Configuration", "sliders"],
   ["#/enroll", "Enrollment", "key"],
+  ["#/alerts", "Alerts", "bell"],
   ["#/activity", "Activity", "pulse"],
   ["#/users", "Users & access", "user", "admin"],
 ];
@@ -203,6 +205,7 @@ function renderShell() {
       <div class="main">
         <header class="top">
           <div class="crumbs" id="crumbs"></div>
+          <a class="alert-badge" id="alert-badge" href="#/alerts" hidden>${icon("bell")}<span id="alert-n"></span></a>
           <div class="live" id="live"><span class="live-dot"></span><span id="live-text">Live</span></div>
         </header>
         ${S.info && S.info.demo ? `<div class="demo-banner">${icon("alert")}Demo mode: the devices, their history and their events are simulated by this server.</div>` : ""}
@@ -237,6 +240,18 @@ function setLive() {
   $("#live-text").textContent = age > 15 ? `Updated ${age}s ago` : "Live";
 }
 
+function showAlertCount(n) {
+  const b = $("#alert-badge");
+  if (!b) return;
+  b.hidden = !n;
+  $("#alert-n").textContent = `${n} open alert${n === 1 ? "" : "s"}`;
+  const c = $('[data-count="#/alerts"]');
+  if (c) {
+    c.textContent = n || "";
+    c.classList.toggle("hot", n > 0);
+  }
+}
+
 // ---------- router ----------
 let current = null;
 function route() {
@@ -255,6 +270,7 @@ function route() {
   else if (parts[0] === "configs" && parts[1]) view = configView(decodeURIComponent(parts[1]));
   else if (parts[0] === "configs") view = configsView();
   else if (parts[0] === "activity") view = activityView();
+  else if (parts[0] === "alerts") view = alertsView();
   else if (parts[0] === "users" && role() === "admin") view = usersView();
   else if (parts[0] === "account") view = accountView();
   else view = overviewView();
@@ -274,6 +290,7 @@ async function refresh() {
     setLive();
     const c = $('[data-count="#/devices"]');
     if (c) c.textContent = summary.devices;
+    showAlertCount(summary.alerts_open || 0);
   } catch (e) {
     // A request still running when the user signed out must not reset the form.
     if (e instanceof AuthError) {
@@ -400,6 +417,9 @@ function lineChart(el, samples) {
 
 // ---------- events ----------
 function evClass(kind) {
+  if (kind === "alert.open" || kind === "alert.failed" || kind === "access.denied" || kind === "session.failed") return "bad";
+  if (kind === "alert.resolved") return "good";
+  if (kind.startsWith("alert.")) return "accent";
   if (/rollout\.(halted|device_failed|rollback)/.test(kind)) return "bad";
   if (kind === "rollout.done") return "good";
   if (kind === "config.rollback" || kind === "config.delete") return "warn";
@@ -411,6 +431,8 @@ function evClass(kind) {
   return "";
 }
 function evIcon(kind) {
+  if (kind === "alert.resolved") return "check";
+  if (kind.startsWith("alert.")) return "bell";
   if (kind === "device.offline") return "down";
   if (kind === "device.online") return "up";
   if (kind.startsWith("plugin.problem")) return "alert";
@@ -1668,6 +1690,7 @@ function activityView() {
     ["plugin.", "Plugins"],
     ["rollout.", "Rollouts"],
     ["config.", "Configuration"],
+    ["alert.", "Alerts"],
     ["token.,session.,enroll", "Access"],
   ];
   const query = (extra) => {
@@ -1735,6 +1758,129 @@ function activityView() {
       $("#a-n").textContent = `${ev.events.length}${ev.events.length === 300 ? "+" : ""} event${ev.events.length === 1 ? "" : "s"}`;
       $("#x-csv").href = `/api/v1/events?${query({ format: "csv" })}`;
       $("#x-json").href = `/api/v1/events?${query({ format: "json" })}`;
+    },
+  };
+}
+
+// ---------- alerts ----------
+const ALERT_KIND = {
+  "device.offline": ["Device offline", "down"],
+  "plugin.problem": ["Plugin not running", "alert"],
+  "rollout.halted": ["Rollout halted", "back"],
+  "config.failed": ["Configuration refused", "sliders"],
+};
+function ruleWhen(r) {
+  const m = r.minutes;
+  const after = m ? ` for ${m} min` : "";
+  if (r.kind === "device.offline") return `no heartbeat${after || " at all"}`;
+  if (r.kind === "plugin.problem") return `a plugin failed or restarting${after}`;
+  if (r.kind === "rollout.halted") return "health checks halt a rollout";
+  return `a device refuses a configuration${after}`;
+}
+const scopeHtml = (sel) => {
+  const e = Object.entries(sel || {});
+  return e.length ? e.map(([k, v]) => `<span class="chip">${h(k)}=${h(v)}</span>`).join("") : `<span class="muted">all devices</span>`;
+};
+const targetsHtml = (ts) =>
+  ts.length
+    ? ts.map((t) => `<span class="chip" title="${h(t)}">${h(t.replace(/^https?:\/\//, "").split(/[/?]/)[0])}</span>`).join("")
+    : `<span class="muted">panel only</span>`;
+
+function alertsView() {
+  return {
+    mount(el) {
+      setNav("#/alerts", "<b>Alerts</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Alerts</h1><p>Rules watch the fleet and post to a webhook (Slack, Teams or your own) when something goes wrong and again when it is fixed. An alert resolves after its condition has been gone for 2 minutes, so a flapping device pages once.</p></div></div>
+        <div class="grid g-4" id="al-tiles"></div>
+        <section class="card mt"><div class="card-h"><h2>Open</h2><span class="right muted" id="al-n"></span></div><div class="card-b" id="al-open"></div></section>
+        <section class="card mt table-wrap"><div class="card-h"><h2>Rules</h2></div>
+          <table><thead><tr><th>Rule</th><th>Alerts when</th><th>Devices</th><th>Notifies</th><th class="right">Open</th><th></th></tr></thead><tbody id="al-rules"></tbody></table></section>
+        <section class="card mt"><div class="card-h"><h2>New rule</h2></div>
+          <form class="card-b" id="al-form"><div class="form-row">
+            <div class="field"><label for="al-name">Name</label><input class="input" id="al-name" placeholder="Izmir gateways offline" required></div>
+            <div class="field"><label for="al-kind">When</label><select class="input" id="al-kind">${Object.entries(ALERT_KIND)
+              .map(([k, [l]]) => `<option value="${k}">${l}</option>`)
+              .join("")}</select></div>
+            <div class="field"><label for="al-min">For at least</label><select class="input" id="al-min"><option value="0">at once</option><option value="1">1 min</option><option value="5" selected>5 min</option><option value="15">15 min</option><option value="60">1 hour</option></select></div>
+            <div class="field"><label for="al-sel">Devices with labels</label><input class="input mono" id="al-sel" placeholder="site=izmir (empty: all)"></div>
+          </div><div class="form-row mt">
+            <div class="field grow"><label for="al-url">Webhook URL</label><input class="input mono" id="al-url" type="url" placeholder="https://hooks.slack.com/services/… (empty: panel only)"></div>
+          </div><div class="mt"><button class="btn primary" type="submit">${icon("plus")}Add rule</button></div></form></section>
+        <section class="card mt"><div class="card-h"><h2>Recently resolved</h2></div><div class="card-b" id="al-closed"></div></section>`;
+      $("#al-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const selector = Object.fromEntries(
+          $("#al-sel")
+            .value.split(",")
+            .map((p) => p.trim())
+            .filter(Boolean)
+            .map((p) => p.split("=").map((x) => x.trim())),
+        );
+        const url = $("#al-url").value.trim();
+        try {
+          await api("POST", "/alert-rules", { name: $("#al-name").value.trim(), kind: $("#al-kind").value, minutes: Number($("#al-min").value), selector, targets: url ? [url] : [] });
+          toast("Rule added");
+          $("#al-form").reset();
+          this.update();
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+    },
+    async update() {
+      const a = await api("GET", "/alerts");
+      if (!S.devices.length) S.devices = (await api("GET", "/devices")).devices;
+      const rules = Object.fromEntries(a.rules.map((r) => [r.id, r]));
+      const day = nowS() - 86400;
+      const tiles = [
+        ["Open", a.open.length, a.open.length ? `${a.open.filter((x) => x.acked_by).length} silenced` : "all quiet", "bell", a.open.length ? "bad" : ""],
+        ["Resolved today", a.closed.filter((x) => x.closed > day).length, "condition gone for 2 min", "check", ""],
+        ["Rules", a.rules.length, `${a.rules.filter((r) => r.enabled).length} enabled`, "sliders", ""],
+        ["Webhooks", new Set(a.rules.flatMap((r) => r.targets)).size, "receivers", "rocket", ""],
+      ];
+      $("#al-tiles").innerHTML = tiles
+        .map(([l, v, sub, ic, cls]) => `<section class="card tile"><div class="tile-label">${icon(ic)}${l}</div><div class="tile-value num ${cls}">${v}</div><div class="tile-foot">${h(sub)}</div></section>`)
+        .join("");
+      $("#al-n").textContent = a.open.length ? `${a.open.length} open` : "";
+      const row = (x, open) => {
+        const r = rules[x.rule];
+        const [, ic] = ALERT_KIND[x.kind] || ["", "bell"];
+        const dev = x.device ? `<a class="mono" href="#/devices/${h(x.device)}">${h(nameOf(x.device))}</a> · ` : "";
+        const when = open ? `open ${dur(nowS() - x.opened)}` : `lasted ${dur(x.closed - x.opened)} · resolved ${ago(x.closed)}`;
+        return `<div class="ev alert-row${open ? " is-open" : ""}"><div class="ev-ic ${open ? "bad" : "good"}">${icon(open ? ic : "check")}</div>
+          <div class="ev-msg"><div>${h(x.message)}</div><div class="k">${dev}${h(r ? r.name : x.kind)} · ${when}${x.acked_by ? ` · <span class="pill">silenced by ${h(x.acked_by)}</span>` : ""}${x.clear_since && open ? ' · <span class="pill good">recovering</span>' : ""}</div></div>
+          <div class="ev-time">${open && !x.acked_by ? `<button class="btn ghost" data-ack="${h(x.id)}" title="Stop notifying until it resolves">${icon("pause")}Silence</button>` : `<span title="${stamp(x.opened)}">${ago(x.opened)}</span>`}</div></div>`;
+      };
+      $("#al-open").innerHTML = a.open.length ? `<div class="timeline">${a.open.map((x) => row(x, true)).join("")}</div>` : `<div class="empty">${icon("check")} Nothing is wrong right now.</div>`;
+      $("#al-closed").innerHTML = a.closed.length ? `<div class="timeline">${a.closed.slice(0, 15).map((x) => row(x, false)).join("")}</div>` : `<div class="empty">No resolved alerts yet.</div>`;
+      $("#al-rules").innerHTML = a.rules.length
+        ? a.rules
+            .map(
+              (r) => `<tr class="${r.enabled ? "" : "off"}"><td><div class="dname">${icon((ALERT_KIND[r.kind] || [])[1] || "bell")} ${h(r.name)}</div><div class="did">${(ALERT_KIND[r.kind] || [r.kind])[0] === r.name ? "" : `${h((ALERT_KIND[r.kind] || [r.kind])[0])} · `}by ${h(r.created_by)}</div></td>
+              <td>${h(ruleWhen(r))}</td><td>${scopeHtml(r.selector)}</td><td>${targetsHtml(r.targets)}</td>
+              <td class="right num">${r.open ? `<span class="pill bad">${r.open}</span>` : "0"}</td>
+              <td class="right nowrap"><button class="btn ghost" data-rtoggle="${h(r.id)}" data-on="${r.enabled ? 1 : 0}" title="${r.enabled ? "Disable" : "Enable"}">${icon(r.enabled ? "pause" : "rocket")}</button>${r.targets.length ? `<button class="btn ghost" data-rtest="${h(r.id)}" title="Send a test message">${icon("bell")}</button>` : ""}<button class="btn ghost" data-rdel="${h(r.id)}" title="Delete rule">${icon("trash")}</button></td></tr>`,
+            )
+            .join("")
+        : `<tr><td colspan="6"><div class="empty">No rules yet.</div></td></tr>`;
+      const act = (sel, fn) =>
+        $$(sel).forEach((b) =>
+          b.addEventListener("click", async () => {
+            try {
+              await fn(b);
+            } catch (err) {
+              toast(err.message);
+            }
+            this.update();
+          }),
+        );
+      act("[data-ack]", (b) => api("POST", `/alerts/${b.dataset.ack}/ack`).then(() => toast("Silenced until it resolves")));
+      act("[data-rtoggle]", (b) => api("PATCH", `/alert-rules/${b.dataset.rtoggle}`, { enabled: b.dataset.on !== "1" }));
+      act("[data-rtest]", (b) => api("POST", `/alert-rules/${b.dataset.rtest}/test`).then(() => toast("Test message queued: see Activity for the result")));
+      act("[data-rdel]", async (b) => {
+        if (confirm("Delete this rule? Its open alerts close.")) await api("DELETE", `/alert-rules/${b.dataset.rdel}`);
+      });
     },
   };
 }

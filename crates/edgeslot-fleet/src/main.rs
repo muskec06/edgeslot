@@ -110,6 +110,13 @@ fn run(args: &[String]) -> Result<(), String> {
                 edgeslot_fleet::demo::start(Arc::clone(&app), a.demo, &a.data)?;
                 eprintln!("edgeslot-fleet: demo mode, {} simulated devices", a.demo);
             }
+            // Webhooks go out on their own thread: a slow receiver must not
+            // hold up the tick.
+            let sender = Arc::clone(&app);
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                sender.deliver_due();
+            });
             let ticker = Arc::clone(&app);
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));

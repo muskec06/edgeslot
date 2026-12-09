@@ -154,6 +154,8 @@ pub struct Data {
     pub devices: BTreeMap<String, Device>,
     pub rollouts: BTreeMap<String, crate::rollouts::Rollout>,
     pub configs: BTreeMap<String, crate::configs::ConfigSet>,
+    pub alert_rules: BTreeMap<String, crate::alerts::AlertRule>,
+    pub alerts: BTreeMap<String, crate::alerts::Alert>,
     pub live: BTreeMap<String, Live>,
     /// Device request signatures seen recently (replay guard) → time.
     pub seen: BTreeMap<String, u64>,
@@ -308,6 +310,8 @@ impl Store {
         load::<Device>(dir, &mut d)?;
         load::<crate::rollouts::Rollout>(dir, &mut d)?;
         load::<crate::configs::ConfigSet>(dir, &mut d)?;
+        load::<crate::alerts::AlertRule>(dir, &mut d)?;
+        load::<crate::alerts::Alert>(dir, &mut d)?;
         let ev = dir.join(EVENTS_FILE);
         if let Ok(f) = File::open(&ev) {
             for line in BufReader::new(f).lines().map_while(Result::ok) {

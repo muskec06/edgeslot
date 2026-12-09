@@ -428,6 +428,7 @@ impl App {
         });
         self.sample(now);
         self.rollouts_tick();
+        self.alerts_tick();
     }
 
     /// Records a history sample when one is due.
@@ -489,6 +490,7 @@ impl App {
                 "versions": versions,
                 "arches": arches,
                 "enroll_tokens": d.enroll.len(),
+                "alerts_open": d.alerts.values().filter(|a| a.closed == 0).count(),
                 "time": now,
             })
         })

@@ -1,0 +1,906 @@
+//! Alerts: rules watch the fleet (a device offline, a plugin in trouble,
+//! a halted rollout, a configuration a device refused) and post to
+//! webhooks when an alert opens and when it resolves (docs/FLEET.md,
+//! "Alerts").
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::api::{App, Caller};
+use crate::http::{Request, Response};
+use crate::rollouts::State;
+use crate::store::{self, Data, Record};
+use crate::users::Role;
+
+pub const KINDS: [&str; 4] = [
+    "device.offline",
+    "plugin.problem",
+    "rollout.halted",
+    "config.failed",
+];
+/// An alert resolves once its condition has been gone this long, so a
+/// device that flaps does not page twice.
+pub const RESOLVE_AFTER: u64 = 120;
+/// A halted rollout alerts for this long (or until a newer rollout of
+/// the package starts).
+pub const ROLLOUT_WINDOW: u64 = 24 * 3600;
+/// Closed alerts kept on disk.
+pub const KEEP_CLOSED: usize = 500;
+pub const MAX_TARGETS: usize = 8;
+/// Delivery attempts per webhook and message; waits 5, 10, 20 s between.
+pub const ATTEMPTS: u32 = 4;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AlertRule {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    /// How long the condition must hold before the alert opens.
+    pub minutes: u64,
+    /// Labels a device must all have (empty: every device).
+    #[serde(default)]
+    pub selector: BTreeMap<String, String>,
+    /// Webhook URLs (http or https); none: the panel only.
+    pub targets: Vec<String>,
+    pub enabled: bool,
+    pub created: u64,
+    pub created_by: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Alert {
+    pub id: String,
+    pub rule: String,
+    pub kind: String,
+    /// What it is about: a device id, a rollout id, `<config>:<device>`.
+    pub key: String,
+    #[serde(default)]
+    pub device: String,
+    pub subject: String,
+    pub message: String,
+    pub opened: u64,
+    /// 0 while open.
+    #[serde(default)]
+    pub closed: u64,
+    /// When the condition went away (0: still there).
+    #[serde(default)]
+    pub clear_since: u64,
+    /// Who silenced it (no more notifications until it resolves).
+    #[serde(default)]
+    pub acked_by: String,
+}
+
+impl Record for AlertRule {
+    const KIND: &'static str = "alert-rules";
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn table(d: &mut Data) -> &mut BTreeMap<String, Self> {
+        &mut d.alert_rules
+    }
+}
+
+impl Record for Alert {
+    const KIND: &'static str = "alerts";
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn table(d: &mut Data) -> &mut BTreeMap<String, Self> {
+        &mut d.alerts
+    }
+}
+
+/// One condition that holds now.
+struct Hit {
+    key: String,
+    device: String,
+    subject: String,
+    message: String,
+    /// Since when it holds, when known (else: first seen by the server).
+    since: Option<u64>,
+}
+
+/// A webhook message waiting to be sent.
+#[derive(Debug, Clone)]
+pub struct Delivery {
+    pub target: String,
+    pub body: Value,
+    pub what: String,
+    pub attempt: u32,
+    pub due: u64,
+}
+
+/// Memory-only alert state: when conditions were first seen, and the
+/// outgoing webhook queue.
+#[derive(Default)]
+pub struct Alerts {
+    first_seen: Mutex<HashMap<(String, String), u64>>,
+    pub queue: Mutex<VecDeque<Delivery>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn label_match(labels: &BTreeMap<String, String>, sel: &BTreeMap<String, String>) -> bool {
+    sel.iter().all(|(k, v)| labels.get(k) == Some(v))
+}
+
+fn ago(s: u64) -> String {
+    match s {
+        0..=119 => format!("{s} s"),
+        120..=7199 => format!("{} min", s / 60),
+        _ => format!("{} h", s / 3600),
+    }
+}
+
+/// The webhook URL as a viewer sees it: scheme and host only.
+fn masked(url: &str) -> String {
+    match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let host = rest.split(['/', '?']).next().unwrap_or("");
+            format!("{scheme}://{host}/…")
+        }
+        None => "…".into(),
+    }
+}
+
+impl App {
+    fn hits(&self, d: &Data, rule: &AlertRule, now: u64) -> Vec<Hit> {
+        let devices = d
+            .devices
+            .values()
+            .filter(|x| !x.revoked && label_match(&x.labels, &rule.selector));
+        match rule.kind.as_str() {
+            "device.offline" => devices
+                .filter(|x| !self.is_online(x, d.live.get(&x.id), now))
+                .filter_map(|x| {
+                    let seen = d
+                        .live
+                        .get(&x.id)
+                        .map_or(x.last_seen, |l| l.last_seen.max(x.last_seen));
+                    (seen > 0).then(|| Hit {
+                        key: x.id.clone(),
+                        device: x.id.clone(),
+                        subject: x.name.clone(),
+                        message: format!(
+                            "{} is offline (last heartbeat {} ago)",
+                            x.name,
+                            ago(now.saturating_sub(seen))
+                        ),
+                        since: Some(seen),
+                    })
+                })
+                .collect(),
+            "plugin.problem" => devices
+                .filter(|x| self.is_online(x, d.live.get(&x.id), now))
+                .filter_map(|x| {
+                    let p = crate::devices::problems(&x.status);
+                    (!p.is_empty()).then(|| Hit {
+                        key: x.id.clone(),
+                        device: x.id.clone(),
+                        subject: x.name.clone(),
+                        message: format!("{}: {} not running", x.name, p.join(", ")),
+                        since: None,
+                    })
+                })
+                .collect(),
+            "rollout.halted" => d
+                .rollouts
+                .values()
+                .filter(|r| {
+                    r.state == State::RolledBack
+                        && !r.reason.starts_with("rolled back by")
+                        && now.saturating_sub(r.updated) < ROLLOUT_WINDOW
+                        && label_match(&r.selector, &rule.selector)
+                        && !d
+                            .rollouts
+                            .values()
+                            .any(|o| o.package == r.package && o.created > r.created)
+                })
+                .map(|r| Hit {
+                    key: r.id.clone(),
+                    device: String::new(),
+                    subject: format!("{} {}", r.package, r.version),
+                    message: format!(
+                        "rollout of {} {} halted and rolled back: {}",
+                        r.package, r.version, r.reason
+                    ),
+                    since: Some(r.updated),
+                })
+                .collect(),
+            "config.failed" => {
+                let mut v = vec![];
+                for s in d.configs.values() {
+                    for x in d
+                        .devices
+                        .values()
+                        .filter(|x| !x.revoked && label_match(&x.labels, &rule.selector))
+                    {
+                        let (st, rev, err) = crate::configs::device_state(d, s, x);
+                        if st == "failed" {
+                            v.push(Hit {
+                                key: format!("{}:{}", s.id, x.id),
+                                device: x.id.clone(),
+                                subject: x.name.clone(),
+                                message: format!(
+                                    "{} refused {}/{} rev {}: {err}",
+                                    x.name,
+                                    s.plugin,
+                                    s.file,
+                                    rev.unwrap_or(0)
+                                ),
+                                since: None,
+                            });
+                        }
+                    }
+                }
+                v
+            }
+            _ => vec![],
+        }
+    }
+
+    /// Opens and resolves alerts; the server's tick calls it.
+    pub fn alerts_tick(&self) {
+        let now = self.now();
+        let mut notify: Vec<(AlertRule, Alert, &'static str)> = vec![];
+        let rules: Vec<AlertRule> = self.store.read(|d| {
+            d.alert_rules
+                .values()
+                .filter(|r| r.enabled)
+                .cloned()
+                .collect()
+        });
+        let mut seen_keys: Vec<(String, String)> = vec![];
+        for rule in &rules {
+            let hits = self.store.read(|d| self.hits(d, rule, now));
+            let mut first = lock(&self.alerts.first_seen);
+            self.store.update(|tx| {
+                let mut active = std::collections::BTreeSet::new();
+                for h in hits {
+                    active.insert(h.key.clone());
+                    let k = (rule.id.clone(), h.key.clone());
+                    seen_keys.push(k.clone());
+                    let since = h.since.unwrap_or_else(|| *first.entry(k).or_insert(now));
+                    let open = tx
+                        .data
+                        .alerts
+                        .values()
+                        .find(|a| a.rule == rule.id && a.key == h.key && a.closed == 0)
+                        .cloned();
+                    match open {
+                        Some(mut a) => {
+                            if a.clear_since != 0 || a.message != h.message {
+                                a.clear_since = 0;
+                                a.message = h.message;
+                                let _ = tx.put(a);
+                            }
+                        }
+                        None if now.saturating_sub(since) >= rule.minutes * 60 => {
+                            let a = Alert {
+                                id: format!("a{}", store::hex(&store::random(5))),
+                                rule: rule.id.clone(),
+                                kind: rule.kind.clone(),
+                                key: h.key,
+                                device: h.device,
+                                subject: h.subject,
+                                message: h.message,
+                                opened: now,
+                                closed: 0,
+                                clear_since: 0,
+                                acked_by: String::new(),
+                            };
+                            tx.event(
+                                "alert.open",
+                                &a.device,
+                                "",
+                                format!("{}: {}", rule.name, a.message),
+                            );
+                            if tx.put(a.clone()).is_ok() {
+                                notify.push((rule.clone(), a, "open"));
+                            }
+                        }
+                        None => {}
+                    }
+                }
+                let open: Vec<Alert> = tx
+                    .data
+                    .alerts
+                    .values()
+                    .filter(|a| a.rule == rule.id && a.closed == 0 && !active.contains(&a.key))
+                    .cloned()
+                    .collect();
+                for mut a in open {
+                    if a.clear_since == 0 {
+                        a.clear_since = now;
+                        let _ = tx.put(a);
+                    } else if now.saturating_sub(a.clear_since) >= RESOLVE_AFTER {
+                        a.closed = now;
+                        tx.event(
+                            "alert.resolved",
+                            &a.device,
+                            "",
+                            format!("{}: {} resolved", rule.name, a.subject),
+                        );
+                        if tx.put(a.clone()).is_ok() {
+                            notify.push((rule.clone(), a, "resolved"));
+                        }
+                    }
+                }
+            });
+        }
+        // Alerts of deleted or disabled rules close quietly.
+        self.store.update(|tx| {
+            let orphans: Vec<Alert> = tx
+                .data
+                .alerts
+                .values()
+                .filter(|a| a.closed == 0 && !rules.iter().any(|r| r.id == a.rule))
+                .cloned()
+                .collect();
+            for mut a in orphans {
+                a.closed = now;
+                let _ = tx.put(a);
+            }
+            prune(tx);
+        });
+        lock(&self.alerts.first_seen).retain(|k, _| seen_keys.contains(k));
+        for (rule, a, state) in notify {
+            self.enqueue(&rule, &a, state, now);
+        }
+    }
+
+    fn enqueue(&self, rule: &AlertRule, a: &Alert, state: &str, now: u64) {
+        let mark = if state == "open" {
+            "FIRING"
+        } else {
+            "RESOLVED"
+        };
+        let text = format!("[edgeslot] {mark} {}: {}", rule.name, a.message);
+        let body = json!({
+            "text": text,
+            "state": state,
+            "rule": {"id": rule.id, "name": rule.name, "kind": rule.kind},
+            "alert": a,
+        });
+        let mut q = lock(&self.alerts.queue);
+        for t in &rule.targets {
+            q.push_back(Delivery {
+                target: t.clone(),
+                body: body.clone(),
+                what: format!("{} {state} ({})", a.id, rule.name),
+                attempt: 0,
+                due: now,
+            });
+        }
+    }
+
+    /// Sends the webhook messages that are due; the server calls it from
+    /// its own thread (a slow receiver must not hold up the tick).
+    pub fn deliver_due(&self) {
+        let now = self.now();
+        let due: Vec<Delivery> = {
+            let mut q = lock(&self.alerts.queue);
+            let (d, rest): (Vec<_>, Vec<_>) = q.drain(..).partition(|x| x.due <= now);
+            q.extend(rest);
+            d
+        };
+        for mut d in due {
+            let r = post(&d.target, &d.body);
+            let host = masked(&d.target);
+            match r {
+                Ok(()) => self
+                    .store
+                    .update(|tx| tx.event("alert.sent", "", "", format!("{} → {host}", d.what))),
+                Err(e) if d.attempt + 1 >= ATTEMPTS => self.store.update(|tx| {
+                    tx.event(
+                        "alert.failed",
+                        "",
+                        "",
+                        format!(
+                            "{} → {host}: {e} (gave up after {ATTEMPTS} attempts)",
+                            d.what
+                        ),
+                    )
+                }),
+                Err(_) => {
+                    d.due = now + 5 * (1 << d.attempt);
+                    d.attempt += 1;
+                    lock(&self.alerts.queue).push_back(d);
+                }
+            }
+        }
+    }
+
+    /// `/api/v1/alerts...` and `/api/v1/alert-rules...`.
+    pub(crate) fn alert_api(
+        &self,
+        m: &str,
+        rest: &[&str],
+        req: &Request,
+        caller: &Caller,
+    ) -> Option<Response> {
+        let r = match (m, rest) {
+            ("GET", ["alerts"]) => {
+                let full = caller.role >= Role::Operator;
+                let v = self.store.read(|d| {
+                    let mut open: Vec<&Alert> =
+                        d.alerts.values().filter(|a| a.closed == 0).collect();
+                    open.sort_by_key(|a| std::cmp::Reverse(a.opened));
+                    let mut closed: Vec<&Alert> =
+                        d.alerts.values().filter(|a| a.closed != 0).collect();
+                    closed.sort_by_key(|a| std::cmp::Reverse(a.closed));
+                    closed.truncate(100);
+                    let rules: Vec<Value> = d
+                        .alert_rules
+                        .values()
+                        .map(|r| {
+                            let mut v = json!(r);
+                            if !full {
+                                v["targets"] =
+                                    json!(r.targets.iter().map(|t| masked(t)).collect::<Vec<_>>());
+                            }
+                            v["open"] = json!(open.iter().filter(|a| a.rule == r.id).count());
+                            v
+                        })
+                        .collect();
+                    json!({"open": open, "closed": closed, "rules": rules, "kinds": KINDS})
+                });
+                Response::json(200, &v)
+            }
+            ("POST", ["alerts", id, "ack"]) => {
+                let r = self.store.update(|tx| {
+                    let mut a = tx.data.alerts.get(*id).cloned().filter(|a| a.closed == 0)?;
+                    a.acked_by = caller.name().to_string();
+                    tx.event(
+                        "alert.ack",
+                        &a.device,
+                        caller.name(),
+                        format!("silenced: {}", a.message),
+                    );
+                    tx.put(a.clone()).ok()?;
+                    Some(a)
+                });
+                match r {
+                    Some(a) => Response::json(200, &json!(a)),
+                    None => Response::error(404, "not_found", "no such open alert"),
+                }
+            }
+            ("POST", ["alert-rules"]) => match self.make_rule(req, caller) {
+                Ok(rule) => {
+                    let v = json!(rule);
+                    let name = rule.name.clone();
+                    match self.store.update(|tx| {
+                        tx.put(rule)?;
+                        tx.event(
+                            "alert.rule",
+                            "",
+                            caller.name(),
+                            format!("alert rule {name} created"),
+                        );
+                        Ok::<_, String>(())
+                    }) {
+                        Ok(()) => Response::json(201, &v),
+                        Err(e) => Response::error(500, "store", &e),
+                    }
+                }
+                Err(r) => r,
+            },
+            ("PATCH", ["alert-rules", id]) => {
+                let b: Value = serde_json::from_slice(&req.body).unwrap_or_default();
+                let r = self.store.update(|tx| {
+                    let mut r = tx.data.alert_rules.get(*id).cloned()?;
+                    if let Some(e) = b["enabled"].as_bool() {
+                        r.enabled = e;
+                    }
+                    tx.event(
+                        "alert.rule",
+                        "",
+                        caller.name(),
+                        format!(
+                            "alert rule {} {}",
+                            r.name,
+                            if r.enabled { "enabled" } else { "disabled" }
+                        ),
+                    );
+                    tx.put(r.clone()).ok()?;
+                    Some(r)
+                });
+                match r {
+                    Some(r) => Response::json(200, &json!(r)),
+                    None => Response::error(404, "not_found", "no such rule"),
+                }
+            }
+            ("DELETE", ["alert-rules", id]) => {
+                let r = self.store.update(|tx| {
+                    let r = tx.remove::<AlertRule>(id).ok()??;
+                    tx.event(
+                        "alert.rule",
+                        "",
+                        caller.name(),
+                        format!("alert rule {} deleted", r.name),
+                    );
+                    Some(())
+                });
+                match r {
+                    Some(()) => Response::new(204, "text/plain", ""),
+                    None => Response::error(404, "not_found", "no such rule"),
+                }
+            }
+            ("POST", ["alert-rules", id, "test"]) => {
+                let Some(rule) = self.store.read(|d| d.alert_rules.get(*id).cloned()) else {
+                    return Some(Response::error(404, "not_found", "no such rule"));
+                };
+                let a = Alert {
+                    id: "test".into(),
+                    rule: rule.id.clone(),
+                    kind: rule.kind.clone(),
+                    key: "test".into(),
+                    device: String::new(),
+                    subject: "test".into(),
+                    message: format!(
+                        "test message from edgeslot fleet, sent by {}",
+                        caller.name()
+                    ),
+                    opened: self.now(),
+                    closed: 0,
+                    clear_since: 0,
+                    acked_by: String::new(),
+                };
+                self.enqueue(&rule, &a, "open", self.now());
+                Response::json(202, &json!({"queued": rule.targets.len()}))
+            }
+            (_, ["alerts" | "alert-rules", ..]) => {
+                Response::error(405, "method_not_allowed", "method not allowed")
+            }
+            _ => return None,
+        };
+        Some(r)
+    }
+
+    fn make_rule(&self, req: &Request, caller: &Caller) -> Result<AlertRule, Response> {
+        let bad = |c: &str, m: &str| Response::error(400, c, m);
+        let b: Value =
+            serde_json::from_slice(&req.body).map_err(|e| bad("bad_json", &e.to_string()))?;
+        let name = b["name"].as_str().unwrap_or("").trim();
+        if name.is_empty() || name.chars().count() > 80 {
+            return Err(bad("bad_name", "name: 1-80 characters"));
+        }
+        let kind = b["kind"].as_str().unwrap_or("");
+        if !KINDS.contains(&kind) {
+            return Err(bad(
+                "bad_kind",
+                &format!("kind: one of {}", KINDS.join(", ")),
+            ));
+        }
+        let minutes = match &b["minutes"] {
+            Value::Null => {
+                if kind == "device.offline" {
+                    5
+                } else {
+                    0
+                }
+            }
+            v => v
+                .as_u64()
+                .filter(|m| *m <= 7 * 24 * 60)
+                .ok_or_else(|| bad("bad_minutes", "minutes: 0-10080"))?,
+        };
+        let selector = crate::devices::labels(&b["selector"])?;
+        let targets: Vec<String> = match b["targets"].as_array() {
+            Some(a) => a
+                .iter()
+                .map(|t| t.as_str().unwrap_or("").trim().to_string())
+                .collect(),
+            None => vec![],
+        };
+        // No target: the alert shows in the panel only.
+        if targets.len() > MAX_TARGETS {
+            return Err(bad(
+                "bad_targets",
+                &format!("targets: at most {MAX_TARGETS} webhook URLs"),
+            ));
+        }
+        for t in &targets {
+            if t.len() > 1024 || edgeslot_tool::http::Url::parse(t).is_err() {
+                return Err(bad(
+                    "bad_targets",
+                    &format!("not an http(s) URL: {}", masked(t)),
+                ));
+            }
+        }
+        Ok(AlertRule {
+            id: format!("al{}", store::hex(&store::random(5))),
+            name: name.to_string(),
+            kind: kind.to_string(),
+            minutes,
+            selector,
+            targets,
+            enabled: true,
+            created: self.now(),
+            created_by: caller.name().to_string(),
+        })
+    }
+}
+
+/// Drops the oldest closed alerts beyond [`KEEP_CLOSED`].
+fn prune(tx: &mut store::Tx) {
+    let mut closed: Vec<(u64, String)> = tx
+        .data
+        .alerts
+        .values()
+        .filter(|a| a.closed != 0)
+        .map(|a| (a.closed, a.id.clone()))
+        .collect();
+    if closed.len() <= KEEP_CLOSED {
+        return;
+    }
+    closed.sort();
+    for (_, id) in &closed[..closed.len() - KEEP_CLOSED] {
+        let _ = tx.remove::<Alert>(id);
+    }
+}
+
+/// POSTs a JSON body; any 2xx is success.
+fn post(target: &str, body: &Value) -> Result<(), String> {
+    let url = edgeslot_tool::http::Url::parse(target)?;
+    let headers = vec![
+        ("Content-Type".to_string(), "application/json".to_string()),
+        (
+            "User-Agent".to_string(),
+            format!("edgeslot-fleet/{}", crate::api::VERSION),
+        ),
+    ];
+    let text = body.to_string();
+    let r = edgeslot_tool::http::request(
+        "POST",
+        &url,
+        &headers,
+        Some(text.as_bytes()),
+        &mut std::io::sink(),
+    )
+    .map_err(|e| e.to_string())?;
+    if (200..300).contains(&r.status) {
+        Ok(())
+    } else {
+        Err(format!("HTTP {}", r.status))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{Device, Live, Store};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::sync::atomic::Ordering;
+    use std::sync::{Arc, Mutex as M};
+
+    /// A webhook receiver: answers `status` and keeps the JSON bodies.
+    fn receiver(status: u16) -> (String, Arc<M<Vec<Value>>>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/hook/secret-part", l.local_addr().unwrap());
+        let got = Arc::new(M::new(vec![]));
+        let g = Arc::clone(&got);
+        std::thread::spawn(move || {
+            for s in l.incoming().flatten() {
+                let mut r = BufReader::new(s);
+                let mut len = 0;
+                loop {
+                    let mut line = String::new();
+                    if r.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut b = vec![0; len];
+                let _ = r.read_exact(&mut b);
+                if let Ok(v) = serde_json::from_slice(&b) {
+                    g.lock().unwrap().push(v);
+                }
+                let _ = r.get_mut().write_all(
+                    format!(
+                        "HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+        (url, got)
+    }
+
+    fn app(name: &str) -> (App, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("es-fleet-al-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::new(Store::open(&dir).unwrap());
+        app.clock.store(10_000, Ordering::Relaxed);
+        app.store.update(|tx| {
+            for i in 0..3 {
+                let mut d: Device = serde_json::from_value(json!({
+                    "id": format!("d{i}"), "name": format!("gw-{i}"), "public_key": "",
+                    "enrolled": 0, "labels": {"site": if i == 2 { "bursa" } else { "izmir" }}, "every": 10,
+                }))
+                .unwrap();
+                d.status = json!({"plugins": [{"name": "meter", "state": "running"}]});
+                tx.put(d).unwrap();
+                tx.data.live.insert(format!("d{i}"), Live { last_seen: 10_000, online: true, written: 0 });
+            }
+        });
+        (app, dir)
+    }
+
+    fn call(app: &App, m: &str, path: &str, body: Value) -> Response {
+        let caller = Caller::test("ops");
+        let req = Request {
+            method: m.into(),
+            path: path.into(),
+            body: body.to_string().into_bytes(),
+            ..Default::default()
+        };
+        let seg: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        app.alert_api(m, &seg, &req, &caller).unwrap()
+    }
+
+    /// Moves the clock to `t`; devices marked online have just been heard from.
+    fn at(app: &App, t: u64) {
+        app.clock.store(t, Ordering::Relaxed);
+        app.store.update(|tx| {
+            tx.data
+                .live
+                .values_mut()
+                .filter(|l| l.online)
+                .for_each(|l| l.last_seen = t)
+        });
+        app.alerts_tick();
+        app.deliver_due();
+    }
+
+    #[test]
+    fn an_offline_device_opens_an_alert_once_and_it_resolves_after_a_quiet_spell() {
+        let (app, dir) = app("offline");
+        let (url, got) = receiver(200);
+        let r = call(
+            &app,
+            "POST",
+            "/alert-rules",
+            json!({"name": "Izmir offline", "kind": "device.offline", "minutes": 5, "selector": {"site": "izmir"}, "targets": [url]}),
+        );
+        assert_eq!(r.status, 201);
+        // d1 stops at 10 000; d2 (bursa) too, but the selector skips it.
+        let stop = |a: &App, id: &str| {
+            a.store
+                .update(|tx| tx.data.live.get_mut(id).unwrap().online = false)
+        };
+        stop(&app, "d1");
+        stop(&app, "d2");
+        at(&app, 10_200);
+        assert!(
+            app.store.read(|d| d.alerts.is_empty()),
+            "opened before 5 minutes"
+        );
+        at(&app, 10_301);
+        at(&app, 10_330);
+        let open = app
+            .store
+            .read(|d| d.alerts.values().cloned().collect::<Vec<_>>());
+        assert_eq!(open.len(), 1);
+        assert_eq!((open[0].device.as_str(), open[0].closed), ("d1", 0));
+        // Back for a moment, then gone again: no second page.
+        let start = |a: &App, id: &str| {
+            a.store
+                .update(|tx| tx.data.live.get_mut(id).unwrap().online = true)
+        };
+        start(&app, "d1");
+        at(&app, 10_340);
+        stop(&app, "d1");
+        at(&app, 10_400);
+        // Back for good: resolves after RESOLVE_AFTER.
+        start(&app, "d1");
+        at(&app, 10_500);
+        at(&app, 10_500 + RESOLVE_AFTER - 1);
+        assert_eq!(
+            app.store
+                .read(|d| d.alerts.values().filter(|a| a.closed == 0).count()),
+            1
+        );
+        at(&app, 10_500 + RESOLVE_AFTER);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let msgs = got.lock().unwrap().clone();
+        let states: Vec<&str> = msgs.iter().map(|m| m["state"].as_str().unwrap()).collect();
+        assert_eq!(states, ["open", "resolved"]);
+        assert!(msgs[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("FIRING Izmir offline: gw-1 is offline"));
+        let kinds = app
+            .store
+            .read(|d| d.events.iter().map(|e| e.kind.clone()).collect::<Vec<_>>());
+        assert_eq!(kinds.iter().filter(|k| *k == "alert.sent").count(), 2);
+        assert!(kinds.contains(&"alert.resolved".to_string()));
+        // A viewer does not see the webhook's path.
+        let v: Value = serde_json::from_slice(&{
+            let req = Request {
+                method: "GET".into(),
+                path: "/alerts".into(),
+                ..Default::default()
+            };
+            let viewer = Caller {
+                role: Role::Viewer,
+                ..Caller::test("v")
+            };
+            app.alert_api("GET", &["alerts"], &req, &viewer)
+                .unwrap()
+                .body
+        })
+        .unwrap();
+        assert!(!v.to_string().contains("secret-part"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn plugin_problems_wait_their_minutes_and_failed_webhooks_are_retried_then_given_up() {
+        let (app, dir) = app("plugin");
+        let (url, got) = receiver(500);
+        call(
+            &app,
+            "POST",
+            "/alert-rules",
+            json!({"name": "Plugins", "kind": "plugin.problem", "minutes": 1, "targets": [url]}),
+        );
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                "/alert-rules",
+                json!({"name": "x", "kind": "nope", "targets": [url]})
+            )
+            .status,
+            400
+        );
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                "/alert-rules",
+                json!({"name": "x", "kind": "plugin.problem", "targets": ["ftp://x"]})
+            )
+            .status,
+            400
+        );
+        app.store.update(|tx| {
+            let mut d = tx.data.devices["d0"].clone();
+            d.status = json!({"plugins": [{"name": "meter", "state": "backoff"}]});
+            tx.put(d).unwrap();
+        });
+        at(&app, 10_000);
+        assert!(app.store.read(|d| d.alerts.is_empty()));
+        at(&app, 10_060);
+        let a = app
+            .store
+            .read(|d| d.alerts.values().next().cloned())
+            .unwrap();
+        assert_eq!(a.message, "gw-0: meter not running");
+        // Silencing records who; the 500s are retried 4 times in all.
+        assert_eq!(
+            call(&app, "POST", &format!("/alerts/{}/ack", a.id), Value::Null).status,
+            200
+        );
+        for t in [10_065, 10_075, 10_095, 10_200] {
+            at(&app, t);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert_eq!(got.lock().unwrap().len(), ATTEMPTS as usize);
+        let failed = app
+            .store
+            .read(|d| d.events.iter().filter(|e| e.kind == "alert.failed").count());
+        assert_eq!(failed, 1);
+        assert!(app.alerts.queue.lock().unwrap().is_empty());
+        assert_eq!(app.store.read(|d| d.alerts[&a.id].acked_by.clone()), "ops");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

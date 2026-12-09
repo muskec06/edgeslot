@@ -2,6 +2,7 @@
 //! rollouts and the web panel, as one static binary. Protocol:
 //! docs/FLEET.md.
 
+pub mod alerts;
 pub mod api;
 pub mod configs;
 pub mod demo;

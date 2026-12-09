@@ -115,7 +115,11 @@ pub fn for_heartbeat(data: &Data, d: &Device) -> Vec<Value> {
 
 /// A device's state for a set: applied, failed, pending (has not got the
 /// current revision yet) or overridden (a more specific set wins).
-fn device_state(data: &Data, s: &ConfigSet, d: &Device) -> (&'static str, Option<u64>, String) {
+pub(crate) fn device_state(
+    data: &Data,
+    s: &ConfigSet,
+    d: &Device,
+) -> (&'static str, Option<u64>, String) {
     let wins = effective(data, d).iter().any(|x| x.id == s.id);
     let rep = reported(d, &s.id);
     let rev = rep.as_ref().map(|r| r.0);
