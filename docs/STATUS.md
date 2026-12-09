@@ -44,7 +44,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kullanicilar-roller](steps/faz-20/01-kullanicilar-roller.md) | tamam | (3ed92aa) |
 | [02-uyarilar](steps/faz-20/02-uyarilar.md) | tamam | (acba4d7) |
 | [03-canli-gunluk](steps/faz-20/03-canli-gunluk.md) | tamam | (ad9ce3c) |
-| [04-kurulum](steps/faz-20/04-kurulum.md) | tamam | (bu commit) |
+| [04-kurulum](steps/faz-20/04-kurulum.md) | tamam | (ffe3ff3) |
 | [05-yatirimci-demo](steps/faz-20/05-yatirimci-demo.md) | bekliyor |  |
 | [06-faz20-kapisi](steps/faz-20/06-faz20-kapisi.md) | bekliyor |  |
 
@@ -76,7 +76,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-144
 - Açık/sorun: izleme sırasında ajan yalnız günlük yükler, kurulum turu `--every`'de kalır; satırlar yalnız sunucu belleğinde
 
-### faz-20/04-kurulum — tamam (bu commit)
+### faz-20/04-kurulum — tamam (ffe3ff3)
 - Ne var: edgeslot-fleet dist.rs (`GET /install.sh`, `/dist/<dosya>`, `/dist/keys/<ad>.pub`, `/dist/fleet.env`), `serve --dist DIR [--dist-repo] [--dist-channel]`; install.sh `--fleet --enroll-token --name` (jeton 600 izinli agent.env'de, birimde Delegate=yes, `--prefix`'te birimler yazılır); packaging/edgeslot-fleet.service, Caddyfile.example; panel Enrollment tek satır komutu; check.sh'de ShellCheck aşaması
 - Sonraki adımın kullanacağı: `curl -fsSL <sunucu>/install.sh | sudo sh -s -- --fleet <sunucu> --enroll-token ese_...`
 - Çalıştır: `FLEET_BIN=target/x86_64-unknown-linux-musl/release/edgeslot-fleet sh scripts/test_install_sh.sh <dist>`
