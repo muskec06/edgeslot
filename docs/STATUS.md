@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-22/03-buyuk-filo-paneli
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-22/04-saha-verisi-gecmisi
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-09-faz-21-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86)
 
@@ -45,7 +45,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-anlik-kanal](steps/faz-22/01-anlik-kanal.md) | tamam | (7556314) |
 | [02-canli-konu](steps/faz-22/02-canli-konu.md) | tamam | (68b3e8b) |
-| [03-buyuk-filo-paneli](steps/faz-22/03-buyuk-filo-paneli.md) | bekliyor |  |
+| [03-buyuk-filo-paneli](steps/faz-22/03-buyuk-filo-paneli.md) | tamam | (bu commit) |
 | [04-saha-verisi-gecmisi](steps/faz-22/04-saha-verisi-gecmisi.md) | bekliyor |  |
 | [05-yedekleme](steps/faz-22/05-yedekleme.md) | bekliyor |  |
 | [06-faz22-kapisi](steps/faz-22/06-faz22-kapisi.md) | bekliyor |  |
@@ -62,14 +62,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-21/06-faz21-kapisi — tamam (6ac6a9c)
-- Ne var: scripts/gate_faz21.py (metrics, restart, field, alerts, scale, units; `--keep`/`--quick`), results/2026-12-09-gate-faz21.json (6/6), demo 24 saat geri doldurur, Faz 22 adım dosyaları, faz raporu
-- Sonraki adımın kullanacağı: kapı düzeni (iki gerçek kart: testee + modbus-reader/modbus-sim)
-- Çalıştır: `python3 scripts/gate_faz21.py --out results/<tarih>-gate-faz21.json` (~8 dk)
-- Ölçüm (x86): gerçek edgeslotd'de yeniden başlatma 3,0 s (nabız 2 s); FIRING 6,5 s, RESOLVED geri gelişten 122 s; saha değeri ilk turda (5 s yaşında); 5000 cihaz p99 2,3 ms, RSS 33 MB; edgeslot-fleet musl x86_64 2,06 MB; kart ölçülmedi
-- Karar: D-153 (kapı: devam, Faz 22)
-- Açık/sorun: yeni konulu eklenti edgeslotd yeniden başlatması ister (kapıda bir kez yeniden başlatıldı) → faz-22/02
-
 ### faz-22/01-anlik-kanal — tamam (7556314)
 - Ne var: http.rs Parker/Park (bağlantı iş parçacığısız bekler; wake, wake_all, expire, kuşak sayacı); store.rs on_put kancası (devices → wake(id), configs → wake_all); devices.rs `POST /devices/<id>/wait` (imzalı, ≤25 s); eylem/günlük izleme uyandırır; ajan nabız arasında bekler, uyanınca tur (en çok 2 s'de bir), kurulumdan sonra hemen bildirir; fleet_load `--waiters`; servis LimitNOFILE=65536
 - Sonraki adımın kullanacağı: `app.parker.wake(id)` / `wake_all()`; yeni "iş var" koşulu `wait()`'e
@@ -85,3 +77,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `python3 scripts/gate_faz21.py --quick` (gw-2'de edgeslotd yeniden başlatması kaldırıldı; saha verisi ilk turda geldi, x86)
 - Karar: D-155
 - Açık/sorun: `sdks` testi (rust_publisher_c_and_python_subscribers) check yükünde 2 kez 60 s'de takıldı (c-sub hazır, kayıt yok); tek başına ve 8 paralel×3 koşuda geçiyor. Zaman aşımı artık tüm eklenti loglarını basıyor; tekrarında kök neden oradan.
+
+### faz-22/03-buyuk-filo-paneli — tamam (bu commit)
+- Ne var: fleet devices.rs `list()` (q etiket eşleşmesi, `selector`, `state=healthy|degraded|attention|active`, `sort=status|name`, `counts=1`), `GET /device-names`; özet `degraded`, `plugins_online`, `top_labels`; olay ve uyarılarda `device_name`
+- Panel (app.js): cihaz sayfası sunucuda sayfalı (100, `PAGE`, `STATE_Q`), genel bakış yalnız dikkat isteyen 5 cihaz; seçici sayımları sunucuda; hiçbir sayfa tam listeyi çekmiyor (`S.devices` kalktı, `S.names` önbelleği)
+- Test: devices.rs `the_list_sorts_by_status_counts_and_matches_selectors`; panel_shots (240 demo cihaz) hatasız
+- Çalıştır: `python3 scripts/fleet_scale.py --devices 10000 --seconds 60 [--panel-full]`
+- Ölçüm (x86, 10 000 cihaz, 30 s nabız, panel 5 s): panel turu 32 KB (eski 3,0 MB), nabız p99 7,3 ms (eski 21,8 ms), liste isteği p50 24 ms (eski 129 ms); results/2026-12-09-fleet-panel.json
+- Karar: D-156

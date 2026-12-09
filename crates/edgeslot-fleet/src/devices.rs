@@ -596,11 +596,150 @@ impl App {
         });
     }
 
+    /// `GET /api/v1/devices`: filtered, sorted and paged on the server, so
+    /// a panel with 10 000 devices fetches one page (faz-22/03).
+    ///
+    /// - `q`: name or id contains it; `key=value` matches a label
+    ///   (case-insensitive)
+    /// - `selector`: `k=v,k2=v2`, every label exactly (`*`: all devices)
+    /// - `label`: `k=v`, one label exactly
+    /// - `state`: `online`, `offline`, `revoked`, `problem` (a failing
+    ///   plugin), `healthy` (online, no failing plugin), `degraded` (online
+    ///   with a failing plugin), `attention` (degraded or offline), `active`
+    ///   (not revoked); none: every device
+    /// - `sort`: `status` (degraded, offline, healthy, revoked, then name)
+    ///   or `name`; none: by id
+    /// - `offset`, `limit`: the page; `total` counts every match
+    /// - `counts=1`: also the number of devices per panel state for the
+    ///   same `q`/`selector`/`label`, before `state`
+    fn list(&self, req: &Request) -> Response {
+        let q = req.query("q").unwrap_or("").trim().to_ascii_lowercase();
+        let q_label = q
+            .split_once('=')
+            .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()));
+        let state = req.query("state").unwrap_or("");
+        let label = req.query("label").and_then(|l| l.split_once('='));
+        let selector: Option<Vec<(String, String)>> = req.query("selector").map(|s| {
+            s.split(',')
+                .filter_map(|kv| kv.split_once('='))
+                .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+                .collect()
+        });
+        let sort = req.query("sort").unwrap_or("");
+        let want_counts = req.query("counts") == Some("1");
+        let offset = req
+            .query("offset")
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        let limit = req
+            .query("limit")
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(usize::MAX);
+        let now = self.now();
+        // Filters on the records and sorts references; rows only for the
+        // page: the lock is held for milliseconds even with 10 000 devices.
+        let (total, counts, mut list) = self.store.read(|d| {
+            let mut counts = [0usize; 4]; // healthy, degraded, offline, revoked
+            let mut keep: Vec<(u8, &Device)> = Vec::new();
+            for dev in d.devices.values() {
+                let matches = (match &q_label {
+                    _ if q.is_empty() => true,
+                    Some((k, v)) => dev
+                        .labels
+                        .iter()
+                        .any(|(a, b)| a.eq_ignore_ascii_case(k) && b.eq_ignore_ascii_case(v)),
+                    None => dev.name.to_ascii_lowercase().contains(&q) || dev.id.contains(&q),
+                }) && label.map_or(true, |(k, v)| {
+                    dev.labels.get(k).map(String::as_str) == Some(v)
+                }) && selector.as_ref().map_or(true, |sel| {
+                    sel.iter()
+                        .all(|(k, v)| dev.labels.get(k).map(String::as_str) == Some(v.as_str()))
+                });
+                if !matches {
+                    continue;
+                }
+                let online = self.is_online(dev, d.live.get(&dev.id), now);
+                let problem = has_problem(&dev.status);
+                // Panel order: degraded, offline, healthy, revoked.
+                let rank = match (dev.revoked, online, problem) {
+                    (true, ..) => 3,
+                    (_, false, _) => 1,
+                    (_, true, true) => 0,
+                    (_, true, false) => 2,
+                };
+                counts[[1, 2, 0, 3][rank as usize]] += 1;
+                let shown = match state {
+                    "online" => online,
+                    "offline" => !dev.revoked && !online,
+                    "revoked" => dev.revoked,
+                    "problem" => problem,
+                    "healthy" => online && !problem,
+                    "degraded" => online && problem,
+                    "attention" => !dev.revoked && (!online || problem),
+                    "active" => !dev.revoked,
+                    _ => true,
+                };
+                if shown {
+                    keep.push((rank, dev));
+                }
+            }
+            match sort {
+                "status" => {
+                    keep.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.name.cmp(&b.1.name)))
+                }
+                "name" => keep.sort_by(|a, b| a.1.name.cmp(&b.1.name)),
+                _ => {}
+            }
+            let rows: Vec<Row> = keep
+                .iter()
+                .skip(offset)
+                .take(limit)
+                .map(|(_, dev)| self.device_row(dev, d.live.get(&dev.id), now))
+                .collect();
+            (keep.len(), counts, rows)
+        });
+        for r in &mut list {
+            r.mem_trend = self.metrics.trend(&r.id, now);
+        }
+        #[derive(Serialize)]
+        struct Counts {
+            active: usize,
+            healthy: usize,
+            degraded: usize,
+            offline: usize,
+            revoked: usize,
+        }
+        #[derive(Serialize)]
+        struct List {
+            devices: Vec<Row>,
+            total: usize,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            counts: Option<Counts>,
+        }
+        let [healthy, degraded, offline, revoked] = counts;
+        let mut body = serde_json::to_vec(&List {
+            devices: list,
+            total,
+            counts: want_counts.then_some(Counts {
+                active: healthy + degraded + offline,
+                healthy,
+                degraded,
+                offline,
+                revoked,
+            }),
+        })
+        .unwrap_or_default();
+        body.push(b'\n');
+        Response::new(200, "application/json", body)
+    }
+
     /// Counts for the panel's dashboard.
     pub fn summary(&self) -> Value {
         let now = self.now();
         self.store.read(|d| {
             let (mut online, mut revoked, mut problem_devices) = (0, 0, 0);
+            let (mut degraded, mut plugins_online) = (0, 0);
+            let mut labels: BTreeMap<(&str, &str), u64> = BTreeMap::new();
             let mut versions: BTreeMap<String, u64> = BTreeMap::new();
             let mut arches: BTreeMap<String, u64> = BTreeMap::new();
             let mut plugins = 0;
@@ -609,17 +748,31 @@ impl App {
                     revoked += 1;
                     continue;
                 }
-                if self.is_online(dev, d.live.get(&dev.id), now) {
+                let is_online = self.is_online(dev, d.live.get(&dev.id), now);
+                let problem = has_problem(&dev.status);
+                let n = dev.status["plugins"].as_array().map_or(0, Vec::len);
+                if is_online {
                     online += 1;
+                    plugins_online += n;
+                    degraded += usize::from(problem);
                 }
-                if has_problem(&dev.status) {
-                    problem_devices += 1;
+                problem_devices += usize::from(problem);
+                plugins += n;
+                for (k, v) in &dev.labels {
+                    *labels.entry((k.as_str(), v.as_str())).or_default() += 1;
                 }
-                plugins += dev.status["plugins"].as_array().map_or(0, Vec::len);
                 count(&mut versions, &dev.version);
                 count(&mut arches, &dev.arch);
             }
             let active = d.devices.len() - revoked;
+            // The most used labels, for selector hints.
+            let mut top: Vec<((&str, &str), u64)> = labels.into_iter().collect();
+            top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            let top_labels: Vec<Value> = top
+                .iter()
+                .take(10)
+                .map(|((k, v), n)| json!({"key": k, "value": v, "devices": n}))
+                .collect();
             let since = now.saturating_sub(86_400);
             let rollouts = d.rollouts.values().filter(|r| r.created >= since);
             let last_24h = json!({
@@ -645,7 +798,10 @@ impl App {
                 "offline": active - online,
                 "revoked": revoked,
                 "problem_devices": problem_devices,
+                "degraded": degraded,
                 "plugins": plugins,
+                "plugins_online": plugins_online,
+                "top_labels": top_labels,
                 "versions": versions,
                 "arches": arches,
                 "enroll_tokens": d.enroll.len(),
@@ -680,63 +836,16 @@ impl App {
                 });
                 Response::json(200, &json!({ "every": SAMPLE_EVERY, "samples": h }))
             }
-            ("GET", ["devices"]) => {
-                let q = req.query("q").unwrap_or("").to_ascii_lowercase();
-                let state = req.query("state").unwrap_or("");
-                let label = req.query("label").and_then(|l| l.split_once('='));
-                let offset = req
-                    .query("offset")
-                    .and_then(|n| n.parse().ok())
-                    .unwrap_or(0);
-                let limit = req
-                    .query("limit")
-                    .and_then(|n| n.parse().ok())
-                    .unwrap_or(usize::MAX);
-                let now = self.now();
-                // Filters on the records, rows only for the page: the lock
-                // is held for milliseconds even with 10 000 devices.
-                let (total, mut list) = self.store.read(|d| {
-                    let mut total = 0;
-                    let mut rows = Vec::new();
-                    for dev in d.devices.values() {
-                        let live = d.live.get(&dev.id);
-                        let keep = (q.is_empty()
-                            || dev.name.to_ascii_lowercase().contains(&q)
-                            || dev.id.contains(&q))
-                            && match state {
-                                "online" => self.is_online(dev, live, now),
-                                "offline" => !dev.revoked && !self.is_online(dev, live, now),
-                                "revoked" => dev.revoked,
-                                "problem" => has_problem(&dev.status),
-                                _ => true,
-                            }
-                            && label.map_or(true, |(k, v)| {
-                                dev.labels.get(k).map(String::as_str) == Some(v)
-                            });
-                        if keep {
-                            if total >= offset && rows.len() < limit {
-                                rows.push(self.device_row(dev, live, now));
-                            }
-                            total += 1;
-                        }
-                    }
-                    (total, rows)
+            ("GET", ["devices"]) => self.list(req),
+            ("GET", ["device-names"]) => {
+                // Every device's name, for pickers: about 40 bytes a device.
+                let names: BTreeMap<String, String> = self.store.read(|d| {
+                    d.devices
+                        .values()
+                        .map(|dev| (dev.id.clone(), dev.name.clone()))
+                        .collect()
                 });
-                for r in &mut list {
-                    r.mem_trend = self.metrics.trend(&r.id, now);
-                }
-                #[derive(Serialize)]
-                struct List {
-                    devices: Vec<Row>,
-                    total: usize,
-                }
-                let mut body = serde_json::to_vec(&List {
-                    devices: list,
-                    total,
-                })
-                .unwrap_or_default();
-                body.push(b'\n');
-                Response::new(200, "application/json", body)
+                Response::json(200, &json!({ "names": names }))
             }
             ("GET", ["devices", id, "metrics"]) => {
                 if !self.store.read(|d| d.devices.contains_key(*id)) {
@@ -1133,6 +1242,104 @@ mod tests {
         assert_eq!(
             (l["devices"].as_array().unwrap().len(), l["total"].as_u64()),
             (0, Some(5))
+        );
+    }
+
+    /// faz-22/03: the panel's pages ask the server for what they show.
+    #[test]
+    fn the_list_sorts_by_status_counts_and_matches_selectors() {
+        let t = setup("sort");
+        let tok = t.enroll_token(r#"{"name":"many","uses":5}"#);
+        let mut ids = Vec::new();
+        for i in 0..5 {
+            let k = t.key(&format!("s{i}"));
+            let (s, v) = t.enroll(&tok, &k, &format!("gw-{i}"));
+            assert_eq!(s, 201, "{v}");
+            let id = v["device"].as_str().unwrap().to_string();
+            let beat = match i {
+                0 | 2 => BEAT.to_string(),
+                1 => BEAT.replace("running", "failed"),
+                _ => String::new(),
+            };
+            if !beat.is_empty() {
+                let (s, v) = t.signed(&k, &id, &beat, t.app.now());
+                assert_eq!(s, 200, "{v}");
+            }
+            if i < 2 {
+                let (s, v) = t.call(
+                    "PATCH",
+                    &format!("/api/v1/devices/{id}"),
+                    r#"{"labels":{"site":"izmir"}}"#,
+                    true,
+                );
+                assert_eq!(s, 200, "{v}");
+            }
+            ids.push(id);
+        }
+        t.call(
+            "POST",
+            &format!("/api/v1/devices/{}/revoke", ids[4]),
+            "",
+            true,
+        );
+        let names = |l: &Value| -> Vec<String> {
+            l["devices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|d| d["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        // Degraded, offline, healthy, revoked; then by name.
+        let (_, l) = t.call("GET", "/api/v1/devices?sort=status&counts=1", "", true);
+        assert_eq!(names(&l), ["gw-1", "gw-3", "gw-0", "gw-2", "gw-4"]);
+        assert_eq!(
+            l["counts"],
+            json!({"active": 4, "healthy": 2, "degraded": 1, "offline": 1, "revoked": 1})
+        );
+        let (_, l) = t.call(
+            "GET",
+            "/api/v1/devices?state=attention&sort=status&limit=1",
+            "",
+            true,
+        );
+        assert_eq!(
+            (names(&l), l["total"].as_u64()),
+            (vec!["gw-1".to_string()], Some(2))
+        );
+        assert!(l.get("counts").is_none());
+        let (_, l) = t.call("GET", "/api/v1/devices?state=healthy&sort=name", "", true);
+        assert_eq!(names(&l), ["gw-0", "gw-2"]);
+        // Labels: exactly with `selector`, case-insensitive in the search.
+        let (_, l) = t.call(
+            "GET",
+            "/api/v1/devices?selector=site%3Dizmir&state=active&limit=0",
+            "",
+            true,
+        );
+        assert_eq!((names(&l).len(), l["total"].as_u64()), (0, Some(2)));
+        let (_, l) = t.call("GET", "/api/v1/devices?q=SITE%3DIzmir&sort=name", "", true);
+        assert_eq!(names(&l), ["gw-0", "gw-1"]);
+        let (_, l) = t.call("GET", "/api/v1/devices?selector=&state=active", "", true);
+        assert_eq!(l["total"].as_u64(), Some(4));
+        // Names for pickers; names in events; summary counts for the overview.
+        let (_, n) = t.call("GET", "/api/v1/device-names", "", true);
+        assert_eq!(n["names"][&ids[3]], "gw-3");
+        assert_eq!(n["names"].as_object().unwrap().len(), 5);
+        let (_, ev) = t.call("GET", "/api/v1/events?limit=50", "", true);
+        assert!(ev["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["device"] == json!(ids[1]) && e["device_name"] == "gw-1"));
+        let (_, s) = t.call("GET", "/api/v1/summary", "", true);
+        assert_eq!(
+            (s["degraded"].as_u64(), s["plugins_online"].as_u64()),
+            (Some(1), Some(3))
+        );
+        assert_eq!(
+            s["top_labels"][0],
+            json!({"key": "site", "value": "izmir", "devices": 2})
         );
     }
 

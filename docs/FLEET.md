@@ -139,12 +139,18 @@ next heartbeat.
 `python3 scripts/fleet_scale.py` measures one server (the shipped musl
 binary) against `N` simulated devices: signed heartbeats over real HTTP,
 one connection each, spread over the 30 s interval, with a panel asking
-for the device list and summary every 5 s; it reads the server's RSS,
+every 5 s for what an open panel shows (`--panel-full`: the whole device
+list, as before faz-22/03); it reads the server's RSS,
 CPU and disk writes from `/proc`. The load generator is
 `crates/edgeslot-fleet/examples/fleet_load.rs`. Results:
 `results/2026-12-09-fleet-scale.json` (x86 cloud VM, 4 CPUs, generator on
-the same machine; not a board). The panel draws at most 500 device rows
-(search narrows them); every other page still loads the whole list.
+the same machine; not a board). No panel page loads the whole device
+list: the device page asks for 100 rows at a time, sorted and filtered on
+the server; the overview asks for the five devices that need attention;
+selectors are counted on the server; events and alerts carry their
+device's name. With 10 000 devices an open panel fetches about 32 KB per
+5 s instead of 3 MB, and the heartbeat p99 is 7 ms instead of 22 ms
+(`results/2026-12-09-fleet-panel.json`, x86).
 
 ## Operator API
 
@@ -159,7 +165,7 @@ status. API answers carry `Cache-Control: no-store`.
 | --- | --- |
 | `GET /healthz` | `ok` (no token) |
 | `GET /api/v1/info` | name, version, `api` (1), time, started, uptime |
-| `GET /api/v1/events?limit=N` | newest first, default 100; filters `kind` (comma-separated prefixes such as `device.,config.update`), `device`, `actor`, `since`, `until` (Unix time), `q` (text in the message) |
+| `GET /api/v1/events?limit=N` | newest first, default 100, each with its device's `device_name`; filters `kind` (comma-separated prefixes such as `device.,config.update`), `device`, `actor`, `since`, `until` (Unix time), `q` (text in the message) |
 | `GET /api/v1/events?format=csv\|json&...` | every matching event on disk (rotated logs too, at most 100 000), newest first, as a download; CSV columns `time,utc,kind,device,actor,message` (a value starting with `= + - @` gets a `'`) |
 | `GET /api/v1/groups?by=<label>` | devices per value of the label (default `site`): devices, online, degraded, runtime versions, channels, plugins; the label keys in use |
 | `POST /api/v1/devices/bulk` `{"selector","labels","remove_labels","channel"}` | changes every device the selector picks (`{}`: all); an event per device plus `device.bulk` |
@@ -176,8 +182,9 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (memory only) |
 | `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
-| `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, plugins, versions, arches, alerts_open, `last_24h` (rollouts, completed, rolled_back, config_changes, config_rollbacks, alerts) |
-| `GET /api/v1/devices?q=&state=online\|offline\|revoked\|problem&label=k=v&offset=&limit=` | `{devices, total}`: filtered, ordered by id, then `offset`/`limit` (default: all); `total` counts the matches |
+| `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, degraded (online with a failing plugin), plugins, plugins_online, top_labels (the 10 most used `{key, value, devices}`), versions, arches, alerts_open, `last_24h` (rollouts, completed, rolled_back, config_changes, config_rollbacks, alerts) |
+| `GET /api/v1/devices?q=&state=&label=k=v&selector=&sort=&offset=&limit=&counts=1` | `{devices, total, counts?}`. `q`: name or id contains it, or `key=value` matches a label (case-insensitive). `selector`: `k=v,k2=v2`, every label exactly. `state`: `online`, `offline`, `revoked`, `problem` (a failing plugin), `healthy`, `degraded` (online with a failing plugin), `attention` (degraded or offline), `active` (not revoked); none: all. `sort`: `status` (degraded, offline, healthy, revoked, then name) or `name`; none: by id. Then `offset`/`limit` (default: all); `total` counts the matches. `counts=1` adds `{active, healthy, degraded, offline, revoked}` for the same `q`/`selector`/`label` before `state` |
+| `GET /api/v1/device-names` | `{names: {id: name}}` for pickers (about 40 bytes a device) |
 | `GET /api/v1/devices/<id>` | one device with its last heartbeat (`status`); lists also carry `mem_trend` (memory of the last hour, one value a minute) |
 | `GET /api/v1/devices/<id>/metrics?span=1h\|6h\|24h` | `{step, span, points:[{time, mem_kb, restarts, running, problems}]}`: 60 s points up to 6 h, 300 s points for 24 h; `restarts` counts the interval's plugin restarts; server memory only, empty after a restart (16 bytes a point, ~10 KB a device) |
 | `GET /api/v1/devices/<id>/events` | that device's events, newest first |
@@ -243,7 +250,7 @@ only the scheme and host of a webhook URL.
 
 | Route | |
 | --- | --- |
-| `GET /api/v1/alerts` | `open`, the last 100 `closed`, `rules` (with `open` counts) |
+| `GET /api/v1/alerts` | `open`, the last 100 `closed` (each with `device_name`), `rules` (with `open` counts) |
 | `POST /api/v1/alert-rules` `{"name","kind","minutes","selector","targets"}` | 201 (operator) |
 | `PATCH /api/v1/alert-rules/<id>` `{"enabled"}` | 200 (operator) |
 | `DELETE /api/v1/alert-rules/<id>` | 204; its open alerts close quietly |

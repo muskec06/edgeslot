@@ -597,3 +597,6 @@ td.nowrap { white-space: nowrap; }
 .live-k { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .live-v { font-size: 20px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
 .live-v small { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin-left: 4px; }
+/* Device list pages (faz-22/03) */
+.pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 4px 0; }
+.pager .muted { margin-right: auto; }

@@ -40,6 +40,14 @@
 - Karar: D-152
 - Açık/sorun: zincir iki testte (gerçek süpervizör+sim → dosya; ajan → sunucu), tek süreçte birleşik değil (kapıda); eski edgeslotd `[fleet]`'li manifesti reddeder; edgeslotd `sdks` testi check yükü altında bir kez 60 s zaman aşımı verdi (tek başına 2 s, yeniden check temiz)
 
+### faz-21/06-faz21-kapisi — tamam (6ac6a9c)
+- Ne var: scripts/gate_faz21.py (metrics, restart, field, alerts, scale, units; `--keep`/`--quick`), results/2026-12-09-gate-faz21.json (6/6), demo 24 saat geri doldurur, Faz 22 adım dosyaları, faz raporu
+- Sonraki adımın kullanacağı: kapı düzeni (iki gerçek kart: testee + modbus-reader/modbus-sim)
+- Çalıştır: `python3 scripts/gate_faz21.py --out results/<tarih>-gate-faz21.json` (~8 dk)
+- Ölçüm (x86): gerçek edgeslotd'de yeniden başlatma 3,0 s (nabız 2 s); FIRING 6,5 s, RESOLVED geri gelişten 122 s; saha değeri ilk turda (5 s yaşında); 5000 cihaz p99 2,3 ms, RSS 33 MB; edgeslot-fleet musl x86_64 2,06 MB; kart ölçülmedi
+- Karar: D-153 (kapı: devam, Faz 22)
+- Açık/sorun: yeni konulu eklenti edgeslotd yeniden başlatması ister (kapıda bir kez yeniden başlatıldı) → faz-22/02
+
 ## Faz 21
 
 **Operasyon derinliği ve ölçek: cihaz metrikleri, uzaktan eylemler, bildirim bağlantıları, ölçek ölçümü, saha verisi önizlemesi (kapı kararı: devam, D-147). Kart yok (D-049). Lisans tescilli (D-101).**

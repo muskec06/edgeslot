@@ -576,7 +576,19 @@ impl App {
                             v
                         })
                         .collect();
-                    json!({"open": open, "closed": closed, "rules": rules, "kinds": KINDS})
+                    // Device names, so the panel needs no device list.
+                    let named = |list: Vec<&Alert>| -> Vec<Value> {
+                        list.into_iter()
+                            .map(|a| {
+                                let mut v = json!(a);
+                                if let Some(dev) = d.devices.get(&a.device) {
+                                    v["device_name"] = json!(dev.name);
+                                }
+                                v
+                            })
+                            .collect()
+                    };
+                    json!({"open": named(open), "closed": named(closed), "rules": rules, "kinds": KINDS})
                 });
                 Response::json(200, &v)
             }

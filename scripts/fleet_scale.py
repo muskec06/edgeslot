@@ -82,7 +82,8 @@ def one(n, args):
             cmd = [LOAD, "--url", url, "--token", token, "--devices", str(n),
                    "--every", str(args.every), "--seconds", str(args.seconds),
                    "--threads", str(args.threads), "--pid", str(srv.pid),
-                   "--panel-every", str(args.panel_every), "--waiters", str(args.waiters)]
+                   "--panel-every", str(args.panel_every), "--waiters", str(args.waiters)] \
+                + (["--panel-full"] if args.panel_full else [])
             out = subprocess.run(cmd, check=True, capture_output=True, text=True,
                                  timeout=args.seconds + args.every + 1800)
             r = json.loads(out.stdout)
@@ -108,6 +109,7 @@ def main():
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--waiters", type=int, default=0, help="devices that also wait at the server (faz-22/01)")
     p.add_argument("--panel-every", type=int, default=5, help="seconds between panel polls, 0: none")
+    p.add_argument("--panel-full", action="store_true", help="poll the whole device list (the panel before faz-22/03)")
     p.add_argument("--out")
     p.add_argument("--no-build", action="store_true")
     p.add_argument("--glibc", action="store_true",

@@ -1,8 +1,8 @@
 //! Load generator for the fleet server (faz-21/04): `N` simulated devices
 //! enroll and send signed heartbeats over real HTTP, one new connection per
 //! request like the agent, spread evenly over the heartbeat interval. A
-//! panel poll (`GET /api/v1/devices` and `/summary`, every
-//! `--panel-every` seconds, 0: none) runs alongside. With
+//! panel poll (what an open panel asks for, every `--panel-every`
+//! seconds, 0: none; `--panel-full`: the whole device list) runs alongside. With
 //! `--pid` it samples the server's RSS, CPU time and disk writes from
 //! `/proc`. Prints one JSON object.
 //!
@@ -29,6 +29,7 @@ struct Args {
     pid: Option<u32>,
     seed: u64,
     panel: u64,
+    panel_full: bool,
     waiters: usize,
 }
 
@@ -44,11 +45,16 @@ fn args() -> Result<Args, String> {
         pid: None,
         seed: 1,
         panel: 5,
+        panel_full: false,
         waiters: 0,
     };
     let v: Vec<String> = std::env::args().skip(1).collect();
     let mut it = v.iter();
     while let Some(k) = it.next() {
+        if k == "--panel-full" {
+            a.panel_full = true;
+            continue;
+        }
         let val = it.next().ok_or(format!("{k}: value missing"))?;
         let num = || val.parse::<u64>().map_err(|_| format!("{k}: a number"));
         match k.as_str() {
@@ -337,8 +343,16 @@ fn run(a: &Args) -> Result<Value, String> {
         }));
     }
 
-    // The panel: every 5 s, the device list and the summary.
-    let panel = Arc::new(Mutex::new((Vec::<u64>::new(), Vec::<u64>::new(), 0u64)));
+    // The panel: every 5 s, what an open panel asks for (faz-22/03): the
+    // summary and info, one page of the device list, and the overview's
+    // attention list, history and recent events. With `--panel-full`, the
+    // whole device list instead (the panel before faz-22/03).
+    let panel = Arc::new(Mutex::new((
+        Vec::<u64>::new(),
+        Vec::<u64>::new(),
+        0u64,
+        0u64,
+    )));
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let poller = {
         let (panel, stop, measuring) = (
@@ -347,23 +361,46 @@ fn run(a: &Args) -> Result<Value, String> {
             Arc::clone(&measuring),
         );
         let (host, token, panel_every) = (a.host.clone(), a.token.clone(), a.panel);
+        let list = if a.panel_full {
+            "/api/v1/devices"
+        } else {
+            "/api/v1/devices?sort=status&counts=1&offset=0&limit=100"
+        };
         std::thread::spawn(move || {
+            let paths = [
+                list,
+                "/api/v1/summary",
+                "/api/v1/info",
+                "/api/v1/devices?state=attention&sort=status&limit=5",
+                "/api/v1/history",
+                "/api/v1/events?limit=8",
+            ];
             while panel_every > 0 && !stop.load(Ordering::Relaxed) {
-                for (k, path) in ["/api/v1/devices", "/api/v1/summary"].iter().enumerate() {
+                let mut round = 0u64;
+                for (k, path) in paths.iter().enumerate() {
                     let t = Instant::now();
                     let r = call(&host, "GET", path, &bearer(&token), &[]);
                     let us = t.elapsed().as_micros() as u64;
+                    let bytes = match &r {
+                        Ok((200, b)) => b.len() as u64,
+                        _ => 0,
+                    };
+                    round += bytes;
                     if measuring.load(Ordering::Relaxed) {
                         let mut p = panel.lock().unwrap();
-                        if k == 0 {
-                            p.0.push(us);
-                            if let Ok((200, b)) = &r {
-                                p.2 = p.2.max(b.len() as u64);
+                        match k {
+                            0 => {
+                                p.0.push(us);
+                                p.2 = p.2.max(bytes);
                             }
-                        } else {
-                            p.1.push(us);
+                            1 => p.1.push(us),
+                            _ => {}
                         }
                     }
+                }
+                if measuring.load(Ordering::Relaxed) {
+                    let mut p = panel.lock().unwrap();
+                    p.3 = p.3.max(round);
                 }
                 std::thread::sleep(Duration::from_secs(panel_every));
             }
@@ -448,7 +485,8 @@ fn run(a: &Args) -> Result<Value, String> {
     let mut lat = std::mem::take(&mut *lat.lock().unwrap());
     let mut lag = std::mem::take(&mut *lag.lock().unwrap());
     let errors = std::mem::take(&mut *errors.lock().unwrap());
-    let (mut list, mut summary, list_bytes) = std::mem::take(&mut *panel.lock().unwrap());
+    let (mut list, mut summary, list_bytes, round_bytes) =
+        std::mem::take(&mut *panel.lock().unwrap());
     let ticks = 100.0; // USER_HZ on Linux
     let server = match (before, after) {
         (Some((b, tb)), Some((e, te))) => {
@@ -477,6 +515,8 @@ fn run(a: &Args) -> Result<Value, String> {
         "client_lag_ms_p99": pct(&mut lag, 0.99),
         "panel_ms": {"devices_p50": pct(&mut list, 0.5), "devices_max": pct(&mut list, 1.0),
                      "devices_bytes": list_bytes,
+                     "round_bytes": round_bytes,
+                     "full_list": a.panel_full,
                      "summary_p50": pct(&mut summary, 0.5), "summary_max": pct(&mut summary, 1.0)},
         "server": server,
         "waiters": a.waiters.min(n),

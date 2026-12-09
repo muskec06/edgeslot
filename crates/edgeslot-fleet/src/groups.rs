@@ -132,7 +132,14 @@ impl App {
                         .rev()
                         .filter(|e| f.keep(e))
                         .take(limit)
-                        .map(|e| serde_json::to_value(e).unwrap_or(Value::Null))
+                        .map(|e| {
+                            let mut v = serde_json::to_value(e).unwrap_or(Value::Null);
+                            // The panel shows names without the device list.
+                            if let Some(dev) = d.devices.get(&e.device) {
+                                v["device_name"] = json!(dev.name);
+                            }
+                            v
+                        })
                         .collect()
                 });
                 Response::json(200, &json!({ "events": events }))

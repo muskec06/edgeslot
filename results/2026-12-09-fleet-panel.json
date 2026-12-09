@@ -1,0 +1,114 @@
+{
+ "step": "faz-22/03",
+ "date": "2026-12-09",
+ "machine": "x86_64 container (x86; board: not measured)",
+ "what": "10000 devices, heartbeat every 30 s, 60 s measured, one open panel polling every 5 s; paged panel vs the whole device list",
+ "paged_panel": {
+  "date": "2026-12-09",
+  "machine": {
+   "arch": "x86_64",
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "cpus": 4,
+   "mem_mb": 16087,
+   "kernel": "6.18.44-fc-v1422",
+   "note": "x86 cloud VM; load generator on the same machine; not a board"
+  },
+  "target": "5000 devices, 30 s heartbeats: p99 < 100 ms, no errors",
+  "server_binary": "target/x86_64-unknown-linux-musl/release/edgeslot-fleet",
+  "target_met": true,
+  "runs": [
+   {
+    "client_lag_ms_p99": 0.518,
+    "devices": 10000,
+    "enroll_s": 8.72,
+    "errors": {},
+    "every_s": 30,
+    "heartbeats": 20001,
+    "heartbeats_per_s": 333.35,
+    "latency_ms": {
+     "max": 56.455,
+     "p50": 0.425,
+     "p90": 0.593,
+     "p99": 7.282
+    },
+    "measured_s": 60,
+    "panel_ms": {
+     "devices_bytes": 30207,
+     "devices_max": 29.565,
+     "devices_p50": 23.77,
+     "full_list": false,
+     "round_bytes": 32292,
+     "summary_max": 28.558,
+     "summary_p50": 18.953
+    },
+    "server": {
+     "cpu_percent": 12.27,
+     "disk_write_kb_per_s": 0.07,
+     "rss_end_kb": 62144,
+     "rss_idle_kb": 1532,
+     "rss_max_kb": 62144
+    },
+    "wait_answers": 0,
+    "wait_errors": 0,
+    "waiters": 0,
+    "data_kb": 13457,
+    "server_workers": 8,
+    "wall_s": 101.4
+   }
+  ]
+ },
+ "full_list_panel": {
+  "date": "2026-12-09",
+  "machine": {
+   "arch": "x86_64",
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "cpus": 4,
+   "mem_mb": 16087,
+   "kernel": "6.18.44-fc-v1422",
+   "note": "x86 cloud VM; load generator on the same machine; not a board"
+  },
+  "target": "5000 devices, 30 s heartbeats: p99 < 100 ms, no errors",
+  "server_binary": "target/x86_64-unknown-linux-musl/release/edgeslot-fleet",
+  "target_met": true,
+  "runs": [
+   {
+    "client_lag_ms_p99": 0.564,
+    "devices": 10000,
+    "enroll_s": 11.74,
+    "errors": {},
+    "every_s": 30,
+    "heartbeats": 20001,
+    "heartbeats_per_s": 333.35,
+    "latency_ms": {
+     "max": 79.449,
+     "p50": 0.417,
+     "p90": 0.592,
+     "p99": 21.843
+    },
+    "measured_s": 60,
+    "panel_ms": {
+     "devices_bytes": 3004596,
+     "devices_max": 166.908,
+     "devices_p50": 129.375,
+     "full_list": true,
+     "round_bytes": 3006681,
+     "summary_max": 29.759,
+     "summary_p50": 20.066
+    },
+    "server": {
+     "cpu_percent": 14.6,
+     "disk_write_kb_per_s": 0.07,
+     "rss_end_kb": 63172,
+     "rss_idle_kb": 1532,
+     "rss_max_kb": 63172
+    },
+    "wait_answers": 0,
+    "wait_errors": 0,
+    "waiters": 0,
+    "data_kb": 13457,
+    "server_workers": 8,
+    "wall_s": 105.7
+   }
+  ]
+ }
+}

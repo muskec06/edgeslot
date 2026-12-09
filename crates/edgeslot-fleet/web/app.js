@@ -135,8 +135,12 @@ function liveUnit(k) {
 }
 
 // The device list draws at most this many rows.
-const MAX_ROWS = 500;
-const S = { info: null, summary: null, devices: [], refreshed: 0, timer: null, filter: { q: "", state: "all" } };
+// The device page asks the server for one page at a time (faz-22/03).
+const PAGE = 100;
+const S = { info: null, summary: null, names: {}, refreshed: 0, timer: null, filter: { q: "", state: "all", page: 0 } };
+// The panel's state buttons as the server names them.
+const STATE_Q = { all: "active", online: "healthy", problem: "degraded", offline: "offline", revoked: "revoked" };
+const selStr = (sel) => Object.entries(sel).map(([k, v]) => `${k}=${v}`).join(",");
 
 // ---------- login ----------
 function renderLogin(msg, mode) {
@@ -587,7 +591,7 @@ function timeline(events, devName) {
   if (!events.length) return `<div class="empty">No activity yet.</div>`;
   return `<div class="timeline">${events
     .map((e) => {
-      const dev = e.device ? `<a class="mono" href="#/devices/${h(e.device)}">${h(devName(e.device))}</a> · ` : "";
+      const dev = e.device ? `<a class="mono" href="#/devices/${h(e.device)}">${h(e.device_name || devName(e.device))}</a> · ` : "";
       const who = e.actor ? ` · by ${h(e.actor)}` : "";
       return `<div class="ev"><div class="ev-ic ${evClass(e.kind)}">${icon(evIcon(e.kind))}</div>
         <div class="ev-msg"><div>${h(e.message)}</div><div class="k">${dev}${h(e.kind)}${who}</div></div>
@@ -595,10 +599,9 @@ function timeline(events, devName) {
     })
     .join("")}</div>`;
 }
-const nameOf = (id) => {
-  const d = S.devices.find((x) => x.id === id);
-  return d ? d.name : id;
-};
+// Names the panel has seen (device pages, rollouts, the activity picker);
+// event and alert lists carry their own.
+const nameOf = (id) => S.names[id] || id;
 
 // ---------- overview ----------
 // What changed in the last 24 hours: rollouts, automatic rollbacks,
@@ -645,12 +648,13 @@ function overviewView() {
         </div>`;
     },
     async update() {
-      const [devs, hist, ev] = await Promise.all([api("GET", "/devices"), api("GET", "/history"), api("GET", "/events?limit=8")]);
-      S.devices = devs.devices;
+      // Only what needs attention, not the device list: a few KB with
+      // 10 000 devices.
+      const [attn, hist, ev] = await Promise.all([api("GET", "/devices?state=attention&sort=status&limit=5"), api("GET", "/history"), api("GET", "/events?limit=8")]);
       const s = S.summary;
-      s.problem_devices_online = S.devices.filter((d) => devState(d) === "problem").length;
+      s.problem_devices_online = s.degraded || 0;
       const onlinePct = pct(s.online, s.devices);
-      const plugins = S.devices.reduce((a, d) => a + (d.online ? d.plugins : 0), 0);
+      const plugins = s.plugins_online || 0;
       $("#ov-sub").textContent = s.devices
         ? `${s.devices} devices · ${Object.keys(s.versions).length} runtime version${Object.keys(s.versions).length === 1 ? "" : "s"} · ${Object.keys(s.arches).length} architecture${Object.keys(s.arches).length === 1 ? "" : "s"}`
         : "No devices yet: create an enrollment token to add the first one.";
@@ -668,16 +672,15 @@ function overviewView() {
         )
         .join("");
       $("#health").innerHTML = s.devices ? healthBar(s) : `<div class="empty">No devices yet.</div>`;
-      const att = S.devices.filter((d) => ["problem", "offline"].includes(devState(d)));
-      $("#attention").innerHTML = att.length
+      const att = attn.devices;
+      $("#attention").innerHTML = attn.total
         ? `<div class="att">${att
-            .slice(0, 5)
             .map((d) => {
               const st = devState(d);
               const why = st === "offline" ? `no heartbeat since ${ago(d.last_seen)}` : `${d.problems.join(", ")} not running`;
               return `<a class="att-row" href="#/devices/${h(d.id)}">${statusHtml(st)}<span class="dname">${h(d.name)}</span><span class="muted att-why">${h(why)}</span></a>`;
             })
-            .join("")}${att.length > 5 ? `<div class="faint">and ${att.length - 5} more</div>` : ""}</div>`
+            .join("")}${attn.total > att.length ? `<div class="faint">and ${attn.total - att.length} more</div>` : ""}</div>`
         : `<div class="att-ok">${icon("check")}Every device is online and healthy.</div>`;
       if (hist.samples.length > 1) {
         const span = hist.samples[hist.samples.length - 1].time - hist.samples[0].time;
@@ -708,21 +711,32 @@ function devicesView() {
         <section class="card table-wrap"><table>
           <thead><tr><th>Status</th><th>Device</th><th>Runtime</th><th>Channel</th><th>Plugins</th><th class="right">Memory</th><th class="right">Uptime</th><th>Labels</th><th class="right">Last seen</th></tr></thead>
           <tbody id="rows"></tbody></table></section>`;
+      let timer;
       $("#q").addEventListener("input", (e) => {
         S.filter.q = e.target.value;
-        this.draw();
+        S.filter.page = 0;
+        clearTimeout(timer);
+        timer = setTimeout(() => this.update(), 250);
       });
     },
     async update() {
-      S.devices = (await api("GET", "/devices")).devices;
+      // Filtered, sorted and paged on the server: one page of rows.
+      const f = S.filter;
+      const seq = (this.seq = (this.seq || 0) + 1);
+      const r = await api("GET", `/devices?${new URLSearchParams({ q: f.q.trim(), state: STATE_Q[f.state] || "active", sort: "status", counts: "1", offset: f.page * PAGE, limit: PAGE })}`);
+      if (seq !== this.seq) return; // a newer search is on its way
+      if (r.total && f.page * PAGE >= r.total) {
+        f.page = Math.floor((r.total - 1) / PAGE);
+        return this.update();
+      }
+      this.list = r;
       this.draw();
     },
     draw() {
-      const counts = { all: 0, online: 0, problem: 0, offline: 0, revoked: 0 };
-      S.devices.forEach((d) => {
-        counts[devState(d)]++;
-        if (!d.revoked) counts.all++;
-      });
+      const r = this.list;
+      if (!r) return;
+      const c = r.counts;
+      const counts = { all: c.active, online: c.healthy, problem: c.degraded, offline: c.offline, revoked: c.revoked };
       $("#states").innerHTML = [
         ["all", "All"],
         ["online", "Online"],
@@ -735,25 +749,20 @@ function devicesView() {
       $$("#states button").forEach((b) =>
         b.addEventListener("click", () => {
           S.filter.state = b.dataset.s;
-          this.draw();
+          S.filter.page = 0;
+          this.update();
         }),
       );
-      const q = S.filter.q.toLowerCase();
-      const rows = S.devices
-        .filter((d) => (S.filter.state === "all" ? !d.revoked : devState(d) === S.filter.state))
-        .filter((d) => {
-          if (!q) return true;
-          // key=value matches a label; anything else the name or id.
-          const [k, v] = q.split("=");
-          if (v !== undefined) return Object.entries(d.labels || {}).some(([a, b]) => a.toLowerCase() === k.trim() && b.toLowerCase() === v.trim());
-          return d.name.toLowerCase().includes(q) || d.id.includes(q);
-        })
-        .sort((a, b) => ["problem", "offline", "online", "revoked"].indexOf(devState(a)) - ["problem", "offline", "online", "revoked"].indexOf(devState(b)) || a.name.localeCompare(b.name));
-      // Thousands of rows make the page slow; the search narrows them.
-      const shown = rows.slice(0, MAX_ROWS);
-      const more = rows.length > shown.length ? `<tr><td colspan="9"><div class="empty">Showing ${shown.length} of ${rows.length} devices: search by name, id or label=value to narrow.</div></td></tr>` : "";
+      const rows = r.devices;
+      const first = S.filter.page * PAGE;
+      const pager =
+        r.total > PAGE
+          ? `<tr><td colspan="9"><div class="pager"><span class="muted">${first + 1}–${first + rows.length} of ${r.total}</span>
+              <button class="btn ghost sm" data-page="-1"${first ? "" : " disabled"}>Previous</button>
+              <button class="btn ghost sm" data-page="1"${first + rows.length < r.total ? "" : " disabled"}>Next</button></div></td></tr>`
+          : "";
       $("#rows").innerHTML = rows.length
-        ? shown
+        ? rows
             .map((d) => {
               const st = devState(d);
               const labels = Object.entries(d.labels || {})
@@ -771,9 +780,15 @@ function devicesView() {
                 <td>${labels || '<span class="faint">—</span>'}</td>
                 <td class="right muted" title="${d.last_seen ? stamp(d.last_seen) : ""}">${ago(d.last_seen)}</td></tr>`;
             })
-            .join("") + more
-        : `<tr><td colspan="9"><div class="empty">${S.devices.length ? "No device matches." : "No devices yet. Create an enrollment token to add one."}</div></td></tr>`;
+            .join("") + pager
+        : `<tr><td colspan="9"><div class="empty">${S.summary && S.summary.devices + S.summary.revoked ? "No device matches." : "No devices yet. Create an enrollment token to add one."}</div></td></tr>`;
       $$("#rows tr.link").forEach((tr) => tr.addEventListener("click", () => (location.hash = `#/devices/${tr.dataset.id}`)));
+      $$("#rows [data-page]").forEach((b) =>
+        b.addEventListener("click", () => {
+          S.filter.page = Math.max(0, S.filter.page + Number(b.dataset.page));
+          this.update();
+        }),
+      );
     },
   };
 }
@@ -795,6 +810,7 @@ function deviceView(id) {
         api("GET", `/devices/${encodeURIComponent(id)}/actions`),
       ]);
       d = dev;
+      S.names[d.id] = d.name;
       this.actions = acts.actions;
       if (!this.drawn) this.layout();
       this.fill(ev.events);
@@ -1307,13 +1323,8 @@ function newRolloutView() {
       }
       $("#n-pkg").innerHTML = pk.map((p) => `<option>${h(p.name)}</option>`).join("");
       this.fillVersions();
-      const devs = (await api("GET", "/devices")).devices;
-      S.devices = devs;
-      const seen = {};
-      devs.forEach((d) => Object.entries(d.labels || {}).forEach(([k, v]) => (seen[`${k}=${v}`] = (seen[`${k}=${v}`] || 0) + 1)));
-      $("#n-hints").innerHTML = Object.entries(seen)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 10)
+      // The most used labels come with the summary.
+      $("#n-hints").innerHTML = ((S.summary && S.summary.top_labels) || []).map((l) => [`${l.key}=${l.value}`, l.devices])
         .map(([kv, n]) => `<button type="button" class="chip-btn" data-kv="${h(kv)}">${h(kv)} <span class="faint">${n}</span></button>`)
         .join("");
       $$("#n-hints [data-kv]").forEach((b) =>
@@ -1411,6 +1422,7 @@ function rolloutView(id) {
         }),
       );
       const targets = Object.entries(r.targets).map(([did, t]) => ({ id: did, ...t }));
+      targets.forEach((t) => t.name && (S.names[t.id] = t.name));
       const rate = roRate(r);
       const settled = r.total - (r.counts.pending || 0) - (r.counts.updating || 0);
       // Waves: size and state of each.
@@ -1612,14 +1624,9 @@ function newConfigView() {
     async update() {
       if (loaded) return;
       loaded = true;
-      const [rel, devs] = await Promise.all([api("GET", "/releases"), api("GET", "/devices")]);
-      S.devices = devs.devices;
+      const rel = await api("GET", "/releases");
       $("#c-plugins").innerHTML = (rel.packages || []).map((p) => `<option value="${h(p.name)}">`).join("");
-      const seen = {};
-      devs.devices.forEach((d) => Object.entries(d.labels || {}).forEach(([k, v]) => (seen[`${k}=${v}`] = (seen[`${k}=${v}`] || 0) + 1)));
-      $("#c-hints").innerHTML = Object.entries(seen)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 10)
+      $("#c-hints").innerHTML = ((S.summary && S.summary.top_labels) || []).map((l) => [`${l.key}=${l.value}`, l.devices])
         .map(([kv, n]) => `<button type="button" class="chip-btn" data-kv="${h(kv)}">${h(kv)} <span class="faint">${n}</span></button>`)
         .join("");
       $$("#c-hints [data-kv]").forEach((b) =>
@@ -1634,21 +1641,25 @@ function newConfigView() {
       );
       this.preview();
     },
-    preview() {
+    async preview() {
       const sel = parseLabels($("#c-sel").value);
       $$("#c-hints [data-kv]").forEach((b) => {
         const [k, v] = b.dataset.kv.split("=");
         b.classList.toggle("on", sel[k] === v);
       });
-      const match = S.devices.filter((d) => !d.revoked && Object.entries(sel).every(([k, v]) => (d.labels || {})[k] === v));
-      match.sort((a, b) => a.name.localeCompare(b.name));
-      $("#c-prev").innerHTML = `<div class="prev-big"><span class="num">${match.length}</span> device${match.length === 1 ? "" : "s"}</div>
+      // The server matches the selector: a count and the first names.
+      const seq = (this.seq = (this.seq || 0) + 1);
+      const r = await api("GET", `/devices?${new URLSearchParams({ selector: selStr(sel), state: "active", sort: "name", limit: 12 })}`);
+      if (seq !== this.seq) return;
+      const match = r.devices;
+      const total = r.total;
+      $("#c-prev").innerHTML = `<div class="prev-big"><span class="num">${total}</span> device${total === 1 ? "" : "s"}</div>
         <div class="k">${selText(sel)}</div>
         <div class="sub-h">Devices</div>
         <div class="dev-list">${match
           .slice(0, 12)
           .map((d) => `<div>${statusHtml(devState(d))}<span class="mono">${h(d.name)}</span></div>`)
-          .join("")}${match.length > 12 ? `<div class="faint">and ${match.length - 12} more</div>` : ""}</div>
+          .join("")}${total > match.length ? `<div class="faint">and ${total - match.length} more</div>` : ""}</div>
         <div class="hint mt">When several configs name the same plugin and file for a device, the one with the most specific selector is in effect.</div>`;
     },
   };
@@ -1820,17 +1831,21 @@ function groupsView() {
             <div class="mt"><button class="btn primary" type="submit" id="b-go">${icon("check")}Apply</button>
               <span class="hint">Use <span class="mono">*</span> as the selector for every device.</span></div>
           </form></section>`;
-      const count = () => {
+      const count = async () => {
         const v = $("#b-sel").value.trim();
         const sel = v === "*" ? {} : parseLabels(v);
-        const n = v ? S.devices.filter((d) => !d.revoked && Object.entries(sel).every(([k, x]) => (d.labels || {})[k] === x)).length : 0;
+        const n = v ? (await api("GET", `/devices?${new URLSearchParams({ selector: selStr(sel), state: "active", limit: 0 })}`)).total : 0;
         $("#b-count").textContent = v ? `${n} device${n === 1 ? "" : "s"} match` : "";
         return [sel, n];
       };
-      $("#b-sel").addEventListener("input", count);
+      let ct;
+      $("#b-sel").addEventListener("input", () => {
+        clearTimeout(ct);
+        ct = setTimeout(count, 250);
+      });
       $("#b-form").addEventListener("submit", async (e) => {
         e.preventDefault();
-        const [selector, n] = count();
+        const [selector, n] = await count();
         const body = { selector, labels: parseLabels($("#b-add").value) };
         const rm = $("#b-rm").value.split(",").map((x) => x.trim()).filter(Boolean);
         if (rm.length) body.remove_labels = rm;
@@ -1849,8 +1864,7 @@ function groupsView() {
       this.count = count;
     },
     async update() {
-      const [g, devs] = await Promise.all([api("GET", `/groups${by ? `?by=${encodeURIComponent(by)}` : ""}`), api("GET", "/devices")]);
-      S.devices = devs.devices;
+      const g = await api("GET", `/groups${by ? `?by=${encodeURIComponent(by)}` : ""}`);
       by = g.by;
       $("#g-keys").innerHTML = Object.entries(g.keys)
         .map(([k, n]) => `<button data-k="${h(k)}" class="${k === by ? "on" : ""}">${h(k)}<span class="n">${n}</span></button>`)
@@ -1900,7 +1914,7 @@ function groupsView() {
           $("#b-add").focus();
         }),
       );
-      $$("#g-list [data-q]").forEach((a) => a.addEventListener("click", () => (S.filter.q = a.dataset.q)));
+      $$("#g-list [data-q]").forEach((a) => a.addEventListener("click", () => Object.assign(S.filter, { q: a.dataset.q, state: "all", page: 0 })));
       if (g.unlabelled) $("#g-list").insertAdjacentHTML("beforeend", `<div class="faint">${g.unlabelled} device${g.unlabelled === 1 ? "" : "s"} without the label.</div>`);
       applyWidths($("#g-list"));
       this.count();
@@ -2051,11 +2065,13 @@ function activityView() {
       );
     },
     async update() {
-      const [ev, devs, toks] = await Promise.all([api("GET", `/events?${query({ limit: 300 })}`), api("GET", "/devices"), role() === "admin" ? api("GET", "/tokens") : { tokens: [] }]);
-      S.devices = devs.devices;
+      const [ev, toks] = await Promise.all([api("GET", `/events?${query({ limit: 300 })}`), role() === "admin" ? api("GET", "/tokens") : { tokens: [] }]);
       const dsel = $("#a-dev");
       if (dsel.options.length === 1) {
-        dsel.insertAdjacentHTML("beforeend", [...devs.devices].sort((a, b) => a.name.localeCompare(b.name)).map((d) => `<option value="${h(d.id)}">${h(d.name)}</option>`).join(""));
+        // Names only (about 40 bytes a device), once per visit.
+        const names = (await api("GET", "/device-names")).names;
+        Object.assign(S.names, names);
+        dsel.insertAdjacentHTML("beforeend", Object.entries(names).sort((a, b) => a[1].localeCompare(b[1])).map(([id, n]) => `<option value="${h(id)}">${h(n)}</option>`).join(""));
       }
       const asel = $("#a-actor");
       const actors = new Set([...ev.events.map((e) => e.actor).filter(Boolean), ...(toks.tokens || []).map((x) => x.name)]);
@@ -2143,7 +2159,6 @@ function alertsView() {
     },
     async update() {
       const a = await api("GET", "/alerts");
-      if (!S.devices.length) S.devices = (await api("GET", "/devices")).devices;
       const rules = Object.fromEntries(a.rules.map((r) => [r.id, r]));
       const day = nowS() - 86400;
       const tiles = [
@@ -2159,7 +2174,7 @@ function alertsView() {
       const row = (x, open) => {
         const r = rules[x.rule];
         const [, ic] = ALERT_KIND[x.kind] || ["", "bell"];
-        const dev = x.device ? `<a class="mono" href="#/devices/${h(x.device)}">${h(nameOf(x.device))}</a> · ` : "";
+        const dev = x.device ? `<a class="mono" href="#/devices/${h(x.device)}">${h(x.device_name || nameOf(x.device))}</a> · ` : "";
         const when = open ? `open ${dur(nowS() - x.opened)}` : `lasted ${dur(x.closed - x.opened)} · resolved ${ago(x.closed)}`;
         return `<div class="ev alert-row${open ? " is-open" : ""}"><div class="ev-ic ${open ? "bad" : "good"}">${icon(open ? ic : "check")}</div>
           <div class="ev-msg"><div>${h(x.message)}</div><div class="k">${dev}${h(r ? r.name : x.kind)} · ${when}${x.acked_by ? ` · <span class="pill">silenced by ${h(x.acked_by)}</span>` : ""}${x.clear_since && open ? ' · <span class="pill good">recovering</span>' : ""}</div></div>
