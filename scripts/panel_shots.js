@@ -151,6 +151,7 @@ const { chromium } = require("playwright");
   await page.selectOption("#al-kind", "device.offline");
   await page.fill("#al-sel", "site=izmir");
   await page.fill("#al-url", "https://hooks.example.com/services/T000/B000/XXXX");
+  await page.selectOption("#al-fmt", "slack:");
   await page.click("#al-form button[type=submit]");
   await page.waitForFunction(() => document.querySelector("#al-rules").textContent.includes("Izmir gateways offline"));
   await page.waitForSelector("#al-open .alert-row", { timeout: 120000 });

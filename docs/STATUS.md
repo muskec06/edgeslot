@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-21/03-bildirim-baglantilari
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-21/04-olcek
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-09-faz-20-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86)
 
@@ -44,7 +44,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-cihaz-metrikleri](steps/faz-21/01-cihaz-metrikleri.md) | tamam | (cbd2b92) |
 | [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | tamam | (4410297) |
-| [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | bekliyor |  |
+| [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | tamam | (bu commit) |
 | [04-olcek](steps/faz-21/04-olcek.md) | bekliyor |  |
 | [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | bekliyor |  |
 | [06-faz21-kapisi](steps/faz-21/06-faz21-kapisi.md) | bekliyor |  |
@@ -61,14 +61,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-20/06-faz20-kapisi — tamam (ca404c0)
-- Ne var: scripts/gate_faz20.py (roller, webhook uyarısı açılır/kapanır, gerçek edgeslotd'den canlı günlük, temiz Alpine kapsayıcısında tek satır kurulum + kayıt, demo hikâyesi videosu, birim testleri, boyut), results/2026-12-09-gate-faz20.json (6/6), Faz 21 adım dosyaları, faz raporu
-- Sonraki adımın kullanacağı: gate betiklerinde oturum çerezli istek `X-Edgeslot-Panel: 1` ister
-- Çalıştır: `python3 scripts/gate_faz20.py --out results/<tarih>-gate-faz20.json` (~11 dk; demo 6 dk paralel)
-- Ölçüm (x86): uyarı 8 s'de FIRING, geri gelince 122 s'de RESOLVED; günlük satırı 2 s'de; kapsayıcı kurulumu kayıtlı (x86_64); edgeslot-fleet musl x86_64 1,96 MB, aarch64 1,70 MB, gömülü panel 153 KB; kart ölçülmedi
-- Karar: D-147 (kapı: devam, Faz 21; boyut kabul)
-- Açık/sorun: RESOLVED bildirimi açılış mesajını tekrarlıyor ("is offline") → faz-21/03
-
 ### faz-21/01-cihaz-metrikleri — tamam (cbd2b92)
 - Ne var: edgeslot-fleet metrics.rs (Metrics: record, view, trend, forget; 6 sa/60 s + 24 sa/300 s halka, 16 baytlık nokta); nabızda kayıt; `GET /devices/<id>/metrics?span=1h|6h|24h`, listede `mem_trend`; demo 6 saat geriye doldurur, belleği dalgalı; panelde cihaz sayfasında "Metrics" kartı (bellek çizgisi, aralık başına yeniden başlatma çubukları, ipucu), listede bellek eğilim çizgisi
 - Sonraki adımın kullanacağı: `App::metrics` (nabız gövdesinden; yeni alan eklenirse `Point`'e)
@@ -84,3 +76,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (işlevsel); 556 test; gerçek edgeslotd PID değişimi testte doğrulandı (x86); results/panel/2026-12-09-dark-device-restart.png
 - Karar: D-149
 - Açık/sorun: istek bir sonraki nabızla gider (kurulum varsayılanı 300 s); "şimdi güncelle" çıkarıldı (ajan her nabızda zaten tur atıyor; anlamı için itme kanalı gerekir)
+
+### faz-21/03-bildirim-baglantilari — tamam (bu commit)
+- Ne var: edgeslot-fleet alerts.rs (Format, target: `slack:`/`teams:`/`generic:` öneki veya ana makineden tanıma, render: Slack metni + bağlantı, Teams Adaptive Card 1.4; resolved_message türe göre "geri geldi" metni; App::alert_link); `--public-url` (info'da `public_url`); panelde biçim seçimi + bağlantı ipucu
+- Sonraki adımın kullanacağı: genel JSON'da yeni alanlar `message`, `url`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib alerts`
+- Ölçüm: yok (işlevsel); results/panel/2026-12-09-dark-alerts-formats.png
+- Karar: D-150
+- Açık/sorun: gerçek Slack/Teams'e gönderilmedi (dış hesap gerekir); biçimler belgelere göre

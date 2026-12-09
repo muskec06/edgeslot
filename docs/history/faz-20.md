@@ -52,3 +52,11 @@
 | [04-kurulum](steps/faz-20/04-kurulum.md) | tamam | (ffe3ff3) |
 | [05-yatirimci-demo](steps/faz-20/05-yatirimci-demo.md) | tamam | (f66785b) |
 | [06-faz20-kapisi](steps/faz-20/06-faz20-kapisi.md) | tamam | (ca404c0) |
+
+### faz-20/06-faz20-kapisi — tamam (ca404c0)
+- Ne var: scripts/gate_faz20.py (roller, webhook uyarısı açılır/kapanır, gerçek edgeslotd'den canlı günlük, temiz Alpine kapsayıcısında tek satır kurulum + kayıt, demo hikâyesi videosu, birim testleri, boyut), results/2026-12-09-gate-faz20.json (6/6), Faz 21 adım dosyaları, faz raporu
+- Sonraki adımın kullanacağı: gate betiklerinde oturum çerezli istek `X-Edgeslot-Panel: 1` ister
+- Çalıştır: `python3 scripts/gate_faz20.py --out results/<tarih>-gate-faz20.json` (~11 dk; demo 6 dk paralel)
+- Ölçüm (x86): uyarı 8 s'de FIRING, geri gelince 122 s'de RESOLVED; günlük satırı 2 s'de; kapsayıcı kurulumu kayıtlı (x86_64); edgeslot-fleet musl x86_64 1,96 MB, aarch64 1,70 MB, gömülü panel 153 KB; kart ölçülmedi
+- Karar: D-147 (kapı: devam, Faz 21; boyut kabul)
+- Açık/sorun: RESOLVED bildirimi açılış mesajını tekrarlıyor ("is offline") → faz-21/03

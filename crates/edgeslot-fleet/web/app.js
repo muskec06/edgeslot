@@ -2070,7 +2070,13 @@ function alertsView() {
             <div class="field"><label for="al-sel">Devices with labels</label><input class="input mono" id="al-sel" placeholder="site=izmir (empty: all)"></div>
           </div><div class="form-row mt">
             <div class="field grow"><label for="al-url">Webhook URL</label><input class="input mono" id="al-url" type="url" placeholder="https://hooks.slack.com/services/… (empty: panel only)"></div>
-          </div><div class="mt"><button class="btn primary" type="submit">${icon("plus")}Add rule</button></div></form></section>
+            <div class="field"><label for="al-fmt">Message format</label><select class="input" id="al-fmt"><option value="">Recognise from the URL</option><option value="slack:">Slack</option><option value="teams:">Microsoft Teams</option><option value="generic:">JSON (your own receiver)</option></select></div>
+          </div>
+          <p class="hint mt">${
+            S.info && S.info.public_url
+              ? `Messages link to the device or rollout at <span class="mono">${h(S.info.public_url)}</span>.`
+              : `Messages carry no link to this panel: start the server with <span class="mono">--public-url https://…</span> to add one.`
+          }</p><div class="mt"><button class="btn primary" type="submit">${icon("plus")}Add rule</button></div></form></section>
         <section class="card mt"><div class="card-h"><h2>Recently resolved</h2></div><div class="card-b" id="al-closed"></div></section>`;
       $("#al-form").addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -2081,7 +2087,7 @@ function alertsView() {
             .filter(Boolean)
             .map((p) => p.split("=").map((x) => x.trim())),
         );
-        const url = $("#al-url").value.trim();
+        const url = $("#al-url").value.trim() && $("#al-fmt").value + $("#al-url").value.trim();
         try {
           await api("POST", "/alert-rules", { name: $("#al-name").value.trim(), kind: $("#al-kind").value, minutes: Number($("#al-min").value), selector, targets: url ? [url] : [] });
           toast("Rule added");

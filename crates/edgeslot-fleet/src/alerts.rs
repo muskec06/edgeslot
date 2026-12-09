@@ -138,7 +138,116 @@ fn ago(s: u64) -> String {
 }
 
 /// The webhook URL as a viewer sees it: scheme and host only.
-fn masked(url: &str) -> String {
+/// How a webhook wants its message (faz-21/03).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Format {
+    /// The JSON object as is (`text`, `message`, `state`, `url`, `rule`, `alert`).
+    Generic,
+    /// A Slack incoming webhook: `{"text"}` with a link.
+    Slack,
+    /// A Teams channel webhook (Workflows or connector): an Adaptive Card.
+    Teams,
+}
+
+/// A target is a URL, optionally after `slack:`, `teams:` or `generic:`;
+/// without a prefix Slack and Teams webhook hosts are recognised.
+pub fn target(t: &str) -> (Format, &str) {
+    for (p, f) in [
+        ("slack:", Format::Slack),
+        ("teams:", Format::Teams),
+        ("generic:", Format::Generic),
+    ] {
+        if let Some(u) = t.strip_prefix(p) {
+            return (f, u);
+        }
+    }
+    let host = t
+        .split_once("://")
+        .map_or("", |(_, r)| r.split(['/', '?', ':']).next().unwrap_or(""));
+    let f = if host == "hooks.slack.com" {
+        Format::Slack
+    } else if host == "outlook.office.com"
+        || host.ends_with(".webhook.office.com")
+        || host.ends_with(".logic.azure.com")
+        || host.ends_with(".powerplatform.com")
+    {
+        Format::Teams
+    } else {
+        Format::Generic
+    };
+    (f, t)
+}
+
+/// The message a target gets, from the generic one.
+pub fn render(f: Format, b: &Value) -> Value {
+    let url = b["url"].as_str();
+    match f {
+        Format::Generic => b.clone(),
+        Format::Slack => {
+            let mut text = b["text"].as_str().unwrap_or("").to_string();
+            if let Some(u) = url {
+                text += &format!("\n<{u}|Open in Edgeslot>");
+            }
+            json!({ "text": text })
+        }
+        Format::Teams => {
+            let open = b["state"] == "open";
+            let title = format!(
+                "{} {}",
+                if open { "FIRING" } else { "RESOLVED" },
+                b["rule"]["name"].as_str().unwrap_or("")
+            );
+            let mut card = json!({
+                "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                "type": "AdaptiveCard",
+                "version": "1.4",
+                "body": [
+                    {"type": "TextBlock", "text": title, "weight": "Bolder", "size": "Medium",
+                     "color": if open { "Attention" } else { "Good" }, "wrap": true},
+                    {"type": "TextBlock", "text": b["message"], "wrap": true},
+                    {"type": "FactSet", "facts": [
+                        {"title": "Kind", "value": b["rule"]["kind"]},
+                        {"title": "Subject", "value": b["alert"]["subject"]},
+                    ]},
+                ],
+            });
+            if let Some(u) = url {
+                card["actions"] =
+                    json!([{"type": "Action.OpenUrl", "title": "Open in Edgeslot", "url": u}]);
+            }
+            json!({
+                "type": "message",
+                "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive", "content": card}],
+            })
+        }
+    }
+}
+
+/// What a resolved alert says: its subject is fine again.
+fn resolved_message(a: &Alert, now: u64) -> String {
+    let open = crate::devices::span(now.saturating_sub(a.opened));
+    match a.kind.as_str() {
+        "device.offline" => format!("{} is back online (alert open {open})", a.subject),
+        "plugin.problem" => format!("{}: every plugin runs again (alert open {open})", a.subject),
+        "rollout.halted" => format!(
+            "{}: no longer needs attention (alert open {open})",
+            a.subject
+        ),
+        "config.failed" => format!(
+            "{}: no failed configuration left (alert open {open})",
+            a.subject
+        ),
+        _ => format!("{}: resolved (alert open {open})", a.subject),
+    }
+}
+
+fn masked(t: &str) -> String {
+    let (_, url) = target(t);
+    let prefix = &t[..t.len() - url.len()];
+    format!("{prefix}{}", masked_url(url))
+}
+
+fn masked_url(url: &str) -> String {
     match url.split_once("://") {
         Some((scheme, rest)) => {
             let host = rest.split(['/', '?']).next().unwrap_or("");
@@ -149,6 +258,18 @@ fn masked(url: &str) -> String {
 }
 
 impl App {
+    /// The panel page of an alert's subject, when `--public-url` is set.
+    pub fn alert_link(&self, a: &Alert) -> Option<String> {
+        let base = self.public_url.as_ref()?;
+        let page = match a.kind.as_str() {
+            "rollout.halted" => format!("#/rollouts/{}", a.key),
+            "config.failed" => format!("#/configs/{}", a.key.split(':').next().unwrap_or("")),
+            _ if !a.device.is_empty() => format!("#/devices/{}", a.device),
+            _ => "#/alerts".to_string(),
+        };
+        Some(format!("{base}/{page}"))
+    }
+
     fn hits(&self, d: &Data, rule: &AlertRule, now: u64) -> Vec<Hit> {
         let devices = d
             .devices
@@ -360,9 +481,16 @@ impl App {
         } else {
             "RESOLVED"
         };
-        let text = format!("[edgeslot] {mark} {}: {}", rule.name, a.message);
+        let message = if state == "open" {
+            a.message.clone()
+        } else {
+            resolved_message(a, now)
+        };
+        let text = format!("[edgeslot] {mark} {}: {message}", rule.name);
         let body = json!({
             "text": text,
+            "message": message,
+            "url": self.alert_link(a),
             "state": state,
             "rule": {"id": rule.id, "name": rule.name, "kind": rule.kind},
             "alert": a,
@@ -390,7 +518,7 @@ impl App {
             d
         };
         for mut d in due {
-            let r = post(&d.target, &d.body);
+            let r = post(&d.target, &render(target(&d.target).0, &d.body));
             let host = masked(&d.target);
             match r {
                 Ok(()) => self
@@ -606,7 +734,7 @@ impl App {
             ));
         }
         for t in &targets {
-            if t.len() > 1024 || edgeslot_tool::http::Url::parse(t).is_err() {
+            if t.len() > 1024 || edgeslot_tool::http::Url::parse(target(t).1).is_err() {
                 return Err(bad(
                     "bad_targets",
                     &format!("not an http(s) URL: {}", masked(t)),
@@ -646,8 +774,8 @@ fn prune(tx: &mut store::Tx) {
 }
 
 /// POSTs a JSON body; any 2xx is success.
-fn post(target: &str, body: &Value) -> Result<(), String> {
-    let url = edgeslot_tool::http::Url::parse(target)?;
+fn post(t: &str, body: &Value) -> Result<(), String> {
+    let url = edgeslot_tool::http::Url::parse(target(t).1)?;
     let headers = vec![
         ("Content-Type".to_string(), "application/json".to_string()),
         (
@@ -761,14 +889,46 @@ mod tests {
     }
 
     #[test]
+    fn targets_name_their_format_or_are_recognised() {
+        assert_eq!(
+            target("slack:http://relay/x"),
+            (Format::Slack, "http://relay/x")
+        );
+        assert_eq!(target("teams:https://a/b"), (Format::Teams, "https://a/b"));
+        assert_eq!(
+            target("generic:https://hooks.slack.com/x"),
+            (Format::Generic, "https://hooks.slack.com/x")
+        );
+        assert_eq!(
+            target("https://hooks.slack.com/services/T/B/C").0,
+            Format::Slack
+        );
+        assert_eq!(
+            target("https://acme.webhook.office.com/webhookb2/x").0,
+            Format::Teams
+        );
+        assert_eq!(
+            target("https://prod-1.westeurope.logic.azure.com:443/workflows/x").0,
+            Format::Teams
+        );
+        assert_eq!(target("https://example.com/hook").0, Format::Generic);
+        assert_eq!(
+            masked("slack:https://hooks.slack.com/services/secret"),
+            "slack:https://hooks.slack.com/…"
+        );
+    }
+
+    #[test]
     fn an_offline_device_opens_an_alert_once_and_it_resolves_after_a_quiet_spell() {
-        let (app, dir) = app("offline");
+        let (mut app, dir) = app("offline");
+        app.public_url = Some("https://fleet.example".into());
         let (url, got) = receiver(200);
+        let targets = [url.clone(), format!("slack:{url}"), format!("teams:{url}")];
         let r = call(
             &app,
             "POST",
             "/alert-rules",
-            json!({"name": "Izmir offline", "kind": "device.offline", "minutes": 5, "selector": {"site": "izmir"}, "targets": [url]}),
+            json!({"name": "Izmir offline", "kind": "device.offline", "minutes": 5, "selector": {"site": "izmir"}, "targets": targets}),
         );
         assert_eq!(r.status, 201);
         // d1 stops at 10 000; d2 (bursa) too, but the selector skips it.
@@ -810,17 +970,51 @@ mod tests {
         );
         at(&app, 10_500 + RESOLVE_AFTER);
         std::thread::sleep(std::time::Duration::from_millis(200));
-        let msgs = got.lock().unwrap().clone();
+        let all = got.lock().unwrap().clone();
+        assert_eq!(all.len(), 6, "{all:?}");
+        // Generic: the whole object, with the panel link.
+        let msgs: Vec<&Value> = all.iter().filter(|m| m.get("state").is_some()).collect();
         let states: Vec<&str> = msgs.iter().map(|m| m["state"].as_str().unwrap()).collect();
         assert_eq!(states, ["open", "resolved"]);
         assert!(msgs[0]["text"]
             .as_str()
             .unwrap()
             .contains("FIRING Izmir offline: gw-1 is offline"));
+        assert!(msgs[1]["text"]
+            .as_str()
+            .unwrap()
+            .contains("RESOLVED Izmir offline: gw-1 is back online"));
+        assert_eq!(msgs[0]["url"], "https://fleet.example/#/devices/d1");
+        // Slack: text with a link.
+        let slack: Vec<&str> = all
+            .iter()
+            .filter(|m| m.as_object().unwrap().len() == 1 && m.get("text").is_some())
+            .map(|m| m["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(slack.len(), 2);
+        assert!(slack
+            .iter()
+            .all(|t| t.ends_with("<https://fleet.example/#/devices/d1|Open in Edgeslot>")));
+        // Teams: an Adaptive Card, red then green, with the link.
+        let teams: Vec<&Value> = all
+            .iter()
+            .filter_map(|m| m.get("attachments"))
+            .map(|a| &a[0]["content"])
+            .collect();
+        assert_eq!(teams.len(), 2);
+        let colors: Vec<&str> = teams
+            .iter()
+            .map(|c| c["body"][0]["color"].as_str().unwrap())
+            .collect();
+        assert_eq!(colors, ["Attention", "Good"]);
+        assert_eq!(
+            teams[0]["actions"][0]["url"],
+            "https://fleet.example/#/devices/d1"
+        );
         let kinds = app
             .store
             .read(|d| d.events.iter().map(|e| e.kind.clone()).collect::<Vec<_>>());
-        assert_eq!(kinds.iter().filter(|k| *k == "alert.sent").count(), 2);
+        assert_eq!(kinds.iter().filter(|k| *k == "alert.sent").count(), 6);
         assert!(kinds.contains(&"alert.resolved".to_string()));
         // A viewer does not see the webhook's path.
         let v: Value = serde_json::from_slice(&{

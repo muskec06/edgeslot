@@ -13,7 +13,7 @@ use edgeslot_fleet::store::Store;
 const USAGE: &str = "usage:
   edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet] [--demo N [--story]]
                        [--repo <url|folder|oci://registry/ns> [--trust DIR] [--repo-every 30]]
-                       [--dist DIR [--dist-repo URL] [--dist-channel stable]]
+                       [--dist DIR [--dist-repo URL] [--dist-channel stable]] [--public-url URL]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer]
                        (reads the password from stdin; sets it again if the user exists)
@@ -37,6 +37,7 @@ struct Args {
     dist: Option<PathBuf>,
     dist_repo: Option<String>,
     dist_channel: String,
+    public_url: Option<String>,
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
@@ -55,6 +56,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         dist: None,
         dist_repo: None,
         dist_channel: "stable".into(),
+        public_url: None,
     };
     let mut it = args.iter();
     while let Some(k) = it.next() {
@@ -70,6 +72,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--dist" => a.dist = Some(PathBuf::from(val()?)),
             "--dist-repo" => a.dist_repo = Some(val()?),
             "--dist-channel" => a.dist_channel = val()?,
+            "--public-url" => a.public_url = Some(val()?),
             "--role" => {
                 a.role = edgeslot_fleet::users::Role::parse(&val()?)
                     .ok_or("--role: admin, operator or viewer")?;
@@ -120,6 +123,12 @@ fn run(args: &[String]) -> Result<(), String> {
                     channel: a.dist_channel.clone(),
                     trust: a.repo.as_ref().map(|_| a.trust.clone()),
                 });
+            }
+            if let Some(u) = &a.public_url {
+                let u = u.trim_end_matches('/');
+                edgeslot_tool::http::Url::parse(u)
+                    .map_err(|_| format!("--public-url {u}: an http(s) URL"))?;
+                app.public_url = Some(u.to_string());
             }
             if a.demo > 0 && app.repo.is_none() {
                 app.repo = Some(edgeslot_fleet::demo::repo(&a.data)?);

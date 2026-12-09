@@ -57,6 +57,9 @@ pub struct App {
     pub metrics: crate::metrics::Metrics,
     /// Release files for device installation (`serve --dist`).
     pub dist: Option<crate::dist::Dist>,
+    /// The panel's address as people reach it (`--public-url`): links in
+    /// notifications.
+    pub public_url: Option<String>,
 }
 
 /// Loads the server key from the data folder, making it on the first run.
@@ -144,6 +147,7 @@ impl App {
             logs: Default::default(),
             metrics: Default::default(),
             dist: None,
+            public_url: None,
         }
     }
 
@@ -413,6 +417,7 @@ impl App {
             "demo": self.demo.load(std::sync::atomic::Ordering::Relaxed),
             "story": self.story.lock().map(|s| s.clone()).unwrap_or_default(),
             "dist": self.dist.is_some(),
+            "public_url": self.public_url,
             "dist_repo": self.dist.as_ref().map(|d| d.repo.is_some()),
         })
     }

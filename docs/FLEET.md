@@ -205,9 +205,19 @@ opens an alert once the condition has held for `minutes`:
 | `config.failed` | a device refused the current revision of a configuration |
 
 An alert resolves after its condition has been gone for 2 minutes (one
-page for a flapping device). Opening and resolving each POST JSON to the
-rule's webhooks: `{"text","state":"open|resolved","rule","alert"}` (the
-`text` field makes it a Slack/Teams message). https goes through the
+page for a flapping device). Opening and resolving each POST to the
+rule's webhooks. A target may name its format with a prefix
+(`slack:https://…`, `teams:https://…`, `generic:https://…`); without one,
+`hooks.slack.com` is Slack, `outlook.office.com`, `*.webhook.office.com`,
+`*.logic.azure.com` and `*.powerplatform.com` are Teams, anything else is
+generic JSON `{"text","message","state":"open|resolved","rule","alert","url"}`.
+Slack gets `{"text"}` with an "Open in Edgeslot" link; Teams gets an
+Adaptive Card 1.4 (FIRING/RESOLVED title, message, kind and subject facts,
+an Open button). `url` points at the device, rollout or configuration in
+the panel when the server runs with `--public-url https://…` (also in
+`GET /api/v1/info` as `public_url`); without it messages carry no link.
+A resolved message says what came back ("… is back online (alert open
+12 min)"). Not yet tried against the real Slack/Teams services. https goes through the
 system `curl` like package downloads. A failed post is retried after 5,
 10 and 20 s, then given up; `alert.sent` / `alert.failed` record each.
 "Silence" (`POST /alerts/<id>/ack`) stops further posts until the alert
