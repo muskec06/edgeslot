@@ -481,7 +481,26 @@ impl App {
                 *arches.entry(dev.arch.clone()).or_default() += 1;
             }
             let active = d.devices.len() - revoked;
+            let since = now.saturating_sub(86_400);
+            let rollouts = d.rollouts.values().filter(|r| r.created >= since);
+            let last_24h = json!({
+                "rollouts": rollouts.clone().count(),
+                "completed": rollouts.clone().filter(|r| r.state == crate::rollouts::State::Done).count(),
+                "rolled_back": d.rollouts.values()
+                    .filter(|r| r.updated >= since && r.state == crate::rollouts::State::RolledBack)
+                    .count(),
+                "config_changes": d.configs.values()
+                    .flat_map(|c| &c.revisions)
+                    .filter(|r| r.created >= since)
+                    .count(),
+                "config_rollbacks": d.configs.values()
+                    .flat_map(|c| &c.revisions)
+                    .filter(|r| r.created >= since && r.note.starts_with("rollback to rev"))
+                    .count(),
+                "alerts": d.alerts.values().filter(|a| a.opened >= since).count(),
+            });
             json!({
+                "last_24h": last_24h,
                 "devices": active,
                 "online": online,
                 "offline": active - online,

@@ -178,7 +178,16 @@ button, input, select { font: inherit; color: inherit; }
 
 /* Demo banner */
 .demo-banner { display: flex; align-items: center; gap: 8px; padding: 8px 32px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12.5px; border-bottom: 1px solid var(--border); }
-.demo-banner svg { width: 15px; height: 15px; }
+.demo-banner svg { width: 15px; height: 15px; flex: none; }
+.demo-banner #demo-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.demo-banner .story-next { color: var(--text-secondary); }
+.day { display: flex; flex-direction: column; }
+.day-row { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); }
+.day-row:first-child { border-top: 0; padding-top: 0; }
+.day-row svg { width: 16px; height: 16px; color: var(--text-secondary); }
+.day-label { display: flex; flex-direction: column; font-size: 13px; }
+.day-label small { color: var(--text-secondary); font-size: 12px; }
+.day-row b { font-size: 20px; font-weight: 650; }
 
 /* Health bar (segmented, labelled) */
 .seg { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; background: var(--surface-3); }

@@ -68,11 +68,21 @@ impl Sim {
                 continue;
             }
             let has = self.plugins.iter().any(|p| p.name == plugin);
+            let content = c["content"].as_str().unwrap_or("");
+            let (state, error) = if !has {
+                ("waiting", format!("{plugin} is not installed"))
+            } else if content.contains(BAD_SETTING) {
+                (
+                    "failed",
+                    format!("{plugin} refused the file: poll_ms must be at least 100"),
+                )
+            } else {
+                ("applied", String::new())
+            };
             self.configs.insert(
                 id.to_string(),
                 json!({"plugin": plugin, "file": c["file"], "rev": rev,
-                       "state": if has { "applied" } else { "waiting" },
-                       "error": if has { String::new() } else { format!("{plugin} is not installed") }}),
+                       "state": state, "error": error}),
             );
         }
         let pins = answer["pins"].as_object().cloned().unwrap_or_default();
@@ -168,6 +178,11 @@ fn failing(i: usize, plugins: usize, t: u64) -> Option<usize> {
         return Some(0);
     }
     (plugins > 2 && mix(i + 1000, t / 600) % 12 == 0).then_some(2)
+}
+
+/// Device `i` is offline at `t`, counting the story's outage.
+fn down(story: &Option<Story>, i: usize, n: usize, t: u64) -> bool {
+    offline(i, n, t) || story.as_ref().is_some_and(|s| s.outage(i, t))
 }
 
 /// Device `i` is offline at `t`: the last one stays down, the others drop
@@ -272,11 +287,35 @@ pub fn repo(data: &Path) -> Result<crate::releases::Repo, String> {
 
 /// Enrolls `n` simulated devices (keys under `<data>/demo-keys`), backfills
 /// six hours of history and keeps them reporting from a thread.
-pub fn start(app: Arc<App>, n: usize, data: &Path) -> Result<(), String> {
-    let mut fleet = enroll(&app, n, data)?;
+pub fn start(app: Arc<App>, n: usize, data: &Path, story: bool) -> Result<(), String> {
+    let mut fleet = prepare(&app, n, data, story)?;
+    std::thread::spawn(move || {
+        let mut last = app.now();
+        loop {
+            std::thread::sleep(Duration::from_secs(crate::logs::FOLLOW_EVERY));
+            if app.now().saturating_sub(last) >= EVERY {
+                last = app.now();
+                fleet.beat(&app);
+            }
+            fleet.logs(&app);
+            fleet.tell(&app);
+        }
+    });
+    Ok(())
+}
+
+/// Enrolls the fleet, seeds the alert rules and plays the first round.
+fn prepare(app: &App, n: usize, data: &Path, story: bool) -> Result<Fleet, String> {
+    let mut fleet = enroll(app, n, data)?;
+    if story {
+        fleet.story = Some(Story {
+            t0: app.now(),
+            next: 0,
+        });
+    }
     if app.store.read(|d| d.alert_rules.is_empty()) {
         for (name, kind, minutes) in [
-            ("Device offline", "device.offline", 2),
+            ("Device offline", "device.offline", 1),
             ("Plugin not running", "plugin.problem", 1),
             ("Rollout halted", "rollout.halted", 0),
             ("Configuration refused", "config.failed", 0),
@@ -295,25 +334,16 @@ pub fn start(app: Arc<App>, n: usize, data: &Path) -> Result<(), String> {
             app.store.update(|tx| tx.put(r))?;
         }
     }
-    fleet.beat(&app);
-    std::thread::spawn(move || {
-        let mut last = app.now();
-        loop {
-            std::thread::sleep(Duration::from_secs(crate::logs::FOLLOW_EVERY));
-            if app.now().saturating_sub(last) >= EVERY {
-                last = app.now();
-                fleet.beat(&app);
-            }
-            fleet.logs(&app);
-        }
-    });
-    Ok(())
+    fleet.beat(app);
+    fleet.tell(app);
+    Ok(fleet)
 }
 
 /// The simulated devices.
 struct Fleet {
     sims: Vec<Sim>,
     rng: Lcg,
+    story: Option<Story>,
 }
 
 impl Fleet {
@@ -323,7 +353,7 @@ impl Fleet {
         let t = app.now();
         let n = self.sims.len();
         for (i, sim) in self.sims.iter_mut().enumerate() {
-            if offline(i, n, t) {
+            if down(&self.story, i, n, t) {
                 continue;
             }
             let path = format!("/api/v1/devices/{}/heartbeat", sim.id);
@@ -374,7 +404,7 @@ impl Fleet {
         let n = self.sims.len();
         for (i, sim) in self.sims.iter().enumerate() {
             let reqs = app.logs.requests(&sim.id, t);
-            if reqs.is_empty() || offline(i, n, t) {
+            if reqs.is_empty() || down(&self.story, i, n, t) {
                 continue;
             }
             let items: Vec<Value> = reqs
@@ -403,6 +433,167 @@ impl Fleet {
                 &json!({ "logs": items }),
                 Some((sim, t)),
             );
+        }
+    }
+}
+
+/// The setting the story's configuration change gets wrong: the demo
+/// devices refuse a file that carries it.
+const BAD_SETTING: &str = "poll_ms = 0";
+
+/// The story's site outage: devices of `SITES[OUTAGE_SITE]` are offline
+/// from `OUTAGE.0` to `OUTAGE.1` seconds after the start.
+const OUTAGE_SITE: usize = 2;
+const OUTAGE: (u64, u64) = (110, 220);
+
+/// The investor story (`serve --demo N --story`): chapters at seconds from
+/// the start. Every action goes through the same API an operator uses.
+const CHAPTERS: [(u64, &str); 8] = [
+    (0, "A quiet fleet: four sites, one Modbus configuration for every reader"),
+    (10, "Routine update: mqtt-bridge 2.2.0 goes out in waves, two canaries first"),
+    (100, "A bad release: modbus-reader 1.5.0 crash-loops on the canaries, the rollout stops and rolls back"),
+    (110, "Kocaeli loses its network: its devices go offline and an alert opens"),
+    (160, "A wrong setting: poll_ms = 0 is pushed; the devices refuse it and keep the old file"),
+    (190, "One click back: the configuration returns to revision 1"),
+    (220, "Kocaeli is back online"),
+    (350, "Recovered: Kocaeli's and the configuration's alerts closed on their own; the halted rollout waits for a person"),
+];
+
+/// Where the story is.
+struct Story {
+    t0: u64,
+    /// The next chapter to act.
+    next: usize,
+}
+
+impl Story {
+    fn outage(&self, i: usize, t: u64) -> bool {
+        let at = t.saturating_sub(self.t0);
+        i % SITES.len() == OUTAGE_SITE && (OUTAGE.0..OUTAGE.1).contains(&at)
+    }
+}
+
+/// Calls an operator endpoint as the story's actor.
+fn operate(app: &App, method: &str, rest: &[&str], body: Value) -> Result<Value, String> {
+    let req = Request {
+        method: method.into(),
+        path: format!("/api/v1/{}", rest.join("/")),
+        body: body.to_string().into_bytes(),
+        ..Default::default()
+    };
+    let who = crate::api::Caller {
+        token: String::new(),
+        name: "demo".into(),
+        role: crate::users::Role::Operator,
+    };
+    let r = app
+        .rollout_api(method, rest, &req, &who)
+        .or_else(|| app.config_api(method, rest, &req, &who))
+        .ok_or_else(|| format!("{method} {}: no route", req.path))?;
+    let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+    if r.status >= 300 {
+        return Err(format!("{method} {}: {} {v}", req.path, r.status));
+    }
+    Ok(v)
+}
+
+/// The story's configuration set.
+const STORY_CONFIG: &str = "Modbus polling";
+
+/// What chapter `k` does.
+fn act(app: &App, k: usize) -> Result<(), String> {
+    let config = || {
+        app.store
+            .read(|d| {
+                d.configs
+                    .values()
+                    .find(|c| c.name == STORY_CONFIG)
+                    .map(|c| c.id.clone())
+            })
+            .ok_or("the story's configuration set is gone")
+    };
+    match k {
+        0 => {
+            operate(
+                app,
+                "POST",
+                &["configs"],
+                json!({
+                "plugin": "modbus-reader", "file": "modbus.toml", "name": STORY_CONFIG,
+                "content": "poll_ms = 1000\ntimeout_ms = 500\nunits = [1, 2, 3]\n",
+                "note": "baseline"}),
+            )?;
+        }
+        1 => {
+            operate(
+                app,
+                "POST",
+                &["rollouts"],
+                json!({
+                "package": "mqtt-bridge", "version": "2.2.0", "canary": 2,
+                "steps": [50, 100], "soak": 10, "timeout": 60, "max_failures": 6}),
+            )?;
+        }
+        2 => {
+            operate(
+                app,
+                "POST",
+                &["rollouts"],
+                json!({
+                "package": BAD.0, "version": BAD.1, "canary": 2,
+                "soak": 20, "timeout": 60}),
+            )?;
+        }
+        4 => {
+            let id = config()?;
+            operate(
+                app,
+                "POST",
+                &["configs", &id, "revisions"],
+                json!({
+                "content": format!("{BAD_SETTING}\ntimeout_ms = 500\nunits = [1, 2, 3]\n"),
+                "note": "faster polling"}),
+            )?;
+        }
+        5 => {
+            let id = config()?;
+            operate(
+                app,
+                "POST",
+                &["configs", &id, "rollback"],
+                json!({"rev": 1}),
+            )?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+impl Fleet {
+    /// Moves the story on and tells the panel where it is.
+    fn tell(&mut self, app: &App) {
+        let Some(story) = self.story.as_mut() else {
+            return;
+        };
+        let at = app.now().saturating_sub(story.t0);
+        while story.next < CHAPTERS.len() && at >= CHAPTERS[story.next].0 {
+            if let Err(e) = act(app, story.next) {
+                eprintln!("edgeslot-fleet: demo story: {e}");
+            }
+            story.next += 1;
+        }
+        let k = story.next.max(1) - 1;
+        let next = CHAPTERS.get(story.next);
+        let v = json!({
+            "chapter": k + 1,
+            "chapters": CHAPTERS.len(),
+            "title": CHAPTERS[k].1,
+            "elapsed": at,
+            "next_in": next.map(|c| c.0 - at),
+            "next": next.map(|c| c.1),
+        });
+        if let Ok(mut s) = app.story.lock() {
+            *s = Some(v);
         }
     }
 }
@@ -514,7 +705,11 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
             });
         }
     });
-    Ok(Fleet { sims, rng })
+    Ok(Fleet {
+        sims,
+        rng,
+        story: None,
+    })
 }
 
 #[cfg(test)]
@@ -531,7 +726,7 @@ mod tests {
         // A fixed clock: the model drops devices now and then.
         let t = 1_800_000_000;
         app.clock.store(t, Ordering::Relaxed);
-        start(Arc::clone(&app), 12, &d.join("data")).unwrap();
+        start(Arc::clone(&app), 12, &d.join("data"), false).unwrap();
         let s = app.summary();
         assert_eq!(s["devices"], 12, "{s}");
         let down = (0..12).filter(|&i| offline(i, 12, t)).count();
@@ -613,6 +808,90 @@ mod tests {
             .filter(|t| t.state == TargetState::Healthy)
             .count();
         assert!(healthy >= 9, "{r:?}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+    #[test]
+    fn the_story_plays_out_through_the_real_paths() {
+        use crate::rollouts::State;
+        let d = std::env::temp_dir().join(format!("es-fleet-story-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let app = Arc::new(App::new(
+            crate::store::Store::open(&d.join("data")).unwrap(),
+        ));
+        let t0 = 1_800_000_000;
+        app.clock.store(t0, Ordering::Relaxed);
+        let mut fleet = prepare(&app, 48, &d.join("data"), true).unwrap();
+        let mut seen = Vec::new();
+        let mut t = t0;
+        while t < t0 + CHAPTERS[7].0 + 10 {
+            t += 1;
+            app.clock.store(t, Ordering::Relaxed);
+            if t % EVERY == 0 {
+                fleet.beat(&app);
+            }
+            fleet.tell(&app);
+            app.tick();
+            let s = app.info()["story"].clone();
+            if seen.last() != Some(&s["chapter"]) {
+                seen.push(s["chapter"].clone());
+            }
+            if t == t0 + 205 {
+                // Mid-outage, after the bad setting was rolled back.
+                let off = app.summary()["offline"].as_u64().unwrap();
+                assert!(off >= 12, "{off}");
+            }
+        }
+        assert_eq!(seen.len(), 8, "{seen:?}");
+        let (good, bad) = app.store.read(|d| {
+            let find = |p: &str| {
+                d.rollouts
+                    .values()
+                    .find(|r| r.package == p)
+                    .cloned()
+                    .unwrap()
+            };
+            (find("mqtt-bridge"), find(BAD.0))
+        });
+        assert_eq!(good.state, State::Done, "{good:?}");
+        assert_eq!(bad.state, State::RolledBack, "{bad:?}");
+        let set = app
+            .store
+            .read(|d| d.configs.values().next().cloned().unwrap());
+        assert_eq!(set.revisions.len(), 3);
+        assert!(!set.current().unwrap().content.contains(BAD_SETTING));
+        let alerts = app
+            .store
+            .read(|d| d.alerts.values().cloned().collect::<Vec<_>>());
+        for kind in ["device.offline", "rollout.halted", "config.failed"] {
+            assert!(alerts.iter().any(|a| a.kind == kind), "{kind}: {alerts:?}");
+        }
+        // The outage's and the setting's alerts closed on their own; the
+        // halted rollout stays open until someone acknowledges it.
+        let kocaeli: Vec<String> = app.store.read(|d| {
+            d.devices
+                .values()
+                .filter(|x| x.name.starts_with(SITES[OUTAGE_SITE]))
+                .map(|x| x.id.clone())
+                .collect()
+        });
+        let open: Vec<_> = alerts.iter().filter(|a| a.closed == 0).collect();
+        assert!(open.iter().all(|a| a.kind != "config.failed"), "{open:?}");
+        assert!(
+            open.iter()
+                .all(|a| !kocaeli.contains(&a.device) || a.kind != "device.offline"),
+            "{open:?}"
+        );
+        assert!(open.iter().any(|a| a.kind == "rollout.halted"), "{open:?}");
+        let closed = alerts
+            .iter()
+            .filter(|a| a.kind == "device.offline" && kocaeli.contains(&a.device) && a.closed > 0)
+            .count();
+        assert!(closed >= 10, "{closed}");
+        let day = &app.summary()["last_24h"];
+        assert_eq!(day["rollouts"], 2, "{day}");
+        assert_eq!(day["rolled_back"], 1, "{day}");
+        assert_eq!(day["config_changes"], 3, "{day}");
+        assert_eq!(day["config_rollbacks"], 1, "{day}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

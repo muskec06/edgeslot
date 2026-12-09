@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-20/05-yatirimci-demo
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-20/06-faz20-kapisi
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-09-faz-20-ara-1.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86)
 
@@ -45,7 +45,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-uyarilar](steps/faz-20/02-uyarilar.md) | tamam | (acba4d7) |
 | [03-canli-gunluk](steps/faz-20/03-canli-gunluk.md) | tamam | (ad9ce3c) |
 | [04-kurulum](steps/faz-20/04-kurulum.md) | tamam | (ffe3ff3) |
-| [05-yatirimci-demo](steps/faz-20/05-yatirimci-demo.md) | bekliyor |  |
+| [05-yatirimci-demo](steps/faz-20/05-yatirimci-demo.md) | tamam | (bu commit) |
 | [06-faz20-kapisi](steps/faz-20/06-faz20-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -59,14 +59,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-20/02-uyarilar — tamam (acba4d7)
-- Ne var: edgeslot-fleet alerts.rs (AlertRule, Alert, hits, alerts_tick, enqueue, deliver_due, alert_api); devices.rs tick'te alerts_tick, summary.alerts_open; main.rs teslim iş parçacığı; demo 4 yalnız-panel kuralı; panelde Alerts sayfası, üst çubukta açık uyarı rozeti, Activity "Alerts" filtresi
-- Sonraki adımın kullanacağı: `GET /api/v1/alerts`, `/alert-rules`, olay türleri `alert.open|resolved|sent|failed|ack|rule`
-- Çalıştır: `cargo test -p edgeslot-fleet --lib alerts`
-- Ölçüm: yok (işlevsel); results/panel/2026-12-09-dark-alerts.png, demo 24'te ~1 dk'da 5 açık uyarı, konsol hatası yok
-- Karar: D-143
-- Açık/sorun: panelin genel adresi bilinmediği için bildirimde panel bağlantısı yok (`--public-url` adayı)
 
 ### faz-20/03-canli-gunluk — tamam (ad9ce3c)
 - Ne var: edgeslot-fleet logs.rs (Logs, Watch, requests, logs_watch, logs_upload); nabız yanıtında `logs`; edgeslot-tool fleet.rs (LogRequest, read_log, Fleet::follow_logs), ajan `--state-dir`; demo cihazları sahte günlük satırı yollar; panelde cihaz sayfasında "Logs" kartı (eklenti seçimi, canlı, takip, WARN/ERROR renkli)
@@ -83,3 +75,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (işlevsel); kurulum testi 22/22 (7'si filo), ShellCheck temiz; results/panel/2026-12-09-dark-enroll-install.png
 - Karar: D-145
 - Açık/sorun: gerçek systemd'li temiz kapsayıcıda/kartta denenmedi (--prefix ile sınandı); sürüm anahtarı ilk kullanımda güvenle alınıyor
+
+### faz-20/05-yatirimci-demo — tamam (bu commit)
+- Ne var: edgeslot-fleet demo.rs (`serve --demo N --story`: CHAPTERS 8 bölüm, Story, act, operate, Fleet::tell; kocaeli 110–220 s çevrimdışı, `poll_ms = 0` reddi); info'da `story`; summary'de `last_24h`; panelde hikâye bandı ve "Last 24 hours" kartı; scripts/demo_video.js; docs/DEMO.md (TR/EN konuşma akışı, sorular)
+- Sonraki adımın kullanacağı: `node scripts/demo_video.js <url> <token> <dir>` (çıkış 1 = konsol hatası), `GET /api/v1/info` → `story.chapter`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib story`
+- Ölçüm: yok (işlevsel); results/demo/2026-12-09-story.mp4 (6 dk gerçek zaman, 4× hızla 92 s, 1280 px) + 10 görüntü; demo_video konsol hatası yok; 548 test
+- Karar: D-146
+- Açık/sorun: hikâye veri klasörü başına bir kez anlamlı (tekrar için yeni `--data`); demo uyarı kuralı device.offline 1 dk

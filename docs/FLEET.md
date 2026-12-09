@@ -159,7 +159,7 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (memory only) |
 | `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
-| `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, plugins, versions, arches |
+| `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, plugins, versions, arches, alerts_open, `last_24h` (rollouts, completed, rolled_back, config_changes, config_rollbacks, alerts) |
 | `GET /api/v1/devices?q=&state=online\|offline\|revoked\|problem&label=k=v` | device list |
 | `GET /api/v1/devices/<id>` | one device with its last heartbeat (`status`) |
 | `GET /api/v1/devices/<id>/events` | that device's events, newest first |
@@ -379,4 +379,13 @@ it crash-loops, the device rolls it back after 25 s and reports it as
 failed, so a rollout of it halts at the canary and rolls back;
 `mqtt-bridge 2.2.0` is a good one that goes through every wave. Demo
 devices report a config set as applied when they run its plugin (they do
-not check signatures; the agent does). Screenshots: `node scripts/panel_shots.js <url> <token> <out-prefix> [scale] [theme]`.
+not check signatures; the agent does), and refuse a file containing
+`poll_ms = 0`. Screenshots: `node scripts/panel_shots.js <url> <token> <out-prefix> [scale] [theme]`.
+
+`serve --demo N --story` adds a scripted six-minute story on top
+(docs/DEMO.md): a good rollout, the bad release halting at the canaries,
+the `kocaeli` site offline from 110 s to 220 s, a refused configuration
+revision and its rollback. Its actions go through the operator API as
+`demo`; `GET /api/v1/info` carries `story` (`chapter`, `chapters`,
+`title`, `elapsed`, `next`, `next_in`) and the panel's banner shows it.
+Recording: `node scripts/demo_video.js <url> <token> <out-dir>`.

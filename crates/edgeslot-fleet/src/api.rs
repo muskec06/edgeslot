@@ -38,6 +38,8 @@ pub struct App {
     pub clock: std::sync::atomic::AtomicU64,
     /// Demo mode: simulated devices (`serve --demo`); the panel says so.
     pub demo: std::sync::atomic::AtomicBool,
+    /// The demo story's progress (`serve --demo N --story`), for the panel.
+    pub story: std::sync::Mutex<Option<Value>>,
     /// The package repository the devices pull from (`serve --repo`).
     pub repo: Option<crate::releases::Repo>,
     /// The server's own key (`<data>/server.key`): signs configuration
@@ -132,6 +134,7 @@ impl App {
             started: store::now(),
             clock: std::sync::atomic::AtomicU64::new(0),
             demo: std::sync::atomic::AtomicBool::new(false),
+            story: std::sync::Mutex::new(None),
             repo: None,
             sessions: Default::default(),
             limiter: Default::default(),
@@ -399,6 +402,7 @@ impl App {
             "started": self.started,
             "uptime": now.saturating_sub(self.started),
             "demo": self.demo.load(std::sync::atomic::Ordering::Relaxed),
+            "story": self.story.lock().map(|s| s.clone()).unwrap_or_default(),
             "dist": self.dist.is_some(),
             "dist_repo": self.dist.as_ref().map(|d| d.repo.is_some()),
         })

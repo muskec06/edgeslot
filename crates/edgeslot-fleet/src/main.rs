@@ -11,7 +11,7 @@ use edgeslot_fleet::http;
 use edgeslot_fleet::store::Store;
 
 const USAGE: &str = "usage:
-  edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet] [--demo N]
+  edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet] [--demo N [--story]]
                        [--repo <url|folder|oci://registry/ns> [--trust DIR] [--repo-every 30]]
                        [--dist DIR [--dist-repo URL] [--dist-channel stable]]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer]
@@ -29,6 +29,7 @@ struct Args {
     quiet: bool,
     name: String,
     demo: usize,
+    story: bool,
     repo: Option<String>,
     trust: PathBuf,
     repo_every: u64,
@@ -46,6 +47,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         quiet: false,
         name: "admin".into(),
         demo: 0,
+        story: false,
         repo: None,
         trust: PathBuf::from(edgeslotd::sign::DEFAULT_TRUST_DIR),
         repo_every: 30,
@@ -62,6 +64,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--data" => a.data = PathBuf::from(val()?),
             "--workers" => a.workers = val()?.parse().map_err(|_| "--workers: a number")?,
             "--name" => a.name = val()?,
+            "--story" => a.story = true,
             "--demo" => a.demo = val()?.parse().map_err(|_| "--demo: a number of devices")?,
             "--quiet" => a.quiet = true,
             "--dist" => a.dist = Some(PathBuf::from(val()?)),
@@ -133,7 +136,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 });
             }
             if a.demo > 0 {
-                edgeslot_fleet::demo::start(Arc::clone(&app), a.demo, &a.data)?;
+                edgeslot_fleet::demo::start(Arc::clone(&app), a.demo, &a.data, a.story)?;
                 eprintln!("edgeslot-fleet: demo mode, {} simulated devices", a.demo);
             }
             // Webhooks go out on their own thread: a slow receiver must not

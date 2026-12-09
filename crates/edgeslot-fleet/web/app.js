@@ -38,6 +38,7 @@ const ICON = {
   pause: '<path d="M8 5v14M16 5v14"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',
 };
 const icon = (n) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n] || ""}</svg>`;
@@ -208,7 +209,7 @@ function renderShell() {
           <a class="alert-badge" id="alert-badge" href="#/alerts" hidden>${icon("bell")}<span id="alert-n"></span></a>
           <div class="live" id="live"><span class="live-dot"></span><span id="live-text">Live</span></div>
         </header>
-        ${S.info && S.info.demo ? `<div class="demo-banner">${icon("alert")}Demo mode: the devices, their history and their events are simulated by this server.</div>` : ""}
+        ${S.info && S.info.demo ? `<div class="demo-banner">${icon("alert")}<span id="demo-text">${demoText()}</span></div>` : ""}
         <main class="content" id="view"></main>
       </div>
     </div>`;
@@ -291,12 +292,22 @@ async function refresh() {
     const c = $('[data-count="#/devices"]');
     if (c) c.textContent = summary.devices;
     showAlertCount(summary.alerts_open || 0);
+    const dt = $("#demo-text");
+    if (dt) dt.innerHTML = demoText();
   } catch (e) {
     // A request still running when the user signed out must not reset the form.
     if (e instanceof AuthError) {
       if ($("#view")) renderLogin("Your session ended. Sign in again.");
     } else setLive();
   }
+}
+
+// The demo banner: what the story is showing, or what demo mode means.
+function demoText() {
+  const st = S.info && S.info.story;
+  if (!st) return "Demo mode: the devices, their history and their events are simulated by this server.";
+  const next = st.next ? `<span class="story-next">Next in ${st.next_in} s: ${h(st.next)}</span>` : "";
+  return `<b>Story ${st.chapter}/${st.chapters}</b><span>${h(st.title)}</span>${next}`;
 }
 
 // ---------- charts ----------
@@ -468,6 +479,21 @@ const nameOf = (id) => {
 };
 
 // ---------- overview ----------
+// What changed in the last 24 hours: rollouts, automatic rollbacks,
+// configuration changes and alerts.
+function dayStats(d) {
+  const n = (v) => v || 0;
+  const rows = [
+    ["rocket", "Rollouts", n(d.rollouts), `${n(d.completed)} completed`],
+    ["undo", "Rolled back automatically", n(d.rolled_back), "halted by failures"],
+    ["sliders", "Configuration changes", n(d.config_changes), `${n(d.config_rollbacks)} rolled back`],
+    ["bell", "Alerts", n(d.alerts), "opened"],
+  ];
+  return `<div class="day">${rows
+    .map(([ic, label, v, foot]) => `<div class="day-row">${icon(ic)}<span class="day-label">${label}<small>${foot}</small></span><b class="num">${v}</b></div>`)
+    .join("")}</div>`;
+}
+
 function overviewView() {
   return {
     mount(el) {
@@ -490,6 +516,7 @@ function overviewView() {
           <section class="card"><div class="card-h"><h2>Recent activity</h2><a class="right btn ghost" href="#/activity">View all</a></div>
             <div class="card-b" id="ov-events"></div></section>
           <div class="grid start">
+            <section class="card"><div class="card-h"><h2>Last 24 hours</h2><a class="right btn ghost" href="#/rollouts">Rollouts</a></div><div class="card-b" id="day"></div></section>
             <section class="card"><div class="card-h"><h2>Runtime versions</h2></div><div class="card-b" id="versions"></div></section>
             <section class="card"><div class="card-h"><h2>Architectures</h2></div><div class="card-b" id="arches"></div></section>
           </div>
@@ -534,6 +561,7 @@ function overviewView() {
         const span = hist.samples[hist.samples.length - 1].time - hist.samples[0].time;
         $("#hist-span").textContent = span >= 3600 ? `last ${Math.round(span / 3600)} h` : `last ${Math.max(1, Math.round(span / 60))} min`;
       }
+      $("#day").innerHTML = dayStats(s.last_24h || {});
       $("#versions").innerHTML = meterList(s.versions, s.devices, "No devices yet.");
       $("#arches").innerHTML = meterList(s.arches, s.devices, "No devices yet.");
       $("#ov-events").innerHTML = timeline(ev.events, nameOf);
