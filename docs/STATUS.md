@@ -46,7 +46,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | tamam | (4410297) |
 | [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | tamam | (ce84e0a) |
 | [04-olcek](steps/faz-21/04-olcek.md) | tamam | (f50310a) |
-| [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | tamam | (bu commit) |
+| [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | tamam | (bc6e1c1) |
 | [06-faz21-kapisi](steps/faz-21/06-faz21-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -77,7 +77,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-151
 - Açık/sorun: tam cihaz listesi 10000'de 117 ms (3,3 MB), panel sayfaları hâlâ tamamını çekiyor; tek sıçrama max 240 ms
 
-### faz-21/05-saha-verisi — tamam (bu commit)
+### faz-21/05-saha-verisi — tamam (bc6e1c1)
 - Ne var: manifest `[fleet] preview` (edgeslotd manifest.rs Fleet, read_preview_file; supervisor `EDGESLOT_PREVIEW` = work/.edgeslot-preview.json); modbus-reader preview.rs (10 s'de bir atomik yazım); ajan fleet.rs `previews()` (O_NOFOLLOW, 8 KiB, yalnız bildirilen anahtarlar) → nabızda `preview`; sunucu clean_preview, cihaz görünümünde `preview`; panel "Live data" kartı (birim soneki, bayat işareti); demo sayaç/sıcaklık değerleri
 - Sonraki adımın kullanacağı: `GET /devices/<id>` → `preview{plugin:{values,time}}`
 - Çalıştır: `cargo test -p modbus-reader --test plugin declared_preview` ve `cargo test -p edgeslot-tool --test fleet declared_preview`
