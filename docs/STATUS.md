@@ -45,7 +45,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-uyarilar](steps/faz-20/02-uyarilar.md) | tamam | (acba4d7) |
 | [03-canli-gunluk](steps/faz-20/03-canli-gunluk.md) | tamam | (ad9ce3c) |
 | [04-kurulum](steps/faz-20/04-kurulum.md) | tamam | (ffe3ff3) |
-| [05-yatirimci-demo](steps/faz-20/05-yatirimci-demo.md) | tamam | (bu commit) |
+| [05-yatirimci-demo](steps/faz-20/05-yatirimci-demo.md) | tamam | (f66785b) |
 | [06-faz20-kapisi](steps/faz-20/06-faz20-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -76,7 +76,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-145
 - Açık/sorun: gerçek systemd'li temiz kapsayıcıda/kartta denenmedi (--prefix ile sınandı); sürüm anahtarı ilk kullanımda güvenle alınıyor
 
-### faz-20/05-yatirimci-demo — tamam (bu commit)
+### faz-20/05-yatirimci-demo — tamam (f66785b)
 - Ne var: edgeslot-fleet demo.rs (`serve --demo N --story`: CHAPTERS 8 bölüm, Story, act, operate, Fleet::tell; kocaeli 110–220 s çevrimdışı, `poll_ms = 0` reddi); info'da `story`; summary'de `last_24h`; panelde hikâye bandı ve "Last 24 hours" kartı; scripts/demo_video.js; docs/DEMO.md (TR/EN konuşma akışı, sorular)
 - Sonraki adımın kullanacağı: `node scripts/demo_video.js <url> <token> <dir>` (çıkış 1 = konsol hatası), `GET /api/v1/info` → `story.chapter`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib story`
