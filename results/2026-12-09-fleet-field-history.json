@@ -1,0 +1,159 @@
+{
+ "step": "faz-22/04",
+ "date": "2026-12-09",
+ "machine": "x86_64 container (x86; board: not measured), musl server",
+ "what": "10000 devices, heartbeat every 30 s, 60 s measured, panel every 5 s; field data history rings (5 min x 24 h, f32) per preview key",
+ "no_preview": {
+  "client_lag_ms_p99": 0.271,
+  "devices": 10000,
+  "enroll_s": 10.85,
+  "errors": {},
+  "every_s": 30,
+  "heartbeats": 20001,
+  "heartbeats_per_s": 333.35,
+  "latency_ms": {
+   "max": 101.077,
+   "p50": 0.365,
+   "p90": 0.491,
+   "p99": 5.201
+  },
+  "measured_s": 60,
+  "panel_ms": {
+   "devices_bytes": 30207,
+   "devices_max": 27.022,
+   "devices_p50": 21.212,
+   "full_list": false,
+   "round_bytes": 32292,
+   "summary_max": 25.298,
+   "summary_p50": 16.938
+  },
+  "server": {
+   "cpu_percent": 10.8,
+   "disk_write_kb_per_s": 0.07,
+   "rss_end_kb": 62220,
+   "rss_idle_kb": 1748,
+   "rss_max_kb": 62220
+  },
+  "wait_answers": 0,
+  "wait_errors": 0,
+  "waiters": 0,
+  "data_kb": 13457,
+  "server_workers": 8,
+  "wall_s": 102.9
+ },
+ "preview_16_values_16_kept": {
+  "client_lag_ms_p99": 0.283,
+  "devices": 10000,
+  "enroll_s": 7.35,
+  "errors": {},
+  "every_s": 30,
+  "heartbeats": 20001,
+  "heartbeats_per_s": 333.35,
+  "latency_ms": {
+   "max": 52.021,
+   "p50": 0.474,
+   "p90": 0.62,
+   "p99": 12.571
+  },
+  "measured_s": 60,
+  "panel_ms": {
+   "devices_bytes": 30207,
+   "devices_max": 31.026,
+   "devices_p50": 27.572,
+   "full_list": false,
+   "round_bytes": 32293,
+   "summary_max": 27.47,
+   "summary_p50": 20.975
+  },
+  "server": {
+   "cpu_percent": 14.32,
+   "disk_write_kb_per_s": 0.07,
+   "rss_end_kb": 349828,
+   "rss_idle_kb": 1748,
+   "rss_max_kb": 349828
+  },
+  "wait_answers": 0,
+  "wait_errors": 0,
+  "waiters": 0,
+  "data_kb": 19515,
+  "server_workers": 8,
+  "wall_s": 99.5
+ },
+ "preview_16_values_8_kept": {
+  "client_lag_ms_p99": 0.294,
+  "devices": 10000,
+  "enroll_s": 9.14,
+  "errors": {},
+  "every_s": 30,
+  "heartbeats": 20001,
+  "heartbeats_per_s": 333.35,
+  "latency_ms": {
+   "max": 42.424,
+   "p50": 0.456,
+   "p90": 0.597,
+   "p99": 8.233
+  },
+  "measured_s": 60,
+  "panel_ms": {
+   "devices_bytes": 30207,
+   "devices_max": 34.027,
+   "devices_p50": 21.271,
+   "full_list": false,
+   "round_bytes": 32292,
+   "summary_max": 25.977,
+   "summary_p50": 17.842
+  },
+  "server": {
+   "cpu_percent": 13.58,
+   "disk_write_kb_per_s": 0.2,
+   "rss_end_kb": 227532,
+   "rss_idle_kb": 1684,
+   "rss_max_kb": 227532
+  },
+  "wait_answers": 0,
+  "wait_errors": 0,
+  "waiters": 0,
+  "data_kb": 19515,
+  "server_workers": 8,
+  "wall_s": 101.3
+ },
+ "preview_8_values_8_kept": {
+  "client_lag_ms_p99": 0.294,
+  "devices": 10000,
+  "enroll_s": 11.43,
+  "errors": {},
+  "every_s": 30,
+  "heartbeats": 20001,
+  "heartbeats_per_s": 333.35,
+  "latency_ms": {
+   "max": 45.688,
+   "p50": 0.409,
+   "p90": 0.554,
+   "p99": 8.245
+  },
+  "measured_s": 60,
+  "panel_ms": {
+   "devices_bytes": 30207,
+   "devices_max": 28.889,
+   "devices_p50": 22.384,
+   "full_list": false,
+   "round_bytes": 32292,
+   "summary_max": 27.814,
+   "summary_p50": 18.666
+  },
+  "server": {
+   "cpu_percent": 12.57,
+   "disk_write_kb_per_s": 0.07,
+   "rss_end_kb": 211324,
+   "rss_idle_kb": 1684,
+   "rss_max_kb": 211324
+  },
+  "wait_answers": 0,
+  "wait_errors": 0,
+  "waiters": 0,
+  "data_kb": 17043,
+  "server_workers": 8,
+  "wall_s": 103.5
+ },
+ "note": "rings take their full 24 h size with the first value, so 60 s shows the steady state; PREVIEW_KEYS = 8 (D-157)"
+}

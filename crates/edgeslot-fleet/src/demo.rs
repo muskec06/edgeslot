@@ -786,8 +786,12 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
         let t = now - k * 60;
         for (i, sim) in sims.iter().enumerate() {
             if !offline(i, n, t) {
-                app.metrics
-                    .record(&sim.id, t, &heartbeat(sim, i, t, &mut rng));
+                let hb = heartbeat(sim, i, t, &mut rng);
+                app.metrics.record(&sim.id, t, &hb);
+                // And the field data the plugins wrote (faz-22/04).
+                if let Some(p) = crate::devices::clean_preview(&hb["preview"]) {
+                    app.metrics.record_preview(&sim.id, t, &p);
+                }
             }
         }
     }

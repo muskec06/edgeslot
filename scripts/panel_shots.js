@@ -4,7 +4,7 @@
 // Writes <out-prefix>-{overview,devices,device,releases,enroll,config-new,
 // config-edit,config,configs,rollout-new,
 // rollout-halted,rollout-live,rollouts,groups,activity,users,login,
-// viewer,account,alerts,device-logs,device-metrics,device-restart,device-live}.png.
+// viewer,account,alerts,device-logs,device-metrics,device-restart,device-live,device-history}.png.
 const { chromium } = require("playwright");
 
 (async () => {
@@ -43,6 +43,12 @@ const { chromium } = require("playwright");
   await page.$eval("#d-live", (e) => e.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(200);
   await page.screenshot({ path: `${out}-device-live.png` });
+  // Field data history (faz-22/04): a value's last 24 hours.
+  await page.click((await page.$('#d-live-b [data-lk="energy_kwh"]')) ? '#d-live-b [data-lk="energy_kwh"]' : "#d-live-b [data-lp]");
+  await page.waitForSelector("#d-live-g svg");
+  await page.$eval("#d-live-c", (e) => e.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${out}-device-history.png` });
   // Remote restart (faz-21/02): the demo device answers on its next heartbeat.
   await page.click("[data-restart]");
   await page.waitForFunction(() => /restarted/.test(document.querySelector("#d-plugins").textContent), null, { timeout: 30000 });

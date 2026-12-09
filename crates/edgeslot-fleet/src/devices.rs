@@ -138,7 +138,7 @@ pub struct Row {
 /// A heartbeat's `preview` as the server keeps it: at most 32 plugins with
 /// safe names, 16 values each (numbers, booleans, strings up to 64
 /// characters) and the time the plugin wrote them. `None`: nothing to keep.
-fn clean_preview(v: &Value) -> Option<Value> {
+pub(crate) fn clean_preview(v: &Value) -> Option<Value> {
     let ok_key = |k: &str| {
         (1..=64).contains(&k.len())
             && k.bytes()
@@ -202,6 +202,8 @@ impl App {
         let mut v = serde_json::to_value(row).unwrap_or(Value::Null);
         if full {
             v["preview"] = d.status.get("preview").cloned().unwrap_or(json!({}));
+            // Keys with field data history (`GET .../preview`).
+            v["preview_history"] = json!(self.metrics.preview_keys(&d.id));
             v["status"] = d.status.clone();
             v["public_key"] = json!(d.public_key);
             v["enroll_token"] = json!(d.enroll_token);
@@ -489,6 +491,9 @@ impl App {
         });
         if r.is_ok() {
             self.metrics.record(id, now, &body);
+            if let Some(p) = clean_preview(&body["preview"]) {
+                self.metrics.record_preview(id, now, &p);
+            }
         }
         match r {
             Ok(v) => Response::json(200, &v),
@@ -847,6 +852,24 @@ impl App {
                 });
                 Response::json(200, &json!({ "names": names }))
             }
+            ("GET", ["devices", id, "preview"]) => {
+                if !self.store.read(|d| d.devices.contains_key(*id)) {
+                    return Some(Response::error(404, "not_found", "no such device"));
+                }
+                let (Some(plugin), Some(key)) = (req.query("plugin"), req.query("key")) else {
+                    return Some(Response::error(400, "bad_key", "plugin and key needed"));
+                };
+                let span = match req.query("span").unwrap_or("24h") {
+                    "1h" => 3600,
+                    "6h" => 21600,
+                    "24h" => 86400,
+                    _ => return Some(Response::error(400, "bad_span", "span: 1h, 6h or 24h")),
+                };
+                Response::json(
+                    200,
+                    &self.metrics.preview_view(id, plugin, key, span, self.now()),
+                )
+            }
             ("GET", ["devices", id, "metrics"]) => {
                 if !self.store.read(|d| d.devices.contains_key(*id)) {
                     return Some(Response::error(404, "not_found", "no such device"));
@@ -1186,7 +1209,7 @@ mod tests {
         let long = "x".repeat(100);
         let body = json!({"version": "0.0.1", "every": 10, "plugins": [], "preview": {
             "meter": {"values": {"voltage": 230.1, "on": true, "label": long, "nested": {"a": 1},
-                                 "bad key": 1}, "time": 1234},
+                                 "bad key": 1}, "time": 999_990},
             "../x": {"values": {"a": 1}},
         }});
         let (s, _) = t.signed(&k, &id, &body.to_string(), t.app.now());
@@ -1195,8 +1218,30 @@ mod tests {
         assert_eq!(
             d["preview"],
             json!({"meter": {"values": {"voltage": 230.1, "on": true, "label": "x".repeat(64)},
-                             "time": 1234}})
+                             "time": 999_990}})
         );
+        // Its numbers have a history (faz-22/04); `on` is a boolean, not kept.
+        assert_eq!(d["preview_history"], json!([["meter", "voltage"]]));
+        let path = format!("/api/v1/devices/{id}/preview?plugin=meter&key=voltage");
+        let (s, h) = t.call("GET", &path, "", true);
+        assert_eq!(s, 200);
+        assert_eq!(h["points"], json!([{"time": 999_900, "value": 230.1}]));
+        let (s, _) = t.call("GET", &format!("{path}&span=2d"), "", true);
+        assert_eq!(s, 400);
+        let (s, _) = t.call(
+            "GET",
+            &format!("/api/v1/devices/{id}/preview?key=voltage"),
+            "",
+            true,
+        );
+        assert_eq!(s, 400);
+        let (s, _) = t.call(
+            "GET",
+            "/api/v1/devices/nobody/preview?plugin=a&key=b",
+            "",
+            true,
+        );
+        assert_eq!(s, 404);
         // A heartbeat without one drops it.
         let (s, _) = t.signed(&k, &id, BEAT, t.app.now());
         assert_eq!(s, 200);

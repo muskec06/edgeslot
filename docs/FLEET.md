@@ -186,6 +186,7 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/devices?q=&state=&label=k=v&selector=&sort=&offset=&limit=&counts=1` | `{devices, total, counts?}`. `q`: name or id contains it, or `key=value` matches a label (case-insensitive). `selector`: `k=v,k2=v2`, every label exactly. `state`: `online`, `offline`, `revoked`, `problem` (a failing plugin), `healthy`, `degraded` (online with a failing plugin), `attention` (degraded or offline), `active` (not revoked); none: all. `sort`: `status` (degraded, offline, healthy, revoked, then name) or `name`; none: by id. Then `offset`/`limit` (default: all); `total` counts the matches. `counts=1` adds `{active, healthy, degraded, offline, revoked}` for the same `q`/`selector`/`label` before `state` |
 | `GET /api/v1/device-names` | `{names: {id: name}}` for pickers (about 40 bytes a device) |
 | `GET /api/v1/devices/<id>` | one device with its last heartbeat (`status`); lists also carry `mem_trend` (memory of the last hour, one value a minute) |
+| `GET /api/v1/devices/<id>/preview?plugin=&key=&span=1h\|6h\|24h` | `{step, span, plugin, key, points:[{time, value}]}`: a preview number every 300 s (default 24 h); the device's `preview_history` lists the `[plugin, key]` pairs kept |
 | `GET /api/v1/devices/<id>/metrics?span=1h\|6h\|24h` | `{step, span, points:[{time, mem_kb, restarts, running, problems}]}`: 60 s points up to 6 h, 300 s points for 24 h; `restarts` counts the interval's plugin restarts; server memory only, empty after a restart (16 bytes a point, ~10 KB a device) |
 | `GET /api/v1/devices/<id>/events` | that device's events, newest first |
 | `PATCH /api/v1/devices/<id>` `{"name","labels","channel","pins"}` | the changed device; any field may be left out |
@@ -344,8 +345,15 @@ latest values of plugins that declare `[fleet] preview` (docs/MANIFEST.md),
 plugins, 16 values each, numbers, booleans or strings up to 64
 characters) and shows it as `preview` in `GET /api/v1/devices/<id>`; the
 panel's device page has a "Live data" card (values older than three
-heartbeat intervals are marked stale). No history: what the plugin
-measures stays its business; the fleet shows that data flows.
+heartbeat intervals are marked stale). The numbers also have a short
+history in server memory: one value every five minutes for 24 hours, the
+latest the plugin wrote in those minutes (a value the plugin did not write
+again, its `time` unchanged, adds nothing), for the first 8 keys of a
+device in plugin and key name order. Clicking such a value on the device
+page opens its chart. 1.2 KB a key; 10 000 devices with 8 keys each take
+about 150 MB more (x86, `results/2026-12-09-fleet-field-history.json`).
+Not a time series database: empty after a restart, no export (the MQTT
+bridge carries field data to systems built for that).
 
 ### Waiting for work
 

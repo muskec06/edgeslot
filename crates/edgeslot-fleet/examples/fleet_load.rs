@@ -75,6 +75,7 @@ fn args() -> Result<Args, String> {
             "--seed" => a.seed = num()?,
             "--panel-every" => a.panel = num()?,
             "--waiters" => a.waiters = num()? as usize,
+            "--preview" => PREVIEW.store(num()? as usize, Ordering::Relaxed),
             _ => return Err(format!("unknown argument {k}")),
         }
     }
@@ -214,6 +215,9 @@ fn enroll(a: &Args) -> Result<Vec<Device>, String> {
     Ok(devices)
 }
 
+/// Numbers each heartbeat's `preview` carries (`--preview`, faz-22/04).
+static PREVIEW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn heartbeat(i: usize, round: u64) -> Vec<u8> {
     let plugins: Vec<Value> = ["modbus-reader", "mqtt-bridge", "meter"]
         .iter()
@@ -224,9 +228,30 @@ fn heartbeat(i: usize, round: u64) -> Vec<u8> {
         .collect();
     json!({"version": "0.0.1", "arch": "aarch64", "every": 30, "uptime": 100 + round * 30,
            "mem_kb": 180_000 + ((i as u64 * 37 + round * 101) % 20_000), "mem_total_kb": 1_000_000,
-           "channel": "stable", "plugins": plugins, "failed": [], "configs": {}})
+           "channel": "stable", "plugins": plugins, "failed": [], "configs": {},
+           "preview": preview(i, round)})
     .to_string()
     .into_bytes()
+}
+
+/// A plugin's field data: `--preview` numbers written now.
+fn preview(i: usize, round: u64) -> Value {
+    let n = PREVIEW.load(Ordering::Relaxed);
+    if n == 0 {
+        return json!({});
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let values: serde_json::Map<String, Value> = (0..n)
+        .map(|k| {
+            (
+                format!("value_{k:02}"),
+                json!((i * 31 + k) as f64 + round as f64 * 0.5),
+            )
+        })
+        .collect();
+    json!({"modbus-reader": {"time": now, "values": values}})
 }
 
 /// One heartbeat: (latency µs, status or 0 on a transport error).

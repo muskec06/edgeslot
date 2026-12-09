@@ -2,6 +2,10 @@
 //! and how many plugins run or have a problem, in two rings a device: the
 //! last 6 hours a minute apart and the last 24 hours five minutes apart.
 //! Memory only: a restarted server starts empty (D-148).
+//!
+//! Field data history (faz-22/04): the numbers of a device's `preview`
+//! (D-152), one value every five minutes for 24 hours, at most
+//! [`PREVIEW_KEYS`] keys a device: 1.2 KB a key (D-157).
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -47,9 +51,79 @@ fn put(ring: &mut VecDeque<Point>, (step, cap): (u64, usize), now: u64, mut p: P
     }
 }
 
+/// Field data history: keys a device keeps, the first in plugin and key
+/// name order (the rest are shown live but not recorded). 8 keep 10 000
+/// devices under about 150 MB more (x86, faz-22/04).
+pub const PREVIEW_KEYS: usize = 8;
+/// Five minutes apart, 24 hours.
+pub const PREVIEW_STEP: u64 = 300;
+const PREVIEW_SLOTS: usize = 288;
+
+/// One key's last 24 hours: slot `(t / step) % 288` holds the latest value
+/// written in the five minutes starting at `t`; NaN where none was.
+#[derive(Debug)]
+struct Ring {
+    /// Start of the newest slot written (0: none yet).
+    last: u64,
+    vals: Box<[f32; PREVIEW_SLOTS]>,
+}
+
+impl Ring {
+    fn new() -> Self {
+        Ring {
+            last: 0,
+            vals: Box::new([f32::NAN; PREVIEW_SLOTS]),
+        }
+    }
+
+    fn idx(t: u64) -> usize {
+        (t / PREVIEW_STEP) as usize % PREVIEW_SLOTS
+    }
+
+    fn put(&mut self, time: u64, v: f32) {
+        let slot = time - time % PREVIEW_STEP;
+        if slot < self.last {
+            return; // older than what the ring has: a clock went back
+        }
+        if self.last != 0 {
+            // Empty the slots skipped since the newest one.
+            let gap = ((slot - self.last) / PREVIEW_STEP).min(PREVIEW_SLOTS as u64);
+            for k in 1..gap {
+                self.vals[Self::idx(self.last + k * PREVIEW_STEP)] = f32::NAN;
+            }
+        }
+        self.vals[Self::idx(slot)] = v;
+        self.last = slot;
+    }
+
+    /// `(time, value)` of the slots after `since`, oldest first.
+    fn points(&self, since: u64) -> Vec<(u64, f32)> {
+        if self.last == 0 {
+            return Vec::new();
+        }
+        (0..PREVIEW_SLOTS as u64)
+            .rev()
+            .filter_map(|k| self.last.checked_sub(k * PREVIEW_STEP))
+            .filter(|&t| t + PREVIEW_STEP > since)
+            .map(|t| (t, self.vals[Self::idx(t)]))
+            .filter(|(_, v)| !v.is_nan())
+            .collect()
+    }
+}
+
+/// A device's field data: rings by (plugin, key), and the time of the last
+/// preview of each plugin (a value the plugin did not write again is not
+/// recorded again).
+#[derive(Debug, Default)]
+struct Field {
+    rings: HashMap<(String, String), Ring>,
+    written: HashMap<String, u64>,
+}
+
 #[derive(Debug, Default)]
 pub struct Metrics {
     series: Mutex<HashMap<String, Series>>,
+    field: Mutex<HashMap<String, Field>>,
 }
 
 impl Metrics {
@@ -86,6 +160,69 @@ impl Metrics {
 
     pub fn forget(&self, id: &str) {
         self.lock().remove(id);
+        self.field_lock().remove(id);
+    }
+
+    fn field_lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Field>> {
+        self.field.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Records the numbers of a cleaned `preview` (`{plugin: {values,
+    /// time}}`) at the time the plugin wrote them, at most `now`. A plugin
+    /// whose `time` did not move (it stopped writing) adds nothing.
+    pub fn record_preview(&self, id: &str, now: u64, preview: &Value) {
+        let Some(plugins) = preview.as_object() else {
+            return;
+        };
+        let mut all = self.field_lock();
+        let f = all.entry(id.to_string()).or_default();
+        for (plugin, p) in plugins {
+            let time = p["time"].as_u64().unwrap_or(0).min(now);
+            if time == 0 || f.written.get(plugin).is_some_and(|&w| time <= w) {
+                continue;
+            }
+            f.written.insert(plugin.clone(), time);
+            for (key, v) in p["values"].as_object().into_iter().flatten() {
+                let Some(x) = v.as_f64().filter(|x| x.is_finite()) else {
+                    continue;
+                };
+                let k = (plugin.clone(), key.clone());
+                if !f.rings.contains_key(&k) && f.rings.len() >= PREVIEW_KEYS {
+                    continue;
+                }
+                f.rings
+                    .entry(k)
+                    .or_insert_with(Ring::new)
+                    .put(time, x as f32);
+            }
+        }
+    }
+
+    /// One key's field data of the last `span` seconds (at most 24 hours).
+    pub fn preview_view(&self, id: &str, plugin: &str, key: &str, span: u64, now: u64) -> Value {
+        let since = now.saturating_sub(span.min(PREVIEW_STEP * PREVIEW_SLOTS as u64));
+        let all = self.field_lock();
+        let points: Vec<Value> = all
+            .get(id)
+            .and_then(|f| f.rings.get(&(plugin.to_string(), key.to_string())))
+            .map(|r| r.points(since))
+            .unwrap_or_default()
+            .into_iter()
+            // f32's shortest decimal form: 230.1, not 230.10000610351562.
+            .map(|(t, v)| json!({"time": t, "value": v.to_string().parse::<f64>().unwrap_or(0.0)}))
+            .collect();
+        json!({"step": PREVIEW_STEP, "span": span, "plugin": plugin, "key": key, "points": points})
+    }
+
+    /// Keys with history, per plugin (the panel marks them).
+    pub fn preview_keys(&self, id: &str) -> Vec<(String, String)> {
+        let all = self.field_lock();
+        let mut keys: Vec<(String, String)> = all
+            .get(id)
+            .map(|f| f.rings.keys().cloned().collect())
+            .unwrap_or_default();
+        keys.sort();
+        keys
     }
 
     /// The points of the last `span` seconds: from the fine ring up to 6
@@ -182,5 +319,60 @@ mod tests {
         assert_eq!(all["d"].fine.len(), FINE.1);
         assert_eq!(all["d"].coarse.len(), COARSE.1);
         assert_eq!(std::mem::size_of::<Point>(), 16);
+    }
+
+    fn preview(time: u64, kwh: f64, temp: f64) -> Value {
+        json!({"grid": {"time": time, "values": {"energy_kwh": kwh, "state": "ok"}},
+               "meter": {"time": time, "values": {"temperature_c": temp}}})
+    }
+
+    #[test]
+    fn field_data_keeps_new_values_five_minutes_apart() {
+        let m = Metrics::default();
+        let t0: u64 = 1_799_999_700; // a multiple of 300
+        m.record_preview("d", t0 + 10, &preview(t0 + 10, 100.0, 30.0));
+        // Same five minutes: the latest value stands for them.
+        m.record_preview("d", t0 + 40, &preview(t0 + 40, 101.5, 31.0));
+        // The plugin stopped writing: the same time adds nothing.
+        m.record_preview("d", t0 + 400, &preview(t0 + 40, 999.0, 99.0));
+        // Ten minutes later; a slot in between stays empty.
+        m.record_preview("d", t0 + 700, &preview(t0 + 690, 104.0, 33.0));
+        let v = m.preview_view("d", "grid", "energy_kwh", 86400, t0 + 700);
+        assert_eq!(v["step"], 300);
+        assert_eq!(
+            v["points"],
+            json!([{"time": t0, "value": 101.5}, {"time": t0 + 600, "value": 104.0}])
+        );
+        // Strings are not kept; unknown keys give no points.
+        assert_eq!(
+            m.preview_view("d", "grid", "state", 86400, t0)["points"],
+            json!([])
+        );
+        assert_eq!(
+            m.preview_keys("d"),
+            vec![
+                ("grid".into(), "energy_kwh".into()),
+                ("meter".into(), "temperature_c".into())
+            ]
+        );
+        // A span shorter than the history; then a day later the ring wrapped.
+        let v = m.preview_view("d", "meter", "temperature_c", 300, t0 + 700);
+        assert_eq!(v["points"], json!([{"time": t0 + 600, "value": 33.0}]));
+        let later = t0 + 86400 + 600;
+        m.record_preview("d", later, &preview(later, 200.0, 20.0));
+        let v = m.preview_view("d", "grid", "energy_kwh", 86400, later);
+        assert_eq!(v["points"], json!([{"time": later, "value": 200.0}]));
+        m.forget("d");
+        assert!(m.preview_keys("d").is_empty());
+    }
+
+    #[test]
+    fn field_data_keys_are_bounded() {
+        let m = Metrics::default();
+        let values: serde_json::Map<String, Value> =
+            (0..40).map(|k| (format!("k{k:02}"), json!(k))).collect();
+        m.record_preview("d", 1000, &json!({"p": {"time": 900, "values": values}}));
+        assert_eq!(m.preview_keys("d").len(), PREVIEW_KEYS);
+        assert_eq!(std::mem::size_of::<[f32; PREVIEW_SLOTS]>(), 1152);
     }
 }

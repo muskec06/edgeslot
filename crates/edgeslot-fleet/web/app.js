@@ -130,6 +130,12 @@ const LIVE_UNITS = [
   ["_kwh", "kWh"], ["_wh", "Wh"], ["_kw", "kW"], ["_w", "W"], ["_kva", "kVA"], ["_kvar", "kvar"], ["_v", "V"], ["_a", "A"],
   ["_hz", "Hz"], ["_pct", "%"], ["_c", "°C"], ["_bar", "bar"], ["_m3", "m³"], ["_rpm", "rpm"], ["_pf", "PF"],
 ];
+// energy_kwh → "Energy" (the unit comes from liveUnit).
+function liveLabel(k) {
+  const u = liveUnit(k);
+  const label = (u ? k.slice(0, -u[0].length) : k).replace(/[_.-]+/g, " ").trim();
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
 function liveUnit(k) {
   return LIVE_UNITS.filter(([x]) => k.endsWith(x) && k.length > x.length).sort((a, b) => b[0].length - a[0].length)[0];
 }
@@ -332,7 +338,7 @@ function demoText() {
 // tooltip on hover.
 function seriesChart(el, pts, o) {
   if (!pts.length) {
-    el.innerHTML = `<div class="empty">No heartbeats in this period.</div>`;
+    el.innerHTML = `<div class="empty">${h(o.empty || "No heartbeats in this period.")}</div>`;
     return;
   }
   const W = Math.max(280, el.clientWidth || 520);
@@ -343,21 +349,34 @@ function seriesChart(el, pts, o) {
     B = 24;
   const t1 = Math.max(nowS(), pts[pts.length - 1].time + o.step),
     t0 = t1 - o.span;
-  const max = Math.max(...pts.map((p) => p[o.key]), o.ints ? 4 : 1);
+  const vals = pts.map((p) => p[o.key]);
   const nice = (v) => {
     const e = Math.pow(10, Math.floor(Math.log10(v)));
     const f = v / e;
     return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e;
   };
-  const stepY = o.ints ? Math.max(1, Math.ceil(nice(max / 4))) : nice(max / 4);
-  const top = Math.ceil(max / stepY) * stepY;
+  // From zero, or (o.fit: a meter's kWh, a temperature) around the data.
+  let bottom = 0,
+    top,
+    stepY;
+  if (o.fit) {
+    const lo = Math.min(...vals),
+      hi = Math.max(...vals);
+    stepY = nice((hi - lo || Math.abs(hi) / 100 || 1) / 4);
+    bottom = Math.floor(lo / stepY) * stepY;
+    top = Math.max(Math.ceil(hi / stepY) * stepY, bottom + stepY);
+  } else {
+    const max = Math.max(...vals, o.ints ? 4 : 1);
+    stepY = o.ints ? Math.max(1, Math.ceil(nice(max / 4))) : nice(max / 4);
+    top = Math.ceil(max / stepY) * stepY;
+  }
   const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
-  const y = (v) => T + (1 - v / top) * (H - T - B);
+  const y = (v) => T + (1 - (v - bottom) / (top - bottom)) * (H - T - B);
   let grid = "";
-  for (let k = 0; k * stepY <= top + 1e-9; k++) {
-    const v = k * stepY;
-    grid += `<line class="${v ? "gridline" : "baseline"}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`;
-    grid += `<text class="tick" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v ? o.fmt(v) : "0"}</text>`;
+  for (let k = 0; bottom + k * stepY <= top + stepY * 1e-6; k++) {
+    const v = bottom + k * stepY;
+    grid += `<line class="${k ? "gridline" : "baseline"}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`;
+    grid += `<text class="tick" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v || o.fit ? (o.tick || o.fmt)(v) : "0"}</text>`;
   }
   for (let i = 0; i <= 4; i++) {
     const t = t0 + ((t1 - t0) * i) / 4;
@@ -368,13 +387,13 @@ function seriesChart(el, pts, o) {
     // Runs of consecutive points: a missing interval breaks the line.
     const runs = [];
     pts.forEach((p, i) => {
-      if (!i || p.time - pts[i - 1].time > o.step * 1.5) runs.push([]);
+      if (!i || p.time - pts[i - 1].time > (o.gap || o.step * 1.5)) runs.push([]);
       runs[runs.length - 1].push(p);
     });
     for (const r of runs) {
       const xs = r.map((p) => x(p.time + o.step / 2));
       const line = r.map((p, i) => `${i ? "L" : "M"}${xs[i].toFixed(1)},${y(p[o.key]).toFixed(1)}`).join("");
-      marks += `<path class="area1" d="${line}L${xs[xs.length - 1].toFixed(1)},${y(0)}L${xs[0].toFixed(1)},${y(0)}Z"/>`;
+      marks += `<path class="area1" d="${line}L${xs[xs.length - 1].toFixed(1)},${y(bottom)}L${xs[0].toFixed(1)},${y(bottom)}Z"/>`;
       marks += r.length > 1 ? `<path class="line l1" d="${line}"/>` : `<circle class="dot d1" r="3" cx="${xs[0]}" cy="${y(r[0][o.key])}"/>`;
     }
   } else {
@@ -410,8 +429,9 @@ function seriesChart(el, pts, o) {
     $("circle", g).setAttribute("cx", cx);
     $("circle", g).setAttribute("cy", y(best[o.key]));
     tip.innerHTML = `<div class="t-h">${stamp(best.time)}</div>
-      <div class="t-r"><i class="c1"></i>${h(o.label)}<b>${o.fmt(best[o.key])}</b></div>
-      <div class="t-r"><i></i>Plugins running<b>${best.running}${best.problems ? ` · ${best.problems} failing` : ""}</b></div>`;
+      <div class="t-r"><i class="c1"></i>${h(o.label)}<b>${o.fmt(best[o.key])}</b></div>${
+        best.running === undefined ? "" : `<div class="t-r"><i></i>Plugins running<b>${best.running}${best.problems ? ` · ${best.problems} failing` : ""}</b></div>`
+      }`;
     tip.classList.add("on");
     tip.style.left = `${Math.min(ev.clientX + 14, window.innerWidth - 220)}px`;
     tip.style.top = `${ev.clientY + 14}px`;
@@ -887,7 +907,11 @@ function deviceView(id) {
           </div></div>
         <div class="grid g-4" id="d-tiles"></div>
         <section class="card mt" id="d-live" hidden><div class="card-h"><h2>Live data</h2><span class="sub">latest values the plugins report · read only</span></div>
-          <div class="card-b" id="d-live-b"></div></section>
+          <div class="card-b" id="d-live-b"></div>
+          <div class="card-b live-chart" id="d-live-c" hidden><div class="live-ch"><b id="d-live-t"></b><span class="sub">every 5 minutes, kept 24 h on the server</span>
+            <div class="seg-ctl right" id="d-live-span"><button data-span="1h">1 h</button><button data-span="6h">6 h</button><button data-span="24h" class="on">24 h</button></div>
+            <button class="btn ghost sm icon-only" id="d-live-x" title="Close the chart" aria-label="Close the chart">${icon("x")}</button></div>
+            <div class="chart m-chart" id="d-live-g"></div></div></section>
         <section class="card mt" id="d-metrics"><div class="card-h"><h2>Metrics</h2><span class="sub" id="m-sub"></span>
             <div class="right seg-ctl" id="m-span">${["1h", "6h", "24h"].map((x) => `<button data-span="${x}" class="${x === "6h" ? "on" : ""}">${x}</button>`).join("")}</div></div>
           <div class="card-b grid g-2 metrics">
@@ -994,6 +1018,8 @@ function deviceView(id) {
       $("#d-live").hidden = !names.length;
       if (!names.length) return;
       const stale = 3 * (d.every || 60);
+      const hist = new Set((d.preview_history || []).map(([p, k]) => `${p}\u0000${k}`));
+      const sel = this.liveSel;
       $("#d-live-b").innerHTML = names
         .map((n) => {
           const p = pv[n];
@@ -1001,16 +1027,67 @@ function deviceView(id) {
           const cells = Object.entries(p.values)
             .map(([k, v]) => {
               const u = liveUnit(k);
-              const label = (u ? k.slice(0, -u[0].length) : k).replace(/[_.-]+/g, " ").trim();
               const val = typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(v);
-              return `<div class="live-cell"><div class="live-k">${h(label.charAt(0).toUpperCase() + label.slice(1))}</div>
-                <div class="live-v num">${h(val)}<small>${u ? h(u[1]) : ""}</small></div></div>`;
+              const inner = `<div class="live-k">${h(liveLabel(k))}</div>
+                <div class="live-v num">${h(val)}<small>${u ? h(u[1]) : ""}</small></div>`;
+              // A number the server keeps a history of: its chart on click.
+              if (!hist.has(`${n}\u0000${k}`)) return `<div class="live-cell">${inner}</div>`;
+              const on = sel && sel.plugin === n && sel.key === k;
+              return `<button type="button" class="live-cell has-hist${on ? " on" : ""}" data-lp="${h(n)}" data-lk="${h(k)}" aria-pressed="${on}" title="Last 24 hours">${inner}${icon("pulse")}</button>`;
             })
             .join("");
           return `<div class="live-p"><div class="live-h"><b>${h(n)}</b><span class="${old ? "pill warn" : "faint"}">${p.time ? (old ? "stale · " : "") + "updated " + ago(p.time) : "no time"}</span></div>
             <div class="live-grid${old ? " is-old" : ""}">${cells}</div></div>`;
         })
         .join("");
+      $$("#d-live-b [data-lp]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const same = sel && sel.plugin === b.dataset.lp && sel.key === b.dataset.lk;
+          this.liveSel = same ? null : { plugin: b.dataset.lp, key: b.dataset.lk };
+          this.live();
+        }),
+      );
+      this.liveChart();
+    },
+    // The selected value's history (faz-22/04).
+    async liveChart() {
+      const sel = this.liveSel;
+      $("#d-live-c").hidden = !sel;
+      if (!sel) return;
+      if (!this.liveWired) {
+        this.liveWired = true;
+        $("#d-live-x").addEventListener("click", () => {
+          this.liveSel = null;
+          this.live();
+        });
+        $$("#d-live-span button").forEach((b) =>
+          b.addEventListener("click", () => {
+            this.liveSpan = b.dataset.span;
+            $$("#d-live-span button").forEach((x) => x.classList.toggle("on", x === b));
+            this.liveChart();
+          }),
+        );
+      }
+      const span = this.liveSpan || "24h";
+      const u = liveUnit(sel.key);
+      $("#d-live-t").textContent = `${sel.plugin} · ${liveLabel(sel.key)}${u ? ` (${u[1]})` : ""}`;
+      const r = await api("GET", `/devices/${encodeURIComponent(id)}/preview?${new URLSearchParams({ plugin: sel.plugin, key: sel.key, span })}`);
+      if (this.liveSel !== sel) return;
+      const fmt = (v) => `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${u ? ` ${u[1]}` : ""}`;
+      seriesChart($("#d-live-g"), r.points, {
+        key: "value",
+        fmt,
+        // The unit is in the title; a missing value breaks the line only
+        // after 15 minutes (a plugin may write less often than every 5).
+        tick: (v) => v.toLocaleString("en-US", { maximumFractionDigits: 2 }),
+        gap: r.step * 3.5,
+        kind: "line",
+        step: r.step,
+        span: r.span,
+        label: liveLabel(sel.key),
+        fit: true,
+        empty: "No values in this period yet.",
+      });
     },
     fill(events) {
       const st = devState(d);
