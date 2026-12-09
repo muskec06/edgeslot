@@ -44,7 +44,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-anlik-kanal](steps/faz-22/01-anlik-kanal.md) | tamam | (7556314) |
-| [02-canli-konu](steps/faz-22/02-canli-konu.md) | tamam | (bu commit) |
+| [02-canli-konu](steps/faz-22/02-canli-konu.md) | tamam | (68b3e8b) |
 | [03-buyuk-filo-paneli](steps/faz-22/03-buyuk-filo-paneli.md) | bekliyor |  |
 | [04-saha-verisi-gecmisi](steps/faz-22/04-saha-verisi-gecmisi.md) | bekliyor |  |
 | [05-yedekleme](steps/faz-22/05-yedekleme.md) | bekliyor |  |
@@ -78,7 +78,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-154
 - Açık/sorun: ters vekil okuma zaman aşımı > 25 s olmalı (belgelendi); kurulumdan önceki nabızda eklenti görünmüyordu (düzeltildi: kurulumdan sonra hemen bildirim)
 
-### faz-22/02-canli-konu — tamam (bu commit)
+### faz-22/02-canli-konu — tamam (68b3e8b)
 - Ne var: edgeslotd bus.rs (`Bus` artık `RwLock<BTreeMap<String, Arc<Topic>>>`; `check`, `add_manifest`, `get` → `Option<Arc<Topic>>`); supervisor `replace`/`add` yeni konunun halkasını uygularken yaratır
 - Var olan konunun `record_size` değişikliği eski gibi reddedilir ("not applied"); konu silinmez (kullanılmayan halka edgeslotd yeniden başlayana dek kalır)
 - Testler: tests/bus.rs `a_topic_added_while_running_reaches_its_subscriber`; live_update/rollback yeni davranışa çevrildi (yeni konu uygulanır, boyut değişikliği reddedilir)
