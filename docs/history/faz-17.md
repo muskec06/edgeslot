@@ -32,7 +32,7 @@
 | [03-compose-secrets-configs](steps/faz-17/03-compose-secrets-configs.md) | tamam | (3b8b32f) |
 | [04-yerel-sinir-vm](steps/faz-17/04-yerel-sinir-vm.md) | tamam | (57be41c) |
 | [05-arm-yerel-faz17](steps/faz-17/05-arm-yerel-faz17.md) | tamam | (f1a7e9d) |
-| [06-faz17-kapisi](steps/faz-17/06-faz17-kapisi.md) | tamam | (bu commit) |
+| [06-faz17-kapisi](steps/faz-17/06-faz17-kapisi.md) | tamam | (7556314) |
 
 
 ### faz-17/04-yerel-sinir-vm — tamam (57be41c)

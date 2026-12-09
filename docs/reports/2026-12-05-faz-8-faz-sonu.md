@@ -11,7 +11,7 @@ Faz 8 kapısı 8/8 geçti (results/2026-12-05-gate-faz8.json). İmaj yolları ek
 | 03-import-deneme | 7a9fd5c | `import --try` → `suggest:`; uygulanmaz |
 | 04-pull-fark | 28e1676 | `pull` depo indirmesinin fark/devam yolunda |
 | 05-arm-oykunme | 2b2d51f, 25d70f5 | qemu-user armv7/aarch64; yerel arm64 iş akışı; lisans |
-| 06-faz8-kapisi | (bu commit) | gate_faz8.py 8/8 |
+| 06-faz8-kapisi | (7556314) | gate_faz8.py 8/8 |
 
 ## Ölçümler (x86_64 kapsayıcı; ARM: öykünme ve bulut VM; kart: ölçülmedi)
 | Metrik | Değer | Önceki | Hedef |

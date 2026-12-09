@@ -32,7 +32,7 @@
 | [03-motor-soket-grubu](steps/faz-15/03-motor-soket-grubu.md) | tamam | (705585e) |
 | [04-onbellek-budama](steps/faz-15/04-onbellek-budama.md) | tamam | (ba09b5d) |
 | [05-arm-yerel-faz15](steps/faz-15/05-arm-yerel-faz15.md) | tamam | (dda0fe2) |
-| [06-faz15-kapisi](steps/faz-15/06-faz15-kapisi.md) | tamam | (bu commit) |
+| [06-faz15-kapisi](steps/faz-15/06-faz15-kapisi.md) | tamam | (7556314) |
 
 ### faz-15/04-onbellek-budama — tamam (ba09b5d)
 - Ne var: import.rs `prune_cache(dir, max_bytes, older_than)` (mtime'a göre en eski önce), `cache_hit` mtime yeniler, `auto_prune` (`EDGESLOT_BLOB_CACHE_MAX_MB`); main.rs `cache prune` + `age()`; tests/oci.rs budama bölümü

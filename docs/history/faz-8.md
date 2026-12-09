@@ -41,7 +41,7 @@
 - Ölçüm (x86, registry:2, bayt makineden bağımsız): pull = depo indirmesi ±1,2 KB; config-only %98,9, fluent-bit %39,9 tasarruf (results/2026-12-05-delta-pull.json)
 - Açık/sorun: yok
 
-### faz-8/05-arm-oykunme — tamam (bu commit)
+### faz-8/05-arm-oykunme — tamam (7556314)
 - Ne var: import_batch.py `--arch armv7|aarch64` (`binfmt()`, `TRIPLES`, ARM edgeslotd qemu-user altında), postgres_check.py `--arch`; .github/workflows/arm-native.yml (elle, ubuntu-24.04-arm); ara rapor docs/reports/2026-12-05-faz-8-ara-1.md
 - Çalıştır: `python3 scripts/import_batch.py --arch armv7 --import-arg=--mounts --out results/<ad>.json` (root)
 - Ölçüm (öykünme, kart değil): armv7 15/20 (3'ünün armv7 imajı yok), postgres `--init` ile sorgu 42; aarch64 nats/mosquitto/nginx çalışıyor, redis qemu altında ARM64-COW denetimine takılıyor (results/2026-12-05-*-emu.json)

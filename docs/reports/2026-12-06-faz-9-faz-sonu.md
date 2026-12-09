@@ -9,7 +9,7 @@ ve ilk yerel aarch64 sayıları (bulut VM, kart değil) alındı.
 | Adım | Commit | Bir cümle |
 | --- | --- | --- |
 | 05-config-yardimi | 684ec29 | `--config`; `--try` bunu önerir; config yolları kendi yerinde bağlı (nginx 200) |
-| 06-faz9-kapisi | (bu commit) | gate_faz9.py 6/6; Faz 10 taslağı |
+| 06-faz9-kapisi | (7556314) | gate_faz9.py 6/6; Faz 10 taslağı |
 (01–04: docs/reports/2026-12-06-faz-9-ara-1.md)
 
 ## Ölçümler (x86_64 kapsayıcı; ARM: bulut VM; kart: ölçülmedi)

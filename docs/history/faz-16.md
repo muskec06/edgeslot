@@ -32,7 +32,7 @@
 | [03-compose-env-file](steps/faz-16/03-compose-env-file.md) | tamam | (8698d8c) |
 | [04-compose-kaynak-siniri](steps/faz-16/04-compose-kaynak-siniri.md) | tamam | (36f6960) |
 | [05-arm-yerel-faz16](steps/faz-16/05-arm-yerel-faz16.md) | tamam | (173649a) |
-| [06-faz16-kapisi](steps/faz-16/06-faz16-kapisi.md) | tamam | (bu commit) |
+| [06-faz16-kapisi](steps/faz-16/06-faz16-kapisi.md) | tamam | (7556314) |
 
 ### faz-16/04-compose-kaynak-siniri — tamam (36f6960)
 - Ne var: compose.rs `bytes()`, `scalar()`, `Service.memory/cpus` (`mem_limit`, `cpus`, `deploy.resources.limits`); import.rs `Options.memory/cpus`, `limits_section()` (yerel `[limits]`), container_package `--memory/--cpus`; container-run HostConfig `Memory`/`NanoCpus`; compose_survey.py servis başına `limits`; testler (compose birim, import iki yol, container-run gövdesi)

@@ -43,7 +43,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-anlik-kanal](steps/faz-22/01-anlik-kanal.md) | tamam | (bu commit) |
+| [01-anlik-kanal](steps/faz-22/01-anlik-kanal.md) | tamam | (7556314) |
 | [02-canli-konu](steps/faz-22/02-canli-konu.md) | bekliyor |  |
 | [03-buyuk-filo-paneli](steps/faz-22/03-buyuk-filo-paneli.md) | bekliyor |  |
 | [04-saha-verisi-gecmisi](steps/faz-22/04-saha-verisi-gecmisi.md) | bekliyor |  |
@@ -78,7 +78,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-153 (kapı: devam, Faz 22)
 - Açık/sorun: yeni konulu eklenti edgeslotd yeniden başlatması ister (kapıda bir kez yeniden başlatıldı) → faz-22/02
 
-### faz-22/01-anlik-kanal — tamam (bu commit)
+### faz-22/01-anlik-kanal — tamam (7556314)
 - Ne var: http.rs Parker/Park (bağlantı iş parçacığısız bekler; wake, wake_all, expire, kuşak sayacı); store.rs on_put kancası (devices → wake(id), configs → wake_all); devices.rs `POST /devices/<id>/wait` (imzalı, ≤25 s); eylem/günlük izleme uyandırır; ajan nabız arasında bekler, uyanınca tur (en çok 2 s'de bir), kurulumdan sonra hemen bildirir; fleet_load `--waiters`; servis LimitNOFILE=65536
 - Sonraki adımın kullanacağı: `app.parker.wake(id)` / `wake_all()`; yeni "iş var" koşulu `wait()`'e
 - Çalıştır: `cargo test -p edgeslot-tool --test fleet a_waiting_agent` ve `cargo test -p edgeslot-fleet --lib parked_connections`
