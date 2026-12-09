@@ -45,7 +45,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-cihaz-metrikleri](steps/faz-21/01-cihaz-metrikleri.md) | tamam | (cbd2b92) |
 | [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | tamam | (4410297) |
 | [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | tamam | (ce84e0a) |
-| [04-olcek](steps/faz-21/04-olcek.md) | tamam | (bu commit) |
+| [04-olcek](steps/faz-21/04-olcek.md) | tamam | (f50310a) |
 | [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | bekliyor |  |
 | [06-faz21-kapisi](steps/faz-21/06-faz21-kapisi.md) | bekliyor |  |
 
@@ -77,7 +77,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-150
 - Açık/sorun: gerçek Slack/Teams'e gönderilmedi (dış hesap gerekir); biçimler belgelere göre
 
-### faz-21/04-olcek — tamam (bu commit)
+### faz-21/04-olcek — tamam (f50310a)
 - Ne var: examples/fleet_load.rs (N sanal cihaz, imzalı nabız, gerçek HTTP, panel yoklaması, /proc ölçümü), scripts/fleet_scale.py; düzeltmeler: liste kilit altında yalnız düz satır kopyalar (Row), `offset`/`limit`/`total`, nonce budaması saniyede bir, summary ayırmasız, kayıt yazımı 300 s'de bir, panel en çok 500 satır çizer; `Signer::from_seed`
 - Sonraki adımın kullanacağı: `GET /devices?offset=&limit=` → `{devices,total}`
 - Çalıştır: `python3 scripts/fleet_scale.py --devices 5000 --seconds 60`
