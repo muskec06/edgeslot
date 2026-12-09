@@ -42,7 +42,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-cihaz-metrikleri](steps/faz-21/01-cihaz-metrikleri.md) | tamam | (bu commit) |
+| [01-cihaz-metrikleri](steps/faz-21/01-cihaz-metrikleri.md) | tamam | (cbd2b92) |
 | [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | bekliyor |  |
 | [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | bekliyor |  |
 | [04-olcek](steps/faz-21/04-olcek.md) | bekliyor |  |
@@ -77,7 +77,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-147 (kapı: devam, Faz 21; boyut kabul)
 - Açık/sorun: RESOLVED bildirimi açılış mesajını tekrarlıyor ("is offline") → faz-21/03
 
-### faz-21/01-cihaz-metrikleri — tamam (bu commit)
+### faz-21/01-cihaz-metrikleri — tamam (cbd2b92)
 - Ne var: edgeslot-fleet metrics.rs (Metrics: record, view, trend, forget; 6 sa/60 s + 24 sa/300 s halka, 16 baytlık nokta); nabızda kayıt; `GET /devices/<id>/metrics?span=1h|6h|24h`, listede `mem_trend`; demo 6 saat geriye doldurur, belleği dalgalı; panelde cihaz sayfasında "Metrics" kartı (bellek çizgisi, aralık başına yeniden başlatma çubukları, ipucu), listede bellek eğilim çizgisi
 - Sonraki adımın kullanacağı: `App::metrics` (nabız gövdesinden; yeni alan eklenirse `Point`'e)
 - Çalıştır: `cargo test -p edgeslot-fleet --lib metrics`
