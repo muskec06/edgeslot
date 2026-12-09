@@ -44,7 +44,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-cihaz-metrikleri](steps/faz-21/01-cihaz-metrikleri.md) | tamam | (cbd2b92) |
 | [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | tamam | (4410297) |
-| [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | tamam | (bu commit) |
+| [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | tamam | (ce84e0a) |
 | [04-olcek](steps/faz-21/04-olcek.md) | bekliyor |  |
 | [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | bekliyor |  |
 | [06-faz21-kapisi](steps/faz-21/06-faz21-kapisi.md) | bekliyor |  |
@@ -77,7 +77,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-149
 - Açık/sorun: istek bir sonraki nabızla gider (kurulum varsayılanı 300 s); "şimdi güncelle" çıkarıldı (ajan her nabızda zaten tur atıyor; anlamı için itme kanalı gerekir)
 
-### faz-21/03-bildirim-baglantilari — tamam (bu commit)
+### faz-21/03-bildirim-baglantilari — tamam (ce84e0a)
 - Ne var: edgeslot-fleet alerts.rs (Format, target: `slack:`/`teams:`/`generic:` öneki veya ana makineden tanıma, render: Slack metni + bağlantı, Teams Adaptive Card 1.4; resolved_message türe göre "geri geldi" metni; App::alert_link); `--public-url` (info'da `public_url`); panelde biçim seçimi + bağlantı ipucu
 - Sonraki adımın kullanacağı: genel JSON'da yeni alanlar `message`, `url`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib alerts`
