@@ -116,16 +116,22 @@ fn running_daemon_follows_install() {
         .iter()
         .all(|(p, e)| *p == meter2 || *p == other && e.contains("/other/1.0/")));
 
-    // A version with a new topic cannot be applied live: 2.0 keeps running.
-    let bad = format!("{topic}[[publish]]\ntopic = \"m/new\"\nrecord_size = 16\n");
-    install::install(&package(&d, "meter", "3.0", &bad), &root, &open).unwrap();
+    // A version with a new topic is applied live (faz-22/02): its ring is
+    // made then.
+    let more = format!("{topic}[[publish]]\ntopic = \"m/new\"\nrecord_size = 16\n");
+    install::install(&package(&d, "meter", "3.0", &more), &root, &open).unwrap();
+    let meter3 = wait_for(&mut daemon, "meter", "3.0");
+
+    // A version that resizes a topic cannot be: 3.0 keeps running.
+    let bad = "[[publish]]\ntopic = \"m/v\"\nrecord_size = 32\n";
+    install::install(&package(&d, "meter", "4.0", bad), &root, &open).unwrap();
     let end = Instant::now() + Duration::from_secs(10);
     while !fs::read_to_string(&log).unwrap().contains("not applied") {
         assert!(Instant::now() < end, "no refusal logged");
         std::thread::sleep(Duration::from_millis(50));
     }
     std::thread::sleep(Duration::from_millis(1500));
-    assert_eq!(wait_for(&mut daemon, "meter", "2.0"), meter2);
+    assert_eq!(wait_for(&mut daemon, "meter", "3.0"), meter3);
 
     // A new slot is started while running.
     install::install(&package(&d, "third", "0.1", ""), &root, &open).unwrap();
@@ -140,6 +146,7 @@ fn running_daemon_follows_install() {
     assert!(daemon.wait().unwrap().success());
     let text = fs::read_to_string(&log).unwrap();
     assert!(text.contains("meter: 1.0 -> 2.0"), "{text}");
+    assert!(text.contains("meter: 2.0 -> 3.0"), "{text}");
     assert!(text.contains("third: started 0.1"), "{text}");
     let _ = fs::remove_dir_all(&d);
 }

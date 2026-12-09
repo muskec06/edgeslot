@@ -461,8 +461,9 @@ impl Supervisor {
     }
 
     /// Whether `l` can join the running set in place of slot `skip`:
-    /// cross-manifest checks, and its topics must already exist with the
-    /// same record size (shared rings cannot be resized under readers).
+    /// cross-manifest checks, and its topics that exist must keep their
+    /// record size (shared rings cannot be resized under readers). New
+    /// topics are created when `l` is applied.
     fn compatible(&self, l: &Loaded, skip: Option<usize>) -> Result<(), String> {
         let mut set: Vec<Loaded> = (0..self.slots.len())
             .filter(|i| Some(*i) != skip)
@@ -474,24 +475,7 @@ impl Supervisor {
             let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
             return Err(list.join("; "));
         }
-        for t in l.manifest.publish.iter().chain(&l.manifest.subscribe) {
-            match self.bus.get(&t.topic) {
-                Some(have) if have.record_size == t.record_size => {}
-                Some(have) => {
-                    return Err(format!(
-                        "topic {} has record_size {} here, {} in the new version; restart edgeslotd to apply",
-                        t.topic, have.record_size, t.record_size
-                    ))
-                }
-                None => {
-                    return Err(format!(
-                        "topic {} is new; restart edgeslotd to apply",
-                        t.topic
-                    ))
-                }
-            }
-        }
-        Ok(())
+        self.bus.check(l)
     }
 
     /// Stops plugin `name` and starts `l` (its new version) in its place;
@@ -504,6 +488,7 @@ impl Supervisor {
             .position(|s| s.loaded.manifest.name == l.manifest.name)
             .ok_or(format!("no plugin {}", l.manifest.name))?;
         self.compatible(&l, Some(i))?;
+        self.bus.add_manifest(&l)?;
         let prepared = limits::prepare(&self.mode, &l.manifest.name, &l.manifest.limits)
             .map_err(|e| format!("{}: limits: {e}", l.manifest.name))?;
         self.stop(i);
@@ -521,6 +506,7 @@ impl Supervisor {
     /// Adds and starts a plugin that is not running yet.
     pub fn add(&mut self, l: Loaded) -> Result<(), String> {
         self.compatible(&l, None)?;
+        self.bus.add_manifest(&l)?;
         let slot = self.new_slot(l).map_err(|e| e.to_string())?;
         self.slots.push(slot);
         self.start(self.slots.len() - 1);

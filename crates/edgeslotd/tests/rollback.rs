@@ -143,8 +143,7 @@ fn bad_versions_roll_back_good_one_stays() {
     assert_eq!(current(&slot), "5.0");
     assert!(status(&slot).contains("\"ok\""));
 
-    // A version that cannot be applied live (new topic): current points
-    // back at the running one, recorded as not_applied.
+    // A version with a new topic is applied live (faz-22/02).
     let p = package(
         &d,
         "6.0",
@@ -152,8 +151,19 @@ fn bad_versions_roll_back_good_one_stays() {
         "stable_seconds = 1",
     );
     install::install(&p, &root, &open).unwrap();
+    daemon.wait_log("meter: 6.0 healthy, kept", 30);
+
+    // One that cannot be (the topic resized): current points back at the
+    // running one, recorded as not_applied.
+    let p = package(
+        &d,
+        "7.0",
+        "[\"ready\"]\n[[publish]]\ntopic = \"m/new\"\nrecord_size = 32",
+        "stable_seconds = 1",
+    );
+    install::install(&p, &root, &open).unwrap();
     daemon.wait_log("not_applied", 15);
-    assert_eq!(current(&slot), "5.0");
+    assert_eq!(current(&slot), "6.0");
     assert!(status(&slot).contains("\"not_applied\""));
     let _ = fs::remove_dir_all(&d);
 }

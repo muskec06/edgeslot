@@ -99,7 +99,19 @@ fn summaries(dir: &Path, plugins: Vec<Loaded>, subs: &[&str]) -> Vec<String> {
                 out.push(l.to_string());
                 break;
             }
-            assert!(Instant::now() < end, "{name}: {log}\n{:?}", sup.status());
+            if Instant::now() >= end {
+                // Every plugin's log, to tell a stuck publisher from a stuck
+                // subscriber.
+                let all: Vec<String> = sup
+                    .status()
+                    .iter()
+                    .map(|s| {
+                        let l = fs::read_to_string(sup.log_path(&s.name)).unwrap_or_default();
+                        format!("{s:?}\n{l}")
+                    })
+                    .collect();
+                panic!("{name}: no summary\n{}", all.join("\n"));
+            }
             std::thread::sleep(Duration::from_millis(10));
         }
     }

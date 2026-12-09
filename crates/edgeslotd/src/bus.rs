@@ -1,10 +1,13 @@
 //! Topic registry: one shared-memory ring per topic, created by the runtime
-//! at startup and kept for its lifetime (a restarted publisher continues the
-//! same ring, sequence numbers included).
+//! at startup or when a plugin installed later declares it, and kept for the
+//! runtime's lifetime (a restarted publisher continues the same ring,
+//! sequence numbers included). Rings are never removed while running: a
+//! topic nobody uses any more keeps its memory until edgeslotd restarts.
 
 use std::collections::BTreeMap;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::sync::{Arc, RwLock};
 
 use edgeslot_proto::layout::{self, *};
 use rustix::fs::{MemfdFlags, OFlags, SealFlags};
@@ -115,37 +118,70 @@ impl Topic {
     }
 }
 
-/// All topics of a plugin set.
+/// All topics of a plugin set. Shared with the control threads, so a topic
+/// added while running is visible to every plugin that asks for it.
 #[derive(Default)]
 pub struct Bus {
-    topics: BTreeMap<String, Topic>,
+    topics: RwLock<BTreeMap<String, Arc<Topic>>>,
 }
 
 impl Bus {
     /// Creates a ring for every topic any manifest publishes or subscribes.
     pub fn from_manifests(plugins: &[Loaded]) -> io::Result<Self> {
-        let mut bus = Self::default();
+        let bus = Self::default();
         for l in plugins {
-            for t in l.manifest.publish.iter().chain(&l.manifest.subscribe) {
-                if !bus.topics.contains_key(&t.topic) {
-                    let topic = Topic::create(&t.topic, t.record_size)?;
-                    bus.topics.insert(t.topic.clone(), topic);
-                }
-            }
+            bus.add_manifest(l).map_err(io::Error::other)?;
         }
         Ok(bus)
     }
 
-    pub fn get(&self, name: &str) -> Option<&Topic> {
-        self.topics.get(name)
+    /// Whether `l`'s topics fit the rings that exist: a topic that exists
+    /// must have the same record size (a ring cannot be resized under its
+    /// readers); a new topic is fine.
+    pub fn check(&self, l: &Loaded) -> Result<(), String> {
+        let topics = self.topics.read().unwrap_or_else(|e| e.into_inner());
+        for t in l.manifest.publish.iter().chain(&l.manifest.subscribe) {
+            if let Some(have) = topics.get(&t.topic) {
+                if have.record_size != t.record_size {
+                    return Err(format!(
+                        "topic {} has record_size {} here, {} in the new version; restart edgeslotd to apply",
+                        t.topic, have.record_size, t.record_size
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Creates the rings of `l`'s topics that do not exist yet. Returns the
+    /// names of the topics it created.
+    pub fn add_manifest(&self, l: &Loaded) -> Result<Vec<String>, String> {
+        self.check(l)?;
+        let mut topics = self.topics.write().unwrap_or_else(|e| e.into_inner());
+        let mut created = Vec::new();
+        for t in l.manifest.publish.iter().chain(&l.manifest.subscribe) {
+            if topics.contains_key(&t.topic) {
+                continue;
+            }
+            let topic = Topic::create(&t.topic, t.record_size)
+                .map_err(|e| format!("topic {}: {e}", t.topic))?;
+            topics.insert(t.topic.clone(), Arc::new(topic));
+            created.push(t.topic.clone());
+        }
+        Ok(created)
+    }
+
+    pub fn get(&self, name: &str) -> Option<Arc<Topic>> {
+        let topics = self.topics.read().unwrap_or_else(|e| e.into_inner());
+        topics.get(name).cloned()
     }
 
     pub fn len(&self) -> usize {
-        self.topics.len()
+        self.topics.read().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.topics.is_empty()
+        self.len() == 0
     }
 }
 
@@ -166,5 +202,28 @@ mod tests {
             rustix::fs::ftruncate(t.ring_fd(), 1).is_err(),
             "ring must be sealed"
         );
+    }
+
+    fn loaded(text: &str) -> Loaded {
+        let file = std::path::PathBuf::from("/x/slot.toml");
+        let text = format!("name = \"p\"\nversion = \"1\"\nexec = \"p\"\n{text}");
+        Loaded {
+            manifest: crate::manifest::parse(&file, &text).unwrap(),
+            file,
+        }
+    }
+
+    #[test]
+    fn topics_are_added_once_and_never_resized() {
+        let bus = Bus::default();
+        let a = loaded("[[publish]]\ntopic = \"a\"\nrecord_size = 16\n");
+        assert_eq!(bus.add_manifest(&a).unwrap(), vec!["a".to_string()]);
+        assert!(bus.add_manifest(&a).unwrap().is_empty());
+        let ring = bus.get("a").unwrap();
+        let wide = loaded("[[subscribe]]\ntopic = \"a\"\nrecord_size = 32\n");
+        let e = bus.add_manifest(&wide).unwrap_err();
+        assert!(e.contains("record_size 16 here, 32"), "{e}");
+        assert!(Arc::ptr_eq(&ring, &bus.get("a").unwrap()));
+        assert_eq!(bus.len(), 1);
     }
 }

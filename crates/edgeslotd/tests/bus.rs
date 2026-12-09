@@ -134,3 +134,48 @@ fn with_write(text: String, dir: &Path) -> String {
         format!("{text}\n[needs]\n{line}")
     }
 }
+
+/// faz-22/02: a plugin added while running may declare topics nobody had:
+/// the ring is made then, and its publisher and a subscriber added later
+/// meet on it. Plugins already running are not touched.
+#[test]
+fn a_topic_added_while_running_reaches_its_subscriber() {
+    let d = tmp("live");
+    let first = plugin(&d, "source", &["pub", "count", "200"], PUB);
+    let (mut sup, _) = Supervisor::new(cfg(&d), vec![first]).unwrap();
+    sup.start_all();
+    assert!(sup.bus().get("fresh").is_none());
+    let fresh_pub = "[[publish]]\ntopic = \"fresh\"\nrecord_size = 32\n";
+    let fresh_sub = "[[subscribe]]\ntopic = \"fresh\"\nrecord_size = 32\n";
+    sup.add(plugin(&d, "newpub", &["pub", "fresh", "200"], fresh_pub))
+        .unwrap();
+    assert_eq!(sup.bus().get("fresh").unwrap().record_size, 32);
+    let out = d.join("fresh.txt");
+    sup.add(plugin(
+        &d,
+        "newsub",
+        &["sub", "fresh", "100", out.to_str().unwrap()],
+        fresh_sub,
+    ))
+    .unwrap();
+    let r = wait_file(&mut sup, &out);
+    assert!(r.contains("lost 0"), "{r}");
+
+    // A ring cannot be resized under its readers: refused, nothing changes.
+    let other = "[[subscribe]]\ntopic = \"fresh\"\nrecord_size = 64\n";
+    let e = sup
+        .add(plugin(
+            &d,
+            "wide",
+            &["sub", "fresh", "10", "/dev/null"],
+            other,
+        ))
+        .unwrap_err();
+    assert!(e.contains("64") && e.contains("32"), "{e}");
+    assert_eq!(sup.bus().get("fresh").unwrap().record_size, 32);
+    let st = sup.status();
+    assert!(!st.iter().any(|s| s.name == "wide"), "{st:?}");
+    let source = st.iter().find(|s| s.name == "source").unwrap();
+    assert_eq!(source.restarts, 0, "{st:?}");
+    sup.shutdown();
+}

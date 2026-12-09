@@ -105,11 +105,14 @@ refused. A folder without the marker is never touched.
 `run` reads the manifest of `current` with the link resolved, so a running
 plugin's files never change under it. Once a second it checks the links:
 when `current` names another version, only that plugin is stopped and
-started on the new version; a new slot is started. A version that would
-add a topic or change a topic's `record_size`, or that conflicts with
-another plugin, is not applied: the daemon logs `not applied` once and
-keeps the running version (the shared rings cannot change under their
-readers; restart edgeslotd to apply it).
+started on the new version; a new slot is started. A topic no running
+plugin had is created when the version that declares it is applied. A
+version that would change an existing topic's `record_size`, or that
+conflicts with another plugin, is not applied: the daemon logs
+`not applied` once and keeps the running version (a shared ring cannot be
+resized under its readers; restart edgeslotd to apply it). Topics are not
+removed while running: a ring nobody uses keeps its memory until
+edgeslotd restarts.
 
 ## Health and rollback
 

@@ -32,6 +32,14 @@
 - Karar: D-151
 - Açık/sorun: tam cihaz listesi 10000'de 117 ms (3,3 MB), panel sayfaları hâlâ tamamını çekiyor; tek sıçrama max 240 ms
 
+### faz-21/05-saha-verisi — tamam (bc6e1c1)
+- Ne var: manifest `[fleet] preview` (edgeslotd manifest.rs Fleet, read_preview_file; supervisor `EDGESLOT_PREVIEW` = work/.edgeslot-preview.json); modbus-reader preview.rs (10 s'de bir atomik yazım); ajan fleet.rs `previews()` (O_NOFOLLOW, 8 KiB, yalnız bildirilen anahtarlar) → nabızda `preview`; sunucu clean_preview, cihaz görünümünde `preview`; panel "Live data" kartı (birim soneki, bayat işareti); demo sayaç/sıcaklık değerleri
+- Sonraki adımın kullanacağı: `GET /devices/<id>` → `preview{plugin:{values,time}}`
+- Çalıştır: `cargo test -p modbus-reader --test plugin declared_preview` ve `cargo test -p edgeslot-tool --test fleet declared_preview`
+- Ölçüm: yok (işlevsel, x86); results/panel/2026-12-09-dark-device-live.png
+- Karar: D-152
+- Açık/sorun: zincir iki testte (gerçek süpervizör+sim → dosya; ajan → sunucu), tek süreçte birleşik değil (kapıda); eski edgeslotd `[fleet]`'li manifesti reddeder; edgeslotd `sdks` testi check yükü altında bir kez 60 s zaman aşımı verdi (tek başına 2 s, yeniden check temiz)
+
 ## Faz 21
 
 **Operasyon derinliği ve ölçek: cihaz metrikleri, uzaktan eylemler, bildirim bağlantıları, ölçek ölçümü, saha verisi önizlemesi (kapı kararı: devam, D-147). Kart yok (D-049). Lisans tescilli (D-101).**

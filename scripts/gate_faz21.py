@@ -15,8 +15,8 @@ x86_64 container (D-049: no board).
             p99 < 100 ms, no errors
   field     a second real board runs modbus-reader against modbus-sim
             with `[fleet] preview`: its values reach the device's
-            `preview` through edgeslotd, the agent and the server (edgeslotd
-            restarted once after the install: new topics)
+            `preview` through edgeslotd, the agent and the server (new
+            topics applied live, no edgeslotd restart)
   units     cargo test: edgeslot-fleet, the agent fleet tests, the
             modbus-reader plugin tests, edgeslotd live update
   size      edgeslot-fleet binary (x86_64 musl), panel assets (review)
@@ -208,12 +208,9 @@ def main():
             os.chmod(gw(i), 0o755)
             edgeslotd(i)
             agent(i)
-        # A plugin with new topics takes an edgeslotd restart (the bus is
-        # made at start): as an operator would after the first install.
+        # A plugin with new topics starts without an edgeslotd restart
+        # (faz-22/02): the bus makes its rings when it is applied.
         out["grid_installed_after_s"] = wait(lambda: os.path.exists(gw(2, "slots", "grid", "current")), 60)
-        daemons[2].terminate()
-        daemons[2].wait()
-        edgeslotd(2)
 
         def devices():
             return admin.call("GET", "/api/v1/devices")[1]["devices"]
