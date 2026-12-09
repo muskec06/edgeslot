@@ -15,3 +15,24 @@
 - Ölçüm: yok (işlevsel); results/panel/2026-12-09-dark-alerts.png, demo 24'te ~1 dk'da 5 açık uyarı, konsol hatası yok
 - Karar: D-143
 - Açık/sorun: panelin genel adresi bilinmediği için bildirimde panel bağlantısı yok (`--public-url` adayı)
+
+### faz-20/03-canli-gunluk — tamam (ad9ce3c)
+- Ne var: edgeslot-fleet logs.rs (Logs, Watch, requests, logs_watch, logs_upload); nabız yanıtında `logs`; edgeslot-tool fleet.rs (LogRequest, read_log, Fleet::follow_logs), ajan `--state-dir`; demo cihazları sahte günlük satırı yollar; panelde cihaz sayfasında "Logs" kartı (eklenti seçimi, canlı, takip, WARN/ERROR renkli)
+- Sonraki adımın kullanacağı: ajan systemd biriminde `--state-dir` edgeslotd'unkiyle aynı olmalı
+- Çalıştır: `cargo test -p edgeslot-tool --test fleet a_watched_plugin_log`
+- Ölçüm: yok (işlevsel); results/panel/2026-12-09-dark-device-logs.png, konsol hatası yok
+- Karar: D-144
+- Açık/sorun: izleme sırasında ajan yalnız günlük yükler, kurulum turu `--every`'de kalır; satırlar yalnız sunucu belleğinde
+
+## Faz 20
+
+**Ürünleşme: kullanıcılar/roller, uyarılar, canlı günlük, tek satır kurulum, yatırımcı demosu (kapı kararı: devam, D-141). Kart yok (D-049). Lisans tescilli (D-101).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-kullanicilar-roller](steps/faz-20/01-kullanicilar-roller.md) | tamam | (3ed92aa) |
+| [02-uyarilar](steps/faz-20/02-uyarilar.md) | tamam | (acba4d7) |
+| [03-canli-gunluk](steps/faz-20/03-canli-gunluk.md) | tamam | (ad9ce3c) |
+| [04-kurulum](steps/faz-20/04-kurulum.md) | tamam | (ffe3ff3) |
+| [05-yatirimci-demo](steps/faz-20/05-yatirimci-demo.md) | tamam | (f66785b) |
+| [06-faz20-kapisi](steps/faz-20/06-faz20-kapisi.md) | tamam | (bu commit) |

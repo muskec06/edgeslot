@@ -1,0 +1,99 @@
+{
+  "machine": "x86_64 container (x86; board: not measured)",
+  "roles": {
+    "create_viewer": 201,
+    "create_operator": 201,
+    "login": [
+      200,
+      200,
+      401
+    ],
+    "viewer_reads": 200,
+    "viewer_rollout": 403,
+    "viewer_enroll_token": 403,
+    "viewer_users": 403,
+    "operator_users": 403,
+    "operator_rule": 201,
+    "viewer_sees_masked_url": true,
+    "access_denied_events": 4
+  },
+  "logs": {
+    "boards_up_s": 2.51,
+    "state": "live",
+    "arrived_after_s": 2.0,
+    "plugin_log_exists": true,
+    "lines": [
+      "testee up: sleep"
+    ],
+    "viewer_watch": 403
+  },
+  "alert": {
+    "firing_after_s": 8.01,
+    "resolved_after_s": 122.02,
+    "wall_s": 130.02,
+    "deliveries": [
+      "[edgeslot] FIRING Gate offline: gw-2 is offline (last heartbeat 7 s ago)",
+      "[edgeslot] RESOLVED Gate offline: gw-2 is offline (last heartbeat 8 s ago)"
+    ],
+    "closed_in_panel": 1,
+    "alert_sent_events": 2
+  },
+  "install": {
+    "rc": 0,
+    "wall_s": 0.42,
+    "log_tail": [
+      "install.sh: (a runtime that dies during an update is only rolled back if something restarts it)",
+      "install.sh: update agent: start it with: /usr/local/bin/edgeslot agent --repo /tmp/es-gate20-jox60ng0/repo --channel stable --want meter --root /var/lib/edgeslot/slots --runtime-root /var/lib/edgeslot/runtime --fleet http://127.0.0.1:39017 --device ctr-01 --every 300",
+      "install.sh: edgeslot 0.0.1 (x86_64) installed: /usr/local/bin/edgeslotd",
+      "agent: installed meter 0.0.1"
+    ],
+    "listed": true,
+    "arch": "x86_64"
+  },
+  "demo": {
+    "rc": 0,
+    "output": [
+      "demo_video: ok"
+    ],
+    "chapter": 8,
+    "last_24h": {
+      "alerts": 56,
+      "completed": 1,
+      "config_changes": 3,
+      "config_rollbacks": 1,
+      "rolled_back": 1,
+      "rollouts": 2
+    },
+    "stills": [
+      "story-1.png",
+      "story-2.png",
+      "story-3.png",
+      "story-4.png",
+      "story-5.png",
+      "story-6.png",
+      "story-7.png",
+      "story-8.png",
+      "story-9.png",
+      "story-overview.png"
+    ]
+  },
+  "units": {
+    "fleet": true,
+    "agent": true
+  },
+  "size": {
+    "edgeslot_fleet_x86_64_musl_bytes": 1958760,
+    "panel_assets_bytes": 152692,
+    "install_sh_bytes": 15424
+  },
+  "checks": {
+    "roles": true,
+    "logs": true,
+    "alert": true,
+    "install": true,
+    "demo": true,
+    "units": true
+  },
+  "pass": 6,
+  "total": 6
+}

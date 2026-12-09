@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-20/06-faz20-kapisi
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-09-faz-20-ara-1.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86)
+**Sıradaki adım:** faz-21/01-cihaz-metrikleri
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-09-faz-20-faz-sonu.md
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86)
 
 ## Fazlar
 
@@ -33,20 +33,21 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 17 | Compose değişkenleri, secrets/configs, yerel sınır cgroup v2, ARM ölçümü | 6 | tamam (x86 + aarch64 VM; kart ölçülmedi) |
 | 18 | Filo sunucusu, cihaz kaydı, web paneli | 6 | tamam (x86; kart ölçülmedi) |
 | 19 | OTA ve uzaktan yapılandırma | 7 | tamam (x86; kart ölçülmedi) |
-| 20 | Ürünleşme: roller, uyarılar, günlük, kurulum, demo | 6 | aktif (kapı: devam, D-141) |
+| 20 | Ürünleşme: roller, uyarılar, günlük, kurulum, demo | 6 | tamam (x86; kart ölçülmedi) |
+| 21 | Operasyon derinliği ve ölçek | 6 | aktif (kapı: devam, D-147) |
 
-## Faz 20
+## Faz 21
 
-**Ürünleşme: kullanıcılar/roller, uyarılar, canlı günlük, tek satır kurulum, yatırımcı demosu (kapı kararı: devam, D-141). Kart yok (D-049). Lisans tescilli (D-101).**
+**Operasyon derinliği ve ölçek: cihaz metrikleri, uzaktan eylemler, bildirim bağlantıları, ölçek ölçümü, saha verisi önizlemesi (kapı kararı: devam, D-147). Kart yok (D-049). Lisans tescilli (D-101).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kullanicilar-roller](steps/faz-20/01-kullanicilar-roller.md) | tamam | (3ed92aa) |
-| [02-uyarilar](steps/faz-20/02-uyarilar.md) | tamam | (acba4d7) |
-| [03-canli-gunluk](steps/faz-20/03-canli-gunluk.md) | tamam | (ad9ce3c) |
-| [04-kurulum](steps/faz-20/04-kurulum.md) | tamam | (ffe3ff3) |
-| [05-yatirimci-demo](steps/faz-20/05-yatirimci-demo.md) | tamam | (f66785b) |
-| [06-faz20-kapisi](steps/faz-20/06-faz20-kapisi.md) | bekliyor |  |
+| [01-cihaz-metrikleri](steps/faz-21/01-cihaz-metrikleri.md) | bekliyor |  |
+| [02-uzaktan-eylemler](steps/faz-21/02-uzaktan-eylemler.md) | bekliyor |  |
+| [03-bildirim-baglantilari](steps/faz-21/03-bildirim-baglantilari.md) | bekliyor |  |
+| [04-olcek](steps/faz-21/04-olcek.md) | bekliyor |  |
+| [05-saha-verisi](steps/faz-21/05-saha-verisi.md) | bekliyor |  |
+| [06-faz21-kapisi](steps/faz-21/06-faz21-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -59,14 +60,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-20/03-canli-gunluk — tamam (ad9ce3c)
-- Ne var: edgeslot-fleet logs.rs (Logs, Watch, requests, logs_watch, logs_upload); nabız yanıtında `logs`; edgeslot-tool fleet.rs (LogRequest, read_log, Fleet::follow_logs), ajan `--state-dir`; demo cihazları sahte günlük satırı yollar; panelde cihaz sayfasında "Logs" kartı (eklenti seçimi, canlı, takip, WARN/ERROR renkli)
-- Sonraki adımın kullanacağı: ajan systemd biriminde `--state-dir` edgeslotd'unkiyle aynı olmalı
-- Çalıştır: `cargo test -p edgeslot-tool --test fleet a_watched_plugin_log`
-- Ölçüm: yok (işlevsel); results/panel/2026-12-09-dark-device-logs.png, konsol hatası yok
-- Karar: D-144
-- Açık/sorun: izleme sırasında ajan yalnız günlük yükler, kurulum turu `--every`'de kalır; satırlar yalnız sunucu belleğinde
 
 ### faz-20/04-kurulum — tamam (ffe3ff3)
 - Ne var: edgeslot-fleet dist.rs (`GET /install.sh`, `/dist/<dosya>`, `/dist/keys/<ad>.pub`, `/dist/fleet.env`), `serve --dist DIR [--dist-repo] [--dist-channel]`; install.sh `--fleet --enroll-token --name` (jeton 600 izinli agent.env'de, birimde Delegate=yes, `--prefix`'te birimler yazılır); packaging/edgeslot-fleet.service, Caddyfile.example; panel Enrollment tek satır komutu; check.sh'de ShellCheck aşaması
@@ -83,3 +76,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (işlevsel); results/demo/2026-12-09-story.mp4 (6 dk gerçek zaman, 4× hızla 92 s, 1280 px) + 10 görüntü; demo_video konsol hatası yok; 548 test
 - Karar: D-146
 - Açık/sorun: hikâye veri klasörü başına bir kez anlamlı (tekrar için yeni `--data`); demo uyarı kuralı device.offline 1 dk
+
+### faz-20/06-faz20-kapisi — tamam (bu commit)
+- Ne var: scripts/gate_faz20.py (roller, webhook uyarısı açılır/kapanır, gerçek edgeslotd'den canlı günlük, temiz Alpine kapsayıcısında tek satır kurulum + kayıt, demo hikâyesi videosu, birim testleri, boyut), results/2026-12-09-gate-faz20.json (6/6), Faz 21 adım dosyaları, faz raporu
+- Sonraki adımın kullanacağı: gate betiklerinde oturum çerezli istek `X-Edgeslot-Panel: 1` ister
+- Çalıştır: `python3 scripts/gate_faz20.py --out results/<tarih>-gate-faz20.json` (~11 dk; demo 6 dk paralel)
+- Ölçüm (x86): uyarı 8 s'de FIRING, geri gelince 122 s'de RESOLVED; günlük satırı 2 s'de; kapsayıcı kurulumu kayıtlı (x86_64); edgeslot-fleet musl x86_64 1,96 MB, aarch64 1,70 MB, gömülü panel 153 KB; kart ölçülmedi
+- Karar: D-147 (kapı: devam, Faz 21; boyut kabul)
+- Açık/sorun: RESOLVED bildirimi açılış mesajını tekrarlıyor ("is offline") → faz-21/03
