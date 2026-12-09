@@ -35,4 +35,4 @@
 | [03-canli-gunluk](steps/faz-20/03-canli-gunluk.md) | tamam | (ad9ce3c) |
 | [04-kurulum](steps/faz-20/04-kurulum.md) | tamam | (ffe3ff3) |
 | [05-yatirimci-demo](steps/faz-20/05-yatirimci-demo.md) | tamam | (f66785b) |
-| [06-faz20-kapisi](steps/faz-20/06-faz20-kapisi.md) | tamam | (bu commit) |
+| [06-faz20-kapisi](steps/faz-20/06-faz20-kapisi.md) | tamam | (ca404c0) |
