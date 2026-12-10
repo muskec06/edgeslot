@@ -48,7 +48,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-yayin-zaman-asimi](steps/faz-24/01-yayin-zaman-asimi.md) | tamam | (dc073e8) |
 | [02-totp-qr](steps/faz-24/02-totp-qr.md) | tamam | (e0c4dd5) |
 | [03-gecmis-yazim-maliyeti](steps/faz-24/03-gecmis-yazim-maliyeti.md) | tamam | (a0a3c8d) |
-| [04-bakim-penceresi](steps/faz-24/04-bakim-penceresi.md) | tamam | (bu commit) |
+| [04-bakim-penceresi](steps/faz-24/04-bakim-penceresi.md) | tamam | (ce7d8c3) |
 | [05-faz24-kapisi](steps/faz-24/05-faz24-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -79,7 +79,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-173; `--history-every` 300 s kaldı
 - Açık: nabız yükü altında p99 ayrıca ölçülmedi (kilit tutma süresi üst sınır olarak ölçüldü)
 
-### faz-24/04-bakim-penceresi — tamam (bu commit)
+### faz-24/04-bakim-penceresi — tamam (ce7d8c3)
 - Ne var: fleet windows.rs (`Window`, `Slot`, `open(now)` gece yarısını aşan aralık + sabit UTC ofseti, `opens_in`, `allowed(data, device, now)`, `from_body`, `window_api` GET/POST/DELETE /windows, yazma yalnız admin); store kind `windows` (yedekte); rollouts.rs `ignore_windows` (admin, yoksa 403), `WAITING`, sayım `waiting_window`, olay `rollout.waiting`; configs.rs `for_heartbeat(data, d, open)` pencere dışında içerik göndermez; panel: Rollouts sayfasında pencere kartı/formu, "Waiting for window" durumu, acil yayın kutusu
 - Sonraki adımın kullanacağı: `crate::windows::allowed`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib windows window` · `cargo test -p edgeslot-tool --test fleet maintenance_window`
