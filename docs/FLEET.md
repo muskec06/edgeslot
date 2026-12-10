@@ -333,7 +333,9 @@ carry a role too (tokens made before roles are admin tokens).
 
 Two-factor sign-in (faz-23/03): a user turns it on in the panel's
 account page with any TOTP authenticator app (RFC 6238: SHA-1, 6 digits,
-30 s, one step of drift each way); a code signs in once (replays are
+30 s, one step of drift each way), scanning the QR code the page draws
+from the `otpauth://` link (web/qr.js: byte mode, level M, versions 1–10,
+SVG, no dependency; `node scripts/qr_test.js`) or typing the setup key; a code signs in once (replays are
 refused) and ten recovery codes, kept as SHA-256, sign in once each.
 `serve --require-2fa` lets a user without it reach only `GET /info` and
 `users/me/...` (403 `2fa_required` elsewhere), so the panel shows only the

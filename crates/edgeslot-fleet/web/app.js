@@ -2509,7 +2509,16 @@ function accountView() {
         return;
       }
       if (step && step.secret) {
-        body.innerHTML = `<p>Add this account to an authenticator app (any that supports TOTP), then enter the code it shows.</p>
+        // The symbol is drawn here from the link (qr.js): no text of the
+        // link goes into the markup.
+        let qr = "";
+        try {
+          qr = `<div class="qr-box">${QR.svg(step.uri, 4)}<div class="k">Scan with the authenticator app</div></div>`;
+        } catch {
+          qr = "";
+        }
+        body.innerHTML = `<p>Add this account to an authenticator app (any that supports TOTP): scan the code, or enter the setup key. Then enter the code it shows.</p>
+          ${qr}
           <div class="field"><label>Setup key</label><div class="code"><pre id="t-secret">${h(step.secret)}</pre><button class="btn icon" type="button" id="t-cps" title="Copy">${icon("copy")}</button></div></div>
           <div class="field"><label>Or this link (apps that import otpauth:// links)</label><div class="code"><pre>${h(step.uri)}</pre><button class="btn icon" type="button" id="t-cpu" title="Copy">${icon("copy")}</button></div></div>
           <form id="t-confirm" class="mt"><div class="field"><label for="t-code">Code from the app</label>

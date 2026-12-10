@@ -138,6 +138,12 @@ if node -e 'require("playwright")' 2>/dev/null; then
     stage panel-xss bash -c 'cargo build -q --release -p edgeslot-fleet && python3 scripts/panel_xss_check.py'
 fi
 
+# The panel's QR encoder (faz-24/02): recorded symbols; zbarimg, when
+# installed, reads each one back.
+if command -v node >/dev/null; then
+    stage panel-qr node scripts/qr_test.js
+fi
+
 for b in edgeslotd edgeslot container-run edgeslot-fleet; do
     if [ -x "target/aarch64-unknown-linux-musl/release/$b" ]; then
         echo "  info  aarch64 $b size: $(stat -c %s "target/aarch64-unknown-linux-musl/release/$b") bytes"
