@@ -26,7 +26,7 @@ const USAGE: &str = "usage:
   edgeslot install <name>[@version] --repo <url|folder|oci://registry/ns> [--channel C] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
   edgeslot agent --repo <url|folder|oci://registry/ns> [--channel C] [--every <s>|--once] [--want a,b] [--report <dir|url>] [--device <id>]
                  [--trust <dir>] [--cache <dir>] [--root <slots-folder>] [--runtime-root <dir>]
-                 [--fleet <url> [--enroll-token <ese_...>] [--device-key <file.key>] [--state-dir <edgeslotd state>]]
+                 [--fleet <url> [--enroll-token <ese_...>] [--server-key <hex>] [--device-key <file.key>] [--state-dir <edgeslotd state>]]
   edgeslot import <image-ref|docker-save.tar> -o <file.slot> --sign <name.key> [--name N] [--version V]
                   [--arch a,b] [--exec <path in image>] [--arg A]... [--read P]... [--write P]... [--net none|open]
                   [--container <container-run binary>]... [--engine-socket <path>] [--split] [--lib <file.so>]...
@@ -64,6 +64,7 @@ struct Opts {
     state_dir: PathBuf,
     fleet: Option<String>,
     enroll_token: Option<String>,
+    server_key: Option<String>,
     device_key: PathBuf,
     reports: Option<PathBuf>,
     min_ok: usize,
@@ -112,6 +113,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             .unwrap_or_else(|| PathBuf::from("/var/lib/edgeslot")),
         fleet: None,
         enroll_token: None,
+        server_key: None,
         device_key: PathBuf::from(edgeslot_tool::fleet::DEFAULT_KEY),
         reports: None,
         min_ok: 1,
@@ -194,6 +196,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--init" => o.init = Some(val()?.split_whitespace().map(String::from).collect()),
             "--fleet" => o.fleet = Some(val()?),
             "--enroll-token" => o.enroll_token = Some(val()?),
+            "--server-key" => o.server_key = Some(val()?),
             "--device-key" => o.device_key = PathBuf::from(val()?),
             "--every" => o.every = val()?.parse().map_err(|_| "--every needs seconds")?,
             "--want" => {
@@ -337,6 +340,19 @@ fn run(args: &[String]) -> Result<(), String> {
             if !o.pos.is_empty() || o.every == 0 {
                 return Err(USAGE.into());
             }
+            // One agent per cache (faz-25/01): a second one (a manual
+            // `--once` next to the service) would install into the same
+            // slots at the same time. The lock goes with exec (CLOEXEC).
+            std::fs::create_dir_all(&o.cache).map_err(|e| format!("{}: {e}", o.cache.display()))?;
+            let lock_path = o.cache.join("agent.lock");
+            let _lock = edgeslotd::lockfile::try_lock(&lock_path)
+                .map_err(|e| format!("{}: {e}", lock_path.display()))?
+                .ok_or_else(|| {
+                    format!(
+                        "another agent is running with this cache ({}); stop it first",
+                        lock_path.display()
+                    )
+                })?;
             let mut roots = vec![o.root.clone()];
             roots.extend(o.runtime_root.clone());
             let device = o.device.clone().unwrap_or_else(|| {
@@ -356,6 +372,16 @@ fn run(args: &[String]) -> Result<(), String> {
                 pins: Default::default(),
             };
             let mut a = a;
+            if let Some(k) = &o.server_key {
+                edgeslot_tool::fleet::pin_server_key(&o.cache, k)?;
+            }
+            if let Some(url) = &o.fleet {
+                if let Some(w) =
+                    edgeslot_tool::fleet::plain_http_warning(url, o.server_key.is_some())
+                {
+                    eprintln!("agent: {w}");
+                }
+            }
             let mut fleet = match &o.fleet {
                 Some(url) => Some(edgeslot_tool::fleet::Fleet::new(
                     url,

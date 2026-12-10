@@ -39,7 +39,8 @@ and the results of the audits against it.
    files.
 3. Device ↔ outside: packages (signed `SHA256SUMS`), repository index
    (signed, serial), fleet server (plain HTTP behind the operator's TLS
-   proxy; signed heartbeats, signed configs). The fleet side is audited
+   proxy; signed heartbeats, signed configs). The device side is audited
+   in faz-22/06 and faz-25/01; the fleet side
    in faz-22/07.
 
 ## Out of scope
@@ -128,6 +129,39 @@ Checked, nothing found:
   operator requests on 40 routes, 3000 signed device requests with random
   bodies, 400 broken byte streams on a real socket: no panic, the server
   answers afterwards.
+
+## Audit faz-25/01 (2026-12-10, x86_64 cloud container)
+
+The device side again, for what came after faz-22/06: the agent as a
+self-updating slot (faz-23/01), remote configuration, actions and log
+streaming as the agent carries them out, and its local files.
+
+| # | Area | Finding | Severity | Status |
+| --- | --- | --- | --- | --- |
+| U1 | Configuration | Remote configuration files (often a plugin's passwords) were written 0644 to `<slot>/.config/`, and the whole heartbeat answer with their content to `<cache>/fleet-desired.json` 0644: any local user could read them, and so could another plugin's user where Landlock is missing (R2's case). | Medium | Fixed: `.config` 0750 and its files 0640 with the slot's owner and group, written through a fresh temporary file (`create_new`, `O_NOFOLLOW`), a link in place of the folder refused; `fleet-desired.json` and `fleet-configs.json` 0600; test `configuration_content_is_kept_from_other_users` |
+| U2 | Server answers | The agent read fleet answers into memory without a limit: a hostile server, or anyone on a plain-http path, could make it allocate until the board runs out of memory. | Medium | Fixed: at most 16 MiB (`MAX_ANSWER`); test `a_huge_answer_is_cut_off` |
+| U3 | Server key | The server key is trusted on first use: whoever answers the first contact over plain http chooses the key that signs configuration. | Medium | Fixed: `--server-key <hex>` (and `install.sh --server-key`) pins it before the first contact, a different kept key is an error; the agent warns at start when its fleet URL is plain http to another machine; test `a_pinned_server_key_is_not_replaced_by_the_first_answer`, `plain_http_to_another_machine_is_warned_about`. Residual: without the pin and without https, the first contact decides |
+| U4 | Log streaming | The agent (root) opened `<state>/<plugin>/plugin.log` following links: with a runtime that is not root (R6), a plugin could replace it with a link to any file root can read and have it shown in the panel, or with a FIFO that blocks the agent. | Low | Fixed: `O_NOFOLLOW` + `O_NONBLOCK`, regular files only; test `a_plugin_log_that_is_a_link_or_a_fifo_is_not_read` |
+| U5 | Agent | Two agents on one cache (a manual `--once` next to the service) installed into the same slots at the same time. | Low | Fixed: `<cache>/agent.lock` (flock, released on exec); test `a_second_agent_on_the_same_cache_refuses_to_start` |
+
+Checked, nothing found:
+
+- **Self-update slot:** `/var/lib/edgeslot/runtime` and its versions are
+  root's, 0755, files 0644 or 0755 from the signed manifest; a plugin user
+  cannot write there. A new agent stays on trial until it reaches its
+  server, the old one comes back otherwise (faz-23/01 tests); the lock
+  file is close-on-exec, so the agent's own exec does not lock itself out.
+- **Restart and config stamps:** written in the slot (root's), not in the
+  plugin's work folder; edgeslotd copies `.config` into the work folder
+  with `O_NOFOLLOW`, regular files only (R3).
+- **Hostile answers:** `hostile_answers_do_no_harm` feeds 3000 random
+  answers (pins, configs, logs, actions with `..`, `/`, NUL, repeated
+  names) and 2000 configuration files signed by the trusted key with
+  such names: no panic, nothing written outside the slot's `.config`,
+  only names of `A-Z a-z 0-9 . _ -` there, no action but
+  `restart-plugin`, at most 8 log and 16 action requests per answer.
+- **Pins and channels from an answer:** only versions in the signed index
+  install (an older signed one is a rollback, out of scope as before).
 
 ## Regressions
 

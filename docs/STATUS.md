@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-25/01-uc-guvenlik-denetimi-2
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-25/02-webhook-dns-sabitleme
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-10-faz-24-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86)
 
@@ -46,7 +46,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-uc-guvenlik-denetimi-2](steps/faz-25/01-uc-guvenlik-denetimi-2.md) | bekliyor |  |
+| [01-uc-guvenlik-denetimi-2](steps/faz-25/01-uc-guvenlik-denetimi-2.md) | tamam | (bu commit) |
 | [02-webhook-dns-sabitleme](steps/faz-25/02-webhook-dns-sabitleme.md) | bekliyor |  |
 | [03-nabiz-yukunde-gecmis](steps/faz-25/03-nabiz-yukunde-gecmis.md) | bekliyor |  |
 | [04-pencere-gorunurlugu](steps/faz-25/04-pencere-gorunurlugu.md) | bekliyor |  |
@@ -64,14 +64,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-24/03-gecmis-yazim-maliyeti — tamam (a0a3c8d)
-- Ne var: fleet history.rs `write_history` (günlük kaydı veya anlık görüntü), `save_history` → `Written {snapshot, bytes, hold}`, `JOURNAL` (history.log, `ESFJRNL1`), `records`, `measure_snapshot`, `CHUNK`=256; metrics.rs `encode(e, since, chunk)` (parçalı kilit), `apply` (yeniden oynatma, iki kez uygulanırsa değişmez); App `history_mark`; çevrimdışı yedek günlüğü de alır; examples/history_size.rs önce/sonra ölçer
-- Sonraki adımın kullanacağı: yok
-- Çalıştır: `cargo run -p edgeslot-fleet --release --example history_size -- 10000`
-- Ölçüm (x86): 10k cihaz × 8 anahtar: kilit 163 → 4,3 ms; 5 dk yazımı 198 MB → 5,7 MB (95 ms); günde 57 → 4,8 GB; okuma 1,3 s (results/2026-12-10-fleet-history-journal.json)
-- Karar: D-173; `--history-every` 300 s kaldı
-- Açık: nabız yükü altında p99 ayrıca ölçülmedi (kilit tutma süresi üst sınır olarak ölçüldü)
-
 ### faz-24/04-bakim-penceresi — tamam (ce7d8c3)
 - Ne var: fleet windows.rs (`Window`, `Slot`, `open(now)` gece yarısını aşan aralık + sabit UTC ofseti, `opens_in`, `allowed(data, device, now)`, `from_body`, `window_api` GET/POST/DELETE /windows, yazma yalnız admin); store kind `windows` (yedekte); rollouts.rs `ignore_windows` (admin, yoksa 403), `WAITING`, sayım `waiting_window`, olay `rollout.waiting`; configs.rs `for_heartbeat(data, d, open)` pencere dışında içerik göndermez; panel: Rollouts sayfasında pencere kartı/formu, "Waiting for window" durumu, acil yayın kutusu
 - Sonraki adımın kullanacağı: `crate::windows::allowed`
@@ -87,3 +79,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): 10k cihaz, kilit tutma 4,1 ms (parçalı) / 1,2 ms (günlük); /metrics medyan 17,4 ms; musl 2,41 MB; panel 196 KB
 - Karar: D-175 (devam; Faz 25 tanımlandı)
 - Açık: uç tarafın son güvenlik denetimi faz-22/06'da; ajan kendini güncelleme ve yapılandırma yazımı Faz 25/01'de denetlenecek
+
+### faz-25/01-uc-guvenlik-denetimi-2 — tamam (bu commit)
+- Ne var: SECURITY.md "Audit faz-25/01" (U1–U5); edgeslot-tool fleet.rs `write_config` (.config 0750, dosya 0640, slot sahibi), `write_private` (0600: fleet-desired.json, fleet-configs.json), `MAX_ANSWER` 16 MiB (`Capped`), `read_log` O_NOFOLLOW|O_NONBLOCK, `pin_server_key`, `plain_http_warning`; main.rs `--server-key`, `<cache>/agent.lock`; install.sh `--server-key`
+- Sonraki adımın kullanacağı: yok (02 sunucu tarafı)
+- Çalıştır: `cargo test -p edgeslot-tool --lib fleet::` · `cargo test -p edgeslot-tool --test fleet second_agent`
+- Ölçüm: yok; fuzz: 3000 rastgele yanıt + anahtarla imzalı 2000 kötü adlı yapılandırma (x86)
+- Karar: D-176
+- Açık: `--server-key` ve https olmadan ilk temas anahtarı belirler (uyarı var); Landlock kartta denenmedi

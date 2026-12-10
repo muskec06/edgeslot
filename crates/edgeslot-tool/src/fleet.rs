@@ -10,6 +10,95 @@ use edgeslotd::sign::{self, Signer};
 use serde_json::{json, Value};
 
 use crate::fetch::write_atomic;
+
+/// Like [`write_atomic`], but readable by the owner only (faz-25/01):
+/// files that may hold configuration content (secrets of a plugin).
+pub fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let tmp = path.with_extension("tmp");
+    let _ = fs::remove_file(&tmp);
+    let r = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all()))
+        .and_then(|()| fs::rename(&tmp, path));
+    r.map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// A sink that refuses more than `max` bytes.
+struct Capped {
+    buf: Vec<u8>,
+    max: usize,
+}
+
+impl std::io::Write for Capped {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        if self.buf.len() + b.len() > self.max {
+            return Err(std::io::Error::other(format!(
+                "answer larger than {} bytes",
+                self.max
+            )));
+        }
+        self.buf.extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Writes one configuration file into a slot's `.config` folder: the
+/// folder 0750 and the file 0640, both with the slot's owner and group,
+/// so neither another plugin's user nor any other local user can read
+/// it (faz-25/01). Atomic: a temporary file, then a rename.
+fn write_config(slot: &Path, file: &str, content: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+    let dir = slot.join(CONFIG_DIR);
+    let owner = fs::metadata(slot)?;
+    match fs::DirBuilder::new().mode(0o750).create(&dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    let d = fs::symlink_metadata(&dir)?;
+    if !d.is_dir() {
+        return Err(std::io::Error::other(format!(
+            "{}: not a folder",
+            dir.display()
+        )));
+    }
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o750))?;
+    let ids = |p: &Path| std::os::unix::fs::chown(p, Some(owner.uid()), Some(owner.gid()));
+    // Only root may give a file away; as the slot's own user it is ours.
+    let _ = ids(&dir);
+    let tmp = dir.join(format!(".{file}.tmp"));
+    let _ = fs::remove_file(&tmp);
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o640)
+        .custom_flags(libc_nofollow())
+        .open(&tmp)?;
+    f.write_all(content)?;
+    f.sync_all()?;
+    drop(f);
+    let _ = ids(&tmp);
+    fs::rename(&tmp, dir.join(file))
+}
+
+/// O_NOFOLLOW (the same value on every Linux architecture we build for,
+/// asm-generic and arm).
+const fn libc_nofollow() -> i32 {
+    if cfg!(any(target_arch = "aarch64", target_arch = "arm")) {
+        0o100000
+    } else {
+        0o400000
+    }
+}
 use crate::http::{self, Url};
 
 /// Default device key (the `.key` file; `.pub` next to it).
@@ -36,6 +125,10 @@ pub const RESTART_STAMP: &str = "restart.stamp";
 /// lost report is sent again instead of restarting twice.
 pub const ACTIONS_FILE: &str = "fleet-actions.json";
 /// How long the agent waits for edgeslotd to restart a plugin.
+/// Largest fleet server answer read (faz-25/01): a server or a
+/// man in the middle cannot make the agent allocate without bound.
+pub const MAX_ANSWER: usize = 16 * 1024 * 1024;
+
 pub const RESTART_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// A remote action from the heartbeat answer (faz-21/02).
@@ -142,8 +235,23 @@ fn log_requests(v: &Value) -> Vec<LogRequest> {
 /// its start and `reset` says so.
 pub fn read_log(state_dir: &Path, r: &LogRequest) -> Value {
     use std::io::{Read, Seek, SeekFrom};
+    use std::os::unix::fs::OpenOptionsExt;
     let path = state_dir.join(&r.plugin).join("plugin.log");
-    let mut f = match fs::File::open(&path) {
+    // A runtime that is not root shares its user with the plugins: a link
+    // or a FIFO left there must not make the agent (root) upload another
+    // file or block (faz-25/01).
+    let opened = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc_nofollow() | 0o4000)
+        .open(&path)
+        .and_then(|f| {
+            if f.metadata()?.is_file() {
+                Ok(f)
+            } else {
+                Err(std::io::Error::other("not a regular file"))
+            }
+        });
+    let mut f = match opened {
         Ok(f) => f,
         Err(e) => {
             return json!({"plugin": r.plugin, "error": format!("{}: {e}", path.display())});
@@ -314,6 +422,57 @@ fn safe_name(s: &str, dot_ok: bool) -> bool {
         })
 }
 
+/// Keeps `key` (64 hex digits) as the server key this device trusts,
+/// before it ever talks to the server (`--server-key`, faz-25/01): the
+/// first answer then cannot plant another one. A different key already
+/// kept is an error.
+pub fn pin_server_key(cache: &Path, key: &str) -> Result<(), String> {
+    let key = key.trim().to_ascii_lowercase();
+    if key.len() != 64 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("--server-key: 64 hex digits (the server's server.pub)".into());
+    }
+    let path = cache.join(SERVER_KEY_FILE);
+    match fs::read_to_string(&path) {
+        Ok(k) if k.trim().eq_ignore_ascii_case(&key) => Ok(()),
+        Ok(_) => Err(format!(
+            "--server-key: {} already trusts another server key",
+            path.display()
+        )),
+        Err(_) => {
+            fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
+            write_atomic(&path, format!("{key}\n").as_bytes())
+        }
+    }
+}
+
+/// A warning for a fleet URL in plain `http://` to another machine: the
+/// answers are not signed, so whoever is on the path chooses pins (among
+/// signed versions), restarts and, at the first contact, the server key
+/// (unless `--server-key` pinned it).
+pub fn plain_http_warning(url: &str, pinned: bool) -> Option<String> {
+    let rest = url.strip_prefix("http://")?;
+    let host = rest.split(['/', '?']).next().unwrap_or("");
+    let host = host.rsplit_once(':').map_or(host, |(h, p)| {
+        if p.bytes().all(|c| c.is_ascii_digit()) {
+            h
+        } else {
+            host
+        }
+    });
+    let local =
+        host == "localhost" || host.trim_matches(['[', ']']) == "::1" || host.starts_with("127.");
+    (!local).then(|| {
+        format!(
+            "{url} is plain http: use https (a TLS proxy in front of the server){}",
+            if pinned {
+                ""
+            } else {
+                "; without --server-key the first answer decides which server key this device trusts"
+            }
+        )
+    })
+}
+
 /// The server key this device trusts: the one it kept, else `offered`
 /// (kept from now on). None when neither is known.
 pub fn trusted_server_key(cache: &Path, offered: Option<&str>) -> Option<String> {
@@ -398,13 +557,7 @@ pub fn apply_configs(cache: &Path, root: &Path, want: &Desired) -> Vec<String> {
             set("waiting", format!("{} is not installed", c.plugin));
             continue;
         }
-        let dir = slot.join(CONFIG_DIR);
-        let tmp = dir.join(format!(".{}.tmp", c.file));
-        let r = fs::create_dir_all(&dir)
-            .and_then(|()| fs::write(&tmp, content.as_bytes()))
-            .and_then(|()| fs::File::open(&tmp)?.sync_all())
-            .and_then(|()| fs::rename(&tmp, dir.join(&c.file)));
-        match r {
+        match write_config(&slot, &c.file, content.as_bytes()) {
             Ok(()) => {
                 set("applied", String::new());
                 touched.insert(c.plugin.clone());
@@ -434,7 +587,7 @@ pub fn apply_configs(cache: &Path, root: &Path, want: &Desired) -> Vec<String> {
         }
     }
     let _ = fs::create_dir_all(cache);
-    if let Err(e) = write_atomic(
+    if let Err(e) = write_private(
         &cache.join(CONFIGS_FILE),
         serde_json::to_vec_pretty(&states)
             .unwrap_or_default()
@@ -522,10 +675,13 @@ impl Fleet {
             h.push(("X-Edgeslot-Nonce".into(), nonce));
             h.push(("X-Edgeslot-Signature".into(), sig));
         }
-        let mut out = Vec::new();
+        let mut out = Capped {
+            buf: Vec::new(),
+            max: MAX_ANSWER,
+        };
         let reply = http::request("POST", &url, &h, Some(body), &mut out)
             .map_err(|e| format!("{}: {e}", url.to_url_string()))?;
-        let v = serde_json::from_slice(&out).unwrap_or(Value::Null);
+        let v = serde_json::from_slice(&out.buf).unwrap_or(Value::Null);
         Ok((reply.status, v))
     }
 
@@ -675,7 +831,8 @@ impl Fleet {
                     v["error"]["message"].as_str().unwrap_or("")
                 ));
             }
-            let _ = write_atomic(
+            // It holds configuration content: owner only.
+            let _ = write_private(
                 &self.cache.join(DESIRED_FILE),
                 serde_json::to_vec(&v).unwrap_or_default().as_slice(),
             );
@@ -706,4 +863,274 @@ pub fn memory() -> (u64, u64) {
             .unwrap_or(0)
     };
     (get("MemTotal:"), get("MemAvailable:"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    struct Dir(PathBuf);
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    fn dir(name: &str) -> Dir {
+        let d = std::env::temp_dir().join(format!("es-agent-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+    fn mode(p: &Path) -> u32 {
+        fs::symlink_metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn configuration_content_is_kept_from_other_users() {
+        let d = dir("private");
+        let slot = d.0.join("meter");
+        fs::create_dir_all(slot.join(CONFIG_DIR)).unwrap();
+        // A folder from an older agent, open to everyone, is tightened.
+        fs::set_permissions(slot.join(CONFIG_DIR), fs::Permissions::from_mode(0o755)).unwrap();
+        write_config(&slot, "meter.toml", b"password = \"x\"\n").unwrap();
+        assert_eq!(mode(&slot.join(CONFIG_DIR)), 0o750);
+        assert_eq!(mode(&slot.join(CONFIG_DIR).join("meter.toml")), 0o640);
+        assert_eq!(
+            fs::read(slot.join(CONFIG_DIR).join("meter.toml")).unwrap(),
+            b"password = \"x\"\n"
+        );
+        // A link in place of the folder is not written through.
+        let other = d.0.join("other");
+        fs::create_dir_all(other.join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(other.join("elsewhere"), other.join(CONFIG_DIR)).unwrap();
+        assert!(write_config(&other, "a.toml", b"x").is_err());
+        assert!(!other.join("elsewhere").join("a.toml").exists());
+        // The cache files that may hold content are the owner's alone.
+        write_private(&d.0.join(DESIRED_FILE), b"{}").unwrap();
+        assert_eq!(mode(&d.0.join(DESIRED_FILE)), 0o600);
+    }
+
+    #[test]
+    fn a_huge_answer_is_cut_off() {
+        use std::io::Write;
+        let mut c = Capped {
+            buf: Vec::new(),
+            max: 10,
+        };
+        assert!(c.write_all(b"12345").is_ok());
+        assert!(c.write_all(b"123456").is_err());
+        assert_eq!(c.buf.len(), 5);
+    }
+
+    #[test]
+    fn a_plugin_log_that_is_a_link_or_a_fifo_is_not_read() {
+        let d = dir("log");
+        let secret = d.0.join("secret");
+        fs::write(&secret, "root only\n").unwrap();
+        fs::create_dir_all(d.0.join("meter")).unwrap();
+        std::os::unix::fs::symlink(&secret, d.0.join("meter/plugin.log")).unwrap();
+        let r = LogRequest {
+            plugin: "meter".into(),
+            offset: None,
+            lines: 10,
+        };
+        let v = read_log(&d.0, &r);
+        assert!(v["error"].is_string() && v["data"].is_null(), "{v}");
+        fs::create_dir_all(d.0.join("pump")).unwrap();
+        let ok = std::process::Command::new("mkfifo")
+            .arg(d.0.join("pump/plugin.log"))
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok {
+            let r = LogRequest {
+                plugin: "pump".into(),
+                ..r
+            };
+            // Returns at once (O_NONBLOCK), with an error.
+            assert!(read_log(&d.0, &r)["error"].is_string());
+        }
+        fs::create_dir_all(d.0.join("ok")).unwrap();
+        fs::write(d.0.join("ok/plugin.log"), "a\nb\n").unwrap();
+        let r = LogRequest {
+            plugin: "ok".into(),
+            offset: None,
+            lines: 10,
+        };
+        assert_eq!(read_log(&d.0, &r)["data"], "a\nb\n");
+    }
+
+    #[test]
+    fn a_pinned_server_key_is_not_replaced_by_the_first_answer() {
+        let d = dir("pin");
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        assert!(pin_server_key(&d.0, "short").is_err());
+        pin_server_key(&d.0, &a).unwrap();
+        pin_server_key(&d.0, &a.to_uppercase()).unwrap();
+        assert!(pin_server_key(&d.0, &b).is_err());
+        assert_eq!(trusted_server_key(&d.0, Some(&b)), Some(a));
+    }
+
+    #[test]
+    fn plain_http_to_another_machine_is_warned_about() {
+        assert!(plain_http_warning("https://fleet.example", false).is_none());
+        assert!(plain_http_warning("http://127.0.0.1:8640", false).is_none());
+        assert!(plain_http_warning("http://localhost/", false).is_none());
+        assert!(plain_http_warning("http://[::1]:8640", false).is_none());
+        let w = plain_http_warning("http://10.0.0.5:8640/", false).unwrap();
+        assert!(w.contains("--server-key"), "{w}");
+        assert!(!plain_http_warning("http://fleet:8640", true)
+            .unwrap()
+            .contains("--server-key"));
+    }
+
+    /// Random answers from a hostile server: no panic, nothing written
+    /// outside the slots and the cache, no action but the known one.
+    #[test]
+    fn hostile_answers_do_no_harm() {
+        let d = dir("fuzz");
+        let (root, cache) = (d.0.join("slots"), d.0.join("cache"));
+        fs::create_dir_all(root.join("meter")).unwrap();
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut rnd = move |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n.max(1)
+        };
+        const WORDS: [&str; 12] = [
+            "meter",
+            "..",
+            "../x",
+            "/etc/passwd",
+            ".config",
+            "a/b",
+            "",
+            "restart-plugin",
+            "meter.toml",
+            "x\u{0}y",
+            "ÿ",
+            "plugin.log",
+        ];
+        fn value(r: &mut dyn FnMut(u64) -> u64, depth: u32) -> Value {
+            match r(if depth > 3 { 5 } else { 7 }) {
+                0 => Value::Null,
+                1 => json!(r(3) == 0),
+                2 => json!(r(u64::MAX) as i64 - (1 << 40)),
+                3 | 4 => json!(WORDS[r(WORDS.len() as u64) as usize].repeat(1 + r(3) as usize)),
+                5 => Value::Array((0..r(5)).map(|_| value(r, depth + 1)).collect()),
+                _ => {
+                    let keys = [
+                        "id",
+                        "plugin",
+                        "file",
+                        "rev",
+                        "content",
+                        "sha256",
+                        "signature",
+                        "action",
+                        "offset",
+                        "lines",
+                    ];
+                    let mut m = serde_json::Map::new();
+                    for _ in 0..r(6) {
+                        m.insert(
+                            keys[r(keys.len() as u64) as usize].into(),
+                            value(r, depth + 1),
+                        );
+                    }
+                    Value::Object(m)
+                }
+            }
+        }
+        for _ in 0..3000 {
+            let mut v = json!({});
+            for k in [
+                "channel",
+                "pins",
+                "configs",
+                "server_key",
+                "logs",
+                "actions",
+            ] {
+                if rnd(2) == 0 {
+                    v[k] = value(&mut rnd, 0);
+                }
+            }
+            let want = Desired::from_answer(&v);
+            assert!(want.logs.len() <= 8 && want.actions.len() <= 16);
+            assert!(want.actions.iter().all(|a| safe_name(&a.id, false)));
+            for l in &want.logs {
+                let _ = read_log(&root, l);
+            }
+            apply_configs(&cache, &root, &want);
+        }
+        // Now signed by the trusted key, with hostile names: only safe
+        // names land, and only in the slot's own .config folder.
+        fs::create_dir_all(d.0.join("keys")).unwrap();
+        let (k, _) = sign::keygen(&d.0.join("keys").join("server"), "t").unwrap();
+        let key = Signer::load(&k).unwrap();
+        fs::remove_dir_all(d.0.join("keys")).unwrap();
+        pin_server_key(&cache, &key.public_hex()).unwrap();
+        for i in 0..2000u64 {
+            let pick = |r: &mut dyn FnMut(u64) -> u64| {
+                WORDS[r(WORDS.len() as u64) as usize].repeat(1 + r(2) as usize)
+            };
+            let (id, plugin, file) = if i % 4 == 0 {
+                // Every fourth one is good: the folder must take it.
+                (
+                    "meter".to_string(),
+                    "meter".to_string(),
+                    "meter.toml".to_string(),
+                )
+            } else {
+                (pick(&mut rnd), pick(&mut rnd), pick(&mut rnd))
+            };
+            let content = format!("rev {i}\n");
+            let item = ConfigItem {
+                sha256: edgeslotd::sha256::hex(&edgeslotd::sha256::digest(content.as_bytes())),
+                signature: key.sign_config(&id, &plugin, &file, i + 1, content.as_bytes()),
+                content: Some(content),
+                id,
+                plugin,
+                file,
+                rev: i + 1,
+            };
+            let want = Desired {
+                configs: vec![item],
+                server_key: Some(key.public_hex()),
+                ..Default::default()
+            };
+            apply_configs(&cache, &root, &want);
+        }
+        for e in fs::read_dir(root.join("meter").join(CONFIG_DIR))
+            .unwrap()
+            .flatten()
+        {
+            let n = e.file_name().to_string_lossy().into_owned();
+            assert!(safe_name(&n, true), "{n}");
+            assert_eq!(mode(&e.path()), 0o640);
+        }
+        assert!(root
+            .join("meter")
+            .join(CONFIG_DIR)
+            .join("meter.toml")
+            .exists());
+        // Nothing but the cache's own files appeared.
+        let mut seen = Vec::new();
+        for e in fs::read_dir(&d.0).unwrap().flatten() {
+            seen.push(e.file_name().to_string_lossy().into_owned());
+        }
+        seen.sort();
+        assert_eq!(seen, ["cache", "slots"]);
+        let slot: Vec<String> = fs::read_dir(root.join("meter"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            slot.iter().all(|n| n == CONFIG_DIR || n == CONFIG_STAMP),
+            "{slot:?}"
+        );
+    }
 }

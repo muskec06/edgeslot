@@ -437,6 +437,23 @@ fn a_closed_maintenance_window_holds_updates_back() {
     assert_eq!(v["state"], "done", "{v}");
 }
 
+/// Two agents on one cache (faz-25/01): the second one refuses to start
+/// instead of installing into the same slots at the same time.
+#[test]
+fn a_second_agent_on_the_same_cache_refuses_to_start() {
+    let e = Env::new("lock");
+    let err = e.round(1, &e.url);
+    assert!(err.contains("installed meter 1.0.0"), "{err}");
+    let held = edgeslotd::lockfile::try_lock(&e.d.join("gw-1/cache/agent.lock"))
+        .unwrap()
+        .expect("free after the first round");
+    let err = e.round(1, &e.url);
+    assert!(err.contains("another agent is running"), "{err}");
+    drop(held);
+    let err = e.round(1, &e.url);
+    assert!(!err.contains("another agent"), "{err}");
+}
+
 #[test]
 fn a_watched_plugin_log_streams_to_the_panel() {
     let e = Env::new("logs");

@@ -596,12 +596,19 @@ Revisions are signed with the server's own Ed25519 key
 The enrollment answer and every heartbeat answer carry its public key as
 `server_key`; the agent keeps the first one it sees
 (`<cache>/fleet-server.pub`, trust on first use) and refuses files signed
-by any other.
+by any other. To leave nothing to the first answer, pin it before the
+first contact: `edgeslot agent --server-key <hex>` (`install.sh
+--server-key`), the hex of the server's `server.pub`; a different key kept
+already is an error. An agent pointed at plain `http://` on another
+machine warns at start: answers are not signed, so use https (a TLS proxy
+in front of the server).
 
 The heartbeat answer lists `configs`: `{id, plugin, file, rev, sha256,
 signature}` for each set in effect, plus `content` while the device does
 not report that revision yet. The agent checks the signature and digest,
-writes `<root>/<plugin>/.config/<file>` atomically and rewrites the slot's
+writes `<root>/<plugin>/.config/<file>` atomically (folder 0750, file
+0640, owned like the slot: no other plugin user can read it; the cached
+heartbeat answer, which holds the content, is 0600) and rewrites the slot's
 `config.stamp`; `edgeslotd run` sees the new stamp and restarts the
 plugin, copying the slot's `.config/` files to `config/` in its work
 folder (where it starts) each time it starts. The next heartbeat reports

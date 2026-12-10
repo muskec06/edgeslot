@@ -5,7 +5,7 @@
 #                 [--prefix <dir>] [--no-service] [--with-examples]
 #                 [--repo <url|folder> [--want a,b] [--repo-key <file.pub>] [--channel C] [--every <s>]]
 #                 [--engine-group]
-#   sh install.sh --fleet <server URL> --enroll-token <ese_...> [--name <device name>] [...]
+#   sh install.sh --fleet <server URL> --enroll-token <ese_...> [--name <device name>] [--server-key <hex>] [...]
 #   sh install.sh --uninstall [--purge] [--prefix <dir>]
 #
 #   curl -fsSL https://fleet.example/install.sh | sudo sh -s -- --fleet https://fleet.example --enroll-token ese_...
@@ -35,7 +35,7 @@ set -eu
 
 from="" key="" prefix="" service=1 examples=0 uninstall=0 purge=0
 repo="" wanted="" repo_key="" channel="stable" every=300 engine_group=0
-fleet="" enroll_token="${EDGESLOT_ENROLL_TOKEN:-}" name="" channel_set=0
+fleet="" enroll_token="${EDGESLOT_ENROLL_TOKEN:-}" name="" channel_set=0 server_key=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --from) from="$2"; shift 2 ;;
@@ -51,6 +51,7 @@ while [ $# -gt 0 ]; do
         --channel) channel="$2"; channel_set=1; shift 2 ;;
         --fleet) fleet="${2%/}"; shift 2 ;;
         --enroll-token) enroll_token="$2"; shift 2 ;;
+        --server-key) server_key="$2"; shift 2 ;;
         --name) name="$2"; shift 2 ;;
         --every) every="$2"; shift 2 ;;
         --engine-group) engine_group=1; shift ;;
@@ -115,6 +116,10 @@ if [ -n "$fleet" ]; then
     case "$fleet" in http://* | https://*) ;; *) die "--fleet needs an http(s) URL" ;; esac
     [ -n "$enroll_token" ] || die "--fleet needs --enroll-token (or EDGESLOT_ENROLL_TOKEN)"
     case "$enroll_token" in ese_*) ;; *) die "an enrollment token starts with ese_" ;; esac
+    if [ -n "$server_key" ]; then
+        case "$server_key" in *[!0-9a-fA-F]*) die "--server-key: 64 hex digits (the server's server.pub)" ;; esac
+        [ ${#server_key} -eq 64 ] || die "--server-key: 64 hex digits (the server's server.pub)"
+    fi
     [ -n "$from" ] || from="$fleet/dist"
 fi
 [ -n "$from" ] || die "--from <dist folder or URL> (or --fleet <server URL>) is required"
@@ -275,7 +280,8 @@ if [ -n "$repo" ]; then
     mkdir -p "$cache"
     if EDGESLOT_ENROLL_TOKEN="$enroll_token" "$tool" agent --once --repo "$repo" --channel "$channel" ${wanted:+--want "$wanted"} \
         --trust "$etc/trusted" --cache "$cache" --root "$lib/slots" --runtime-root "$lib/runtime" \
-        ${fleet:+--fleet "$fleet" --device-key "$etc/device.key" --state-dir "$lib"} ${name:+--device "$name"}; then
+        ${fleet:+--fleet "$fleet" --device-key "$etc/device.key" --state-dir "$lib"} ${name:+--device "$name"} \
+        ${server_key:+--server-key "$server_key"}; then
         say "update agent: first round done ($repo, channel $channel)"
     else
         say "update agent: first round failed; the service retries every ${every}s"
