@@ -46,7 +46,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-yayin-zaman-asimi](steps/faz-24/01-yayin-zaman-asimi.md) | tamam | (dc073e8) |
-| [02-totp-qr](steps/faz-24/02-totp-qr.md) | tamam | (bu commit) |
+| [02-totp-qr](steps/faz-24/02-totp-qr.md) | tamam | (e0c4dd5) |
 | [03-gecmis-yazim-maliyeti](steps/faz-24/03-gecmis-yazim-maliyeti.md) | bekliyor |  |
 | [04-bakim-penceresi](steps/faz-24/04-bakim-penceresi.md) | bekliyor |  |
 | [05-faz24-kapisi](steps/faz-24/05-faz24-kapisi.md) | bekliyor |  |
@@ -79,7 +79,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-171; SECURITY.md F6 güncellendi
 - Açık: soak süresi cihaz çevrimdışı olsa da dolar (son nabız eski kalsa da sağlıklı sayılabilir); çok adresli saldırı adı dakikalık kilitleyebilir
 
-### faz-24/02-totp-qr — tamam (bu commit)
+### faz-24/02-totp-qr — tamam (e0c4dd5)
 - Ne var: fleet web/qr.js (`QR.encode`, `QR.svg`, `QR.capacity`; bayt kipi, M, sürüm 1–10), web.rs `/qr.js`, index.html, hesap sayfasında QR kutusu (`.qr-box`); scripts/qr_test.js (12 sembol, kayıtlı özet + zbarimg varsa geri okuma); check.sh `panel-qr` aşaması
 - Sonraki adımın kullanacağı: yok (03 history.rs'e döner)
 - Çalıştır: `node scripts/qr_test.js`
