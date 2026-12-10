@@ -80,7 +80,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-174
 - Açık: elle pin, kanal ve uzak eylemler pencereyle tutulmaz (bilinçli); yaz saati yok (sabit ofset); bekleyen cihaz dalgayı süresiz bekletir
 
-### faz-24/05-faz24-kapisi — tamam (bu commit)
+### faz-24/05-faz24-kapisi — tamam (93030f2)
 - Ne var: scripts/gate_faz24.py (lockout 127.0.0.2'den gerçek HTTP, qr, journal, timeout, window, faz 23'ün totp/metrics/history'si, units); results/2026-12-10-gate-faz24.json 9/9; faz raporu; docs/steps/faz-25/01–05
 - Sonraki adımın kullanacağı: SECURITY.md faz-22/06 bölümü (uç denetimi 2'nin tabanı)
 - Çalıştır: `python3 scripts/gate_faz24.py --quick`

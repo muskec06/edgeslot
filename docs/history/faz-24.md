@@ -10,7 +10,7 @@
 | [02-totp-qr](steps/faz-24/02-totp-qr.md) | tamam | (e0c4dd5) |
 | [03-gecmis-yazim-maliyeti](steps/faz-24/03-gecmis-yazim-maliyeti.md) | tamam | (a0a3c8d) |
 | [04-bakim-penceresi](steps/faz-24/04-bakim-penceresi.md) | tamam | (ce7d8c3) |
-| [05-faz24-kapisi](steps/faz-24/05-faz24-kapisi.md) | tamam | (bu commit) |
+| [05-faz24-kapisi](steps/faz-24/05-faz24-kapisi.md) | tamam | (93030f2) |
 
 ### faz-24/01-yayin-zaman-asimi — tamam (dc073e8)
 - Ne var: fleet rollouts.rs `TargetState::TimedOut`, `Rollout.deadline` + `Rollout::deadline()` (varsayılan timeout + 3×soak + 600), devam ettirmede duraklama süresi `since`'e eklenir; users.rs `Limiter::with_tries`, `NAME_TRIES`; api.rs `user_limiter` (ad+adres), `name_limiter` (100/dk), `code_limiter`; panel "Timed out" durumu, sağlık kutucuğunda deadline
@@ -44,7 +44,7 @@
 - Karar: D-174
 - Açık: elle pin, kanal ve uzak eylemler pencereyle tutulmaz (bilinçli); yaz saati yok (sabit ofset); bekleyen cihaz dalgayı süresiz bekletir
 
-### faz-24/05-faz24-kapisi — tamam (bu commit)
+### faz-24/05-faz24-kapisi — tamam (93030f2)
 - Ne var: scripts/gate_faz24.py (lockout 127.0.0.2'den gerçek HTTP, qr, journal, timeout, window, faz 23'ün totp/metrics/history'si, units); results/2026-12-10-gate-faz24.json 9/9; faz raporu; docs/steps/faz-25/01–05
 - Sonraki adımın kullanacağı: SECURITY.md faz-22/06 bölümü (uç denetimi 2'nin tabanı)
 - Çalıştır: `python3 scripts/gate_faz24.py --quick`
