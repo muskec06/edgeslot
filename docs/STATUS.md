@@ -45,7 +45,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-calisma-zamani-ota](steps/faz-23/01-calisma-zamani-ota.md) | tamam | (dbd2987) |
-| [02-calisma-zamani-yayini](steps/faz-23/02-calisma-zamani-yayini.md) | tamam | (bu commit) |
+| [02-calisma-zamani-yayini](steps/faz-23/02-calisma-zamani-yayini.md) | tamam | (6feba67) |
 | [03-iki-asamali-giris](steps/faz-23/03-iki-asamali-giris.md) | bekliyor |  |
 | [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | bekliyor |  |
 | [05-kalici-saha-gecmisi](steps/faz-23/05-kalici-saha-gecmisi.md) | bekliyor |  |
@@ -80,7 +80,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-165
 - Açık: test kancası `EDGESLOT_TEST_BROKEN_AGENT`; `--version` sınamasını geçip deneme sayacına ulaşmadan çöken ikili geri dönmez (edgeslotd için de aynı)
 
-### faz-23/02-calisma-zamani-yayini — tamam (bu commit)
+### faz-23/02-calisma-zamani-yayini — tamam (6feba67)
 - Ne var: fleet devices.rs `RUNTIME_PACKAGES`, `installed(status, pkg)` (çalışma zamanı/ajan: `trial` → `running`), `clean_runtime`, satırda `agent`, `?runtime=`/`?agent=`, özette `agents`; rollouts.rs hedefleri yalnız slotu olan cihazlar, denemedeki hedef beklemez; releases.rs kullanım sayımı; ajan nabzında `runtime` (update.json alanları); panel: "Agent versions" kartı, cihaz kutucuğunda ajan sürümü + tutulmayan güncelleme; demo ajan sürümleri
 - Sonraki adımın kullanacağı: yok (03 users.rs'e döner)
 - Çalıştır: `cargo test -p edgeslot-tool --test fleet agent_rollout`
