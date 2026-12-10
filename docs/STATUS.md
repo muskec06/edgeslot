@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-22/08-faz22-kapisi
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-09-faz-22-ara.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86)
+**Sıradaki adım:** faz-23/01-calisma-zamani-ota
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-10-faz-22-faz-sonu.md
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86)
 
 ## Fazlar
 
@@ -35,22 +35,21 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 19 | OTA ve uzaktan yapılandırma | 7 | tamam (x86; kart ölçülmedi) |
 | 20 | Ürünleşme: roller, uyarılar, günlük, kurulum, demo | 6 | tamam (x86; kart ölçülmedi) |
 | 21 | Operasyon derinliği ve ölçek | 6 | tamam (x86; kart ölçülmedi) |
-| 22 | Anlık kanal ve büyük filo | 8 | aktif (kapı: devam, D-153) |
+| 22 | Anlık kanal ve büyük filo | 8 | tamam (x86; kart ölçülmedi) |
+| 23 | Çalışma zamanı OTA, iki aşamalı giriş, gözlem | 6 | aktif (kapı: devam, D-164) |
 
-## Faz 22
+## Faz 23
 
-**Anlık kanal ve büyük filo: cihaza saniyeler içinde ulaşan istekler, yeni konulu eklentinin yeniden başlatmasız kurulumu, 10 000 cihazda hafif panel, saha verisi geçmişi, yedekleme (kapı kararı: devam, D-153). Kart yok (D-049). Lisans tescilli (D-101).**
+**Çalışma zamanı OTA ve işletim güveni: edgeslot/edgeslotd filodan imzalı ve geri alınabilir güncellenir, kademeli yayınlanır; panelde TOTP; Prometheus `/metrics`; kalıcı saha geçmişi (kapı kararı: devam, D-164). Kart yok (D-049). Lisans tescilli (D-101).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-anlik-kanal](steps/faz-22/01-anlik-kanal.md) | tamam | (7556314) |
-| [02-canli-konu](steps/faz-22/02-canli-konu.md) | tamam | (68b3e8b) |
-| [03-buyuk-filo-paneli](steps/faz-22/03-buyuk-filo-paneli.md) | tamam | (1354400) |
-| [04-saha-verisi-gecmisi](steps/faz-22/04-saha-verisi-gecmisi.md) | tamam | (816c2ba) |
-| [05-yedekleme](steps/faz-22/05-yedekleme.md) | tamam | (995aa3e) |
-| [06-guvenlik-calisma-zamani](steps/faz-22/06-guvenlik-calisma-zamani.md) | tamam | (6749752) |
-| [07-guvenlik-filo](steps/faz-22/07-guvenlik-filo.md) | tamam | (f95c00d) |
-| [08-faz22-kapisi](steps/faz-22/08-faz22-kapisi.md) | bekliyor |  |
+| [01-calisma-zamani-ota](steps/faz-23/01-calisma-zamani-ota.md) | bekliyor |  |
+| [02-calisma-zamani-yayini](steps/faz-23/02-calisma-zamani-yayini.md) | bekliyor |  |
+| [03-iki-asamali-giris](steps/faz-23/03-iki-asamali-giris.md) | bekliyor |  |
+| [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | bekliyor |  |
+| [05-kalici-saha-gecmisi](steps/faz-23/05-kalici-saha-gecmisi.md) | bekliyor |  |
+| [06-faz23-kapisi](steps/faz-23/06-faz23-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -63,14 +62,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-22/05-yedekleme — tamam (995aa3e)
-- Ne var: fleet backup.rs (`create`, `restore`, `FORMAT`, `INFO`), store.rs `backup_members` (kilit altında bellekteki kayıtlar, olay günlükleri, sunucu anahtarı), `GET /api/v1/backup` (admin); CLI `admin backup -o F (--url|--data)`, `admin restore F --data DIR`; edgeslotd `package::{write_archive, read_archive}`, `lockfile::try_lock`; `serve` veri klasörünü kilitler
-- Biçim: ustar + SHA256SUMS; tür başına tek `records/<kind>.json` (4096 üye sınırı yüzünden); daha yeni biçim/sürüm reddedilir; geri yükleme yalnız boş klasöre, sayılar karşılaştırılır
-- Test: backup.rs iki birim testi; tests/serve.rs `a_running_server_is_backed_up_and_restored`; edgeslot-tool tests/fleet.rs `an_agent_reports_to_a_server_restored_from_a_backup` (gerçek ajan, yeniden kayıtsız imzalı nabız + imzalı config)
-- Karar: D-159, D-160
-- Ek düzeltme (check'i kıran `sdks` takılmasının kökü): Python SDK bekleyen sayacını atomik olmayan oku-yaz ile değiştiriyordu, C abonesinin artışı kayboluyor ve C 3600 s uyuyordu. Python artık `FUTEX_WAKE_OP` ile atomik; C ve Rust aboneleri en çok 1 s uyuyup yeniden bakıyor (ring.rs `a_miscounted_waiter_still_gets_the_record`); PROTOCOL.md güncellendi. Kötü niyetli eklenti sayacı bozarsa artık yalnız gecikme olur (06 güvenlik adımında da not edilecek)
-- Açık: token CLI'ya argümanla değil `$EDGESLOT_FLEET_TOKEN` ile verilir (ps'de görünmesin)
 
 ### faz-22/06-guvenlik-calisma-zamani — tamam (6749752)
 - Ne var: docs/SECURITY.md (tehdit modeli, bulgu tablosu R1–R6); bus.rs halka memfd `fchmod 0400`; supervisor.rs `ROOT_IDS`, `Slot.ids`, `give_tree`, `write_work_file`; testee `ring-reopen`, `proc-peek`; scripts/audit_deps.py
@@ -89,3 +80,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: 4 yavaş istemci/2 işçi normal istek 29 s → 50 yavaş istemciyle 0.0 s; 10 000 cihaz nabız p99 2.0 ms (x86, results/2026-12-10-fleet-slowloris.json)
 - Karar: D-162, D-163
 - Açık: DNS rebinding (kontrol ile bağlantı arası) artık risk olarak yazıldı; kapı 20/21 betiklerine `--allow-local-webhooks` eklendi
+
+### faz-22/08-faz22-kapisi — tamam (bu commit)
+- Ne var: scripts/gate_faz22.py (live, instant, history, backup, slowloris, scale, security, units, size); results/2026-12-10-gate-faz22.json; rapor docs/reports/2026-12-10-faz-22-faz-sonu.md; docs/steps/faz-23/01–06
+- Sonraki adımın kullanacağı: dist.rs ikili dağıtımı, fleet.rs nabız yanıtı, rollouts.rs dalgaları
+- Çalıştır: `python3 scripts/gate_faz22.py --out results/<tarih>-gate-faz22.json` (`--quick`: ölçek/test yok)
+- Ölçüm (x86): 300 s nabızda yeniden başlatma 1,9 s; 10 000 cihaz + 1000 bekleyen + 8 önizleme p99 11,9 ms, panel 32 KB/5 s, RSS 214 MB; yedek→geri yükleme sonrası ajan 1 s; 50 yavaş istemcide istek 0,24 s
+- Karar: D-164 (devam; Faz 23). Kapıda faz-22 history dosyasının 07'de kesilen başı geri kondu; D-024 arşive taşındı
+- Açık: bağımlılık denetimi elle (advisory-db); kart ölçülmedi

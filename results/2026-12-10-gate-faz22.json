@@ -1,0 +1,135 @@
+{
+  "machine": "x86_64 container (x86; board: not measured)",
+  "boards_up_s": 2.01,
+  "live": {
+    "edgeslotd_pid": 846,
+    "edgeslotd_alive": true,
+    "grid": "running"
+  },
+  "instant": {
+    "every_s": 300,
+    "request": 201,
+    "state": "done",
+    "done_after_s": 1.87,
+    "pids": [
+      858,
+      873
+    ]
+  },
+  "history": {
+    "keys": [
+      [
+        "grid",
+        "energy_kwh"
+      ],
+      [
+        "grid",
+        "power_kw"
+      ]
+    ],
+    "status": 200,
+    "points": 1,
+    "last": {
+      "time": 1796884500,
+      "value": 6553.71
+    },
+    "after_s": 0.0
+  },
+  "backup": {
+    "backup_rc": 0,
+    "backup_bytes": 17920,
+    "restore_rc": 0,
+    "same_address": true,
+    "status": 200,
+    "reported_after_s": 1.0,
+    "devices": [
+      "gw-1",
+      "gw-2"
+    ]
+  },
+  "slowloris": {
+    "slow_clients": 50,
+    "workers": 2,
+    "normal_request_s": 0.244,
+    "status": 200
+  },
+  "scale": {
+    "rc": 0,
+    "devices": 10000,
+    "waiters": 1000,
+    "wait_answers": 3920,
+    "wait_errors": 0,
+    "latency_ms": {
+      "max": 38.53,
+      "p50": 0.41,
+      "p90": 0.614,
+      "p99": 11.85
+    },
+    "errors": {},
+    "server": {
+      "cpu_percent": 14.07,
+      "disk_write_kb_per_s": 0.07,
+      "rss_end_kb": 213968,
+      "rss_idle_kb": 1540,
+      "rss_max_kb": 213968
+    },
+    "panel_ms": {
+      "devices_bytes": 30207,
+      "devices_max": 33.899,
+      "devices_p50": 22.017,
+      "full_list": false,
+      "round_bytes": 32293,
+      "summary_max": 21.757,
+      "summary_p50": 17.654
+    },
+    "machine": {
+      "arch": "x86_64",
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+      "cpus": 4,
+      "mem_mb": 16087,
+      "kernel": "6.18.44-fc-v1478",
+      "note": "x86 cloud VM; load generator on the same machine; not a board"
+    }
+  },
+  "security": {
+    "panel_xss": true,
+    "sandbox": {
+      "ok": true,
+      "tests": 2
+    },
+    "state_files": {
+      "ok": true,
+      "tests": 2
+    },
+    "http": {
+      "ok": true,
+      "tests": 7
+    },
+    "fuzz": {
+      "ok": true,
+      "tests": 3
+    },
+    "dep_audit": "by hand (needs the advisory database): results/2026-12-09-dep-audit.json"
+  },
+  "units": {
+    "fleet": true,
+    "edgeslotd": true,
+    "agent": true
+  },
+  "size": {
+    "edgeslot_fleet_x86_64_musl_bytes": 2227528,
+    "panel_assets_bytes": 171925
+  },
+  "checks": {
+    "live": true,
+    "instant": true,
+    "history": true,
+    "backup": true,
+    "slowloris": true,
+    "scale": true,
+    "security": true,
+    "units": true
+  },
+  "pass": 8,
+  "total": 8
+}
