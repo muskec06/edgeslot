@@ -58,7 +58,7 @@
 - Karar: D-162, D-163
 - Açık: DNS rebinding (kontrol ile bağlantı arası) artık risk olarak yazıldı; kapı 20/21 betiklerine `--allow-local-webhooks` eklendi
 
-### faz-22/08-faz22-kapisi — tamam (bu commit)
+### faz-22/08-faz22-kapisi — tamam (4147608)
 - Ne var: scripts/gate_faz22.py (live, instant, history, backup, slowloris, scale, security, units, size); results/2026-12-10-gate-faz22.json; rapor docs/reports/2026-12-10-faz-22-faz-sonu.md; docs/steps/faz-23/01–06
 - Sonraki adımın kullanacağı: dist.rs ikili dağıtımı, fleet.rs nabız yanıtı, rollouts.rs dalgaları
 - Çalıştır: `python3 scripts/gate_faz22.py --out results/<tarih>-gate-faz22.json` (`--quick`: ölçek/test yok)
@@ -79,4 +79,4 @@
 | [05-yedekleme](steps/faz-22/05-yedekleme.md) | tamam | (995aa3e) |
 | [06-guvenlik-calisma-zamani](steps/faz-22/06-guvenlik-calisma-zamani.md) | tamam | (6749752) |
 | [07-guvenlik-filo](steps/faz-22/07-guvenlik-filo.md) | tamam | (f95c00d) |
-| [08-faz22-kapisi](steps/faz-22/08-faz22-kapisi.md) | tamam | (bu commit) |
+| [08-faz22-kapisi](steps/faz-22/08-faz22-kapisi.md) | tamam | (4147608) |
