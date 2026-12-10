@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-24/03-gecmis-yazim-maliyeti
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-24/04-bakim-penceresi
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-10-faz-23-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86)
 
@@ -47,7 +47,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-yayin-zaman-asimi](steps/faz-24/01-yayin-zaman-asimi.md) | tamam | (dc073e8) |
 | [02-totp-qr](steps/faz-24/02-totp-qr.md) | tamam | (e0c4dd5) |
-| [03-gecmis-yazim-maliyeti](steps/faz-24/03-gecmis-yazim-maliyeti.md) | bekliyor |  |
+| [03-gecmis-yazim-maliyeti](steps/faz-24/03-gecmis-yazim-maliyeti.md) | tamam | (bu commit) |
 | [04-bakim-penceresi](steps/faz-24/04-bakim-penceresi.md) | bekliyor |  |
 | [05-faz24-kapisi](steps/faz-24/05-faz24-kapisi.md) | bekliyor |  |
 
@@ -62,14 +62,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-23/06-faz23-kapisi — tamam (2db1a63)
-- Ne var: scripts/gate_faz23.py (totp, history, metrics, agent_ota, rollout, runtime, security, units, size; `--quick`); results/2026-12-10-gate-faz23.json; faz raporu; docs/steps/faz-24/01..05
-- Sonraki adımın kullanacağı: gate_faz23 içindeki `totp()`, `check_*` işlevleri faz 24 kapısında yeniden kullanılabilir
-- Çalıştır: `python3 scripts/gate_faz23.py --quick` (tam: ~10 dk)
-- Ölçüm: 8/8; /metrics 10 000 cihazda medyan 12,1 ms; history.bin 198 MB, yazma 1,8 s (x86)
-- Karar: D-170 (devam, Faz 24)
-- Açık: edgeslotd OTA'sı filo yayınıyla uçtan uca birlikte denenmedi (parçalar ayrı testlerde)
 
 ### faz-24/01-yayin-zaman-asimi — tamam (dc073e8)
 - Ne var: fleet rollouts.rs `TargetState::TimedOut`, `Rollout.deadline` + `Rollout::deadline()` (varsayılan timeout + 3×soak + 600), devam ettirmede duraklama süresi `since`'e eklenir; users.rs `Limiter::with_tries`, `NAME_TRIES`; api.rs `user_limiter` (ad+adres), `name_limiter` (100/dk), `code_limiter`; panel "Timed out" durumu, sağlık kutucuğunda deadline
@@ -86,3 +78,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok; zbarimg 12/12 sembolü ve paneldeki QR'ı ekran görüntüsünden kurulum bağlantısıyla aynı çözdü (x86)
 - Karar: D-172; zbar-tools yalnız bu kapsayıcıya apt ile kuruldu (check onsuz da geçer)
 - Açık: gerçek telefon uygulamasıyla denenmedi
+
+### faz-24/03-gecmis-yazim-maliyeti — tamam (bu commit)
+- Ne var: fleet history.rs `write_history` (günlük kaydı veya anlık görüntü), `save_history` → `Written {snapshot, bytes, hold}`, `JOURNAL` (history.log, `ESFJRNL1`), `records`, `measure_snapshot`, `CHUNK`=256; metrics.rs `encode(e, since, chunk)` (parçalı kilit), `apply` (yeniden oynatma, iki kez uygulanırsa değişmez); App `history_mark`; çevrimdışı yedek günlüğü de alır; examples/history_size.rs önce/sonra ölçer
+- Sonraki adımın kullanacağı: yok
+- Çalıştır: `cargo run -p edgeslot-fleet --release --example history_size -- 10000`
+- Ölçüm (x86): 10k cihaz × 8 anahtar: kilit 163 → 4,3 ms; 5 dk yazımı 198 MB → 5,7 MB (95 ms); günde 57 → 4,8 GB; okuma 1,3 s (results/2026-12-10-fleet-history-journal.json)
+- Karar: D-173; `--history-every` 300 s kaldı
+- Açık: nabız yükü altında p99 ayrıca ölçülmedi (kilit tutma süresi üst sınır olarak ölçüldü)

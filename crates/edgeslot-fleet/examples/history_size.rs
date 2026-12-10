@@ -51,26 +51,67 @@ fn main() -> Result<(), String> {
         }
     }
     let filled = fill.elapsed();
+    let end = t0 + 86_400;
+    app.clock.store(end, std::sync::atomic::Ordering::Relaxed);
+    // The lock hold of a snapshot taken under one hold (faz-23/05) and in
+    // chunks (faz-24/03).
+    let (_, hold_one) = app.measure_snapshot(usize::MAX);
+    let (_, hold_chunk) = app.measure_snapshot(edgeslot_fleet::history::CHUNK);
     let w = Instant::now();
-    let size = app.save_history()?;
-    let write_ms = w.elapsed().as_secs_f64() * 1000.0;
+    let snap = app.save_history()?;
+    let snapshot_ms = w.elapsed().as_secs_f64() * 1000.0;
+    // Five more minutes of heartbeats and field data, then a journal record.
+    for (i, id) in ids.iter().enumerate() {
+        for k in 1440..1445u64 {
+            let beat = json!({"mem_kb": 4000 + (i as u64 + k) % 500,
+                "plugins": [{"state": "running", "restarts": k / 100}]});
+            app.metrics.record(id, t0 + k * 60, &beat);
+        }
+        let values: serde_json::Map<String, serde_json::Value> = (0..8)
+            .map(|j| (format!("key{j}"), json!(231.0 + j as f64 * 0.1)))
+            .collect();
+        app.metrics
+            .record_preview(id, end, &json!({"meter": {"time": end, "values": values}}));
+    }
+    app.clock
+        .store(end + 300, std::sync::atomic::Ordering::Relaxed);
+    let w = Instant::now();
+    let journal = app.write_history()?;
+    let journal_ms = w.elapsed().as_secs_f64() * 1000.0;
     let r = Instant::now();
     let fresh = App::new(Store::open(&dir)?);
-    let opened = r.elapsed();
-    let r = Instant::now();
+    fresh
+        .clock
+        .store(end + 300, std::sync::atomic::Ordering::Relaxed);
     let line = fresh.load_history()?;
     let read_ms = r.elapsed().as_secs_f64() * 1000.0;
-    let same = fresh
-        .metrics
-        .preview_view(&ids[n / 2], "meter", "key3", 86_400, now)
-        == app
-            .metrics
-            .preview_view(&ids[n / 2], "meter", "key3", 86_400, now);
+    let probe = |a: &App| {
+        (
+            a.metrics
+                .preview_view(&ids[n / 2], "meter", "key3", 86_400, end + 300),
+            a.metrics.view(&ids[n / 2], 3600, end + 300),
+        )
+    };
+    let same = probe(&fresh) == probe(&app);
+    // A day of five-minute writes: journal records, and a snapshot each
+    // time the journal passes half a snapshot.
+    let per_snapshot = (snap.bytes as f64 / 2.0 / journal.bytes as f64)
+        .ceil()
+        .max(1.0);
+    let per_day = 288.0 * journal.bytes as f64 + 288.0 / per_snapshot * snap.bytes as f64;
     println!(
         "{}",
-        json!({"devices": n, "keys": 8, "bytes": size, "write_ms": write_ms.round(),
-               "read_ms": read_ms.round(), "store_open_ms": opened.as_millis(),
-               "fill_s": filled.as_secs(), "same_after_reload": same, "loaded": line})
+        json!({"devices": n, "keys": 8, "fill_s": filled.as_secs(),
+               "snapshot_bytes": snap.bytes, "snapshot_ms": snapshot_ms.round(),
+               "journal_bytes": journal.bytes, "journal_ms": journal_ms.round(),
+               "journal_hold_ms": journal.hold.as_secs_f64() * 1000.0,
+               "lock_hold_one_ms": hold_one.as_secs_f64() * 1000.0,
+               "lock_hold_chunk_ms": hold_chunk.as_secs_f64() * 1000.0,
+               "chunk": edgeslot_fleet::history::CHUNK,
+               "read_ms": read_ms.round(), "same_after_reload": same,
+               "bytes_per_day_5min": per_day.round(),
+               "bytes_per_day_snapshots_only": 288.0 * snap.bytes as f64,
+               "loaded": line})
     );
     std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(())

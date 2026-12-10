@@ -75,6 +75,9 @@ pub struct App {
     pub stats: crate::observe::Stats,
     /// The data folder's lock, once `serve` holds it.
     pub lock: std::sync::OnceLock<crate::observe::Lock>,
+    /// Where the next history journal record starts (faz-24/03; 0: no
+    /// snapshot on disk yet, the next write takes one).
+    pub history_mark: std::sync::atomic::AtomicU64,
     /// The last backup taken through the server (Unix time; 0: none).
     pub last_backup: std::sync::atomic::AtomicU64,
 }
@@ -182,6 +185,7 @@ impl App {
             stats: Default::default(),
             lock: Default::default(),
             last_backup: Default::default(),
+            history_mark: Default::default(),
         }
     }
 
@@ -408,7 +412,7 @@ impl App {
                 // server key and token hashes: keep it like the data folder.
                 let mut bytes = Vec::new();
                 let history = (req.query("history") != Some("0")).then(|| self.history_bytes());
-                match crate::backup::create(&self.store, history, &mut bytes) {
+                match crate::backup::create(&self.store, history, None, &mut bytes) {
                     Ok(info) => {
                         self.last_backup
                             .fetch_max(self.now(), std::sync::atomic::Ordering::Relaxed);

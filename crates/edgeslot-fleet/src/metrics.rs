@@ -9,6 +9,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -289,15 +290,19 @@ impl Enc {
         self.u16(b.len() as u16);
         self.0.extend_from_slice(b);
     }
-    fn points(&mut self, ring: &VecDeque<Point>) {
-        self.u32(ring.len() as u32);
+    fn points<'a>(&mut self, ring: impl Iterator<Item = &'a Point>) {
+        let at = self.0.len();
+        self.u32(0);
+        let mut n = 0u32;
         for p in ring {
+            n += 1;
             self.u32(p.time);
             self.u32(p.mem_kb);
             self.u32(p.restarts);
             self.u16(p.running);
             self.u16(p.problems);
         }
+        self.0[at..at + 4].copy_from_slice(&n.to_le_bytes());
     }
 }
 
@@ -363,36 +368,154 @@ impl Dec<'_> {
 
 impl Metrics {
     /// The rings as bytes (faz-23/05): devices' metrics, then their field
-    /// data. Each map is copied under its own lock, one after the other.
-    pub(crate) fn encode(&self, e: &mut Enc) {
-        {
+    /// data. With `since`, only what changed from that time on (a journal
+    /// record, faz-24/03): points and field slots at or after it, which a
+    /// replay puts in place of or after what it has. The maps are locked
+    /// `chunk` devices at a time, so heartbeats wait at most for one
+    /// chunk; returns the longest hold.
+    pub(crate) fn encode(&self, e: &mut Enc, since: Option<u64>, chunk: usize) -> Duration {
+        let mut longest = Duration::ZERO;
+        let ids: Vec<String> = self.lock().keys().cloned().collect();
+        let at = e.0.len();
+        e.u32(0);
+        let mut n = 0u32;
+        for part in ids.chunks(chunk.max(1)) {
+            let t0 = Instant::now();
             let all = self.lock();
-            e.u32(all.len() as u32);
-            for (id, s) in all.iter() {
+            for id in part {
+                let Some(s) = all.get(id) else { continue };
                 e.str(id);
-                e.points(&s.fine);
-                e.points(&s.coarse);
+                let t = since.unwrap_or(0) as u32;
+                e.points(s.fine.iter().filter(|p| p.time >= t));
+                e.points(s.coarse.iter().filter(|p| p.time >= t));
+                n += 1;
+            }
+            drop(all);
+            longest = longest.max(t0.elapsed());
+        }
+        e.0[at..at + 4].copy_from_slice(&n.to_le_bytes());
+
+        let ids: Vec<String> = self.field_lock().keys().cloned().collect();
+        let at = e.0.len();
+        e.u32(0);
+        let mut n = 0u32;
+        for part in ids.chunks(chunk.max(1)) {
+            let t0 = Instant::now();
+            let all = self.field_lock();
+            for id in part {
+                let Some(f) = all.get(id) else { continue };
+                e.str(id);
+                e.u32(f.written.len() as u32);
+                for (plugin, t) in &f.written {
+                    e.str(plugin);
+                    e.u64(*t);
+                }
+                e.u32(f.rings.len() as u32);
+                for ((plugin, key), r) in &f.rings {
+                    e.str(plugin);
+                    e.str(key);
+                    match since {
+                        None => {
+                            e.u64(r.last);
+                            for v in r.vals.iter() {
+                                e.0.extend_from_slice(&v.to_le_bytes());
+                            }
+                        }
+                        Some(t) => {
+                            let pts: Vec<(u64, f32)> =
+                                r.points(t).into_iter().filter(|p| p.0 >= t).collect();
+                            e.u32(pts.len() as u32);
+                            for (time, v) in pts {
+                                e.u64(time);
+                                e.0.extend_from_slice(&v.to_le_bytes());
+                            }
+                        }
+                    }
+                }
+                n += 1;
+            }
+            drop(all);
+            longest = longest.max(t0.elapsed());
+        }
+        e.0[at..at + 4].copy_from_slice(&n.to_le_bytes());
+        longest
+    }
+
+    /// Replays a journal record ([`Metrics::encode`] with `since`) over
+    /// what is in memory: a point of an interval already there replaces
+    /// it, an older one is left out. Applying a record twice changes
+    /// nothing more.
+    pub(crate) fn apply(&self, d: &mut Dec, keep: impl Fn(&str) -> bool) -> Result<(), String> {
+        let mut series = Vec::new();
+        for _ in 0..d.count(2 + 8)? {
+            let id = d.str()?;
+            series.push((id, d.points(FINE)?, d.points(COARSE)?));
+        }
+        let mut field = Vec::new();
+        for _ in 0..d.count(2 + 8)? {
+            let id = d.str()?;
+            let mut written = Vec::new();
+            for _ in 0..d.count(2 + 8)? {
+                written.push((d.str()?, d.u64()?));
+            }
+            let mut rings = Vec::new();
+            for _ in 0..d.count(4 + 4)? {
+                let k = (d.str()?, d.str()?);
+                let mut pts = Vec::new();
+                for _ in 0..d.count(12)? {
+                    let t = d.u64()?;
+                    pts.push((
+                        t,
+                        f32::from_le_bytes(d.take(4)?.try_into().unwrap_or_default()),
+                    ));
+                }
+                rings.push((k, pts));
+            }
+            field.push((id, written, rings));
+        }
+        // All of it read: now into memory.
+        let merge = |ring: &mut VecDeque<Point>, (_, cap): (u64, usize), pts: VecDeque<Point>| {
+            for p in pts {
+                match ring.back_mut() {
+                    Some(last) if last.time == p.time => *last = p,
+                    Some(last) if last.time > p.time => {}
+                    _ => ring.push_back(p),
+                }
+            }
+            while ring.len() > cap {
+                ring.pop_front();
+            }
+        };
+        let mut all = self.lock();
+        for (id, fine, coarse) in series {
+            if keep(&id) {
+                let s = all.entry(id).or_default();
+                merge(&mut s.fine, FINE, fine);
+                merge(&mut s.coarse, COARSE, coarse);
             }
         }
-        let all = self.field_lock();
-        e.u32(all.len() as u32);
-        for (id, f) in all.iter() {
-            e.str(id);
-            e.u32(f.written.len() as u32);
-            for (plugin, t) in &f.written {
-                e.str(plugin);
-                e.u64(*t);
+        drop(all);
+        let mut all = self.field_lock();
+        for (id, written, rings) in field {
+            if !keep(&id) {
+                continue;
             }
-            e.u32(f.rings.len() as u32);
-            for ((plugin, key), r) in &f.rings {
-                e.str(plugin);
-                e.str(key);
-                e.u64(r.last);
-                for v in r.vals.iter() {
-                    e.0.extend_from_slice(&v.to_le_bytes());
+            let f = all.entry(id).or_default();
+            for (plugin, t) in written {
+                let w = f.written.entry(plugin).or_default();
+                *w = (*w).max(t);
+            }
+            for (k, pts) in rings {
+                if !f.rings.contains_key(&k) && f.rings.len() >= PREVIEW_KEYS {
+                    continue;
+                }
+                let r = f.rings.entry(k).or_insert_with(Ring::new);
+                for (t, v) in pts {
+                    r.put(t, v);
                 }
             }
         }
+        Ok(())
     }
 
     /// Reads what [`Metrics::encode`] wrote, keeping the devices `keep`

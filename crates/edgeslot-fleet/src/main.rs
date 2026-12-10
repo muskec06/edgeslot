@@ -243,10 +243,20 @@ fn run(args: &[String]) -> Result<(), String> {
                         let due = every > 0 && last.elapsed().as_secs() >= every;
                         if stopping || due {
                             let t0 = std::time::Instant::now();
-                            match h.save_history() {
-                                Ok(n) if !quiet || stopping => eprintln!(
-                                    "edgeslot-fleet: history saved ({n} bytes, {} ms)",
-                                    t0.elapsed().as_millis()
+                            // A journal record while running; a snapshot
+                            // when stopping (the next start reads one file).
+                            let r = if stopping {
+                                h.save_history()
+                            } else {
+                                h.write_history()
+                            };
+                            match r {
+                                Ok(w) if !quiet || stopping => eprintln!(
+                                    "edgeslot-fleet: history saved ({}, {} bytes, {} ms, lock held at most {} ms)",
+                                    if w.snapshot { "snapshot" } else { "journal" },
+                                    w.bytes,
+                                    t0.elapsed().as_millis(),
+                                    w.hold.as_millis()
                                 ),
                                 Ok(_) => {}
                                 Err(e) => eprintln!("edgeslot-fleet: history: {e}"),
@@ -439,8 +449,13 @@ fn backup(args: &[String]) -> Result<(), String> {
                     Ok(b) if !a.no_history && edgeslot_fleet::history::check(&b).is_ok() => Some(b),
                     _ => None,
                 };
-                Store::open(&a.data)
-                    .and_then(|s| edgeslot_fleet::backup::create(&s, history, &mut f).map(|_| ()))
+                // The journal goes with its snapshot (read leniently on start).
+                let journal = history.as_ref().and_then(|_| {
+                    std::fs::read(a.data.join(edgeslot_fleet::history::JOURNAL)).ok()
+                });
+                Store::open(&a.data).and_then(|s| {
+                    edgeslot_fleet::backup::create(&s, history, journal, &mut f).map(|_| ())
+                })
             }
         }
     };

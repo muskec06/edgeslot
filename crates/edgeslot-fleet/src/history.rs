@@ -6,6 +6,14 @@
 //!
 //! Layout: `ESFHIST1`, format (u32), payload length (u64), payload,
 //! SHA-256 of the payload. Little-endian throughout.
+//!
+//! The journal (faz-24/03, D-173): between snapshots, each periodic write
+//! appends to `<data>/history.log` only what changed since the last write
+//! (a record sealed the same way, magic `ESFJRNL1`), about 150 bytes a
+//! device instead of 20 KB. A snapshot is taken again when the journal
+//! passes half the snapshot's size (and 1 MB), and when the server stops; it empties
+//! the journal. Reading replays the records in order and stops at the
+//! first damaged one (a write cut short).
 
 use std::path::Path;
 
@@ -14,14 +22,37 @@ use crate::metrics::{Dec, Enc};
 use crate::store::Sample;
 
 pub const FILE: &str = "history.bin";
+pub const JOURNAL: &str = "history.log";
 const MAGIC: &[u8; 8] = b"ESFHIST1";
+const JMAGIC: &[u8; 8] = b"ESFJRNL1";
+/// Devices encoded under one hold of a metrics lock.
+pub const CHUNK: usize = 256;
+/// A journal record starts this long before the last write's time: the
+/// newest interval of every ring may have changed since.
+const OVERLAP: u64 = 300;
+/// A journal this small never calls for a snapshot (a small fleet would
+/// otherwise take one at nearly every write).
+const JOURNAL_MIN: u64 = 1 << 20;
+
+/// What a write did, for the log and for measurements.
+#[derive(Debug, Clone, Copy)]
+pub struct Written {
+    pub snapshot: bool,
+    pub bytes: usize,
+    /// The longest a metrics lock was held while encoding.
+    pub hold: std::time::Duration,
+}
 /// The payload layout this server writes and reads.
 pub const FORMAT: u32 = 1;
 
 /// Wraps a payload with the header and checksum.
 fn seal(payload: &[u8]) -> Vec<u8> {
+    seal_as(MAGIC, payload)
+}
+
+fn seal_as(magic: &[u8; 8], payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(payload.len() + 52);
-    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(magic);
     out.extend_from_slice(&FORMAT.to_le_bytes());
     out.extend_from_slice(&(payload.len() as u64).to_le_bytes());
     out.extend_from_slice(payload);
@@ -34,6 +65,34 @@ fn open(bytes: &[u8]) -> Result<&[u8], String> {
     if bytes.len() < 20 + 32 || &bytes[..8] != MAGIC {
         return Err("not a history file".into());
     }
+    open_payload(bytes)
+}
+
+/// The journal's records in order: the payloads up to the first damaged
+/// or cut one, and whether one was.
+fn records(mut bytes: &[u8]) -> (Vec<&[u8]>, bool) {
+    let mut out = Vec::new();
+    while !bytes.is_empty() {
+        if bytes.len() < 52 || &bytes[..8] != JMAGIC {
+            return (out, true);
+        }
+        let len = u64::from_le_bytes(bytes[12..20].try_into().unwrap_or_default());
+        let Some(end) = usize::try_from(len).ok().and_then(|l| l.checked_add(52)) else {
+            return (out, true);
+        };
+        if end > bytes.len() {
+            return (out, true);
+        }
+        match open_payload(&bytes[..end]) {
+            Ok(p) => out.push(p),
+            Err(_) => return (out, true),
+        }
+        bytes = &bytes[end..];
+    }
+    (out, false)
+}
+
+fn open_payload(bytes: &[u8]) -> Result<&[u8], String> {
     let format = u32::from_le_bytes(bytes[8..12].try_into().unwrap_or_default());
     if format != FORMAT {
         return Err(format!("format {format}, this server reads {FORMAT}"));
@@ -49,34 +108,128 @@ fn open(bytes: &[u8]) -> Result<&[u8], String> {
     Ok(payload)
 }
 
+fn put_samples(e: &mut Enc, samples: &[Sample]) {
+    e.u32(samples.len() as u32);
+    for s in samples {
+        e.u64(s.time);
+        e.u64(s.devices);
+        e.u64(s.online);
+        e.u64(s.problems);
+    }
+}
+
+fn read_samples(d: &mut Dec) -> Result<Vec<Sample>, String> {
+    let mut out = Vec::new();
+    for _ in 0..d.count(32)? {
+        out.push(Sample {
+            time: d.u64()?,
+            devices: d.u64()?,
+            online: d.u64()?,
+            problems: d.u64()?,
+        });
+    }
+    Ok(out)
+}
+
 impl App {
-    /// The history as a sealed file's bytes.
-    pub fn history_bytes(&self) -> Vec<u8> {
+    /// The history as a sealed snapshot's bytes, and the longest lock hold.
+    fn snapshot(&self) -> (Vec<u8>, std::time::Duration) {
         let mut e = Enc(Vec::with_capacity(1 << 20));
         let samples: Vec<Sample> = self.store.read(|d| d.history.iter().cloned().collect());
-        e.u32(samples.len() as u32);
-        for s in &samples {
-            e.u64(s.time);
-            e.u64(s.devices);
-            e.u64(s.online);
-            e.u64(s.problems);
+        put_samples(&mut e, &samples);
+        let hold = self.metrics.encode(&mut e, None, CHUNK);
+        (seal(&e.0), hold)
+    }
+
+    /// A snapshot's size and longest lock hold with `chunk` devices a
+    /// hold (examples/history_size.rs compares chunk sizes).
+    pub fn measure_snapshot(&self, chunk: usize) -> (usize, std::time::Duration) {
+        let mut e = Enc(Vec::with_capacity(1 << 20));
+        let hold = self.metrics.encode(&mut e, None, chunk);
+        (e.0.len(), hold)
+    }
+
+    /// The history as a sealed snapshot's bytes (a backup's member).
+    pub fn history_bytes(&self) -> Vec<u8> {
+        self.snapshot().0
+    }
+
+    /// Writes a snapshot, `<data>/history.bin` (atomically), and empties
+    /// the journal.
+    pub fn save_history(&self) -> Result<Written, String> {
+        let t0 = self.now();
+        let (bytes, hold) = self.snapshot();
+        let dir = self.store.dir();
+        write_file(&dir.join(FILE), &bytes)?;
+        match std::fs::remove_file(dir.join(JOURNAL)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("{JOURNAL}: {e}")),
         }
-        self.metrics.encode(&mut e);
-        seal(&e.0)
+        self.history_mark.store(
+            t0.saturating_sub(OVERLAP),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        Ok(Written {
+            snapshot: true,
+            bytes: bytes.len(),
+            hold,
+        })
     }
 
-    /// Writes `<data>/history.bin` (atomically); returns its size.
-    pub fn save_history(&self) -> Result<usize, String> {
-        let bytes = self.history_bytes();
-        let path = self.store.dir().join(FILE);
-        write_file(&path, &bytes)?;
-        Ok(bytes.len())
+    /// The periodic write: a journal record of what changed since the
+    /// last write, or a snapshot when there is none yet or the journal
+    /// has grown past half of it.
+    pub fn write_history(&self) -> Result<Written, String> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mark = self.history_mark.load(std::sync::atomic::Ordering::Relaxed);
+        let dir = self.store.dir();
+        let size = |f: &str| std::fs::metadata(dir.join(f)).map_or(0, |m| m.len());
+        if mark == 0 || size(JOURNAL) > (size(FILE) / 2).max(JOURNAL_MIN) {
+            return self.save_history();
+        }
+        let t0 = self.now();
+        let mut e = Enc(Vec::with_capacity(1 << 16));
+        e.u64(mark);
+        let samples: Vec<Sample> = self.store.read(|d| {
+            d.history
+                .iter()
+                .filter(|s| s.time >= mark)
+                .cloned()
+                .collect()
+        });
+        put_samples(&mut e, &samples);
+        let hold = self.metrics.encode(&mut e, Some(mark), CHUNK);
+        let bytes = seal_as(JMAGIC, &e.0);
+        let path = dir.join(JOURNAL);
+        let r = (|| {
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .mode(0o600)
+                .open(&path)?;
+            f.write_all(&bytes)?;
+            f.sync_all()
+        })();
+        r.map_err(|e| format!("{}: {e}", path.display()))?;
+        self.history_mark.store(
+            t0.saturating_sub(OVERLAP),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        Ok(Written {
+            snapshot: false,
+            bytes: bytes.len(),
+            hold,
+        })
     }
 
-    /// Reads `<data>/history.bin` if there is one; history of devices no
-    /// longer enrolled is dropped. Returns a line for the log.
+    /// Reads `<data>/history.bin` and replays `history.log` if there are
+    /// any; history of devices no longer enrolled is dropped. Returns a
+    /// line for the log.
     pub fn load_history(&self) -> Result<String, String> {
-        let path = self.store.dir().join(FILE);
+        let dir = self.store.dir();
+        let path = dir.join(FILE);
         let bytes = match std::fs::read(&path) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -84,21 +237,56 @@ impl App {
             }
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
-        self.restore_history(&bytes)
-            .map_err(|e| format!("{}: {e}; starting without history", path.display()))
+        let mut line = self
+            .restore_history(&bytes)
+            .map_err(|e| format!("{}: {e}; starting without history", path.display()))?;
+        let journal = match std::fs::read(dir.join(JOURNAL)) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(format!("{JOURNAL}: {e}; history from the snapshot only")),
+        };
+        let (recs, damaged) = records(&journal);
+        let ids: std::collections::HashSet<String> =
+            self.store.read(|d| d.devices.keys().cloned().collect());
+        let mut applied = 0;
+        for p in recs {
+            let mut d = Dec(p);
+            let r = (|| {
+                let _since = d.u64()?;
+                let samples = read_samples(&mut d)?;
+                self.metrics.apply(&mut d, |id| ids.contains(id))?;
+                if !d.0.is_empty() {
+                    return Err("bytes after the end".to_string());
+                }
+                Ok(samples)
+            })();
+            let Ok(samples) = r else { break };
+            self.store.update(|tx| {
+                let last = tx.data.history.back().map_or(0, |s| s.time);
+                tx.data
+                    .history
+                    .extend(samples.into_iter().filter(|s| s.time > last));
+                while tx.data.history.len() > crate::devices::SAMPLES {
+                    tx.data.history.pop_front();
+                }
+            });
+            applied += 1;
+        }
+        line.push_str(&format!(", {applied} journal records"));
+        if damaged {
+            line.push_str(" (the rest of the journal was damaged or cut: left out)");
+        }
+        // What is in memory now is on disk: the next write is a journal record.
+        self.history_mark.store(
+            self.now().saturating_sub(OVERLAP),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        Ok(line)
     }
 
     fn restore_history(&self, bytes: &[u8]) -> Result<String, String> {
         let mut d = Dec(open(bytes)?);
-        let mut samples = std::collections::VecDeque::new();
-        for _ in 0..d.count(32)? {
-            samples.push_back(Sample {
-                time: d.u64()?,
-                devices: d.u64()?,
-                online: d.u64()?,
-                problems: d.u64()?,
-            });
-        }
+        let samples: std::collections::VecDeque<Sample> = read_samples(&mut d)?.into();
         let ids: std::collections::HashSet<String> =
             self.store.read(|d| d.devices.keys().cloned().collect());
         let (m, f) = self.metrics.decode(&mut d, |id| ids.contains(id))?;
@@ -204,8 +392,8 @@ mod tests {
         a.store
             .update(|tx| tx.remove::<crate::store::Device>("d2"))
             .unwrap();
-        let size = a.save_history().unwrap();
-        assert!(size > 288 * 4, "{size}");
+        let w = a.save_history().unwrap();
+        assert!(w.snapshot && w.bytes > 288 * 4, "{w:?}");
         drop(a);
 
         let b = app(&d);
@@ -238,6 +426,95 @@ mod tests {
         }
         std::fs::write(d.join(FILE), &good[..good.len() - 10]).unwrap();
         assert!(app(&d).load_history().is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_journal_carries_what_changed_and_a_cut_tail_is_left_out() {
+        let d = std::env::temp_dir().join(format!("es-fleet-journal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let a = app(&d);
+        let t0: u64 = 1_799_999_700;
+        a.clock.store(t0, std::sync::atomic::Ordering::Relaxed);
+        a.store
+            .update(|tx| {
+                let dev: crate::store::Device = serde_json::from_value(json!({
+                    "id": "d1", "name": "d1", "public_key": "k", "enrolled": t0,
+                    "every": 30, "status": {}
+                }))
+                .unwrap();
+                tx.put(dev)
+            })
+            .unwrap();
+        let beat = |m: u64| json!({"mem_kb": m, "plugins": []});
+        let field = |t: u64, v: f64| json!({"meter": {"time": t, "values": {"v": v}}});
+        let mut t = t0;
+        let step = |a: &App, t: &mut u64, k: u64| {
+            for _ in 0..5 {
+                *t += 60;
+                a.metrics.record("d1", *t, &beat(1000 + k));
+            }
+            a.metrics.record_preview("d1", *t, &field(*t, k as f64));
+            a.clock.store(*t, std::sync::atomic::Ordering::Relaxed);
+        };
+        // No snapshot yet: the first write takes one.
+        step(&a, &mut t, 1);
+        assert!(a.write_history().unwrap().snapshot);
+        // Then journal records, small.
+        let mut sizes = Vec::new();
+        for k in 2..6 {
+            step(&a, &mut t, k);
+            let w = a.write_history().unwrap();
+            assert!(!w.snapshot);
+            sizes.push(w.bytes);
+        }
+        assert!(sizes.iter().all(|&b| b < 1000), "{sizes:?}");
+        let want = (
+            a.metrics.view("d1", 86_400, t),
+            a.metrics.view("d1", 3600, t),
+            a.metrics.preview_view("d1", "meter", "v", 86_400, t),
+        );
+        let got = |b: &App| {
+            (
+                b.metrics.view("d1", 86_400, t),
+                b.metrics.view("d1", 3600, t),
+                b.metrics.preview_view("d1", "meter", "v", 86_400, t),
+            )
+        };
+        let b = app(&d);
+        let line = b.load_history().unwrap();
+        assert!(line.ends_with("4 journal records"), "{line}");
+        assert_eq!(got(&b), want);
+        assert_eq!(want.2["points"].as_array().unwrap().len(), 5);
+
+        // A record cut short (a crash mid-write): the ones before it count.
+        let j = d.join(JOURNAL);
+        let bytes = std::fs::read(&j).unwrap();
+        std::fs::write(&j, &bytes[..bytes.len() - 7]).unwrap();
+        let c = app(&d);
+        let line = c.load_history().unwrap();
+        assert!(line.contains("3 journal records"), "{line}");
+        assert!(line.contains("left out"), "{line}");
+        assert_eq!(
+            c.metrics.preview_view("d1", "meter", "v", 86_400, t)["points"]
+                .as_array()
+                .unwrap()
+                .len(),
+            4
+        );
+        // Replayed twice over a snapshot that has it all: no change.
+        std::fs::write(&j, [bytes.clone(), bytes.clone()].concat()).unwrap();
+        let e = app(&d);
+        e.load_history().unwrap();
+        assert_eq!(got(&e), want);
+
+        // A snapshot (as on stop) empties the journal.
+        let w = a.save_history().unwrap();
+        assert!(w.snapshot);
+        assert!(!j.exists());
+        let f = app(&d);
+        assert!(f.load_history().unwrap().ends_with("0 journal records"));
+        assert_eq!(got(&f), want);
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

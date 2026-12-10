@@ -1,0 +1,43 @@
+{
+  "step": "faz-24/03",
+  "machine": "x86-64 cloud VM (not a board)",
+  "command": "cargo run -p edgeslot-fleet --release --example history_size -- 10000",
+  "note": "lock hold = the longest a metrics lock is held while encoding (heartbeats wait at most this long); heartbeat p99 under load not measured",
+  "before": {
+    "format": "snapshot every 5 min (faz-23/05)",
+    "bytes_per_write": 198030064,
+    "lock_hold_ms": 163.1,
+    "bytes_per_day": 57032658432.0
+  },
+  "after": {
+    "format": "journal record every 5 min, snapshot when the journal passes half of it and on stop",
+    "journal_bytes": 5710072,
+    "journal_ms": 95.0,
+    "journal_lock_hold_ms": 1.29,
+    "snapshot_bytes": 198030064,
+    "snapshot_ms": 1270.0,
+    "snapshot_lock_hold_ms": 4.33,
+    "chunk": 256,
+    "bytes_per_day": 4812981760.0,
+    "read_ms": 1330.0,
+    "same_after_reload": true
+  },
+  "raw": {
+    "bytes_per_day_5min": 4812981760.0,
+    "bytes_per_day_snapshots_only": 57032658432.0,
+    "chunk": 256,
+    "devices": 10000,
+    "fill_s": 8,
+    "journal_bytes": 5710072,
+    "journal_hold_ms": 1.287685,
+    "journal_ms": 95.0,
+    "keys": 8,
+    "loaded": "history: 0 fleet samples, metrics of 10000 devices, field data of 10000 devices, 1 journal records",
+    "lock_hold_chunk_ms": 4.328092000000001,
+    "lock_hold_one_ms": 163.06780400000002,
+    "read_ms": 1330.0,
+    "same_after_reload": true,
+    "snapshot_bytes": 198030064,
+    "snapshot_ms": 1270.0
+  }
+}

@@ -163,7 +163,9 @@ rewritten yet. `--data` reads a folder directly and refuses one a server
 is running on. The file (mode 0600) is a plain archive: `BACKUP.json`
 (format, server version, time, record counts), `records/<kind>.json` (each
 kind's records by id), the event logs, `server.key` and `server.pub`,
-`history.bin` (below; left out with `--no-history`), then `SHA256SUMS`
+`history.bin` (below; a fresh snapshot from a running server, the file and
+its journal `history.log` from a stopped one; left out with
+`--no-history`), then `SHA256SUMS`
 over everything. It holds the server key (devices trust
 configuration it signs) and token hashes: keep it like the data folder.
 Restore checks every sum and refuses a newer format or a backup of a
@@ -175,18 +177,25 @@ or after their `--fleet` is changed).
 ### History file
 
 Device metrics, field data history and the fleet history chart live in
-memory and are written to `<data>/history.bin` every 5 minutes
-(`serve --history-every SECS`; 0: only when stopping) and when the server
-gets SIGTERM or SIGINT; the next start reads it, keeping the history of
-devices still enrolled. The file (mode 0600) is `ESFHIST1`, a format
+memory. A snapshot of them is `<data>/history.bin`: `ESFHIST1`, a format
 number, the payload's length, the payload (little-endian rings) and its
-SHA-256: a damaged or foreign file is logged ("starting without
-history") and the server starts empty; the next write replaces it. A
-server killed without a signal loses at most the last interval. With
-every ring full, 10 000 devices with 8 keys make a 198 MB file, written
-in 1.3 s and read in 1.1 s (x86, `results/2026-12-10-fleet-history-file.json`);
-on such a fleet the 5-minute writes add up to about 57 GB a day: raise
-`--history-every` on storage that counts writes.
+SHA-256. Every 5 minutes (`serve --history-every SECS`; 0: only when
+stopping) the server appends to `<data>/history.log` only what changed
+since its last write, a record sealed the same way (`ESFJRNL1`); it takes
+a new snapshot, which empties the journal, when the journal passes half
+the snapshot (and 1 MB) and when it gets SIGTERM or SIGINT. The next start
+reads the snapshot, then replays the journal up to its first damaged
+record (a write cut short), keeping the history of devices still
+enrolled. A damaged or foreign snapshot is logged ("starting without
+history") and the server starts empty. A server killed without a signal
+loses at most the last interval. The rings are encoded 256 devices at a
+time, so a heartbeat waits for the history at most about 4 ms.
+
+With every ring full, 10 000 devices with 8 keys: a snapshot is 198 MB
+(1.3 s to write), a journal record 5.7 MB (95 ms), reading both 1.3 s;
+the 5-minute writes add up to about 4.8 GB a day instead of 57 GB, and
+the longest lock hold is 4.3 ms instead of 163 ms (x86,
+`results/2026-12-10-fleet-history-journal.json`).
 
 A heartbeat alone rewrites its device's file at most every 5 minutes (a
 new version, a plugin problem or coming back online writes at once), so

@@ -21,11 +21,20 @@ pub const INFO: &str = "BACKUP.json";
 
 /// Writes a backup of `store` to `w`, with `history` (a `history.bin`'s
 /// bytes, faz-23/05) when given; returns its `BACKUP.json`.
-pub fn create(store: &Store, history: Option<Vec<u8>>, w: impl Write) -> Result<Value, String> {
+/// `journal` is a stopped server's `history.log`, if it has one.
+pub fn create(
+    store: &Store,
+    history: Option<Vec<u8>>,
+    journal: Option<Vec<u8>>,
+    w: impl Write,
+) -> Result<Value, String> {
     let mut members = store.backup_members()?;
     let has_history = history.is_some();
     if let Some(h) = history {
         members.push((crate::history::FILE.to_string(), h, 0o600));
+    }
+    if let Some(j) = journal {
+        members.push((crate::history::JOURNAL.to_string(), j, 0o600));
     }
     let mut counts = Map::new();
     for (name, bytes, _) in &members {
@@ -117,6 +126,9 @@ pub fn restore(file: &Path, dir: &Path) -> Result<Value, String> {
             }
         } else if events.contains(name) || name == "server.pub" {
             files.push((name.clone(), bytes.clone(), 0o644));
+        } else if name == crate::history::JOURNAL {
+            // Read leniently on start: a damaged tail is left out there.
+            files.push((name.clone(), bytes.clone(), 0o600));
         } else if name == crate::history::FILE {
             crate::history::check(bytes).map_err(|e| format!("{name}: {e}"))?;
             files.push((name.clone(), bytes.clone(), 0o600));
@@ -192,7 +204,7 @@ mod tests {
             .unwrap();
         crate::api::server_key(store.dir()).unwrap();
         let file = d.join("b.tar");
-        let info = create(&store, None, fs::File::create(&file).unwrap()).unwrap();
+        let info = create(&store, None, None, fs::File::create(&file).unwrap()).unwrap();
         assert_eq!(info["records"]["tokens"], 1);
         assert_eq!(info["server_key"], true);
         assert_eq!(info["history"], false);
@@ -232,6 +244,7 @@ mod tests {
         let info = create(
             &app.store,
             Some(history.clone()),
+            Some(b"journal".to_vec()),
             fs::File::create(&file).unwrap(),
         );
         assert_eq!(info.unwrap()["history"], true);

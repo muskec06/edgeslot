@@ -228,7 +228,7 @@ def check_history(fleet, w, procs, quick):
         except (ValueError, IndexError):
             r["size_10000x8"] = {"rc": p.returncode, "stderr": p.stderr[-400:]}
         sz = r["size_10000x8"]
-        ok = ok and sz.get("same_after_reload") is True and sz.get("write_ms", 1e9) < 10_000
+        ok = ok and sz.get("same_after_reload") is True and sz.get("snapshot_ms", sz.get("write_ms", 1e9)) < 10_000
     return ok, r
 
 
