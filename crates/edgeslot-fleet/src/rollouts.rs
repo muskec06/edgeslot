@@ -98,15 +98,7 @@ fn label_match(d: &Device, sel: &BTreeMap<String, String>) -> bool {
 /// The version of `package` a device's last heartbeat shows, and its
 /// state and restarts.
 fn running(d: &Device, package: &str) -> Option<(String, String, u64)> {
-    d.status["plugins"].as_array()?.iter().find_map(|p| {
-        (p["name"].as_str()? == package).then(|| {
-            (
-                p["version"].as_str().unwrap_or("").to_string(),
-                p["state"].as_str().unwrap_or("unknown").to_string(),
-                p["restarts"].as_u64().unwrap_or(0),
-            )
-        })
-    })
+    crate::devices::installed(&d.status, package)
 }
 
 fn rolled_back_on(d: &Device, package: &str, version: &str) -> bool {
@@ -211,9 +203,20 @@ impl App {
                 &format!("a rollout of {package} is already active"),
             ));
         }
-        let devices = self.targets_for(&selector);
+        let mut devices = self.targets_for(&selector);
         if devices.is_empty() {
             return Err(bad("no_devices", "the selector matches no device"));
+        }
+        // The runtime and the agent update only where they are slots
+        // (installed with `--runtime-root`, as install.sh does).
+        if crate::devices::RUNTIME_PACKAGES.contains(&package.as_str()) {
+            devices.retain(|d| running(d, &package).is_some());
+            if devices.is_empty() {
+                return Err(bad(
+                    "no_devices",
+                    &format!("no selected device reports {package} as a slot (--runtime-root)"),
+                ));
+            }
         }
         let canary = num("canary", 1) as u32;
         let (wave_of, waves) = plan(devices.len(), canary, &steps);
@@ -345,7 +348,11 @@ impl App {
             if rolled_back_on(&d, &pkg, &ver) {
                 fail(t, "rolled back on the device (health check failed)".into());
             } else if let Some((v, state, restarts)) = run.filter(|r| r.0 == ver) {
-                if matches!(state.as_str(), "failed" | "backoff") {
+                if state == "trial" {
+                    // The runtime or the agent: the device decides first
+                    // whether it keeps the version; the soak starts after.
+                    t.detail = format!("{v} on trial on the device");
+                } else if matches!(state.as_str(), "failed" | "backoff") {
                     fail(t, format!("{state} after the update"));
                 } else if restarts > r.max_restarts {
                     fail(
@@ -745,6 +752,97 @@ mod tests {
         t.at(2000);
         t.app.rollouts_tick();
         assert_eq!(t.pin("d00"), None);
+    }
+
+    #[test]
+    fn the_agent_rolls_out_like_a_package_and_halts_where_it_rolled_back() {
+        let t = fleet("agent", 6);
+        // d05 was installed without --runtime-root: not a target.
+        t.app.store.update(|tx| {
+            let ids: Vec<String> = tx.data.devices.keys().cloned().collect();
+            for id in ids {
+                let mut d = tx.data.devices[&id].clone();
+                if id != "d05" {
+                    d.status["runtime"] = json!({"edgeslotd": {"version": "1.0.0"},
+                                                 "edgeslot": {"version": "1.0.0", "update": "ok",
+                                                              "tried": "1.0.0"}});
+                }
+                tx.put(d).unwrap();
+            }
+        });
+        // Devices follow their `edgeslot` pin; 3.0.0 rolls back on the device.
+        let follow = || {
+            t.app.store.update(|tx| {
+                let ids: Vec<String> = tx.data.devices.keys().cloned().collect();
+                for id in ids {
+                    let mut d = tx.data.devices[&id].clone();
+                    match d.pins.get("edgeslot").map(String::as_str) {
+                        Some("3.0.0") => d.status["failed"] = json!([["edgeslot", "3.0.0"]]),
+                        Some(v) => {
+                            d.status["runtime"]["edgeslot"] =
+                                json!({"version": v, "update": "ok", "tried": v});
+                        }
+                        None => {}
+                    }
+                    tx.put(d).unwrap();
+                }
+            })
+        };
+        let r =
+            t.create(json!({"package": "edgeslot", "version": "2.0.0", "soak": 5, "steps": [100]}));
+        assert_eq!(r.targets.len(), 5, "d05 has no agent slot");
+        assert!(!r.targets.contains_key("d05"));
+        let mut now = 1000;
+        for _ in 0..10 {
+            t.app.rollouts_tick();
+            follow();
+            now += 6;
+            t.at(now);
+        }
+        let r = t.get(&r.id);
+        assert_eq!(r.state, State::Done, "{r:?}");
+        let v = t
+            .app
+            .store
+            .read(|d| d.devices["d00"].status["runtime"]["edgeslot"]["version"].clone());
+        assert_eq!(v, "2.0.0");
+
+        let r = t.create(json!({"package": "edgeslot", "version": "3.0.0", "soak": 5}));
+        t.app.rollouts_tick();
+        follow();
+        t.at(now + 6);
+        t.app.rollouts_tick();
+        let r = t.get(&r.id);
+        assert_eq!(r.state, State::RolledBack, "{r:?}");
+        assert_eq!(r.targets["d03"].state, TargetState::RolledBack);
+        let pin = t
+            .app
+            .store
+            .read(|d| d.devices["d03"].pins.get("edgeslot").cloned());
+        assert_eq!(pin.as_deref(), Some("2.0.0"), "pinned back");
+
+        // Only devices with the slot: none here.
+        let err = t
+            .app
+            .create_rollout(
+                &json!({"package": "edgeslotd", "version": "2.0.0", "selector": {"ring": "x"}}),
+                "ops",
+            )
+            .unwrap_err();
+        assert_eq!(err.status, 400);
+        t.app.store.update(|tx| {
+            let mut d = tx.data.devices["d05"].clone();
+            d.labels.insert("ring".into(), "x".into());
+            tx.put(d).unwrap();
+        });
+        let err = t
+            .app
+            .create_rollout(
+                &json!({"package": "edgeslotd", "version": "2.0.0", "selector": {"ring": "x"}}),
+                "ops",
+            )
+            .unwrap_err();
+        assert!(String::from_utf8_lossy(&err.body).contains("--runtime-root"));
     }
 
     #[test]

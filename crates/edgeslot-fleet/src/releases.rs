@@ -72,6 +72,11 @@ fn usage(d: &Data) -> BTreeMap<(String, String), (u64, u64)> {
                 m.entry((n.into(), v.into())).or_default().0 += 1;
             }
         }
+        for name in crate::devices::RUNTIME_PACKAGES {
+            if let Some((v, ..)) = crate::devices::installed(&dev.status, name) {
+                m.entry((name.into(), v)).or_default().0 += 1;
+            }
+        }
         for f in dev.status["failed"].as_array().into_iter().flatten() {
             if let (Some(n), Some(v)) = (f[0].as_str(), f[1].as_str()) {
                 m.entry((n.into(), v.into())).or_default().1 += 1;

@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-23/02-calisma-zamani-yayini
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-23/03-iki-asamali-giris
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-10-faz-22-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86)
 
@@ -45,7 +45,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-calisma-zamani-ota](steps/faz-23/01-calisma-zamani-ota.md) | tamam | (dbd2987) |
-| [02-calisma-zamani-yayini](steps/faz-23/02-calisma-zamani-yayini.md) | bekliyor |  |
+| [02-calisma-zamani-yayini](steps/faz-23/02-calisma-zamani-yayini.md) | tamam | (bu commit) |
 | [03-iki-asamali-giris](steps/faz-23/03-iki-asamali-giris.md) | bekliyor |  |
 | [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | bekliyor |  |
 | [05-kalici-saha-gecmisi](steps/faz-23/05-kalici-saha-gecmisi.md) | bekliyor |  |
@@ -63,15 +63,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-22/07-guvenlik-filo — tamam (f95c00d)
-- Ne var: http.rs engellemesiz okuyucu (`serve`, `ready`, `work`, `MAX_OPEN`, `REQUEST_DEADLINE`, `MAX_BUFFERED`, `MAX_PARKED_PER_KEY`, panik → 500); store.rs `reload` (kilit altında, `RELOAD_EVERY`); alerts.rs `check_target`, `serve --allow-local-webhooks`; tests/fuzz.rs; scripts/panel_xss_check.{py,js} (check'te, Node+Playwright varsa); SECURITY.md F1–F6
-- Bulgular: F1 yüksek (yavaş istemciler kimliksiz sunucuyu durduruyordu), F2 orta (bilinmeyen token her istekte diskten yükleme + iptali geri getirebilen yarış), F3 orta (webhook SSRF), F4/F5 düşük — düzeltildi + test; F6 düşük kabul (giriş sınırı hesap başına değil)
-- Sonraki adımın kullanacağı: kapı güvenlik regresyonları: `cargo test -p edgeslot-fleet --test fuzz`, `python3 scripts/panel_xss_check.py`, `cargo test -p edgeslotd --test sandbox`
-- Çalıştır: `python3 scripts/panel_xss_check.py`
-- Ölçüm: 4 yavaş istemci/2 işçi normal istek 29 s → 50 yavaş istemciyle 0.0 s; 10 000 cihaz nabız p99 2.0 ms (x86, results/2026-12-10-fleet-slowloris.json)
-- Karar: D-162, D-163
-- Açık: DNS rebinding (kontrol ile bağlantı arası) artık risk olarak yazıldı; kapı 20/21 betiklerine `--allow-local-webhooks` eklendi
-
 ### faz-22/08-faz22-kapisi — tamam (4147608)
 - Ne var: scripts/gate_faz22.py (live, instant, history, backup, slowloris, scale, security, units, size); results/2026-12-10-gate-faz22.json; rapor docs/reports/2026-12-10-faz-22-faz-sonu.md; docs/steps/faz-23/01–06
 - Sonraki adımın kullanacağı: dist.rs ikili dağıtımı, fleet.rs nabız yanıtı, rollouts.rs dalgaları
@@ -88,3 +79,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (x86 testi 23 s, çoğu 13 s deneme süresi)
 - Karar: D-165
 - Açık: test kancası `EDGESLOT_TEST_BROKEN_AGENT`; `--version` sınamasını geçip deneme sayacına ulaşmadan çöken ikili geri dönmez (edgeslotd için de aynı)
+
+### faz-23/02-calisma-zamani-yayini — tamam (bu commit)
+- Ne var: fleet devices.rs `RUNTIME_PACKAGES`, `installed(status, pkg)` (çalışma zamanı/ajan: `trial` → `running`), `clean_runtime`, satırda `agent`, `?runtime=`/`?agent=`, özette `agents`; rollouts.rs hedefleri yalnız slotu olan cihazlar, denemedeki hedef beklemez; releases.rs kullanım sayımı; ajan nabzında `runtime` (update.json alanları); panel: "Agent versions" kartı, cihaz kutucuğunda ajan sürümü + tutulmayan güncelleme; demo ajan sürümleri
+- Sonraki adımın kullanacağı: yok (03 users.rs'e döner)
+- Çalıştır: `cargo test -p edgeslot-tool --test fleet agent_rollout`
+- Ölçüm: yok (iki gerçek ajanlı test x86'da 28,6 s)
+- Karar: D-166
+- Açık: kartta denenmedi; denemesi bitmeyen cihaz yayın zaman aşımına düşmez (ajan denemesi en çok 3 tur + 10 s)

@@ -120,6 +120,8 @@ pub struct Row {
     name: String,
     arch: String,
     version: String,
+    /// The agent's version (faz-23/01), empty from older agents.
+    agent: String,
     labels: BTreeMap<String, String>,
     channel: String,
     pins: BTreeMap<String, String>,
@@ -133,6 +135,55 @@ pub struct Row {
     uptime: Option<u64>,
     mem_kb: Option<u64>,
     mem_trend: Vec<u32>,
+}
+
+/// Packages that are the device's runtime and agent, not plugins: their
+/// slots are under `--runtime-root` and the heartbeat reports them under
+/// `runtime` (faz-23/02).
+pub const RUNTIME_PACKAGES: [&str; 2] = ["edgeslotd", "edgeslot"];
+
+/// The version of `package` a heartbeat shows on the device, its state and
+/// restarts: a plugin from `plugins`, the runtime or the agent from
+/// `runtime`: `trial` until the device kept that version (its own update
+/// check, `update` `ok` for it), then `running`.
+pub(crate) fn installed(status: &Value, package: &str) -> Option<(String, String, u64)> {
+    if RUNTIME_PACKAGES.contains(&package) {
+        let r = &status["runtime"][package];
+        let v = r["version"].as_str()?;
+        let kept = r["update"] == "ok" && r["tried"] == v;
+        let state = if kept { "running" } else { "trial" };
+        return Some((v.to_string(), state.into(), 0));
+    }
+    status["plugins"].as_array()?.iter().find_map(|p| {
+        (p["name"].as_str()? == package).then(|| {
+            (
+                p["version"].as_str().unwrap_or("").to_string(),
+                p["state"].as_str().unwrap_or("unknown").to_string(),
+                p["restarts"].as_u64().unwrap_or(0),
+            )
+        })
+    })
+}
+
+/// A heartbeat's `runtime` as the server keeps it: the two known slots,
+/// short strings only.
+fn clean_runtime(v: &Value) -> Option<Value> {
+    let text = |x: &Value, n: usize| match x.as_str() {
+        Some(s) => json!(s.chars().take(n).collect::<String>()),
+        None => Value::Null,
+    };
+    let mut out = serde_json::Map::new();
+    for name in RUNTIME_PACKAGES {
+        let e = &v[name];
+        if e.is_object() {
+            out.insert(
+                name.into(),
+                json!({"version": text(&e["version"], 64), "update": text(&e["update"], 32),
+                       "tried": text(&e["tried"], 64), "reason": text(&e["reason"], 200)}),
+            );
+        }
+    }
+    (!out.is_empty()).then(|| out.into())
 }
 
 /// A heartbeat's `preview` as the server keeps it: at most 32 plugins with
@@ -219,6 +270,7 @@ impl App {
             name: d.name.clone(),
             arch: d.arch.clone(),
             version: d.version.clone(),
+            agent: d.status["agent"].as_str().unwrap_or("").to_string(),
             labels: d.labels.clone(),
             channel: d.channel.clone(),
             pins: d.pins.clone(),
@@ -447,6 +499,17 @@ impl App {
                     Some(p) => o.insert("preview".into(), p),
                     None => o.remove("preview"),
                 };
+                match clean_runtime(&body["runtime"]) {
+                    Some(r) => o.insert("runtime".into(), r),
+                    None => o.remove("runtime"),
+                };
+                match body["agent"].as_str() {
+                    Some(a) => o.insert(
+                        "agent".into(),
+                        json!(a.chars().take(64).collect::<String>()),
+                    ),
+                    None => o.remove("agent"),
+                };
             }
             let after = problems(&d.status);
             for p in after.iter().filter(|p| !before.contains(p)) {
@@ -630,6 +693,8 @@ impl App {
                 .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
                 .collect()
         });
+        let runtime = req.query("runtime");
+        let agent = req.query("agent");
         let sort = req.query("sort").unwrap_or("");
         let want_counts = req.query("counts") == Some("1");
         let offset = req
@@ -659,7 +724,8 @@ impl App {
                 }) && selector.as_ref().map_or(true, |sel| {
                     sel.iter()
                         .all(|(k, v)| dev.labels.get(k).map(String::as_str) == Some(v.as_str()))
-                });
+                }) && runtime.map_or(true, |v| dev.version == v)
+                    && agent.map_or(true, |v| dev.status["agent"].as_str().unwrap_or("") == v);
                 if !matches {
                     continue;
                 }
@@ -746,6 +812,7 @@ impl App {
             let (mut degraded, mut plugins_online) = (0, 0);
             let mut labels: BTreeMap<(&str, &str), u64> = BTreeMap::new();
             let mut versions: BTreeMap<String, u64> = BTreeMap::new();
+            let mut agents: BTreeMap<String, u64> = BTreeMap::new();
             let mut arches: BTreeMap<String, u64> = BTreeMap::new();
             let mut plugins = 0;
             for dev in d.devices.values() {
@@ -767,6 +834,7 @@ impl App {
                     *labels.entry((k.as_str(), v.as_str())).or_default() += 1;
                 }
                 count(&mut versions, &dev.version);
+                count(&mut agents, dev.status["agent"].as_str().unwrap_or(""));
                 count(&mut arches, &dev.arch);
             }
             let active = d.devices.len() - revoked;
@@ -808,6 +876,7 @@ impl App {
                 "plugins_online": plugins_online,
                 "top_labels": top_labels,
                 "versions": versions,
+                "agents": agents,
                 "arches": arches,
                 "enroll_tokens": d.enroll.len(),
                 "alerts_open": d.alerts.values().filter(|a| a.closed == 0).count(),
@@ -1196,6 +1265,40 @@ mod tests {
 
     const BEAT: &str = r#"{"version":"0.0.1","arch":"aarch64","every":10,"uptime":5,"mem_kb":900,
         "plugins":[{"name":"meter","version":"1.0.0","state":"running","restarts":0}]}"#;
+
+    #[test]
+    fn runtime_and_agent_versions_are_kept_counted_and_filtered() {
+        let t = setup("agentv");
+        let tok = t.enroll_token(r#"{"name":"av","uses":2}"#);
+        let mut ids = Vec::new();
+        for (n, agent) in [("a", "1.0.0"), ("b", "2.0.0")] {
+            let k = t.key(n);
+            let id = t.enroll(&tok, &k, &format!("gw-{n}")).1["device"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let body = json!({"version": "0.9.0", "agent": agent, "every": 10, "plugins": [],
+                "runtime": {"edgeslot": {"version": agent, "update": "rolled_back", "tried": "3.0.0",
+                                          "reason": "r".repeat(500), "extra": 1},
+                            "other": {"version": "x"}}});
+            let (s, _) = t.signed(&k, &id, &body.to_string(), t.app.now());
+            assert_eq!(s, 200);
+            ids.push(id);
+        }
+        let (_, d) = t.call("GET", &format!("/api/v1/devices/{}", ids[1]), "", true);
+        assert_eq!(d["agent"], "2.0.0");
+        let rt = &d["status"]["runtime"];
+        assert_eq!(rt["edgeslot"]["update"], "rolled_back");
+        assert_eq!(rt["edgeslot"]["reason"].as_str().unwrap().len(), 200);
+        assert!(rt["edgeslot"].get("extra").is_none() && rt.get("other").is_none());
+        let (_, l) = t.call("GET", "/api/v1/devices?agent=2.0.0", "", true);
+        assert_eq!(l["devices"].as_array().unwrap().len(), 1);
+        assert_eq!(l["devices"][0]["id"], json!(ids[1]));
+        let (_, l) = t.call("GET", "/api/v1/devices?runtime=0.9.0", "", true);
+        assert_eq!(l["devices"].as_array().unwrap().len(), 2);
+        let (_, s) = t.call("GET", "/api/v1/summary", "", true);
+        assert_eq!(s["agents"], json!({"1.0.0": 1, "2.0.0": 1}));
+    }
 
     #[test]
     fn a_heartbeat_preview_is_kept_cleaned() {

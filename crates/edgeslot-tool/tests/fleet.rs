@@ -696,6 +696,55 @@ fn wait_for(secs: u64, mut f: impl FnMut() -> bool) -> bool {
     false
 }
 
+impl Env {
+    /// Device `n` with its agent installed as the slot `edgeslot` 1.0.0
+    /// under its runtime root, running every second against this server;
+    /// stderr in `gw-<n>/agent.log`. Agent 3.0.0 never counts as having
+    /// reached the server (test hook).
+    fn self_updating_agent(&self, n: u32, repo_dir: &Path) -> std::process::Child {
+        let dev = self.d.join(format!("gw-{n}"));
+        let rt = dev.join("runtime");
+        let out = Command::new(BIN)
+            .args(["install", "edgeslot@1.0.0", "--repo"])
+            .arg(repo_dir)
+            .arg("--trust")
+            .arg(&self.trust)
+            .arg("--cache")
+            .arg(dev.join("cache"))
+            .arg("--root")
+            .arg(&rt)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Command::new(rt.join("edgeslot/current/edgeslot"))
+            .env("EDGESLOT_TEST_BROKEN_AGENT", "3.0.0")
+            .args(["agent", "--every", "1", "--want", "meter", "--device"])
+            .arg(format!("gw-{n}"))
+            .args(["--fleet", &self.url, "--enroll-token", &self.enroll])
+            .arg("--state-dir")
+            .arg(dev.join("state"))
+            .arg("--repo")
+            .arg(repo_dir)
+            .arg("--trust")
+            .arg(&self.trust)
+            .arg("--cache")
+            .arg(dev.join("cache"))
+            .arg("--root")
+            .arg(dev.join("slots"))
+            .arg("--runtime-root")
+            .arg(&rt)
+            .arg("--device-key")
+            .arg(dev.join("key/device.key"))
+            .stderr(fs::File::create(dev.with_extension("log")).unwrap())
+            .spawn()
+            .unwrap()
+    }
+}
+
 /// Kills the agent when the test ends, passed or not.
 struct Kill(std::process::Child);
 
@@ -715,48 +764,9 @@ fn an_agent_updates_itself_and_rolls_back_one_that_cannot_reach_its_server() {
     add(agent_pkg(&e.d, "1.0.0", &signer));
     let dev = e.d.join("gw-1");
     let rt = dev.join("runtime");
-    let out = Command::new(BIN)
-        .args(["install", "edgeslot@1.0.0", "--repo"])
-        .arg(&repo_dir)
-        .arg("--trust")
-        .arg(&e.trust)
-        .arg("--cache")
-        .arg(dev.join("cache"))
-        .arg("--root")
-        .arg(&rt)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
     let slot = rt.join("edgeslot");
-    let log = dev.join("agent.log");
-    // 3.0.0 will never count as having reached the server (test hook).
-    let child = Command::new(slot.join("current/edgeslot"))
-        .env("EDGESLOT_TEST_BROKEN_AGENT", "3.0.0")
-        .args([
-            "agent", "--every", "1", "--want", "meter", "--device", "gw-1",
-        ])
-        .args(["--fleet", &e.url, "--enroll-token", &e.enroll])
-        .arg("--state-dir")
-        .arg(dev.join("state"))
-        .arg("--repo")
-        .arg(&repo_dir)
-        .arg("--trust")
-        .arg(&e.trust)
-        .arg("--cache")
-        .arg(dev.join("cache"))
-        .arg("--root")
-        .arg(dev.join("slots"))
-        .arg("--runtime-root")
-        .arg(&rt)
-        .arg("--device-key")
-        .arg(dev.join("key/device.key"))
-        .stderr(fs::File::create(&log).unwrap())
-        .spawn()
-        .unwrap();
+    let log = e.d.join("gw-1.log");
+    let child = e.self_updating_agent(1, &repo_dir);
     let mut child = Kill(child);
     let pid = child.0.id();
     // The version this process runs now (same pid throughout).
@@ -817,5 +827,95 @@ fn an_agent_updates_itself_and_rolls_back_one_that_cannot_reach_its_server() {
         wait_for(10, || e.app.store.read(|d| d.devices[&id].last_seen) > seen),
         "{}",
         text()
+    );
+}
+
+#[test]
+fn an_agent_rollout_goes_through_and_a_bad_one_halts_at_the_canary() {
+    let e = Env::new("agent-rollout");
+    let signer = Signer::load(&e.d.join("release.key")).unwrap();
+    let repo_dir = e.d.join("repo");
+    repo::add(
+        &repo_dir,
+        &[&agent_pkg(&e.d, "1.0.0", &signer)],
+        "stable",
+        &signer,
+    )
+    .unwrap();
+    // Newer agents only in a channel the devices do not follow: they
+    // move when the rollout pins them.
+    for v in ["2.0.0", "3.0.0"] {
+        repo::add(&repo_dir, &[&agent_pkg(&e.d, v, &signer)], "next", &signer).unwrap();
+    }
+    let _a = Kill(e.self_updating_agent(1, &repo_dir));
+    let _b = Kill(e.self_updating_agent(2, &repo_dir));
+    let logs = || {
+        [1, 2]
+            .map(|n| fs::read_to_string(e.d.join(format!("gw-{n}.log"))).unwrap_or_default())
+            .join("\n---\n")
+    };
+    let agents = || {
+        let (_, l) = e.call("GET", "/api/v1/devices?sort=name", "");
+        l["devices"]
+            .as_array()
+            .map(|d| {
+                d.iter()
+                    .map(|x| x["agent"].as_str().unwrap_or("").to_string())
+                    .collect()
+            })
+            .unwrap_or_else(Vec::new)
+    };
+    assert!(
+        wait_for(30, || agents() == ["1.0.0", "1.0.0"]),
+        "{:?} {}",
+        agents(),
+        logs()
+    );
+    let rollout = |version: &str| {
+        let (s, r) = e.call(
+            "POST",
+            "/api/v1/rollouts",
+            &format!(r#"{{"package":"edgeslot","version":"{version}","soak":2,"steps":[100],"timeout":60}}"#),
+        );
+        assert_eq!(s, 201, "{r}");
+        r["id"].as_str().unwrap().to_string()
+    };
+    let state = |id: &str| {
+        e.app.rollouts_tick();
+        let (_, r) = e.call("GET", &format!("/api/v1/rollouts/{id}"), "");
+        r
+    };
+
+    let id = rollout("2.0.0");
+    let done = wait_for(60, || state(&id)["state"] == "done");
+    assert!(done, "{} {}", state(&id), logs());
+    assert!(
+        wait_for(10, || agents() == ["2.0.0", "2.0.0"]),
+        "{:?}",
+        agents()
+    );
+
+    // 3.0.0 cannot reach the server: the canary rolls back by itself, the
+    // rollout halts, the other device never gets it.
+    let id = rollout("3.0.0");
+    let halted = wait_for(60, || state(&id)["state"] == "rolled_back");
+    let r = state(&id);
+    assert!(halted, "{r} {}", logs());
+    let failed: Vec<&Value> = r["targets"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter(|t| t["state"] == "rolled_back")
+        .collect();
+    assert_eq!(failed.len(), 1, "{r}");
+    assert!(
+        logs().matches("rolling back to 2.0.0").count() == 1,
+        "{}",
+        logs()
+    );
+    assert!(
+        wait_for(10, || agents() == ["2.0.0", "2.0.0"]),
+        "{:?}",
+        agents()
     );
 }

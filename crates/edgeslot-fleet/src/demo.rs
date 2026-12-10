@@ -238,8 +238,13 @@ fn heartbeat(sim: &Sim, i: usize, t: u64, rng: &mut Lcg) -> Value {
             })
         })
         .collect();
+    // The agent follows the runtime's release, older boards one behind.
+    let agent = if i % 7 == 3 { "0.0.0" } else { sim.version };
     json!({
         "version": sim.version,
+        "agent": agent,
+        "runtime": {"edgeslotd": {"version": sim.version, "update": "ok"},
+                    "edgeslot": {"version": agent, "update": "ok"}},
         "arch": sim.arch,
         "every": EVERY,
         "uptime": t.saturating_sub(sim.booted),

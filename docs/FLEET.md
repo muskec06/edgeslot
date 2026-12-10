@@ -107,6 +107,14 @@ package. Events: `rollout.create`, `rollout.wave`,
 `rollout.device_failed`, `rollout.halted`, `rollout.done`,
 `rollout.pause|resume|abort|rollback`.
 
+The runtime (`edgeslotd`) and the agent (`edgeslot`) roll out the same
+way (faz-23/02), to the devices that report them as slots (installed with
+`--runtime-root`, as install.sh does; others are left out, and a selector
+with none is refused). The server waits for the device's own check first:
+a new runtime or agent is on trial until the device kept it (`update` `ok`
+for that version in the heartbeat's `runtime`), and only then the soak
+starts. One the device rolled back fails the device, as for a plugin.
+
 | Method and path | Answer |
 | --- | --- |
 | `POST /api/v1/rollouts/preview` `{"package","selector","canary","steps"}` | matching devices, wave sizes, their current versions |
@@ -215,8 +223,8 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (memory only) |
 | `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
-| `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, degraded (online with a failing plugin), plugins, plugins_online, top_labels (the 10 most used `{key, value, devices}`), versions, arches, alerts_open, `last_24h` (rollouts, completed, rolled_back, config_changes, config_rollbacks, alerts) |
-| `GET /api/v1/devices?q=&state=&label=k=v&selector=&sort=&offset=&limit=&counts=1` | `{devices, total, counts?}`. `q`: name or id contains it, or `key=value` matches a label (case-insensitive). `selector`: `k=v,k2=v2`, every label exactly. `state`: `online`, `offline`, `revoked`, `problem` (a failing plugin), `healthy`, `degraded` (online with a failing plugin), `attention` (degraded or offline), `active` (not revoked); none: all. `sort`: `status` (degraded, offline, healthy, revoked, then name) or `name`; none: by id. Then `offset`/`limit` (default: all); `total` counts the matches. `counts=1` adds `{active, healthy, degraded, offline, revoked}` for the same `q`/`selector`/`label` before `state` |
+| `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, degraded (online with a failing plugin), plugins, plugins_online, top_labels (the 10 most used `{key, value, devices}`), versions (runtime), agents (agent versions, `""` from agents before faz-23/01), arches, alerts_open, `last_24h` (rollouts, completed, rolled_back, config_changes, config_rollbacks, alerts) |
+| `GET /api/v1/devices?q=&state=&label=k=v&selector=&runtime=&agent=&sort=&offset=&limit=&counts=1` | `{devices, total, counts?}`. `runtime`, `agent`: that version exactly. `q`: name or id contains it, or `key=value` matches a label (case-insensitive). `selector`: `k=v,k2=v2`, every label exactly. `state`: `online`, `offline`, `revoked`, `problem` (a failing plugin), `healthy`, `degraded` (online with a failing plugin), `attention` (degraded or offline), `active` (not revoked); none: all. `sort`: `status` (degraded, offline, healthy, revoked, then name) or `name`; none: by id. Then `offset`/`limit` (default: all); `total` counts the matches. `counts=1` adds `{active, healthy, degraded, offline, revoked}` for the same `q`/`selector`/`label` before `state` |
 | `GET /api/v1/device-names` | `{names: {id: name}}` for pickers (about 40 bytes a device) |
 | `GET /api/v1/devices/<id>` | one device with its last heartbeat (`status`); lists also carry `mem_trend` (memory of the last hour, one value a minute) |
 | `GET /api/v1/devices/<id>/preview?plugin=&key=&span=1h\|6h\|24h` | `{step, span, plugin, key, points:[{time, value}]}`: a preview number every 300 s (default 24 h); the device's `preview_history` lists the `[plugin, key]` pairs kept |
@@ -436,7 +444,9 @@ edgeslot agent --repo https://repo.example/edgeslot --fleet https://fleet.exampl
   update event) to the fields above. The runtime version is the
   `edgeslotd` slot's under `--runtime-root`, else the agent's own;
   `agent` is the agent's version (its `edgeslot` slot's, else the
-  binary's). Neither slot is listed among the plugins.
+  binary's). Neither slot is listed among the plugins; `runtime` has one
+  entry per slot, `{"edgeslotd"|"edgeslot": {version, update, tried,
+  reason}}` from its `update.json` (kept to these fields, short strings).
 - The runtime and the agent update like packages (`--runtime-root`, a
   pin or rollout of `edgeslotd` or `edgeslot`); a new agent stays only once
   it reached this server (docs/PACKAGE.md).

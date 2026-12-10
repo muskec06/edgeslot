@@ -268,18 +268,26 @@ impl Agent {
     pub fn heartbeat_body(&self, every: u64) -> Value {
         let mut runtime = None;
         let mut agent = None;
+        // The runtime's and the agent's own slots, with their last update.
+        let mut own = serde_json::Map::new();
         let plugins: Vec<Value> = self
             .roots
             .iter()
             .flat_map(|root| slots(root))
             .filter_map(|(name, slot)| {
                 let version = version_of(&slot);
-                if name == "edgeslotd" {
-                    runtime = version;
-                    return None;
-                }
-                if name == AGENT_SLOT {
-                    agent = version;
+                if name == "edgeslotd" || name == AGENT_SLOT {
+                    let st = status(&slot);
+                    own.insert(
+                        name.clone(),
+                        json!({"version": version, "update": st["event"],
+                               "tried": st["tried"], "reason": st["reason"]}),
+                    );
+                    if name == AGENT_SLOT {
+                        agent = version;
+                    } else {
+                        runtime = version;
+                    }
                     return None;
                 }
                 let run = read_json(&slot.join(install::RUN_FILE));
@@ -304,6 +312,7 @@ impl Agent {
         json!({
             "version": runtime.unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
             "agent": agent.unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+            "runtime": own,
             "arch": package::native_arch(),
             "every": every,
             "uptime": crate::fleet::uptime(),

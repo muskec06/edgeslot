@@ -663,6 +663,7 @@ function overviewView() {
           <div class="grid start">
             <section class="card"><div class="card-h"><h2>Last 24 hours</h2><a class="right btn ghost" href="#/rollouts">Rollouts</a></div><div class="card-b" id="day"></div></section>
             <section class="card"><div class="card-h"><h2>Runtime versions</h2></div><div class="card-b" id="versions"></div></section>
+            <section class="card"><div class="card-h"><h2>Agent versions</h2></div><div class="card-b" id="agents"></div></section>
             <section class="card"><div class="card-h"><h2>Architectures</h2></div><div class="card-b" id="arches"></div></section>
           </div>
         </div>`;
@@ -708,6 +709,7 @@ function overviewView() {
       }
       $("#day").innerHTML = dayStats(s.last_24h || {});
       $("#versions").innerHTML = meterList(s.versions, s.devices, "No devices yet.");
+      $("#agents").innerHTML = meterList(s.agents, s.devices, "No devices yet.");
       $("#arches").innerHTML = meterList(s.arches, s.devices, "No devices yet.");
       $("#ov-events").innerHTML = timeline(ev.events, nameOf);
       applyWidths($("#view"));
@@ -1099,8 +1101,12 @@ function deviceView(id) {
         .join("")}`;
       $("#revoke").disabled = d.revoked;
       const memTotal = s.mem_total_kb;
+      // The runtime's and the agent's own last update, when it did not go through.
+      const notKept = Object.entries(s.runtime || {})
+        .filter(([, x]) => x.update && x.update !== "ok")
+        .map(([n, x]) => `${n} ${x.tried || ""} ${x.update.replace("_", " ")}`);
       $("#d-tiles").innerHTML = [
-        ["server", "Runtime", d.version || "—", `${d.arch || ""} · channel ${d.channel}`],
+        ["server", "Runtime", d.version || "—", [`agent ${d.agent || "—"}`, d.arch, `channel ${d.channel}`, ...notKept].filter(Boolean).join(" · ")],
         ["clock", "Uptime", dur(s.uptime), `heartbeat every ${d.every || "—"} s`],
         ["memory", "Memory used", mb(s.mem_kb), memTotal ? `of ${mb(memTotal)} (${pct(s.mem_kb, memTotal)}%)` : ""],
         ["box", "Plugins", `${(s.plugins || []).length}`, d.problems.length ? `${d.problems.length} need attention` : "all healthy"],
