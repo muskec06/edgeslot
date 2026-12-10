@@ -48,7 +48,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-calisma-zamani-yayini](steps/faz-23/02-calisma-zamani-yayini.md) | tamam | (6feba67) |
 | [03-iki-asamali-giris](steps/faz-23/03-iki-asamali-giris.md) | tamam | (56fa8eb) |
 | [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | tamam | (2d3ab19) |
-| [05-kalici-saha-gecmisi](steps/faz-23/05-kalici-saha-gecmisi.md) | tamam | (bu commit) |
+| [05-kalici-saha-gecmisi](steps/faz-23/05-kalici-saha-gecmisi.md) | tamam | (db3a266) |
 | [06-faz23-kapisi](steps/faz-23/06-faz23-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -79,7 +79,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-168; veri klasörü kilidi zaten vardı (serve.lock), readyz onun dosyasının yerinde olduğuna bakar
 - Açık: istek sayaçları her açılışta sıfırlanır; yedek zamanı yalnız sunucu üzerinden alınan yedeği görür (`--data` ile çevrimdışı yedek sayılmaz)
 
-### faz-23/05-kalici-saha-gecmisi — tamam (bu commit)
+### faz-23/05-kalici-saha-gecmisi — tamam (db3a266)
 - Ne var: fleet history.rs (`App::save_history`, `load_history`, `history_bytes`, `check`; ESFHIST1 + SHA-256), metrics.rs `Enc`/`Dec`, `Metrics::encode/decode`, `preview_csv`; `serve --history-every` (300 s, 0: yalnız kapanışta), SIGTERM/SIGINT'te yazıp çıkar; yedekte `history.bin` (`admin backup --no-history`, `?history=0`); `preview?...&format=csv`, panelde grafik "CSV" bağlantısı; examples/history_size.rs
 - Sonraki adımın kullanacağı: kapı `tests/serve.rs field_data_history_survives_a_restart` ve `history_size` örneğini koşabilir
 - Çalıştır: `cargo test -p edgeslot-fleet --test serve field_data`
