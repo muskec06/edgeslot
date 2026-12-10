@@ -47,7 +47,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-yayin-zaman-asimi](steps/faz-24/01-yayin-zaman-asimi.md) | tamam | (dc073e8) |
 | [02-totp-qr](steps/faz-24/02-totp-qr.md) | tamam | (e0c4dd5) |
-| [03-gecmis-yazim-maliyeti](steps/faz-24/03-gecmis-yazim-maliyeti.md) | tamam | (bu commit) |
+| [03-gecmis-yazim-maliyeti](steps/faz-24/03-gecmis-yazim-maliyeti.md) | tamam | (a0a3c8d) |
 | [04-bakim-penceresi](steps/faz-24/04-bakim-penceresi.md) | bekliyor |  |
 | [05-faz24-kapisi](steps/faz-24/05-faz24-kapisi.md) | bekliyor |  |
 
@@ -79,7 +79,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-172; zbar-tools yalnız bu kapsayıcıya apt ile kuruldu (check onsuz da geçer)
 - Açık: gerçek telefon uygulamasıyla denenmedi
 
-### faz-24/03-gecmis-yazim-maliyeti — tamam (bu commit)
+### faz-24/03-gecmis-yazim-maliyeti — tamam (a0a3c8d)
 - Ne var: fleet history.rs `write_history` (günlük kaydı veya anlık görüntü), `save_history` → `Written {snapshot, bytes, hold}`, `JOURNAL` (history.log, `ESFJRNL1`), `records`, `measure_snapshot`, `CHUNK`=256; metrics.rs `encode(e, since, chunk)` (parçalı kilit), `apply` (yeniden oynatma, iki kez uygulanırsa değişmez); App `history_mark`; çevrimdışı yedek günlüğü de alır; examples/history_size.rs önce/sonra ölçer
 - Sonraki adımın kullanacağı: yok
 - Çalıştır: `cargo run -p edgeslot-fleet --release --example history_size -- 10000`
