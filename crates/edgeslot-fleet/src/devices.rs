@@ -220,7 +220,7 @@ pub(crate) fn clean_preview(v: &Value) -> Option<Value> {
 }
 
 /// Whether a plugin of this heartbeat is failing (without collecting names).
-fn has_problem(status: &Value) -> bool {
+pub(crate) fn has_problem(status: &Value) -> bool {
     status["plugins"].as_array().is_some_and(|ps| {
         ps.iter()
             .any(|p| matches!(p["state"].as_str(), Some("failed" | "backoff")))

@@ -15,7 +15,7 @@ const USAGE: &str = "usage:
   edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet] [--demo N [--story]]
                        [--repo <url|folder|oci://registry/ns> [--trust DIR] [--repo-every 30]]
                        [--dist DIR [--dist-repo URL] [--dist-channel stable]] [--public-url URL]
-                       [--allow-local-webhooks] [--require-2fa]
+                       [--allow-local-webhooks] [--require-2fa] [--metrics-listen 127.0.0.1:9640]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer] [--reset-2fa]
                        (reads the password from stdin; sets it again if the user exists,
@@ -47,6 +47,7 @@ struct Args {
     public_url: Option<String>,
     allow_local_webhooks: bool,
     require_2fa: bool,
+    metrics_listen: Option<String>,
     reset_2fa: bool,
     out: Option<PathBuf>,
     url: Option<String>,
@@ -71,6 +72,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         public_url: None,
         allow_local_webhooks: false,
         require_2fa: false,
+        metrics_listen: None,
         reset_2fa: false,
         out: None,
         url: None,
@@ -88,6 +90,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--quiet" => a.quiet = true,
             "--allow-local-webhooks" => a.allow_local_webhooks = true,
             "--require-2fa" => a.require_2fa = true,
+            "--metrics-listen" => a.metrics_listen = Some(val()?),
             "--reset-2fa" => a.reset_2fa = true,
             "--dist" => a.dist = Some(PathBuf::from(val()?)),
             "--dist-repo" => a.dist_repo = Some(val()?),
@@ -120,12 +123,10 @@ fn run(args: &[String]) -> Result<(), String> {
             let a = parse(&args[1..])?;
             let store = Store::open(&a.data)?;
             // One server a data folder; offline backups check it too.
-            let _lock = edgeslotd::lockfile::try_lock(&a.data.join(LOCK))
-                .map_err(|e| format!("{}: {e}", a.data.display()))?
-                .ok_or(format!(
-                    "{}: another edgeslot-fleet serves this folder",
-                    a.data.display()
-                ))?;
+            let lock = edgeslot_fleet::observe::Lock::take(&a.data)?.ok_or(format!(
+                "{}: another edgeslot-fleet serves this folder",
+                a.data.display()
+            ))?;
             if store.read(|d| d.tokens.is_empty() && d.users.is_empty()) {
                 eprintln!(
                     "edgeslot-fleet: nobody can sign in yet: edgeslot-fleet admin user NAME --data {}",
@@ -133,6 +134,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 );
             }
             let mut app = App::new(store);
+            let _ = app.lock.set(lock);
             if let Some(url) = &a.repo {
                 let trust = edgeslotd::sign::Trust::from_dir(&a.trust)?;
                 app.repo = Some(edgeslot_fleet::releases::Repo::new(url, trust)?);
@@ -203,6 +205,32 @@ fn run(args: &[String]) -> Result<(), String> {
             let addr = listener.local_addr().map_err(|e| e.to_string())?;
             // The first line on stdout names the address (port 0 picks one).
             println!("edgeslot-fleet {} listening on http://{addr}", api::VERSION);
+            {
+                // The last backup on record, for /metrics; off the start path.
+                let a = Arc::clone(&app);
+                std::thread::spawn(move || a.find_last_backup());
+            }
+            if let Some(addr) = &a.metrics_listen {
+                // /metrics and the probes without a token: a local address
+                // for a Prometheus on the same host or network.
+                let l =
+                    TcpListener::bind(addr).map_err(|e| format!("metrics listen {addr}: {e}"))?;
+                let local = l.local_addr().map_err(|e| e.to_string())?;
+                eprintln!("edgeslot-fleet: metrics on http://{local}/metrics");
+                let m = Arc::clone(&app);
+                let h: Arc<http::Handler> =
+                    Arc::new(
+                        move |r: &http::Request| match (r.method.as_str(), r.path.as_str()) {
+                            ("GET", "/metrics") => m.metrics_response(),
+                            ("GET", "/healthz" | "/readyz") => m.handle(r),
+                            _ => http::Response::error(404, "not_found", "only /metrics here"),
+                        },
+                    );
+                let quiet = a.quiet;
+                std::thread::spawn(move || {
+                    http::serve(l, 1, h, Arc::new(AtomicBool::new(false)), quiet)
+                });
+            }
             let handler: Arc<http::Handler> = Arc::new(move |r: &http::Request| app.handle(r));
             http::serve(
                 listener,
@@ -311,7 +339,7 @@ fn run(args: &[String]) -> Result<(), String> {
 }
 
 /// The lock file `serve` holds in its data folder.
-const LOCK: &str = "serve.lock";
+const LOCK: &str = edgeslot_fleet::observe::LOCK_FILE;
 
 /// `admin backup`: from the running server (`--url`, consistent under its
 /// lock) or from the folder of a stopped one (`--data`).

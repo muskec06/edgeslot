@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-23/04-sunucu-gozlemi
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-10-faz-22-faz-sonu.md
+**Sıradaki adım:** faz-23/05-kalici-saha-gecmisi
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-10-faz-23-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86)
 
 ## Fazlar
@@ -47,7 +47,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-calisma-zamani-ota](steps/faz-23/01-calisma-zamani-ota.md) | tamam | (dbd2987) |
 | [02-calisma-zamani-yayini](steps/faz-23/02-calisma-zamani-yayini.md) | tamam | (6feba67) |
 | [03-iki-asamali-giris](steps/faz-23/03-iki-asamali-giris.md) | tamam | (56fa8eb) |
-| [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | bekliyor |  |
+| [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | tamam | (bu commit) |
 | [05-kalici-saha-gecmisi](steps/faz-23/05-kalici-saha-gecmisi.md) | bekliyor |  |
 | [06-faz23-kapisi](steps/faz-23/06-faz23-kapisi.md) | bekliyor |  |
 
@@ -62,15 +62,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-23/01-calisma-zamani-ota — tamam (dbd2987)
-- Ne var: edgeslotd selfupdate.rs `Runtime::start_named(root, name, require_ok, log)`, `healthy()`, `running()`, sunucuya ulaşamayan denemede geri dönüş; edgeslot `--version`, ajan döngüsünde `exec_self`, `AGENT_SLOT`, nabızda `agent`; release.sh `edgeslot-<v>.slot`; install.sh ajanı slot olarak kurar (`/usr/local/bin/edgeslot` → göreli bağ)
-- edgeslotd OTA'sı D-056'dan beri vardı; adım ajan ikilisine daraltıldı (adım dosyasında not)
-- Sonraki adımın kullanacağı: nabız `agent` alanı (sunucu henüz saklamıyor), `failed` listesinde `edgeslot <v>`; yayın/pin paket adı `edgeslotd`/`edgeslot`
-- Çalıştır: `cargo test -p edgeslot-tool --test fleet an_agent_updates_itself`
-- Ölçüm: yok (x86 testi 23 s, çoğu 13 s deneme süresi)
-- Karar: D-165
-- Açık: test kancası `EDGESLOT_TEST_BROKEN_AGENT`; `--version` sınamasını geçip deneme sayacına ulaşmadan çöken ikili geri dönmez (edgeslotd için de aynı)
 
 ### faz-23/02-calisma-zamani-yayini — tamam (6feba67)
 - Ne var: fleet devices.rs `RUNTIME_PACKAGES`, `installed(status, pkg)` (çalışma zamanı/ajan: `trial` → `running`), `clean_runtime`, satırda `agent`, `?runtime=`/`?agent=`, özette `agents`; rollouts.rs hedefleri yalnız slotu olan cihazlar, denemedeki hedef beklemez; releases.rs kullanım sayımı; ajan nabzında `runtime` (update.json alanları); panel: "Agent versions" kartı, cihaz kutucuğunda ajan sürümü + tutulmayan güncelleme; demo ajan sürümleri
@@ -87,3 +78,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok; RFC 2202/4226/6238 vektörleri geçiyor; panel akışı Playwright ile uçtan uca denendi (x86)
 - Karar: D-167; SECURITY.md F6 düzeltildi (kullanıcı adı başına sınır)
 - Açık: QR kod yok (otpauth metni + anahtar); kullanıcı adı bilen biri o hesabı başarısız denemelerle dakika dakika kilitleyebilir
+
+### faz-23/04-sunucu-gozlemi — tamam (bu commit)
+- Ne var: fleet observe.rs (`Stats::record`, `class`, `OPEN`, `App::metrics_text`, `App::ready`, `Lock`, `find_last_backup`); api.rs `GET /metrics` (her rolden token), `GET /readyz`, `handle` istek sayar; http.rs okuyucu açık bağlantıyı sayar; `serve --metrics-listen ADDR` (tokensız, yalnız /metrics + probe'lar); FLEET.md "Monitoring the server" (kazıma + 2 uyarı kuralı)
+- Sonraki adımın kullanacağı: yok (05 metrics.rs halkalarını diske yazar)
+- Çalıştır: `cargo test -p edgeslot-fleet --lib observe metrics_need`
+- Ölçüm: 10 000 demo cihazda `/metrics` medyan 13,6 ms, p95 18,9 ms (x86, hedef < 50 ms; results/2026-12-10-fleet-metrics.json)
+- Karar: D-168; veri klasörü kilidi zaten vardı (serve.lock), readyz onun dosyasının yerinde olduğuna bakar
+- Açık: istek sayaçları her açılışta sıfırlanır; yedek zamanı yalnız sunucu üzerinden alınan yedeği görür (`--data` ile çevrimdışı yedek sayılmaz)

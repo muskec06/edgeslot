@@ -67,6 +67,12 @@ pub struct App {
     pub public_url: Option<String>,
     /// Devices waiting for work (`POST .../wait`, faz-22/01).
     pub parker: std::sync::Arc<crate::http::Parker>,
+    /// Request counters for `/metrics` (faz-23/04).
+    pub stats: crate::observe::Stats,
+    /// The data folder's lock, once `serve` holds it.
+    pub lock: std::sync::OnceLock<crate::observe::Lock>,
+    /// The last backup taken through the server (Unix time; 0: none).
+    pub last_backup: std::sync::atomic::AtomicU64,
 }
 
 /// Loads the server key from the data folder, making it on the first run.
@@ -167,7 +173,18 @@ impl App {
             metrics: Default::default(),
             dist: None,
             public_url: None,
+            stats: Default::default(),
+            lock: Default::default(),
+            last_backup: Default::default(),
         }
+    }
+
+    pub fn metrics_response(&self) -> Response {
+        Response::new(
+            200,
+            "text/plain; version=0.0.4; charset=utf-8",
+            self.metrics_text(),
+        )
     }
 
     pub fn now(&self) -> u64 {
@@ -255,7 +272,10 @@ impl App {
     }
 
     pub fn handle(&self, req: &Request) -> Response {
+        let t0 = std::time::Instant::now();
         let mut resp = self.route(req);
+        self.stats
+            .record(crate::observe::class(&req.path), resp.status, t0.elapsed());
         resp.headers.extend([
             ("X-Content-Type-Options".into(), "nosniff".into()),
             ("Referrer-Policy".into(), "no-referrer".into()),
@@ -273,6 +293,17 @@ impl App {
         let m = if m == "HEAD" { "GET" } else { m };
         match (m, seg.as_slice()) {
             ("GET", ["healthz"]) => Response::new(200, "text/plain", "ok\n"),
+            ("GET", ["readyz"]) => match self.ready() {
+                Ok(()) => Response::new(200, "text/plain", "ready\n"),
+                Err(e) => Response::new(503, "text/plain", format!("not ready: {e}\n")),
+            },
+            // Any operator token or session (a viewer's will do).
+            ("GET", ["metrics"]) => match self.operator(req) {
+                Some(c) if !self.needs_2fa(&c) => self.metrics_response(),
+                Some(_) => Response::error(403, "2fa_required", "set up two-factor sign-in first"),
+                None => Response::error(401, "unauthorized", "operator token required")
+                    .with_header("WWW-Authenticate", "Bearer"),
+            },
             // Device installation: public, like any download.
             ("GET", ["install.sh"]) => self.install_sh(),
             ("GET", ["dist", rest @ ..]) => self.dist_file(rest),
@@ -372,6 +403,8 @@ impl App {
                 let mut bytes = Vec::new();
                 match crate::backup::create(&self.store, &mut bytes) {
                     Ok(info) => {
+                        self.last_backup
+                            .fetch_max(self.now(), std::sync::atomic::Ordering::Relaxed);
                         let r = self.store.update(|tx| {
                             tx.event(
                                 "backup.create",
@@ -620,6 +653,30 @@ mod tests {
             .collect();
         assert_eq!(kinds, ["token.delete", "token.create"]);
         assert_eq!(ev["events"][0]["actor"], "ops");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn metrics_need_a_token_of_any_role_and_count_requests() {
+        let (app, secret, d) = app("metrics");
+        let (t, viewer) = new_token("prom", Role::Viewer);
+        app.store.update(|tx| tx.put(t)).unwrap();
+        let r = app.handle(&req("GET", "/metrics", None, ""));
+        assert_eq!(r.status, 401);
+        assert_eq!(app.handle(&req("GET", "/readyz", None, "")).status, 200);
+        assert_eq!(
+            app.handle(&req("GET", "/api/v1/info", Some(&secret), ""))
+                .status,
+            200
+        );
+        let r = app.handle(&req("GET", "/metrics", Some(&viewer), ""));
+        assert_eq!(r.status, 200);
+        assert!(r.headers[0].1.starts_with("text/plain; version=0.0.4"));
+        let text = String::from_utf8(r.body).unwrap();
+        assert!(text.contains("edgeslot_fleet_http_requests_total{class=\"api\",code=\"2xx\"} 1\n"));
+        assert!(
+            text.contains("edgeslot_fleet_http_requests_total{class=\"other\",code=\"4xx\"} 1\n")
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 

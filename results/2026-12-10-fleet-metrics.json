@@ -1,0 +1,11 @@
+{
+  "step": "faz-23/04",
+  "machine": "x86-64 cloud VM (not a board)",
+  "setup": "edgeslot-fleet serve --demo 10000 --metrics-listen (release build), 50 sequential GET /metrics after 5 s, simulator load on the same machine",
+  "devices": 10000,
+  "metrics_ms": {"median": 13.61, "p95": 18.91, "max": 31.71},
+  "body_bytes": 6345,
+  "target_ms": 50,
+  "rss_bytes_reported": 367169536,
+  "readyz": "ready"
+}

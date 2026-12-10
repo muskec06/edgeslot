@@ -192,6 +192,57 @@ device's name. With 10 000 devices an open panel fetches about 32 KB per
 5 s instead of 3 MB, and the heartbeat p99 is 7 ms instead of 22 ms
 (`results/2026-12-09-fleet-panel.json`, x86).
 
+### Monitoring the server
+
+`GET /metrics` answers in the Prometheus text format (0.0.4) with a
+bearer token of any role; `serve --metrics-listen 127.0.0.1:9640` also
+serves `/metrics`, `/healthz` and `/readyz` without a token on a second
+address meant for the local host or network (anything else is 404 there).
+Metrics, all prefixed `edgeslot_fleet_`:
+
+| Metric | What |
+| --- | --- |
+| `http_requests_total{class,code}` | requests answered; `class` is `device` (agent calls, enroll, install), `api`, `panel` or `other` (probes), `code` the status family (`2xx`...) |
+| `http_request_duration_seconds{class}` | histogram, 1 ms to 2.5 s; a waiting agent counts until it is parked |
+| `http_connections` | connections open and not being answered (keep-alive, a request arriving) |
+| `waiting_agents` | agents waiting for work (long poll) |
+| `devices{state}` | `online`, `offline`, `revoked` |
+| `problem_devices` | devices with a failing plugin |
+| `rollouts{state}` | `running`, `paused`, `done`, `rolled_back`, `aborted` |
+| `alerts_open`, `webhooks_queued` | open alerts; notifications waiting to be sent |
+| `resident_memory_bytes` | the server's RSS |
+| `last_backup_time_seconds` | the last `admin backup --url` (Unix time, 0: none on record) |
+| `start_time_seconds`, `info{version}` | when it started; its version |
+
+The request counters start at 0 with each start. `/metrics` reads the
+state when asked: 14 ms median with 10 000 simulated devices (x86, demo
+load on the same machine; not a board).
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: edgeslot-fleet
+    scrape_interval: 30s
+    metrics_path: /metrics
+    authorization:
+      credentials_file: /etc/prometheus/edgeslot-fleet.token  # a viewer token
+    static_configs:
+      - targets: ["fleet.example.com:8640"]
+```
+
+```yaml
+# rules.yml
+groups:
+  - name: edgeslot-fleet
+    rules:
+      - alert: EdgeslotFleetManyDevicesOffline
+        expr: edgeslot_fleet_devices{state="offline"} / ignoring(state) (edgeslot_fleet_devices{state="online"} + ignoring(state) edgeslot_fleet_devices{state="offline"}) > 0.2
+        for: 10m
+      - alert: EdgeslotFleetNoRecentBackup
+        expr: time() - edgeslot_fleet_last_backup_time_seconds > 2 * 86400
+        for: 1h
+```
+
 ## Operator API
 
 Every `/api/v1/*` request needs `Authorization: Bearer <token>` or the
@@ -204,6 +255,8 @@ status. API answers carry `Cache-Control: no-store`.
 | Method and path | Answer |
 | --- | --- |
 | `GET /healthz` | `ok` (no token) |
+| `GET /readyz` | `ready`, or 503 when the data folder takes no write or its `serve.lock` is gone (no token) |
+| `GET /metrics` | the server's own metrics in the Prometheus text format; any token or session (a viewer's will do) |
 | `GET /api/v1/info` | name, version, `api` (1), time, started, uptime |
 | `GET /api/v1/events?limit=N` | newest first, default 100, each with its device's `device_name`; filters `kind` (comma-separated prefixes such as `device.,config.update`), `device`, `actor`, `since`, `until` (Unix time), `q` (text in the message) |
 | `GET /api/v1/events?format=csv\|json&...` | every matching event on disk (rotated logs too, at most 100 000), newest first, as a download; CSV columns `time,utc,kind,device,actor,message` (a value starting with `= + - @` gets a `'`) |

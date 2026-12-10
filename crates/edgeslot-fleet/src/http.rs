@@ -648,7 +648,19 @@ pub fn serve(
     drop(back_tx);
     let mut conns: Vec<Conn> = Vec::new();
     let mut chunk = vec![0u8; 64 * 1024];
+    // This reader's share of [`crate::observe::OPEN`].
+    let mut shown = 0usize;
+    let show = |shown: &mut usize, n: usize| {
+        let open = &crate::observe::OPEN;
+        if n > *shown {
+            open.fetch_add(n - *shown, Ordering::Relaxed);
+        } else {
+            open.fetch_sub(*shown - n, Ordering::Relaxed);
+        }
+        *shown = n;
+    };
     while !stop.load(Ordering::Relaxed) {
+        show(&mut shown, conns.len());
         let (listen_ready, mut readable) = {
             let mut fds = Vec::with_capacity(conns.len() + 2);
             fds.push(PollFd::new(&listener, PollFlags::IN));
@@ -757,6 +769,7 @@ pub fn serve(
             i += 1;
         }
     }
+    show(&mut shown, 0);
     drop(tx);
     for t in pool {
         let _ = t.join();
