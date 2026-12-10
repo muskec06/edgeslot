@@ -86,8 +86,10 @@ Checked, nothing found:
 - **Files the runtime reads from a plugin:** the preview file is opened
   `O_NOFOLLOW|O_NONBLOCK`, regular files only, size-capped; logs are in
   the root-owned state folder, outside the plugin's reach.
-- **Self-update:** the runtime installs like a signed package and must
-  answer `--version` before it is executed; a crash on trial rolls back.
+- **Self-update:** the runtime and the agent install like signed packages
+  and must answer `--version` before they are executed; a crash on trial
+  rolls back, and a new agent that cannot reach its fleet server rolls
+  back too (it could not be fixed remotely otherwise).
 
 ## Audit faz-22/07 (2026-12-10, x86_64 cloud container)
 

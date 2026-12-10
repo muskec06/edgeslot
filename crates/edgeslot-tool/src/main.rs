@@ -11,6 +11,10 @@ use edgeslot_tool::repo;
 use edgeslotd::sign::{Signer, Trust, DEFAULT_TRUST_DIR};
 use edgeslotd::{install, package};
 
+/// A new agent on trial must reach its fleet server within three rounds
+/// and this many seconds, or it rolls back (faz-23/01).
+const AGENT_TRIAL_GRACE_SECS: u64 = 10;
+
 /// The longest one `wait` at the fleet server lasts (its own limit is 25 s).
 const WAIT_SECS: u64 = 25;
 
@@ -364,6 +368,34 @@ fn run(args: &[String]) -> Result<(), String> {
                 )?),
                 None => None,
             };
+            // The agent updates itself like the runtime (faz-23/01): its
+            // slot `edgeslot` under --runtime-root; a new version stays
+            // only after it reached the fleet server.
+            let mut me = match (&o.runtime_root, o.once) {
+                (Some(root), false) if root.join(agent::AGENT_SLOT).is_dir() => {
+                    let need = fleet.is_some().then(|| {
+                        std::time::Duration::from_secs(3 * o.every + AGENT_TRIAL_GRACE_SECS)
+                    });
+                    let mut log = Vec::new();
+                    let (rt, action) = edgeslotd::selfupdate::Runtime::start_named(
+                        root,
+                        agent::AGENT_SLOT,
+                        need,
+                        &mut log,
+                    );
+                    for m in log {
+                        eprintln!("agent: {m}");
+                    }
+                    if let edgeslotd::selfupdate::Action::Exec(bin) = action {
+                        eprintln!("agent: exec {}: {}", bin.display(), exec_self(&bin));
+                    }
+                    Some(rt)
+                }
+                _ => None,
+            };
+            // Test hook: this agent version never counts as having reached
+            // its server (a new version that cannot talk to it).
+            let broken = std::env::var("EDGESLOT_TEST_BROKEN_AGENT").ok();
             loop {
                 let started = std::time::Instant::now();
                 let mut logs = Vec::new();
@@ -376,8 +408,15 @@ fn run(args: &[String]) -> Result<(), String> {
                         body["preview"] = preview.into();
                     }
                     let (want, err) = f.heartbeat(&body);
-                    if let Some(e) = err {
-                        eprintln!("agent: fleet: {e}");
+                    match err {
+                        Some(e) => eprintln!("agent: fleet: {e}"),
+                        None => {
+                            if let Some(rt) = me.as_mut() {
+                                if rt.running() != broken.as_deref() {
+                                    rt.healthy();
+                                }
+                            }
+                        }
                     }
                     if let Some(root) = a.roots.first() {
                         for m in edgeslot_tool::fleet::apply_configs(&o.cache, root, &want) {
@@ -399,6 +438,20 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
                 for e in &r.errors {
                     eprintln!("agent: {e}");
+                }
+                if let Some(rt) = me.as_mut() {
+                    let mut log = Vec::new();
+                    let action = rt.poll(&mut log);
+                    for m in log.drain(..) {
+                        eprintln!("agent: {m}");
+                    }
+                    if let edgeslotd::selfupdate::Action::Exec(bin) = action {
+                        let err = exec_self(&bin);
+                        rt.exec_failed(&bin, &err, &mut log);
+                        for m in log {
+                            eprintln!("agent: {m}");
+                        }
+                    }
                 }
                 let next =
                     std::time::Instant::now() + std::time::Duration::from_millis(jitter(o.every));
@@ -679,10 +732,25 @@ fn age(v: &str) -> Result<std::time::Duration, String> {
     Ok(std::time::Duration::from_secs(n * secs))
 }
 
+/// Replaces this process with `bin` (same arguments, same pid); returns
+/// only on failure.
+fn exec_self(bin: &Path) -> String {
+    use std::os::unix::process::CommandExt;
+    std::process::Command::new(bin)
+        .args(std::env::args_os().skip(1))
+        .exec()
+        .to_string()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
         println!("{USAGE}");
+        return;
+    }
+    // Answered before an update is applied (edgeslotd::selfupdate).
+    if args == ["--version"] {
+        println!("edgeslot {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     if let Err(e) = run(&args) {

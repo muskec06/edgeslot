@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-23/01-calisma-zamani-ota
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-23/02-calisma-zamani-yayini
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-10-faz-22-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86)
 
@@ -44,7 +44,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-calisma-zamani-ota](steps/faz-23/01-calisma-zamani-ota.md) | bekliyor |  |
+| [01-calisma-zamani-ota](steps/faz-23/01-calisma-zamani-ota.md) | tamam | (bu commit) |
 | [02-calisma-zamani-yayini](steps/faz-23/02-calisma-zamani-yayini.md) | bekliyor |  |
 | [03-iki-asamali-giris](steps/faz-23/03-iki-asamali-giris.md) | bekliyor |  |
 | [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | bekliyor |  |
@@ -63,15 +63,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-22/06-guvenlik-calisma-zamani — tamam (6749752)
-- Ne var: docs/SECURITY.md (tehdit modeli, bulgu tablosu R1–R6); bus.rs halka memfd `fchmod 0400`; supervisor.rs `ROOT_IDS`, `Slot.ids`, `give_tree`, `write_work_file`; testee `ring-reopen`, `proc-peek`; scripts/audit_deps.py
-- Bulgular: R1 yüksek (abone halkayı /proc'tan yazılabilir açıyordu), R2 yüksek (kökte tüm eklentiler `nobody`: Landlock'suz kartta birbirinin aygıt fd'lerine erişim), R3 orta (iş klasöründe FIFO çalışma zamanını kilitliyordu) — üçü düzeltildi + regresyon testi; R5 düşük (serde_json 1.0.157); R6 orta kabul (kök değil + subuid yok)
-- Sonraki adımın kullanacağı: SECURITY.md'ye "Audit faz-22/07" bölümü eklenir; `python3 -I scripts/audit_deps.py Cargo.lock <advisory-db>`
-- Çalıştır: `cargo test -p edgeslotd --test sandbox`
-- Ölçüm: yok (x86 bulut konteyneri; kartta Landlock durumu ölçülmedi)
-- Karar: D-161 (D-024'ün yerine)
-- Açık: `cargo audit` kurulu değil, yerine çevrimdışı RustSec eşlemesi (results/2026-12-09-dep-audit.json); eski kurulumlarda eklenti id'si değişir, iş klasörü ilk açılışta devredilir
-
 ### faz-22/07-guvenlik-filo — tamam (f95c00d)
 - Ne var: http.rs engellemesiz okuyucu (`serve`, `ready`, `work`, `MAX_OPEN`, `REQUEST_DEADLINE`, `MAX_BUFFERED`, `MAX_PARKED_PER_KEY`, panik → 500); store.rs `reload` (kilit altında, `RELOAD_EVERY`); alerts.rs `check_target`, `serve --allow-local-webhooks`; tests/fuzz.rs; scripts/panel_xss_check.{py,js} (check'te, Node+Playwright varsa); SECURITY.md F1–F6
 - Bulgular: F1 yüksek (yavaş istemciler kimliksiz sunucuyu durduruyordu), F2 orta (bilinmeyen token her istekte diskten yükleme + iptali geri getirebilen yarış), F3 orta (webhook SSRF), F4/F5 düşük — düzeltildi + test; F6 düşük kabul (giriş sınırı hesap başına değil)
@@ -88,3 +79,12 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): 300 s nabızda yeniden başlatma 1,9 s; 10 000 cihaz + 1000 bekleyen + 8 önizleme p99 11,9 ms, panel 32 KB/5 s, RSS 214 MB; yedek→geri yükleme sonrası ajan 1 s; 50 yavaş istemcide istek 0,24 s
 - Karar: D-164 (devam; Faz 23). Kapıda faz-22 history dosyasının 07'de kesilen başı geri kondu; D-024 arşive taşındı
 - Açık: bağımlılık denetimi elle (advisory-db); kart ölçülmedi
+
+### faz-23/01-calisma-zamani-ota — tamam (bu commit)
+- Ne var: edgeslotd selfupdate.rs `Runtime::start_named(root, name, require_ok, log)`, `healthy()`, `running()`, sunucuya ulaşamayan denemede geri dönüş; edgeslot `--version`, ajan döngüsünde `exec_self`, `AGENT_SLOT`, nabızda `agent`; release.sh `edgeslot-<v>.slot`; install.sh ajanı slot olarak kurar (`/usr/local/bin/edgeslot` → göreli bağ)
+- edgeslotd OTA'sı D-056'dan beri vardı; adım ajan ikilisine daraltıldı (adım dosyasında not)
+- Sonraki adımın kullanacağı: nabız `agent` alanı (sunucu henüz saklamıyor), `failed` listesinde `edgeslot <v>`; yayın/pin paket adı `edgeslotd`/`edgeslot`
+- Çalıştır: `cargo test -p edgeslot-tool --test fleet an_agent_updates_itself`
+- Ölçüm: yok (x86 testi 23 s, çoğu 13 s deneme süresi)
+- Karar: D-165
+- Açık: test kancası `EDGESLOT_TEST_BROKEN_AGENT`; `--version` sınamasını geçip deneme sayacına ulaşmadan çöken ikili geri dönmez (edgeslotd için de aynı)

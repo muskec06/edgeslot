@@ -59,7 +59,13 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/runtime"
 printf 'name = "edgeslotd"\nversion = "%s"\nexec = "edgeslotd"\n\n[health]\nstable_seconds = 30\n' \
     "$version" >"$work/runtime/slot.toml"
+# The agent's own slot (faz-23/01): installed next to the runtime, it
+# updates itself the same way.
+mkdir -p "$work/agent"
+printf 'name = "edgeslot"\nversion = "%s"\nexec = "edgeslot"\n\n[health]\nstable_seconds = 30\n' \
+    "$version" >"$work/agent/slot.toml"
 rt_bins=()
+agent_bins=()
 for t in $targets; do
     a=$(arch_of "$t")
     cp "$tdir/$t/release/edgeslotd" "$out/edgeslotd-$version-$a"
@@ -68,8 +74,10 @@ for t in $targets; do
     # For `edgeslot import --container` (interpreted images run by podman).
     cp "$tdir/$t/release/container-run" "$out/container-run-$version-$a"
     rt_bins+=(--bin "$tdir/$t/release/edgeslotd")
+    agent_bins+=(--bin "$tdir/$t/release/edgeslot")
 done
 "$es" pack "$work/runtime" -o "$out/edgeslotd-$version.slot" "${rt_bins[@]}" --sign "$key" >/dev/null
+"$es" pack "$work/agent" -o "$out/edgeslot-$version.slot" "${agent_bins[@]}" --sign "$key" >/dev/null
 
 # Example plugins: the modbus-mqtt manifests with exec set to the packaged binary.
 for pair in meter:modbus-reader uplink:mqtt-bridge; do

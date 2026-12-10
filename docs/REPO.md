@@ -90,7 +90,8 @@ edgeslot agent --repo http://repo.example/edge/ --channel canary --every 300 \
 
 Every round (every `--every` seconds, plus up to 10 % so devices spread
 out) it reads the index, and for each package on the device (`--root`,
-and `--runtime-root` for edgeslotd itself; `--want a,b` adds packages that
+and `--runtime-root` for edgeslotd and the agent itself, docs/PACKAGE.md;
+`--want a,b` adds packages that
 are not there yet) installs the newest version of its channel. The
 running `edgeslotd run` applies it and rolls it back if it fails its
 health check; the agent reads that from the slot's `update.json`, writes

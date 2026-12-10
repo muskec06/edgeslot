@@ -20,6 +20,8 @@ use crate::index::{version_cmp, Index};
 
 /// Name of the agent's list of failed versions in its cache folder.
 pub const SKIP_FILE: &str = "agent-skip";
+/// Slot name of the agent itself under the runtime root (faz-23/01).
+pub const AGENT_SLOT: &str = "edgeslot";
 /// Name of the last report in the cache folder.
 pub const REPORT_FILE: &str = "agent-report.json";
 
@@ -260,10 +262,12 @@ impl Agent {
     }
 
     /// The fleet heartbeat body (docs/FLEET.md): runtime version (the
-    /// runtime slot's, else this tool's), machine, memory, and each slot
-    /// with edgeslotd's view of it.
+    /// runtime slot's, else this tool's), the agent's version (its slot's,
+    /// else this binary's), machine, memory, and each plugin slot with
+    /// edgeslotd's view of it.
     pub fn heartbeat_body(&self, every: u64) -> Value {
         let mut runtime = None;
+        let mut agent = None;
         let plugins: Vec<Value> = self
             .roots
             .iter()
@@ -272,6 +276,10 @@ impl Agent {
                 let version = version_of(&slot);
                 if name == "edgeslotd" {
                     runtime = version;
+                    return None;
+                }
+                if name == AGENT_SLOT {
+                    agent = version;
                     return None;
                 }
                 let run = read_json(&slot.join(install::RUN_FILE));
@@ -295,6 +303,7 @@ impl Agent {
             .collect();
         json!({
             "version": runtime.unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+            "agent": agent.unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
             "arch": package::native_arch(),
             "every": every,
             "uptime": crate::fleet::uptime(),

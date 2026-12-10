@@ -658,3 +658,164 @@ fn an_agent_reports_to_a_server_restored_from_a_backup() {
         "{err}"
     );
 }
+
+/// The agent's own package (faz-23/01): `edgeslot` runs this test's agent
+/// binary (packing that whole debug binary is slow) and marks its version
+/// in the environment, which `/proc/<pid>/environ` shows.
+fn agent_pkg(dir: &Path, version: &str, signer: &Signer) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let src = dir.join(format!("agent-src-{version}"));
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("slot.toml"),
+        format!(
+            "name = \"edgeslot\"\nversion = \"{version}\"\nexec = \"edgeslot\"\n[health]\nstable_seconds = 1\n"
+        ),
+    )
+    .unwrap();
+    let exe = src.join("edgeslot");
+    fs::write(
+        &exe,
+        format!("#!/bin/sh\nexport ES_TEST_AGENT={version}\nexec '{BIN}' \"$@\"\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+    let out = dir.join(format!("edgeslot-{version}.slot"));
+    package::pack(&src, &[], &out, Some(signer)).unwrap();
+    out
+}
+
+fn wait_for(secs: u64, mut f: impl FnMut() -> bool) -> bool {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    while std::time::Instant::now() < end {
+        if f() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
+}
+
+/// Kills the agent when the test ends, passed or not.
+struct Kill(std::process::Child);
+
+impl Drop for Kill {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn an_agent_updates_itself_and_rolls_back_one_that_cannot_reach_its_server() {
+    let e = Env::new("self");
+    let signer = Signer::load(&e.d.join("release.key")).unwrap();
+    let repo_dir = e.d.join("repo");
+    let add = |p: PathBuf| repo::add(&repo_dir, &[&p], "stable", &signer).unwrap();
+    add(agent_pkg(&e.d, "1.0.0", &signer));
+    let dev = e.d.join("gw-1");
+    let rt = dev.join("runtime");
+    let out = Command::new(BIN)
+        .args(["install", "edgeslot@1.0.0", "--repo"])
+        .arg(&repo_dir)
+        .arg("--trust")
+        .arg(&e.trust)
+        .arg("--cache")
+        .arg(dev.join("cache"))
+        .arg("--root")
+        .arg(&rt)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let slot = rt.join("edgeslot");
+    let log = dev.join("agent.log");
+    // 3.0.0 will never count as having reached the server (test hook).
+    let child = Command::new(slot.join("current/edgeslot"))
+        .env("EDGESLOT_TEST_BROKEN_AGENT", "3.0.0")
+        .args([
+            "agent", "--every", "1", "--want", "meter", "--device", "gw-1",
+        ])
+        .args(["--fleet", &e.url, "--enroll-token", &e.enroll])
+        .arg("--state-dir")
+        .arg(dev.join("state"))
+        .arg("--repo")
+        .arg(&repo_dir)
+        .arg("--trust")
+        .arg(&e.trust)
+        .arg("--cache")
+        .arg(dev.join("cache"))
+        .arg("--root")
+        .arg(dev.join("slots"))
+        .arg("--runtime-root")
+        .arg(&rt)
+        .arg("--device-key")
+        .arg(dev.join("key/device.key"))
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let pid = child.0.id();
+    // The version this process runs now (same pid throughout).
+    let runs = || {
+        let env = fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+        env.split(|b| *b == 0)
+            .find_map(|v| {
+                v.strip_prefix(b"ES_TEST_AGENT=")
+                    .map(|v| String::from_utf8_lossy(v).into_owned())
+            })
+            .unwrap_or_default()
+    };
+    let status = || {
+        serde_json::from_slice::<Value>(&fs::read(slot.join("update.json")).unwrap_or_default())
+            .unwrap_or(Value::Null)
+    };
+    let current = || {
+        fs::read_link(slot.join("current"))
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let text = || fs::read_to_string(&log).unwrap_or_default();
+
+    let enrolled = wait_for(20, || {
+        dev.join("cache/fleet-device").exists() && dev.join("slots/meter/current").exists()
+    });
+    assert!(enrolled, "{}", text());
+
+    let id = e.id(1);
+
+    // A new version: installed, exec'd in place (same pid) and kept once it
+    // reached the server.
+    add(agent_pkg(&e.d, "2.0.0", &signer));
+    let kept = wait_for(30, || {
+        current() == "2.0.0" && status()["event"] == "ok" && runs() == "2.0.0"
+    });
+    assert!(kept, "{} {} {:?}", status(), text(), runs());
+    assert!(child.0.try_wait().unwrap().is_none(), "{}", text());
+
+    // One that cannot reach the server rolls back to 2.0.0 by itself and
+    // is not installed again.
+    add(agent_pkg(&e.d, "3.0.0", &signer));
+    let back = wait_for(60, || {
+        status()["event"] == "rolled_back"
+            && status()["tried"] == "3.0.0"
+            && current() == "2.0.0"
+            && runs() == "2.0.0"
+    });
+    assert!(back, "{} {}", status(), text());
+    assert!(text().contains("did not reach its server"), "{}", text());
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(current(), "2.0.0", "{}", text());
+    let skip = fs::read_to_string(dev.join("cache/agent-skip")).unwrap_or_default();
+    assert!(skip.contains("edgeslot 3.0.0"), "{skip}");
+    // Back on 2.0.0 the agent reports again.
+    let seen = e.app.store.read(|d| d.devices[&id].last_seen);
+    assert!(
+        wait_for(10, || e.app.store.read(|d| d.devices[&id].last_seen) > seen),
+        "{}",
+        text()
+    );
+}

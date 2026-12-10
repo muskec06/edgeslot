@@ -58,7 +58,9 @@ curl -fsSL https://fleet.example/install.sh | sudo sh -s -- \
 
 install.sh picks the architecture, checks every file against SHA256SUMS
 and the runtime slot against the release signature, trusts the
-repository keys the server names, installs the runtime and the agent,
+repository keys the server names, installs the runtime and the agent
+(each as a signed slot under `/var/lib/edgeslot/runtime`, so both update
+themselves),
 runs a first round (which enrolls the device) and sets up both services:
 systemd with `Delegate=yes` for edgeslotd (cgroup v2 plugin limits),
 OpenRC, or a printed command. The enrollment token is written to
@@ -432,7 +434,12 @@ edgeslot agent --repo https://repo.example/edgeslot --fleet https://fleet.exampl
 - The heartbeat body adds `mem_total_kb`, `channel`, `failed` (versions
   rolled back here) and per plugin `rss_kb` and `update` (the slot's last
   update event) to the fields above. The runtime version is the
-  `edgeslotd` slot's under `--runtime-root`, else the agent's own.
+  `edgeslotd` slot's under `--runtime-root`, else the agent's own;
+  `agent` is the agent's version (its `edgeslot` slot's, else the
+  binary's). Neither slot is listed among the plugins.
+- The runtime and the agent update like packages (`--runtime-root`, a
+  pin or rollout of `edgeslotd` or `edgeslot`); a new agent stays only once
+  it reached this server (docs/PACKAGE.md).
 
 ## Configuration
 

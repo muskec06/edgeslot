@@ -1,6 +1,8 @@
 # 01 — Çalışma zamanının filodan güncellenmesi (cihaz tarafı)
 
-**Amaç:** Sahadaki kartlarda `edgeslot` (ajan) ve `edgeslotd` ikilisi filodan, imzalı ve geri alınabilir biçimde güncellensin; bugün yalnız eklentiler güncellenebiliyor.
+**Amaç:** Sahadaki kartlarda `edgeslot` (ajan) ve `edgeslotd` ikilisi filodan, imzalı ve geri alınabilir biçimde güncellensin.
+
+**Not (uygulamada):** edgeslotd bunu D-056'dan beri yapıyor (`--runtime-root`, deneme, geri dönüş; ajan pin'leri de uygular). Eksik olan ajan ikilisiydi: adım ajanın kendi slotuna ve "sunucuya ulaşamayan yeni ajan geri döner" kuralına daraltıldı.
 
 **Oku:** crates/edgeslot-fleet/src/dist.rs (kurulum betiği, ikili dağıtımı), crates/edgeslot-tool/src/fleet.rs (nabız yanıtı), docs/FLEET.md "Install".
 

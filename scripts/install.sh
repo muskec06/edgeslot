@@ -203,7 +203,15 @@ stop_service
 "$work/$plain" install "$work/edgeslotd-$version.slot" --root "$lib/runtime" --trust "$etc/trusted"
 current="$lib/runtime/edgeslotd/current/edgeslotd"
 ln -sf "${current#"$prefix"}" "$bin"
-if [ -f "$work/$toolfile" ]; then
+# The agent: its signed slot where the release has one (it then updates
+# itself, faz-23/01), else the plain binary.
+if grep -q "^[0-9a-f]*  edgeslot-$version\.slot\$" "$work/SHA256SUMS"; then
+    fetch_checked "edgeslot-$version.slot"
+    "$work/$plain" install "$work/edgeslot-$version.slot" --root "$lib/runtime" --trust "$etc/trusted"
+    # Relative, so that it resolves under --prefix too.
+    rm -f "$tool"
+    ln -s ../../../var/lib/edgeslot/runtime/edgeslot/current/edgeslot "$tool"
+elif [ -f "$work/$toolfile" ]; then
     cp "$work/$toolfile" "$tool.new" && chmod 755 "$tool.new" && mv "$tool.new" "$tool"
 fi
 

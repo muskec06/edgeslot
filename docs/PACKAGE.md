@@ -161,6 +161,15 @@ of the runtime's slot.toml), the service manager starts it again, it sees
 that it already started once on this trial, points `current` back at
 `previous` and execs that (`rolled_back`). After the trial it is kept (`ok`).
 
+The update agent updates itself the same way (faz-23/01): its slot is
+`edgeslot` under the same runtime root (`/usr/local/bin/edgeslot` links to
+`current/edgeslot`), `edgeslot --version` answers `edgeslot ...`, and an
+agent running with `--runtime-root` execs a newly installed version after
+its round. With `--fleet`, a new agent stays only once a heartbeat reached
+the server: one that does not within three rounds plus 10 s of its start
+points `current` back at `previous` and execs that (`rolled_back`), as does
+one that dies on trial.
+
 Plugins are not handed over to the new process: they are stopped and
 started again. The gap measured by `tests/runtime_update.rs` (last plugin
 process gone until the new one runs) is printed as `MEASURE`; see the

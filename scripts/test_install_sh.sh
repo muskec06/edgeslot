@@ -73,6 +73,8 @@ sim=""
 # channel's packages (index signed by its own key, trusted with --repo-key).
 tool="$P/usr/local/bin/edgeslot"
 check tool_installed "[ -x '$tool' ] && '$tool' --help >/dev/null"
+# The agent is its own signed slot next to the runtime (faz-23/01).
+check tool_is_a_slot "[ -L '$tool' ] && [ -L '$lib/runtime/edgeslot/current' ] && '$tool' --version | grep -q '^edgeslot '"
 (cd "$t" && "$rt" keygen repokey >/dev/null 2>&1)
 "$tool" repo add "$t/repo" "$dist"/meter-*.slot --sign "$t/repokey.key" >"$t/repo.log" 2>&1
 P3="$t/root3"
