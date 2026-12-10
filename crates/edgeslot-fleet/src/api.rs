@@ -49,6 +49,11 @@ pub struct App {
     pub sessions: crate::users::Sessions,
     /// Failed logins per client address.
     pub limiter: crate::users::Limiter,
+    /// Failed logins per user name (faz-23/03).
+    pub user_limiter: crate::users::Limiter<String>,
+    /// `serve --require-2fa`: users without a second factor see only their
+    /// account until they set one up.
+    pub require_2fa: std::sync::atomic::AtomicBool,
     /// Alert first-seen times and the webhook queue (memory only).
     pub alerts: crate::alerts::Alerts,
     /// Live plugin log watches (memory only).
@@ -155,6 +160,8 @@ impl App {
             repo: None,
             sessions: Default::default(),
             limiter: Default::default(),
+            user_limiter: Default::default(),
+            require_2fa: std::sync::atomic::AtomicBool::new(false),
             alerts: Default::default(),
             logs: Default::default(),
             metrics: Default::default(),
@@ -208,7 +215,12 @@ impl App {
     fn login(&self, req: &Request) -> Response {
         let body = serde_json::from_slice::<Value>(&req.body).unwrap_or_default();
         if let Some(user) = body["user"].as_str() {
-            return self.user_login(req, user.trim(), body["password"].as_str().unwrap_or(""));
+            return self.user_login(
+                req,
+                user.trim(),
+                body["password"].as_str().unwrap_or(""),
+                body["code"].as_str(),
+            );
         }
         let token = body["token"]
             .as_str()
@@ -216,7 +228,7 @@ impl App {
             .unwrap_or_default();
         let now = self.now();
         let ip = crate::users::client_ip(req);
-        if self.limiter.blocked(ip, now) {
+        if self.limiter.blocked(&ip, now) {
             return Response::error(
                 429,
                 "too_many_attempts",
@@ -295,6 +307,13 @@ impl App {
                 {
                     return Response::error(403, "csrf", "X-Edgeslot-Panel: 1 required");
                 }
+                if self.needs_2fa(&caller) && !matches!(rest, ["info"] | ["users", "me", ..]) {
+                    return Response::error(
+                        403,
+                        "2fa_required",
+                        "set up two-factor sign-in first (your account page)",
+                    );
+                }
                 let need = crate::users::required(m, rest);
                 if caller.role < need {
                     let what = format!("{m} /api/v1/{} needs {}", rest.join("/"), need.as_str());
@@ -335,6 +354,11 @@ impl App {
                 v["operator"] = json!(caller.name());
                 v["role"] = json!(caller.role);
                 v["user"] = json!(caller.token.is_empty());
+                let own = self.store.read(|d| d.users.get(caller.name()).cloned());
+                v["totp"] = json!(own.as_ref().is_some_and(|u| u.totp.is_some()));
+                v["recovery_left"] = json!(own.as_ref().map_or(0, |u| u.recovery.len()));
+                v["require_2fa"] =
+                    json!(self.require_2fa.load(std::sync::atomic::Ordering::Relaxed));
                 Response::json(200, &v)
             }
             ("GET", ["events"]) => self.events_api(req),

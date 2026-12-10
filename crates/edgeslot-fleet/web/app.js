@@ -21,6 +21,7 @@ const ICON = {
   up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   down: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
   alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
   bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -91,7 +92,11 @@ async function api(method, path, body) {
   if (r.status === 401) throw new AuthError("unauthorized");
   const text = await r.text();
   const data = text ? JSON.parse(text) : null;
-  if (!r.ok) throw new Error((data && data.error && data.error.message) || `HTTP ${r.status}`);
+  if (!r.ok) {
+    const err = new Error((data && data.error && data.error.message) || `HTTP ${r.status}`);
+    err.code = data && data.error && data.error.code;
+    throw err;
+  }
   return data;
 }
 
@@ -168,7 +173,10 @@ function renderLogin(msg, mode) {
         <div class="field"><label for="usr">User name</label>
           <input class="input" id="usr" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
         <div class="field"><label for="pw">Password</label>
-          <input class="input" id="pw" type="password" autocomplete="current-password" required></div>`
+          <input class="input" id="pw" type="password" autocomplete="current-password" required></div>
+        <div class="field" id="code-f" hidden><label for="code">Code from your authenticator app</label>
+          <input class="input mono" id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456 or a recovery code">
+          <span class="hint">Lost the phone? Use one of your recovery codes.</span></div>`
         }
         <button class="btn primary" type="submit">Sign in</button>
         <div class="err" id="err">${h(msg || "")}</div>
@@ -180,10 +188,18 @@ function renderLogin(msg, mode) {
   $("#login").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
-      await api("POST", "/session", tok ? { token: $("#tok").value } : { user: $("#usr").value, password: $("#pw").value });
+      const code = !tok && !$("#code-f").hidden ? $("#code").value.trim() : "";
+      await api("POST", "/session", tok ? { token: $("#tok").value } : { user: $("#usr").value, password: $("#pw").value, ...(code ? { code } : {}) });
       start();
     } catch (err) {
-      $("#err").textContent = err instanceof AuthError ? (tok ? "That token is not valid." : "Wrong user name or password.") : err.message;
+      if (err.code === "totp_required") {
+        $("#code-f").hidden = false;
+        $("#code").focus();
+        $("#err").textContent = "";
+        return;
+      }
+      const codeShown = !tok && !$("#code-f").hidden;
+      $("#err").textContent = err instanceof AuthError ? (tok ? "That token is not valid." : codeShown ? "Wrong password or code." : "Wrong user name or password.") : err.message;
     }
   });
 }
@@ -297,13 +313,23 @@ function route() {
   else if (parts[0] === "users" && role() === "admin") view = usersView();
   else if (parts[0] === "account") view = accountView();
   else view = overviewView();
+  // `serve --require-2fa`: a user without a second factor sets one up first.
+  if (gated()) view = accountView();
   current = view;
   view.mount($("#view"));
   refresh();
 }
 
+// A user who must set up two-factor sign-in before anything else.
+const gated = () => !!(S.info && S.info.require_2fa && S.info.user && !S.info.totp);
+
 async function refresh() {
   try {
+    if (gated()) {
+      S.info = await api("GET", "/info");
+      if (current && current.update) await current.update();
+      return;
+    }
     const [info, summary] = await Promise.all([api("GET", "/info"), api("GET", "/summary")]);
     S.info = info;
     S.summary = summary;
@@ -2331,7 +2357,7 @@ function usersView() {
             </div><div class="mt"><button class="btn primary" type="submit">${icon("key")}Create token</button></div></form></section>
         </div>
         <section class="card mt table-wrap"><div class="card-h"><h2>Users</h2><span class="right muted" id="u-n"></span></div>
-          <table><thead><tr><th>User</th><th>Role</th><th>Last sign-in</th><th>Created</th><th></th></tr></thead><tbody id="u-rows"></tbody></table></section>
+          <table><thead><tr><th>User</th><th>Role</th><th>Two-factor</th><th>Last sign-in</th><th>Created</th><th></th></tr></thead><tbody id="u-rows"></tbody></table></section>
         <section class="card mt table-wrap"><div class="card-h"><h2>API tokens</h2><span class="right muted">For scripts and CI; a token acts with its role.</span></div>
           <table><thead><tr><th>Token</th><th>Role</th><th>Last used</th><th>Created</th><th></th></tr></thead><tbody id="k-rows"></tbody></table></section>`;
       $("#u-form").addEventListener("submit", async (e) => {
@@ -2370,11 +2396,12 @@ function usersView() {
             .map(
               (u) => `<tr><td><div class="who-row"><div class="avatar sm">${h(u.name.slice(0, 2).toUpperCase())}</div><div class="dname">${h(u.name)}${u.name === me ? ' <span class="faint">(you)</span>' : ""}</div></div></td>
               <td>${u.name === me ? rolePill(u.role) : roleSelect(`r-${u.name}`, u.role).replace("<select", `<select data-role-of="${h(u.name)}"`)}</td>
+              <td>${u.totp ? `<span class="pill good">On</span>` : `<span class="pill">Off</span>`}</td>
               <td class="muted">${u.last_login ? ago(u.last_login) : "never"}</td><td class="muted">${ago(u.created)}</td>
-              <td class="right">${u.name === me ? "" : `<button class="btn ghost" data-reset="${h(u.name)}" title="Set a new password">${icon("key")}</button><button class="btn ghost" data-deluser="${h(u.name)}" title="Delete user">${icon("trash")}</button>`}</td></tr>`,
+              <td class="right">${u.name === me ? "" : `${u.totp ? `<button class="btn ghost" data-reset2fa="${h(u.name)}" title="Turn off two-factor sign-in (lost phone)">${icon("shield")}</button>` : ""}<button class="btn ghost" data-reset="${h(u.name)}" title="Set a new password">${icon("key")}</button><button class="btn ghost" data-deluser="${h(u.name)}" title="Delete user">${icon("trash")}</button>`}</td></tr>`,
             )
             .join("")
-        : `<tr><td colspan="5"><div class="empty">No users yet: add the first one above. API tokens keep working.</div></td></tr>`;
+        : `<tr><td colspan="6"><div class="empty">No users yet: add the first one above. API tokens keep working.</div></td></tr>`;
       $("#k-rows").innerHTML = ks.tokens
         .sort((a, b) => b.created - a.created)
         .map(
@@ -2399,6 +2426,13 @@ function usersView() {
           const pw = prompt(`New password for ${b.dataset.reset} (at least 10 characters). They are signed out.`);
           if (!pw) return;
           await api("PATCH", `/users/${b.dataset.reset}`, { password: pw }).then(() => toast("Password set"), (e) => toast(e.message));
+        }),
+      );
+      $$("[data-reset2fa]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          if (!confirm(`Turn off two-factor sign-in for ${b.dataset.reset2fa}? They are signed out and sign in with the password alone until they set it up again.`)) return;
+          await api("DELETE", `/users/${b.dataset.reset2fa}/2fa`).then(() => toast("Two-factor sign-in reset"), (e) => toast(e.message));
+          this.update();
         }),
       );
       $$("[data-deluser]").forEach((b) =>
@@ -2428,7 +2462,10 @@ function accountView() {
         <div class="hero"><div><h1>${h(i.operator || "")}</h1><p>${rolePill(role())} ${h(ROLE_HELP[role()] || "")}</p></div></div>
         ${
           i.user
-            ? `<section class="card narrow"><div class="card-h"><h2>Change password</h2></div>
+            ? `${gated() ? `<div class="demo-banner banner-2fa">${icon("alert")}<span>This server requires two-factor sign-in. Set it up below to continue.</span></div>` : ""}
+          <section class="card narrow"><div class="card-h"><h2>Two-factor sign-in</h2><span class="right" id="t-state"></span></div>
+          <div class="card-b" id="t-body"></div></section>
+          <section class="card narrow mt"><div class="card-h"><h2>Change password</h2></div>
           <form class="card-b" id="p-form">
             <div class="field"><label for="p-old">Current password</label><input class="input" id="p-old" type="password" autocomplete="current-password" required></div>
             <div class="field"><label for="p-new">New password</label><input class="input" id="p-new" type="password" minlength="10" autocomplete="new-password" required></div>
@@ -2445,6 +2482,96 @@ function accountView() {
             renderLogin("Password changed. Sign in with the new one.");
           } catch (err) {
             toast(err.message);
+          }
+        });
+      if (i.user) this.twoFactor();
+    },
+    // Two-factor sign-in: off → setup (secret, code) → recovery codes → on.
+    twoFactor(step) {
+      const i = S.info || {};
+      const body = $("#t-body");
+      $("#t-state").innerHTML = i.totp ? `<span class="pill good">On</span>` : `<span class="pill">Off</span>`;
+      const fail = (err) => toast(err.code === "wrong_code" ? "That code does not match." : err.message);
+      if (step && step.recovery) {
+        body.innerHTML = `<p>Two-factor sign-in is on. Keep these recovery codes somewhere safe: each signs you in once without your phone. They are not shown again.</p>
+          <div class="code"><pre id="t-codes">${step.recovery.map(h).join("\n")}</pre><button class="btn icon" type="button" id="t-copy" title="Copy">${icon("copy")}</button></div>
+          <div class="mt"><button class="btn primary" type="button" id="t-done">Done</button></div>`;
+        $("#t-copy").addEventListener("click", () => copy(step.recovery.join("\n")));
+        $("#t-done").addEventListener("click", async () => {
+          S.info = await api("GET", "/info");
+          if (gated()) return;
+          renderShell();
+          route();
+        });
+        return;
+      }
+      if (step && step.secret) {
+        body.innerHTML = `<p>Add this account to an authenticator app (any that supports TOTP), then enter the code it shows.</p>
+          <div class="field"><label>Setup key</label><div class="code"><pre id="t-secret">${h(step.secret)}</pre><button class="btn icon" type="button" id="t-cps" title="Copy">${icon("copy")}</button></div></div>
+          <div class="field"><label>Or this link (apps that import otpauth:// links)</label><div class="code"><pre>${h(step.uri)}</pre><button class="btn icon" type="button" id="t-cpu" title="Copy">${icon("copy")}</button></div></div>
+          <form id="t-confirm" class="mt"><div class="field"><label for="t-code">Code from the app</label>
+            <input class="input mono" id="t-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></div>
+            <div class="mt"><button class="btn primary" type="submit">Turn on</button></div></form>`;
+        $("#t-cps").addEventListener("click", () => copy(step.secret));
+        $("#t-cpu").addEventListener("click", () => copy(step.uri));
+        $("#t-confirm").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          try {
+            const r = await api("POST", "/users/me/2fa/confirm", { code: $("#t-code").value.trim() });
+            this.twoFactor({ recovery: r.recovery_codes });
+          } catch (err) {
+            fail(err);
+          }
+        });
+        return;
+      }
+      if (!i.totp) {
+        body.innerHTML = `<p>Ask for a code from an authenticator app on your phone at every sign-in, besides the password.</p>
+          <form id="t-start"><div class="field"><label for="t-pw">Your password</label>
+            <input class="input" id="t-pw" type="password" autocomplete="current-password" required></div>
+            <div class="mt"><button class="btn primary" type="submit">Set up</button></div></form>`;
+        $("#t-start").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          try {
+            this.twoFactor(await api("POST", "/users/me/2fa", { password: $("#t-pw").value }));
+          } catch (err) {
+            fail(err);
+          }
+        });
+        return;
+      }
+      body.innerHTML = `<p>Sign-in asks for a code from your authenticator app. ${i.recovery_left} recovery code${i.recovery_left === 1 ? "" : "s"} left.</p>
+        <form id="t-new" class="mt"><div class="field"><label for="t-nc">New recovery codes: a current code from the app</label>
+          <input class="input mono" id="t-nc" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></div>
+          <button class="btn ghost" type="submit">New recovery codes</button></form>
+        ${
+          i.require_2fa
+            ? `<div class="muted mt">This server requires two-factor sign-in; an admin can reset it if you lose your phone.</div>`
+            : `<form id="t-off" class="mt"><div class="field"><label for="t-opw">Turn off: your password</label>
+          <input class="input" id="t-opw" type="password" autocomplete="current-password" required></div>
+          <div class="field"><label for="t-oc">and a code (or a recovery code)</label><input class="input mono" id="t-oc" autocomplete="one-time-code" required></div>
+          <button class="btn danger" type="submit">Turn off</button></form>`
+        }`;
+      $("#t-new").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          const r = await api("POST", "/users/me/2fa/recovery", { code: $("#t-nc").value.trim() });
+          this.twoFactor({ recovery: r.recovery_codes });
+        } catch (err) {
+          fail(err);
+        }
+      });
+      const off = $("#t-off");
+      if (off)
+        off.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          try {
+            await api("POST", "/users/me/2fa/disable", { password: $("#t-opw").value, code: $("#t-oc").value.trim() });
+            S.info = await api("GET", "/info");
+            toast("Two-factor sign-in is off");
+            this.twoFactor();
+          } catch (err) {
+            fail(err);
           }
         });
     },

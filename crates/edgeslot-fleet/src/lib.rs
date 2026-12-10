@@ -17,5 +17,6 @@ pub mod metrics;
 pub mod releases;
 pub mod rollouts;
 pub mod store;
+pub mod totp;
 pub mod users;
 pub mod web;

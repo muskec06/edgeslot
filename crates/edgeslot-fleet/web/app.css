@@ -179,6 +179,7 @@ button, input, select { font: inherit; color: inherit; }
 /* Demo banner */
 .demo-banner { display: flex; align-items: center; gap: 8px; padding: 8px 32px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12.5px; border-bottom: 1px solid var(--border); }
 .demo-banner svg { width: 15px; height: 15px; flex: none; }
+.banner-2fa { border: 1px solid var(--border); border-radius: 10px; margin: 0 0 16px; padding: 10px 14px; }
 .demo-banner #demo-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .demo-banner .story-next { color: var(--text-secondary); }
 .day { display: flex; flex-direction: column; }

@@ -213,13 +213,18 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/tokens` | id, name, role, created, last_used (never the token) |
 | `POST /api/v1/tokens` `{"name","role"}` | 201 `{"id","name","role","token"}`: the token is shown once; role defaults to admin |
 | `DELETE /api/v1/tokens/<id>` | 204; a token cannot delete itself (409) |
-| `POST /api/v1/session` `{"token"}` or `{"user","password"}` | the panel's login: sets the `esf_session` cookie (HttpOnly, SameSite=Strict, 12 h; Secure behind HTTPS via `X-Forwarded-Proto`); 10 failed logins a minute per address, then 429 |
+| `POST /api/v1/session` `{"token"}` or `{"user","password","code"?}` | the panel's login: sets the `esf_session` cookie (HttpOnly, SameSite=Strict, 12 h; Secure behind HTTPS via `X-Forwarded-Proto`); a user with two-factor sign-in gets 403 `totp_required` without `code`, 401 `wrong_code` with a wrong or used one; 10 failed logins a minute per address and per user name, then 429 |
 | `DELETE /api/v1/session` | clears the cookie and ends a user session |
-| `GET /api/v1/users` | name, role, created, last_login (admin) |
+| `GET /api/v1/users` | name, role, created, last_login, totp, recovery_left (admin) |
 | `POST /api/v1/users` `{"name","role","password"}` | 201 (admin); name `[a-z0-9_-]{1,32}`, password 10-256 characters |
 | `PATCH /api/v1/users/<name>` `{"role"?,"password"?}` | 200 (admin); signs the user out; the last admin keeps the role (409) |
 | `DELETE /api/v1/users/<name>` | 204 (admin); not yourself, not the last admin (409) |
 | `POST /api/v1/users/me/password` `{"old","new"}` | 204 for any signed-in user; signs out everywhere |
+| `POST /api/v1/users/me/2fa` `{"password"}` | 200 `{secret, uri}`: a new TOTP secret (base32) and its `otpauth://` link, not on until confirmed; 409 already on |
+| `POST /api/v1/users/me/2fa/confirm` `{"code"}` | 200 `{recovery_codes}` (ten, shown once): on; the user's other sessions end; 400 wrong code |
+| `POST /api/v1/users/me/2fa/recovery` `{"code"}` | 200 `{recovery_codes}`: new ones, a current code needed |
+| `POST /api/v1/users/me/2fa/disable` `{"password","code"}` | 204 off (a recovery code counts); 409 under `--require-2fa` |
+| `DELETE /api/v1/users/<name>/2fa` | 204 (admin): off for that user (a lost phone); signs them out |
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (memory only) |
 | `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
@@ -253,6 +258,16 @@ carry a role too (tokens made before roles are admin tokens).
 | viewer | every `GET` except users and tokens |
 | operator | also every change: devices, groups, rollouts, configuration, enrollment tokens |
 | admin | also users and API tokens |
+
+Two-factor sign-in (faz-23/03): a user turns it on in the panel's
+account page with any TOTP authenticator app (RFC 6238: SHA-1, 6 digits,
+30 s, one step of drift each way); a code signs in once (replays are
+refused) and ten recovery codes, kept as SHA-256, sign in once each.
+`serve --require-2fa` lets a user without it reach only `GET /info` and
+`users/me/...` (403 `2fa_required` elsewhere), so the panel shows only the
+setup; API tokens are not affected. An admin turns it off for a user in
+"Users & access"; with no admin left, `admin user NAME --reset-2fa` on
+the server (a password set there otherwise keeps it). Events: `user.2fa`.
 
 A refused request answers 403 `forbidden` and logs `access.denied`;
 failed logins log `session.failed`. Behind a reverse proxy on the same

@@ -15,10 +15,11 @@ const USAGE: &str = "usage:
   edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet] [--demo N [--story]]
                        [--repo <url|folder|oci://registry/ns> [--trust DIR] [--repo-every 30]]
                        [--dist DIR [--dist-repo URL] [--dist-channel stable]] [--public-url URL]
-                       [--allow-local-webhooks]
+                       [--allow-local-webhooks] [--require-2fa]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer]
-  edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer]
-                       (reads the password from stdin; sets it again if the user exists)
+  edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer] [--reset-2fa]
+                       (reads the password from stdin; sets it again if the user exists,
+                        keeping its two-factor sign-in unless --reset-2fa)
   edgeslot-fleet admin backup -o FILE (--url URL | --data DIR)
                        (--url: from the running server, admin token in $EDGESLOT_FLEET_TOKEN;
                         --data: from a stopped server's folder)
@@ -45,6 +46,8 @@ struct Args {
     dist_channel: String,
     public_url: Option<String>,
     allow_local_webhooks: bool,
+    require_2fa: bool,
+    reset_2fa: bool,
     out: Option<PathBuf>,
     url: Option<String>,
 }
@@ -67,6 +70,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
         dist_channel: "stable".into(),
         public_url: None,
         allow_local_webhooks: false,
+        require_2fa: false,
+        reset_2fa: false,
         out: None,
         url: None,
     };
@@ -82,6 +87,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--demo" => a.demo = val()?.parse().map_err(|_| "--demo: a number of devices")?,
             "--quiet" => a.quiet = true,
             "--allow-local-webhooks" => a.allow_local_webhooks = true,
+            "--require-2fa" => a.require_2fa = true,
+            "--reset-2fa" => a.reset_2fa = true,
             "--dist" => a.dist = Some(PathBuf::from(val()?)),
             "--dist-repo" => a.dist_repo = Some(val()?),
             "--dist-channel" => a.dist_channel = val()?,
@@ -151,6 +158,10 @@ fn run(args: &[String]) -> Result<(), String> {
                 edgeslot_tool::http::Url::parse(u)
                     .map_err(|_| format!("--public-url {u}: an http(s) URL"))?;
                 app.public_url = Some(u.to_string());
+            }
+            if a.require_2fa {
+                app.require_2fa
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
             }
             if a.allow_local_webhooks {
                 app.alerts
@@ -244,15 +255,23 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             let store = Store::open(&a.data)?;
             let old = store.read(|d| d.users.get(&name).cloned());
-            let u = edgeslot_fleet::users::User {
-                id: name.clone(),
-                role: a.role,
-                password: edgeslot_fleet::users::hash_password(password),
-                created: old
-                    .as_ref()
-                    .map_or_else(edgeslot_fleet::store::now, |u| u.created),
-                last_login: old.as_ref().map_or(0, |u| u.last_login),
-            };
+            // A password set here keeps the user's second factor unless
+            // --reset-2fa (the way back for a lost phone and no admin).
+            let mut u = old.clone().unwrap_or_else(|| {
+                edgeslot_fleet::users::User::new(
+                    &name,
+                    a.role,
+                    password,
+                    edgeslot_fleet::store::now(),
+                )
+            });
+            u.role = a.role;
+            u.password = edgeslot_fleet::users::hash_password(password);
+            if a.reset_2fa {
+                u.totp = None;
+                u.totp_pending = None;
+                u.recovery.clear();
+            }
             let kind = if old.is_some() {
                 "user.update"
             } else {

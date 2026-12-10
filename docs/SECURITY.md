@@ -100,7 +100,7 @@ Checked, nothing found:
 | F3 | Webhooks | An operator could point an alert webhook at the server's own machine or at 169.254.169.254 (cloud metadata) and probe them with "test" (SSRF). | Medium | Fixed: loopback, link-local, unspecified, multicast and broadcast targets refused on save and before each post; private networks allowed; `serve --allow-local-webhooks` for a receiver on the same machine; test `webhooks_to_this_machine_or_link_local_are_refused`. Residual: a name that resolves differently between check and connect (DNS rebinding) |
 | F4 | Handlers | A panic in a handler ended its worker thread for good; enough of them would empty the pool. No panic was found. | Low | Fixed: a panic answers 500 and keeps the worker; test `a_panicking_handler_answers_500_and_keeps_its_worker` |
 | F5 | Long-poll | One device could take all 50 000 `/wait` places with signed requests. | Low | Fixed: at most 4 per device |
-| F6 | Logins | Failed logins are limited per address (10 a minute), not per account: many addresses can still guess slowly; each try costs a PBKDF2. | Low | Accepted: passwords are at least 10 characters; put the server behind a proxy that limits by address too |
+| F6 | Logins | Failed logins are limited per address (10 a minute), not per account: many addresses can still guess slowly; each try costs a PBKDF2. | Low | Fixed in faz-23/03: also 10 a minute per user name (password and two-factor code), and two-factor sign-in (`--require-2fa`). Someone who knows a user name can keep that user locked out for as long as they keep failing |
 
 Checked, nothing found:
 
