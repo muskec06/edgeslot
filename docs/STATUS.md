@@ -49,7 +49,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [04-saha-verisi-gecmisi](steps/faz-22/04-saha-verisi-gecmisi.md) | tamam | (816c2ba) |
 | [05-yedekleme](steps/faz-22/05-yedekleme.md) | tamam | (995aa3e) |
 | [06-guvenlik-calisma-zamani](steps/faz-22/06-guvenlik-calisma-zamani.md) | tamam | (6749752) |
-| [07-guvenlik-filo](steps/faz-22/07-guvenlik-filo.md) | tamam | (bu commit) |
+| [07-guvenlik-filo](steps/faz-22/07-guvenlik-filo.md) | tamam | (f95c00d) |
 | [08-faz22-kapisi](steps/faz-22/08-faz22-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -81,7 +81,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-161 (D-024'ün yerine)
 - Açık: `cargo audit` kurulu değil, yerine çevrimdışı RustSec eşlemesi (results/2026-12-09-dep-audit.json); eski kurulumlarda eklenti id'si değişir, iş klasörü ilk açılışta devredilir
 
-### faz-22/07-guvenlik-filo — tamam (bu commit)
+### faz-22/07-guvenlik-filo — tamam (f95c00d)
 - Ne var: http.rs engellemesiz okuyucu (`serve`, `ready`, `work`, `MAX_OPEN`, `REQUEST_DEADLINE`, `MAX_BUFFERED`, `MAX_PARKED_PER_KEY`, panik → 500); store.rs `reload` (kilit altında, `RELOAD_EVERY`); alerts.rs `check_target`, `serve --allow-local-webhooks`; tests/fuzz.rs; scripts/panel_xss_check.{py,js} (check'te, Node+Playwright varsa); SECURITY.md F1–F6
 - Bulgular: F1 yüksek (yavaş istemciler kimliksiz sunucuyu durduruyordu), F2 orta (bilinmeyen token her istekte diskten yükleme + iptali geri getirebilen yarış), F3 orta (webhook SSRF), F4/F5 düşük — düzeltildi + test; F6 düşük kabul (giriş sınırı hesap başına değil)
 - Sonraki adımın kullanacağı: kapı güvenlik regresyonları: `cargo test -p edgeslot-fleet --test fuzz`, `python3 scripts/panel_xss_check.py`, `cargo test -p edgeslotd --test sandbox`
