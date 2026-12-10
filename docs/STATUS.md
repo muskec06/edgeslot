@@ -45,7 +45,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-yayin-zaman-asimi](steps/faz-24/01-yayin-zaman-asimi.md) | tamam | (bu commit) |
+| [01-yayin-zaman-asimi](steps/faz-24/01-yayin-zaman-asimi.md) | tamam | (dc073e8) |
 | [02-totp-qr](steps/faz-24/02-totp-qr.md) | bekliyor |  |
 | [03-gecmis-yazim-maliyeti](steps/faz-24/03-gecmis-yazim-maliyeti.md) | bekliyor |  |
 | [04-bakim-penceresi](steps/faz-24/04-bakim-penceresi.md) | bekliyor |  |
@@ -79,7 +79,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-170 (devam, Faz 24)
 - Açık: edgeslotd OTA'sı filo yayınıyla uçtan uca birlikte denenmedi (parçalar ayrı testlerde)
 
-### faz-24/01-yayin-zaman-asimi — tamam (bu commit)
+### faz-24/01-yayin-zaman-asimi — tamam (dc073e8)
 - Ne var: fleet rollouts.rs `TargetState::TimedOut`, `Rollout.deadline` + `Rollout::deadline()` (varsayılan timeout + 3×soak + 600), devam ettirmede duraklama süresi `since`'e eklenir; users.rs `Limiter::with_tries`, `NAME_TRIES`; api.rs `user_limiter` (ad+adres), `name_limiter` (100/dk), `code_limiter`; panel "Timed out" durumu, sağlık kutucuğunda deadline
 - Sonraki adımın kullanacağı: yok (02 panel JS)
 - Çalıştır: `cargo test -p edgeslot-fleet --lib stuck_on_trial one_address_cannot`
