@@ -157,6 +157,7 @@ pub struct Data {
     pub alert_rules: BTreeMap<String, crate::alerts::AlertRule>,
     pub alerts: BTreeMap<String, crate::alerts::Alert>,
     pub actions: BTreeMap<String, crate::actions::Action>,
+    pub windows: BTreeMap<String, crate::windows::Window>,
     pub live: BTreeMap<String, Live>,
     /// Device request signatures seen recently (replay guard) → time.
     pub seen: BTreeMap<String, u64>,
@@ -222,6 +223,16 @@ impl Record for crate::rollouts::Rollout {
     }
     fn table(d: &mut Data) -> &mut BTreeMap<String, Self> {
         &mut d.rollouts
+    }
+}
+
+impl Record for crate::windows::Window {
+    const KIND: &'static str = "windows";
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn table(d: &mut Data) -> &mut BTreeMap<String, Self> {
+        &mut d.windows
     }
 }
 
@@ -328,6 +339,7 @@ impl Store {
         load::<crate::alerts::AlertRule>(dir, &mut d)?;
         load::<crate::alerts::Alert>(dir, &mut d)?;
         load::<crate::actions::Action>(dir, &mut d)?;
+        load::<crate::windows::Window>(dir, &mut d)?;
         let ev = dir.join(EVENTS_FILE);
         if let Ok(f) = File::open(&ev) {
             for line in BufReader::new(f).lines().map_while(Result::ok) {
@@ -424,7 +436,7 @@ impl Store {
 }
 
 /// The record kinds, as folder names.
-pub const KINDS: [&str; 9] = [
+pub const KINDS: [&str; 10] = [
     "tokens",
     "users",
     "enroll",
@@ -434,6 +446,7 @@ pub const KINDS: [&str; 9] = [
     "alert-rules",
     "alerts",
     "actions",
+    "windows",
 ];
 
 fn table_json<T: Record>(
@@ -465,6 +478,7 @@ impl Store {
         table_json::<crate::alerts::AlertRule>(d, &mut out)?;
         table_json::<crate::alerts::Alert>(d, &mut out)?;
         table_json::<crate::actions::Action>(d, &mut out)?;
+        table_json::<crate::windows::Window>(d, &mut out)?;
         // The event logs: appended and rotated under this lock.
         for p in event_files(&self.dir) {
             let name = p

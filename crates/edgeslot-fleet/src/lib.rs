@@ -22,3 +22,4 @@ pub mod store;
 pub mod totp;
 pub mod users;
 pub mod web;
+pub mod windows;

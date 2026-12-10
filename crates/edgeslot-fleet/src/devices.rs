@@ -530,7 +530,11 @@ impl App {
                 "labels": d.labels,
                 "time": now,
                 "server_key": self.key.as_ref().map(|k| k.public_hex()),
-                "configs": crate::configs::for_heartbeat(&tx.data, &d),
+                "configs": crate::configs::for_heartbeat(
+                    &tx.data,
+                    &d,
+                    crate::windows::allowed(&tx.data, &d, now),
+                ),
                 "logs": self.logs.requests(id, now),
                 "actions": crate::actions::for_heartbeat(&tx.data, id, now),
             });

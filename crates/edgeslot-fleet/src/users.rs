@@ -53,6 +53,8 @@ pub fn required(method: &str, rest: &[&str]) -> Role {
     match rest {
         ["users", "me", ..] => Role::Viewer,
         ["users" | "tokens" | "backup", ..] => Role::Admin,
+        // A window holds updates back: only an admin changes one.
+        ["windows", ..] if method != "GET" => Role::Admin,
         _ if method == "GET" => Role::Viewer,
         _ => Role::Operator,
     }

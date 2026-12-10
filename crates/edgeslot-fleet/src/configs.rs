@@ -97,15 +97,17 @@ fn reported(d: &Device, id: &str) -> Option<(u64, String, String)> {
 }
 
 /// The `configs` part of a heartbeat answer: every set in effect, with
-/// the content only when the device does not report that revision yet.
-pub fn for_heartbeat(data: &Data, d: &Device) -> Vec<Value> {
+/// the content only when the device does not report that revision yet
+/// and `open` (its maintenance window allows it; faz-24/04): without the
+/// content the agent keeps what it has.
+pub fn for_heartbeat(data: &Data, d: &Device, open: bool) -> Vec<Value> {
     effective(data, d)
         .into_iter()
         .filter_map(|s| {
             let r = s.current()?;
             let mut v = json!({"id": s.id, "plugin": s.plugin, "file": s.file, "rev": r.rev,
                                "sha256": r.sha256, "signature": r.signature});
-            if reported(d, &s.id).map(|x| x.0) != Some(r.rev) {
+            if open && reported(d, &s.id).map(|x| x.0) != Some(r.rev) {
                 v["content"] = json!(r.content);
             }
             Some(v)

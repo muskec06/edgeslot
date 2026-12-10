@@ -1267,8 +1267,11 @@ const TG = [
   ["timed_out", "Timed out", "s-bad"],
   ["rolled_back", "Rolled back", "s-warn"],
   ["skipped", "Skipped", "s-none"],
+  ["waiting_window", "Waiting for window", "s-wait"],
   ["pending", "Pending", "s-pend"],
 ];
+// A pending target's detail while its maintenance window is closed.
+const WAITING = "waiting for its maintenance window";
 function roBar(r) {
   const total = r.total || 1;
   return `<div class="seg ro-seg">${TG.filter(([k]) => r.counts[k])
@@ -1294,6 +1297,7 @@ const parseLabels = (s) =>
       .map((p) => p.split("=").map((x) => x.trim())),
   );
 
+const WDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 function rolloutsView() {
   return {
     mount(el) {
@@ -1303,10 +1307,65 @@ function rolloutsView() {
           <a class="btn primary" href="#/rollouts/new">${icon("plus")}New rollout</a></div>
         <div class="grid g-4" id="ro-tiles"></div>
         <section class="card mt table-wrap"><table class="ro-table"><thead><tr><th>Release</th><th>State</th><th>Progress</th><th class="right">Success</th><th>Targets</th><th>Started</th></tr></thead>
-          <tbody id="ro-rows"></tbody></table></section>`;
+          <tbody id="ro-rows"></tbody></table></section>
+        <section class="card mt"><div class="card-h"><h2>Maintenance windows</h2><span class="muted">a device a window selects takes rollouts and new configuration only inside it</span></div>
+          <div class="card-b" id="win-list"></div>
+          ${role() === "admin" ? `<form class="card-b win-form" id="win-form">
+            <div class="form-row">
+              <div class="field"><label for="win-name">Name</label><input class="input" id="win-name" required placeholder="Night shift"></div>
+              <div class="field"><label for="win-sel">Label selector <span class="faint">(empty: every device)</span></label><input class="input mono" id="win-sel" placeholder="site=izmir"></div>
+              <div class="field"><label for="win-off">UTC offset</label><input class="input mono" id="win-off" value="+03:00"></div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label>Days</label><div class="win-days">${WDAYS.map((d) => `<label class="check"><input type="checkbox" value="${d}" ${["sat", "sun"].includes(d) ? "" : "checked"}> ${d}</label>`).join("")}</div></div>
+              <div class="field"><label for="win-start">From</label><input class="input mono" id="win-start" type="time" value="22:00"></div>
+              <div class="field"><label for="win-end">To <span class="faint">(earlier: next day)</span></label><input class="input mono" id="win-end" type="time" value="04:00"></div>
+            </div>
+            <div class="mt"><button class="btn" type="submit">${icon("plus")}Add window</button></div></form>` : ""}</section>`;
+      const f = $("#win-form");
+      if (f)
+        f.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          try {
+            await api("POST", "/windows", {
+              name: $("#win-name").value,
+              selector: parseLabels($("#win-sel").value),
+              offset: $("#win-off").value.trim(),
+              slots: [{ days: $$("#win-form .win-days input:checked").map((x) => x.value), start: $("#win-start").value, end: $("#win-end").value }],
+            });
+            toast("Window added");
+            $("#win-name").value = "";
+            this.update();
+          } catch (err) {
+            toast(err.message);
+          }
+        });
     },
     async update() {
       const list = (await api("GET", "/rollouts")).rollouts.sort((a, b) => b.created - a.created);
+      const wins = (await api("GET", "/windows")).windows;
+      $("#win-list").innerHTML = wins.length
+        ? `<div class="table-wrap"><table><thead><tr><th>Window</th><th>When</th><th>Devices</th><th>Now</th><th></th></tr></thead><tbody>${wins
+            .map(
+              (w) => `<tr><td><div class="dname">${h(w.name)}</div><div class="did">${h(w.id)}</div></td>
+              <td class="mono">${w.slots.map((x) => `${h(x.days.join(","))} ${h(x.start)}–${h(x.end)}`).join("<br>")} <span class="faint">UTC${h(w.offset)}</span></td>
+              <td>${selText(w.selector)} <span class="num">${w.devices}</span></td>
+              <td>${w.open ? '<span class="pill good">Open</span>' : `<span class="pill">Closed</span>${w.opens_in != null ? ` <span class="muted">opens in ${dur(w.opens_in)}</span>` : ""}`}</td>
+              <td class="right">${role() === "admin" ? `<button class="btn ghost" data-win-del="${h(w.id)}">Delete</button>` : ""}</td></tr>`,
+            )
+            .join("")}</tbody></table></div>`
+        : `<div class="empty">No maintenance windows: every device takes updates at any time.</div>`;
+      $$("[data-win-del]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          if (!confirm("Delete this window? Its devices then take updates at any time.")) return;
+          try {
+            await api("DELETE", `/windows/${b.dataset.winDel}`);
+            this.update();
+          } catch (err) {
+            toast(err.message);
+          }
+        }),
+      );
       const active = list.filter((r) => r.state === "running" || r.state === "paused").length;
       const done = list.filter((r) => r.state === "done").length;
       const back = list.filter((r) => r.state === "rolled_back").length;
@@ -1323,7 +1382,7 @@ function rolloutsView() {
         ? list
             .map((r) => {
               const rate = roRate(r);
-              const settled = r.total - (r.counts.pending || 0) - (r.counts.updating || 0);
+              const settled = r.total - (r.counts.pending || 0) - (r.counts.waiting_window || 0) - (r.counts.updating || 0);
               return `<tr class="link" data-href="#/rollouts/${h(r.id)}"><td><a href="#/rollouts/${h(r.id)}" class="ro-name">${roTitle(r)}</a><div class="did">${h(r.id)}</div></td>
                 <td>${roPill(r.state)}</td>
                 <td class="ro-prog">${roBar(r)}<div class="k">wave ${Math.min(r.wave + 1, r.waves)} of ${r.waves} · ${settled}/${r.total} settled</div></td>
@@ -1359,6 +1418,7 @@ function newRolloutView() {
     soak: Number($("#n-soak").value),
     max_failures: Number($("#n-fail").value),
     timeout: Number($("#n-timeout").value),
+    ignore_windows: !!($("#n-urgent") && $("#n-urgent").checked),
   });
   return {
     mount(el) {
@@ -1388,6 +1448,7 @@ function newRolloutView() {
               <div class="field"><label for="n-timeout">Give up on a device after (s)</label><input class="input num" id="n-timeout" type="number" min="10" value="${demo ? 90 : 900}"></div>
             </div>
             <div class="hint">A device counts as healthy once it runs the new version without crashing for the soak time. A device still not healthy after the install timeout, three soak times and ten more minutes counts as timed out, a failure. When failures reach the limit the rollout halts and every updated device is pinned back to the version it ran before.</div>
+            ${role() === "admin" ? `<label class="check mt"><input type="checkbox" id="n-urgent"> Urgent: ignore maintenance windows</label>` : ""}
             <div class="mt"><button class="btn primary" type="submit" id="n-go">${icon("rocket")}Start rollout</button>
               <a class="btn ghost" href="#/rollouts">Cancel</a></div>
           </div></form>
@@ -1533,10 +1594,10 @@ function rolloutView(id) {
           refresh();
         }),
       );
-      const targets = Object.entries(r.targets).map(([did, t]) => ({ id: did, ...t }));
+      const targets = Object.entries(r.targets).map(([did, t]) => ({ id: did, ...t, state: t.state === "pending" && t.detail === WAITING ? "waiting_window" : t.state }));
       targets.forEach((t) => t.name && (S.names[t.id] = t.name));
       const rate = roRate(r);
-      const settled = r.total - (r.counts.pending || 0) - (r.counts.updating || 0);
+      const settled = r.total - (r.counts.pending || 0) - (r.counts.waiting_window || 0) - (r.counts.updating || 0);
       // Waves: size and state of each.
       const waves = Array.from({ length: r.waves }, (_, w) => {
         const ts = targets.filter((t) => t.wave === w);
@@ -1548,7 +1609,7 @@ function rolloutView(id) {
         return { w, n: ts.length, ok: c("healthy"), bad: c("failed") + c("timed_out") + c("rolled_back"), st };
       });
       const WST = { done: "Done", active: "In progress", paused: "Paused", halted: "Halted", stopped: "Stopped", pending: "Waiting", reverted: "Reverted" };
-      const order = { failed: 0, timed_out: 0, rolled_back: 1, updating: 2, healthy: 3, skipped: 4, pending: 5 };
+      const order = { failed: 0, timed_out: 0, rolled_back: 1, updating: 2, healthy: 3, skipped: 4, waiting_window: 5, pending: 6 };
       targets.sort((a, b) => a.wave - b.wave || order[a.state] - order[b.state] || (a.name || "").localeCompare(b.name || ""));
       const lbl = Object.fromEntries(TG.map(([k, l]) => [k, l]));
       $("#ro-body").innerHTML = `

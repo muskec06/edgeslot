@@ -95,6 +95,7 @@ health-checks it and rolls it back on the device if it fails.
 | `max_failures` | 1 | failed devices that halt the rollout |
 | `timeout` | 600 | seconds to install; an offline device is then skipped, an online one failed |
 | `deadline` | timeout + 3 × soak + 600 | seconds after its update by which a device must be healthy; past it the device is `timed_out`, a failure (one kept on trial forever, ...). A pause does not count |
+| `ignore_windows` | false | pin devices outside their maintenance window too (an urgent fix); admins only (403 otherwise) |
 
 A device fails when it reports the version among its rolled-back ones, or
 the plugin is `failed`/`backoff` on it, or restarts more than allowed, or
@@ -124,6 +125,36 @@ starts. One the device rolled back fails the device, as for a plugin.
 | `GET /api/v1/rollouts` | newest first, with counts per device state |
 | `GET /api/v1/rollouts/<id>` | with every target: wave, state, previous version, detail, name |
 | `POST /api/v1/rollouts/<id>/pause\|resume\|abort\|rollback` | the rollout; 409 when the state does not allow it |
+
+### Maintenance windows
+
+On an industrial site an update may only happen at agreed times (faz-24/04).
+A window is a label selector, weekly ranges and a fixed UTC offset (no time
+zone database: no daylight saving; change the offset if the site does).
+A device that no window selects is always open; one that some windows select
+is open while any of them is. Outside its window:
+
+- a rollout does not pin it: the target stays pending with the detail
+  "waiting for its maintenance window" (count `waiting_window`, panel
+  "Waiting for window"); it is not a failure, its install timeout has not
+  started, and its wave waits for it. Event `rollout.waiting` once per device.
+  A rollout with `ignore_windows` (admin) pins at once.
+- a new configuration revision is listed in the heartbeat answer without
+  its content, so the agent keeps the file it has; inside the window the
+  content follows as usual.
+
+Pins set by hand, channels and remote actions are not held: they are an
+operator's explicit choice. A range whose end is not after its start runs
+past midnight and belongs to the day it starts (`fri 22:00–04:00` is open on
+Saturday 03:00, not on Friday 03:00). Creating or deleting a window needs
+an admin; events `window.create`, `window.delete`. Windows are a record kind
+(`windows/`), in backups like the others.
+
+| Method and path | Answer |
+| --- | --- |
+| `GET /api/v1/windows` | each window with `open` now, `opens_in` (seconds, within a week) and the number of devices it selects |
+| `POST /api/v1/windows` `{"name","selector","offset":"+03:00","slots":[{"days":["mon","tue"],"start":"22:00","end":"04:00"}]}` | 201 the window; 400 with the reason (days `mon`…`sun` or 0–6, times `HH:MM`, `24:00` as an end, offset −12:00…+14:00) |
+| `DELETE /api/v1/windows/<id>` | 204 |
 
 ## Concepts
 

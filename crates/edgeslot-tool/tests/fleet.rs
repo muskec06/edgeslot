@@ -364,6 +364,79 @@ fn agents_apply_signed_configuration_and_refuse_bad_signatures() {
     );
 }
 
+/// Maintenance windows (faz-24/04): outside its window a device gets
+/// neither a rollout's pin nor a new configuration revision; once the
+/// window is gone (or open) both arrive.
+#[test]
+fn a_closed_maintenance_window_holds_updates_back() {
+    let e = Env::new("window");
+    let err = e.round(1, &e.url);
+    assert!(err.contains("installed meter 1.0.0"), "{err}");
+    e.round(1, &e.url);
+    // Closed now: open only three days from today, 00:00-01:00 UTC.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let day = (now / 86_400 + 3 + 3) % 7;
+    let (s, w) = e.call(
+        "POST",
+        "/api/v1/windows",
+        &format!(
+            r#"{{"name":"night","selector":{{"site":"lab"}},"offset":"+00:00","slots":[{{"days":[{day}],"start":"00:00","end":"01:00"}}]}}"#
+        ),
+    );
+    assert_eq!(s, 201, "{w}");
+    assert_eq!(
+        (w["open"].as_bool(), w["devices"].as_u64()),
+        (Some(false), Some(1))
+    );
+    let (s, r) = e.call(
+        "POST",
+        "/api/v1/rollouts",
+        r#"{"package":"meter","version":"1.1.0","soak":0}"#,
+    );
+    assert_eq!(s, 201, "{r}");
+    let rid = r["id"].as_str().unwrap().to_string();
+    let (s, c) = e.call(
+        "POST",
+        "/api/v1/configs",
+        r#"{"plugin":"meter","file":"meter.toml","content":"rate = 5\n"}"#,
+    );
+    assert_eq!(s, 201, "{c}");
+    let file = || fs::read_to_string(e.d.join("gw-1/slots/meter/.config/meter.toml"));
+
+    let err = e.round(1, &e.url);
+    assert!(
+        !err.contains("installed") && !err.contains("config"),
+        "{err}"
+    );
+    assert_eq!(e.running(1), "1.0.0");
+    assert!(file().is_err());
+    let (_, v) = e.call("GET", &format!("/api/v1/rollouts/{rid}"), "");
+    assert_eq!(v["counts"]["waiting_window"], 1, "{v}");
+    assert_eq!(v["state"], "running");
+
+    // The window goes: the next tick pins, the next round installs both.
+    let wid = w["id"].as_str().unwrap();
+    assert_eq!(
+        e.call("DELETE", &format!("/api/v1/windows/{wid}"), "").0,
+        204
+    );
+    e.app.rollouts_tick();
+    let err = e.round(1, &e.url);
+    assert!(err.contains("installed meter 1.1.0"), "{err}");
+    assert!(
+        err.contains("config meter/meter.toml rev 1 applied"),
+        "{err}"
+    );
+    assert_eq!(file().unwrap(), "rate = 5\n");
+    e.round(1, &e.url);
+    e.app.rollouts_tick();
+    let (_, v) = e.call("GET", &format!("/api/v1/rollouts/{rid}"), "");
+    assert_eq!(v["state"], "done", "{v}");
+}
+
 #[test]
 fn a_watched_plugin_log_streams_to_the_panel() {
     let e = Env::new("logs");

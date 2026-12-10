@@ -87,6 +87,10 @@ pub struct Rollout {
     /// default, [`Rollout::deadline`]).
     #[serde(default)]
     pub deadline: u64,
+    /// Pins devices outside their maintenance window too (an urgent fix;
+    /// admins only).
+    #[serde(default)]
+    pub ignore_windows: bool,
     pub state: State,
     pub wave: usize,
     pub waves: usize,
@@ -109,6 +113,9 @@ impl Rollout {
         }
     }
 }
+
+/// A pending target's detail while its maintenance window is closed.
+pub const WAITING: &str = "waiting for its maintenance window";
 
 fn label_match(d: &Device, sel: &BTreeMap<String, String>) -> bool {
     sel.iter().all(|(k, v)| d.labels.get(k) == Some(v))
@@ -270,6 +277,7 @@ impl App {
             max_failures: num("max_failures", 1).max(1) as u32,
             timeout: num("timeout", 600),
             deadline: num("deadline", 0),
+            ignore_windows: body["ignore_windows"].as_bool().unwrap_or(false),
             state: State::Running,
             wave: 0,
             waves,
@@ -329,15 +337,42 @@ impl App {
     fn step(&self, tx: &mut Tx, r: &mut Rollout, now: u64) {
         let pkg = r.package.clone();
         let ver = r.version.clone();
-        // Start the current wave.
+        // Start the current wave; a device outside its maintenance window
+        // waits for it (not a failure, and the wave waits too).
         let mut started = 0;
+        let mut waiting = 0;
         for (id, t) in r.targets.iter_mut() {
             if t.wave <= r.wave && t.state == TargetState::Pending {
+                let open = r.ignore_windows
+                    || tx
+                        .data
+                        .devices
+                        .get(id)
+                        .map_or(true, |d| crate::windows::allowed(&tx.data, d, now));
+                if !open {
+                    if t.detail.is_empty() {
+                        t.detail = WAITING.into();
+                        waiting += 1;
+                    }
+                    continue;
+                }
+                t.detail.clear();
                 set_pin(tx, id, &pkg, Some(&ver));
                 t.state = TargetState::Updating;
                 t.since = now;
                 started += 1;
             }
+        }
+        if waiting > 0 {
+            tx.event(
+                "rollout.waiting",
+                "",
+                "",
+                format!(
+                    "{} {pkg} {ver}: {waiting} device(s) wait for their maintenance window",
+                    r.id
+                ),
+            );
         }
         if started > 0 {
             tx.event(
@@ -487,6 +522,7 @@ impl App {
         let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
         for t in r.targets.values() {
             let k = match t.state {
+                TargetState::Pending if t.detail == WAITING => "waiting_window",
                 TargetState::Pending => "pending",
                 TargetState::Updating => "updating",
                 TargetState::Healthy => "healthy",
@@ -560,6 +596,16 @@ impl App {
                 Response::json(
                     200,
                     &json!({"devices": devs.len(), "waves": sizes, "versions": versions}),
+                )
+            }
+            ("POST", ["rollouts"])
+                if body()["ignore_windows"] == json!(true)
+                    && caller.role < crate::users::Role::Admin =>
+            {
+                Response::error(
+                    403,
+                    "forbidden",
+                    "only an admin may roll out outside maintenance windows",
                 )
             }
             ("POST", ["rollouts"]) => match self.create_rollout(&body(), &who) {
@@ -773,6 +819,76 @@ mod tests {
             .read(|d| d.events.iter().map(|e| e.kind.clone()).collect());
         assert_eq!(kinds.iter().filter(|k| *k == "rollout.wave").count(), 3);
         assert!(kinds.contains(&"rollout.done".to_string()));
+    }
+
+    #[test]
+    fn a_device_outside_its_window_waits_and_an_admin_may_skip_the_wait() {
+        let t = fleet("window", 4);
+        // 1970-01-01 was a Thursday; the clock starts at 00:16 UTC.
+        let w = crate::windows::from_body(
+            &json!({"name": "night", "selector": {"site": "a"},
+                    "slots": [{"days": ["thu"], "start": "01:00", "end": "02:00"}]}),
+            "ops",
+            1000,
+        )
+        .unwrap();
+        t.app.store.update(|tx| tx.put(w)).unwrap();
+        let r =
+            t.create(json!({"package": "meter", "version": "1.1.0", "soak": 10, "timeout": 30}));
+        t.app.rollouts_tick();
+        let got = t.get(&r.id);
+        assert_eq!(t.pin("d03"), None, "the window is closed");
+        assert_eq!(got.targets["d03"].state, TargetState::Pending);
+        assert_eq!(got.targets["d03"].detail, WAITING);
+        let v = t.app.rollout_view(&got, false);
+        assert_eq!(v["counts"]["waiting_window"], 1, "{v}");
+        // Long after the timeout, still no failure: it only waits.
+        t.at(3000);
+        t.app.rollouts_tick();
+        assert_eq!(t.get(&r.id).state, State::Running);
+        assert_eq!(t.get(&r.id).targets["d03"].state, TargetState::Pending);
+        t.at(3600 + 60);
+        t.app.rollouts_tick();
+        assert_eq!(t.pin("d03").as_deref(), Some("1.1.0"), "open at 01:01");
+        assert_eq!(t.get(&r.id).targets["d03"].detail, "");
+        let waits = t.app.store.read(|d| {
+            d.events
+                .iter()
+                .filter(|e| e.kind == "rollout.waiting")
+                .count()
+        });
+        assert_eq!(waits, 1, "one event, not one per tick");
+
+        // An urgent rollout: only an admin may ignore the windows.
+        t.at(8000);
+        let body = json!({"package": "meter", "version": "1.2.0", "ignore_windows": true});
+        let req = |b: &Value| Request {
+            method: "POST".into(),
+            path: "/api/v1/rollouts".into(),
+            body: serde_json::to_vec(b).unwrap(),
+            ..Default::default()
+        };
+        let mut op = Caller::test("op");
+        op.role = crate::users::Role::Operator;
+        t.app
+            .store
+            .update(|tx| {
+                let mut x = tx.data.rollouts[&r.id].clone();
+                x.state = State::Aborted;
+                tx.put(x)
+            })
+            .unwrap();
+        let res = t
+            .app
+            .rollout_api("POST", &["rollouts"], &req(&body), &op)
+            .unwrap();
+        assert_eq!(res.status, 403);
+        let res = t
+            .app
+            .rollout_api("POST", &["rollouts"], &req(&body), &Caller::test("admin"))
+            .unwrap();
+        assert_eq!(res.status, 201, "{}", String::from_utf8_lossy(&res.body));
+        assert_eq!(t.pin("d03").as_deref(), Some("1.2.0"), "pinned at once");
     }
 
     #[test]
