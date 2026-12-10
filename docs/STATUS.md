@@ -44,7 +44,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-calisma-zamani-ota](steps/faz-23/01-calisma-zamani-ota.md) | tamam | (bu commit) |
+| [01-calisma-zamani-ota](steps/faz-23/01-calisma-zamani-ota.md) | tamam | (dbd2987) |
 | [02-calisma-zamani-yayini](steps/faz-23/02-calisma-zamani-yayini.md) | bekliyor |  |
 | [03-iki-asamali-giris](steps/faz-23/03-iki-asamali-giris.md) | bekliyor |  |
 | [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | bekliyor |  |
@@ -80,7 +80,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-164 (devam; Faz 23). Kapıda faz-22 history dosyasının 07'de kesilen başı geri kondu; D-024 arşive taşındı
 - Açık: bağımlılık denetimi elle (advisory-db); kart ölçülmedi
 
-### faz-23/01-calisma-zamani-ota — tamam (bu commit)
+### faz-23/01-calisma-zamani-ota — tamam (dbd2987)
 - Ne var: edgeslotd selfupdate.rs `Runtime::start_named(root, name, require_ok, log)`, `healthy()`, `running()`, sunucuya ulaşamayan denemede geri dönüş; edgeslot `--version`, ajan döngüsünde `exec_self`, `AGENT_SLOT`, nabızda `agent`; release.sh `edgeslot-<v>.slot`; install.sh ajanı slot olarak kurar (`/usr/local/bin/edgeslot` → göreli bağ)
 - edgeslotd OTA'sı D-056'dan beri vardı; adım ajan ikilisine daraltıldı (adım dosyasında not)
 - Sonraki adımın kullanacağı: nabız `agent` alanı (sunucu henüz saklamıyor), `failed` listesinde `edgeslot <v>`; yayın/pin paket adı `edgeslotd`/`edgeslot`
