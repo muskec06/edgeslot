@@ -11,7 +11,7 @@
 | [03-iki-asamali-giris](steps/faz-23/03-iki-asamali-giris.md) | tamam | (56fa8eb) |
 | [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | tamam | (2d3ab19) |
 | [05-kalici-saha-gecmisi](steps/faz-23/05-kalici-saha-gecmisi.md) | tamam | (db3a266) |
-| [06-faz23-kapisi](steps/faz-23/06-faz23-kapisi.md) | tamam | (bu commit) |
+| [06-faz23-kapisi](steps/faz-23/06-faz23-kapisi.md) | tamam | (2db1a63) |
 
 
 ### faz-23/01-calisma-zamani-ota — tamam (dbd2987)
@@ -55,7 +55,7 @@
 - Karar: D-169 (D-148/D-157 değişti); signal-hook fleet'e eklendi (ağaçta zaten vardı)
 - Açık: 10k filoda 5 dk'lık yazım günde ~57 GB (belgede uyarı, `--history-every`); kodlama sırasında metrik kilidi nabızları kısa süre bekletir (ölçülmedi)
 
-### faz-23/06-faz23-kapisi — tamam (bu commit)
+### faz-23/06-faz23-kapisi — tamam (2db1a63)
 - Ne var: scripts/gate_faz23.py (totp, history, metrics, agent_ota, rollout, runtime, security, units, size; `--quick`); results/2026-12-10-gate-faz23.json; faz raporu; docs/steps/faz-24/01..05
 - Sonraki adımın kullanacağı: gate_faz23 içindeki `totp()`, `check_*` işlevleri faz 24 kapısında yeniden kullanılabilir
 - Çalıştır: `python3 scripts/gate_faz23.py --quick` (tam: ~10 dk)
