@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-24/05-faz24-kapisi
+**Sıradaki adım:** faz-25/01-uc-guvenlik-denetimi-2
 **Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-10-faz-24-ara.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86)
+**Son rapor:** docs/reports/2026-12-10-faz-24-faz-sonu.md
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86)
 
 ## Fazlar
 
@@ -37,19 +37,20 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 21 | Operasyon derinliği ve ölçek | 6 | tamam (x86; kart ölçülmedi) |
 | 22 | Anlık kanal ve büyük filo | 8 | tamam (x86; kart ölçülmedi) |
 | 23 | Çalışma zamanı OTA, iki aşamalı giriş, gözlem | 6 | tamam (x86; kart ölçülmedi) |
-| 24 | Sahada işletme: yayın zaman aşımı, TOTP QR, geçmiş maliyeti, bakım penceresi | 5 | aktif (kapı: devam, D-170) |
+| 24 | Sahada işletme: yayın zaman aşımı, TOTP QR, geçmiş maliyeti, bakım penceresi | 5 | tamam (x86; kart ölçülmedi) |
+| 25 | Uç güvenlik denetimi 2, webhook DNS, yük altında geçmiş, pencere görünürlüğü | 5 | aktif (kapı: devam, D-175) |
 
-## Faz 24
+## Faz 25
 
-**Sahada işletme: takılan cihaz yayını bekletmez, hesap başkasınca kilitlenemez, TOTP QR ile kurulur, geçmiş dosyası diski yormaz, güncellemeler bakım penceresinde (kapı kararı: devam, D-170). Kart yok (D-049). Lisans tescilli (D-101).**
+**Güvenlik ve dayanıklılık: uç tarafın ikinci güvenlik denetimi (faz-23/24'te büyüyen ajan ve yapılandırma yolu), webhook DNS sabitleme, nabız yükünde geçmiş yazımı, bakım penceresi görünürlüğü (kapı kararı: devam, D-175). Kart yok (D-049). Lisans tescilli (D-101).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-yayin-zaman-asimi](steps/faz-24/01-yayin-zaman-asimi.md) | tamam | (dc073e8) |
-| [02-totp-qr](steps/faz-24/02-totp-qr.md) | tamam | (e0c4dd5) |
-| [03-gecmis-yazim-maliyeti](steps/faz-24/03-gecmis-yazim-maliyeti.md) | tamam | (a0a3c8d) |
-| [04-bakim-penceresi](steps/faz-24/04-bakim-penceresi.md) | tamam | (ce7d8c3) |
-| [05-faz24-kapisi](steps/faz-24/05-faz24-kapisi.md) | bekliyor |  |
+| [01-uc-guvenlik-denetimi-2](steps/faz-25/01-uc-guvenlik-denetimi-2.md) | bekliyor |  |
+| [02-webhook-dns-sabitleme](steps/faz-25/02-webhook-dns-sabitleme.md) | bekliyor |  |
+| [03-nabiz-yukunde-gecmis](steps/faz-25/03-nabiz-yukunde-gecmis.md) | bekliyor |  |
+| [04-pencere-gorunurlugu](steps/faz-25/04-pencere-gorunurlugu.md) | bekliyor |  |
+| [05-faz25-kapisi](steps/faz-25/05-faz25-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -62,14 +63,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-24/02-totp-qr — tamam (e0c4dd5)
-- Ne var: fleet web/qr.js (`QR.encode`, `QR.svg`, `QR.capacity`; bayt kipi, M, sürüm 1–10), web.rs `/qr.js`, index.html, hesap sayfasında QR kutusu (`.qr-box`); scripts/qr_test.js (12 sembol, kayıtlı özet + zbarimg varsa geri okuma); check.sh `panel-qr` aşaması
-- Sonraki adımın kullanacağı: yok (03 history.rs'e döner)
-- Çalıştır: `node scripts/qr_test.js`
-- Ölçüm: yok; zbarimg 12/12 sembolü ve paneldeki QR'ı ekran görüntüsünden kurulum bağlantısıyla aynı çözdü (x86)
-- Karar: D-172; zbar-tools yalnız bu kapsayıcıya apt ile kuruldu (check onsuz da geçer)
-- Açık: gerçek telefon uygulamasıyla denenmedi
 
 ### faz-24/03-gecmis-yazim-maliyeti — tamam (a0a3c8d)
 - Ne var: fleet history.rs `write_history` (günlük kaydı veya anlık görüntü), `save_history` → `Written {snapshot, bytes, hold}`, `JOURNAL` (history.log, `ESFJRNL1`), `records`, `measure_snapshot`, `CHUNK`=256; metrics.rs `encode(e, since, chunk)` (parçalı kilit), `apply` (yeniden oynatma, iki kez uygulanırsa değişmez); App `history_mark`; çevrimdışı yedek günlüğü de alır; examples/history_size.rs önce/sonra ölçer
@@ -86,3 +79,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok
 - Karar: D-174
 - Açık: elle pin, kanal ve uzak eylemler pencereyle tutulmaz (bilinçli); yaz saati yok (sabit ofset); bekleyen cihaz dalgayı süresiz bekletir
+
+### faz-24/05-faz24-kapisi — tamam (bu commit)
+- Ne var: scripts/gate_faz24.py (lockout 127.0.0.2'den gerçek HTTP, qr, journal, timeout, window, faz 23'ün totp/metrics/history'si, units); results/2026-12-10-gate-faz24.json 9/9; faz raporu; docs/steps/faz-25/01–05
+- Sonraki adımın kullanacağı: SECURITY.md faz-22/06 bölümü (uç denetimi 2'nin tabanı)
+- Çalıştır: `python3 scripts/gate_faz24.py --quick`
+- Ölçüm (x86): 10k cihaz, kilit tutma 4,1 ms (parçalı) / 1,2 ms (günlük); /metrics medyan 17,4 ms; musl 2,41 MB; panel 196 KB
+- Karar: D-175 (devam; Faz 25 tanımlandı)
+- Açık: uç tarafın son güvenlik denetimi faz-22/06'da; ajan kendini güncelleme ve yapılandırma yazımı Faz 25/01'de denetlenecek

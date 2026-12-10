@@ -1,0 +1,126 @@
+{
+  "machine": "x86_64 container (x86; board: not measured)",
+  "lockout": {
+    "user_rc": 0,
+    "attacker": {
+      "401": 10,
+      "429": 5
+    },
+    "attacker_right_password": 429,
+    "user_other_address": 200
+  },
+  "totp": {
+    "user_rc": 0,
+    "password_login": 200,
+    "gated": 403,
+    "setup": 200,
+    "confirm": 200,
+    "recovery_codes": 10,
+    "password_only": [
+      403,
+      "totp_required"
+    ],
+    "with_code": 200,
+    "signed_in_devices": 200,
+    "same_code_again": 401,
+    "recovery": 200,
+    "recovery_again": 401
+  },
+  "history": {
+    "stop_rc": 0,
+    "saved": true,
+    "file_bytes": 157608,
+    "points_before": 287,
+    "points_after": 287,
+    "same": true,
+    "csv_lines": 288,
+    "size_10000x8": {
+      "bytes_per_day_5min": 4812981760.0,
+      "bytes_per_day_snapshots_only": 57032658432.0,
+      "chunk": 256,
+      "devices": 10000,
+      "fill_s": 7,
+      "journal_bytes": 5710072,
+      "journal_hold_ms": 1.2341229999999999,
+      "journal_ms": 95.0,
+      "keys": 8,
+      "loaded": "history: 0 fleet samples, metrics of 10000 devices, field data of 10000 devices, 1 journal records",
+      "lock_hold_chunk_ms": 5.522998,
+      "lock_hold_one_ms": 165.52617,
+      "read_ms": 1379.0,
+      "same_after_reload": true,
+      "snapshot_bytes": 198030064,
+      "snapshot_ms": 1299.0
+    }
+  },
+  "metrics": {
+    "devices": 10000,
+    "start_s": 184.3,
+    "no_token": 401,
+    "with_token": 200,
+    "median_ms": 17.42,
+    "max_ms": 50.06,
+    "bytes": 6416,
+    "devices_metric": 10000.0,
+    "readyz": 200
+  },
+  "qr": {
+    "ok": true,
+    "zbarimg": true,
+    "out": "qr: 12 symbols, 0 failures (zbarimg decoded each)"
+  },
+  "journal": {
+    "devices": 10000,
+    "keys": 8,
+    "snapshot_bytes": 198030064,
+    "snapshot_ms": 1227.0,
+    "journal_bytes": 5710072,
+    "journal_ms": 93.0,
+    "lock_hold_one_ms": 150.711942,
+    "lock_hold_chunk_ms": 4.066574,
+    "journal_hold_ms": 1.2313269999999998,
+    "read_ms": 1337.0,
+    "bytes_per_day_5min": 4812981760.0,
+    "bytes_per_day_snapshots_only": 57032658432.0,
+    "same_after_reload": true
+  },
+  "timeout": {
+    "ok": true,
+    "tests": 1,
+    "s": 0.1
+  },
+  "window": {
+    "agent": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    },
+    "engine": {
+      "ok": true,
+      "tests": 6,
+      "s": 0.1
+    }
+  },
+  "units": {
+    "fleet": true,
+    "edgeslotd": true,
+    "agent": true
+  },
+  "size": {
+    "edgeslot_fleet_x86_64_musl_bytes": 2405384,
+    "panel_assets_bytes": 195866
+  },
+  "checks": {
+    "lockout": true,
+    "totp": true,
+    "history": true,
+    "metrics": true,
+    "qr": true,
+    "journal": true,
+    "timeout": true,
+    "window": true,
+    "units": true
+  },
+  "pass": 9,
+  "total": 9
+}
