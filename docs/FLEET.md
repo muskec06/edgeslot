@@ -150,6 +150,7 @@ kept), and exports read every one of them. `serve` holds a lock on
 ```
 EDGESLOT_FLEET_TOKEN=esf_... edgeslot-fleet admin backup -o fleet.tar --url http://127.0.0.1:8640
 edgeslot-fleet admin backup -o fleet.tar --data DIR        # a stopped server
+edgeslot-fleet admin backup -o fleet.tar --url ... --no-history   # without history.bin
 edgeslot-fleet admin restore fleet.tar --data NEWDIR       # empty or missing
 ```
 
@@ -159,15 +160,31 @@ devices appear with their latest heartbeat even when their file was not
 rewritten yet. `--data` reads a folder directly and refuses one a server
 is running on. The file (mode 0600) is a plain archive: `BACKUP.json`
 (format, server version, time, record counts), `records/<kind>.json` (each
-kind's records by id), the event logs, `server.key` and `server.pub`, then
-`SHA256SUMS` over everything. It holds the server key (devices trust
+kind's records by id), the event logs, `server.key` and `server.pub`,
+`history.bin` (below; left out with `--no-history`), then `SHA256SUMS`
+over everything. It holds the server key (devices trust
 configuration it signs) and token hashes: keep it like the data folder.
 Restore checks every sum and refuses a newer format or a backup of a
 newer edgeslot-fleet before writing anything, then writes the folder and
 opens it to compare the counts. Devices keep their keys and ids: they
 report to the restored server without enrolling again (at the same URL,
-or after their `--fleet` is changed). Metrics, field data history and
-the fleet history chart are memory only and start empty.
+or after their `--fleet` is changed).
+
+### History file
+
+Device metrics, field data history and the fleet history chart live in
+memory and are written to `<data>/history.bin` every 5 minutes
+(`serve --history-every SECS`; 0: only when stopping) and when the server
+gets SIGTERM or SIGINT; the next start reads it, keeping the history of
+devices still enrolled. The file (mode 0600) is `ESFHIST1`, a format
+number, the payload's length, the payload (little-endian rings) and its
+SHA-256: a damaged or foreign file is logged ("starting without
+history") and the server starts empty; the next write replaces it. A
+server killed without a signal loses at most the last interval. With
+every ring full, 10 000 devices with 8 keys make a 198 MB file, written
+in 1.3 s and read in 1.1 s (x86, `results/2026-12-10-fleet-history-file.json`);
+on such a fleet the 5-minute writes add up to about 57 GB a day: raise
+`--history-every` on storage that counts writes.
 
 A heartbeat alone rewrites its device's file at most every 5 minutes (a
 new version, a plugin problem or coming back online writes at once), so
@@ -262,7 +279,7 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/events?format=csv\|json&...` | every matching event on disk (rotated logs too, at most 100 000), newest first, as a download; CSV columns `time,utc,kind,device,actor,message` (a value starting with `= + - @` gets a `'`) |
 | `GET /api/v1/groups?by=<label>` | devices per value of the label (default `site`): devices, online, degraded, runtime versions, channels, plugins; the label keys in use |
 | `POST /api/v1/devices/bulk` `{"selector","labels","remove_labels","channel"}` | changes every device the selector picks (`{}`: all); an event per device plus `device.bulk` |
-| `GET /api/v1/backup` | admin: the state as a backup archive (see Backup and restore) |
+| `GET /api/v1/backup` | admin: the state as a backup archive (see Backup and restore); `?history=0` leaves `history.bin` out |
 | `GET /api/v1/tokens` | id, name, role, created, last_used (never the token) |
 | `POST /api/v1/tokens` `{"name","role"}` | 201 `{"id","name","role","token"}`: the token is shown once; role defaults to admin |
 | `DELETE /api/v1/tokens/<id>` | 204; a token cannot delete itself (409) |
@@ -278,15 +295,15 @@ status. API answers carry `Cache-Control: no-store`.
 | `POST /api/v1/users/me/2fa/recovery` `{"code"}` | 200 `{recovery_codes}`: new ones, a current code needed |
 | `POST /api/v1/users/me/2fa/disable` `{"password","code"}` | 204 off (a recovery code counts); 409 under `--require-2fa` |
 | `DELETE /api/v1/users/<name>/2fa` | 204 (admin): off for that user (a lost phone); signs them out |
-| `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (memory only) |
+| `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (kept in `history.bin`) |
 | `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
 | `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, degraded (online with a failing plugin), plugins, plugins_online, top_labels (the 10 most used `{key, value, devices}`), versions (runtime), agents (agent versions, `""` from agents before faz-23/01), arches, alerts_open, `last_24h` (rollouts, completed, rolled_back, config_changes, config_rollbacks, alerts) |
 | `GET /api/v1/devices?q=&state=&label=k=v&selector=&runtime=&agent=&sort=&offset=&limit=&counts=1` | `{devices, total, counts?}`. `runtime`, `agent`: that version exactly. `q`: name or id contains it, or `key=value` matches a label (case-insensitive). `selector`: `k=v,k2=v2`, every label exactly. `state`: `online`, `offline`, `revoked`, `problem` (a failing plugin), `healthy`, `degraded` (online with a failing plugin), `attention` (degraded or offline), `active` (not revoked); none: all. `sort`: `status` (degraded, offline, healthy, revoked, then name) or `name`; none: by id. Then `offset`/`limit` (default: all); `total` counts the matches. `counts=1` adds `{active, healthy, degraded, offline, revoked}` for the same `q`/`selector`/`label` before `state` |
 | `GET /api/v1/device-names` | `{names: {id: name}}` for pickers (about 40 bytes a device) |
 | `GET /api/v1/devices/<id>` | one device with its last heartbeat (`status`); lists also carry `mem_trend` (memory of the last hour, one value a minute) |
-| `GET /api/v1/devices/<id>/preview?plugin=&key=&span=1h\|6h\|24h` | `{step, span, plugin, key, points:[{time, value}]}`: a preview number every 300 s (default 24 h); the device's `preview_history` lists the `[plugin, key]` pairs kept |
-| `GET /api/v1/devices/<id>/metrics?span=1h\|6h\|24h` | `{step, span, points:[{time, mem_kb, restarts, running, problems}]}`: 60 s points up to 6 h, 300 s points for 24 h; `restarts` counts the interval's plugin restarts; server memory only, empty after a restart (16 bytes a point, ~10 KB a device) |
+| `GET /api/v1/devices/<id>/preview?plugin=&key=&span=1h\|6h\|24h` | `{step, span, plugin, key, points:[{time, value}]}`: a preview number every 300 s (default 24 h); the device's `preview_history` lists the `[plugin, key]` pairs kept; `&format=csv`: the last 24 h as `time,utc,value` |
+| `GET /api/v1/devices/<id>/metrics?span=1h\|6h\|24h` | `{step, span, points:[{time, mem_kb, restarts, running, problems}]}`: 60 s points up to 6 h, 300 s points for 24 h; `restarts` counts the interval's plugin restarts; server memory, kept in `history.bin` over a restart (16 bytes a point, ~10 KB a device) |
 | `GET /api/v1/devices/<id>/events` | that device's events, newest first |
 | `PATCH /api/v1/devices/<id>` `{"name","labels","channel","pins"}` | the changed device; any field may be left out |
 | `POST /api/v1/devices/<id>/revoke` | 204; the device's requests get 403 from now on |
@@ -459,14 +476,15 @@ plugins, 16 values each, numbers, booleans or strings up to 64
 characters) and shows it as `preview` in `GET /api/v1/devices/<id>`; the
 panel's device page has a "Live data" card (values older than three
 heartbeat intervals are marked stale). The numbers also have a short
-history in server memory: one value every five minutes for 24 hours, the
+history in server memory (and in `history.bin`): one value every five minutes for 24 hours, the
 latest the plugin wrote in those minutes (a value the plugin did not write
 again, its `time` unchanged, adds nothing), for the first 8 keys of a
 device in plugin and key name order. Clicking such a value on the device
 page opens its chart. 1.2 KB a key; 10 000 devices with 8 keys each take
 about 150 MB more (x86, `results/2026-12-09-fleet-field-history.json`).
-Not a time series database: empty after a restart, no export (the MQTT
-bridge carries field data to systems built for that).
+`...&format=csv` downloads a key's 24 hours as `time,utc,value`. Not a
+time series database: 24 hours, no longer (the MQTT bridge carries field
+data to systems built for that).
 
 ### Waiting for work
 

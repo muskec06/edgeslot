@@ -19,9 +19,14 @@ pub const FORMAT: u64 = 1;
 /// The member that says what the archive is.
 pub const INFO: &str = "BACKUP.json";
 
-/// Writes a backup of `store` to `w`; returns its `BACKUP.json`.
-pub fn create(store: &Store, w: impl Write) -> Result<Value, String> {
+/// Writes a backup of `store` to `w`, with `history` (a `history.bin`'s
+/// bytes, faz-23/05) when given; returns its `BACKUP.json`.
+pub fn create(store: &Store, history: Option<Vec<u8>>, w: impl Write) -> Result<Value, String> {
     let mut members = store.backup_members()?;
+    let has_history = history.is_some();
+    if let Some(h) = history {
+        members.push((crate::history::FILE.to_string(), h, 0o600));
+    }
     let mut counts = Map::new();
     for (name, bytes, _) in &members {
         if let Some(kind) = name
@@ -38,6 +43,7 @@ pub fn create(store: &Store, w: impl Write) -> Result<Value, String> {
         "created": crate::store::now(),
         "records": counts,
         "server_key": members.iter().any(|(n, ..)| n == "server.key"),
+        "history": has_history,
     });
     let mut text = serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?;
     text.push(b'\n');
@@ -111,6 +117,9 @@ pub fn restore(file: &Path, dir: &Path) -> Result<Value, String> {
             }
         } else if events.contains(name) || name == "server.pub" {
             files.push((name.clone(), bytes.clone(), 0o644));
+        } else if name == crate::history::FILE {
+            crate::history::check(bytes).map_err(|e| format!("{name}: {e}"))?;
+            files.push((name.clone(), bytes.clone(), 0o600));
         } else if name == "server.key" {
             files.push((name.clone(), bytes.clone(), 0o600));
         } else {
@@ -183,9 +192,10 @@ mod tests {
             .unwrap();
         crate::api::server_key(store.dir()).unwrap();
         let file = d.join("b.tar");
-        let info = create(&store, fs::File::create(&file).unwrap()).unwrap();
+        let info = create(&store, None, fs::File::create(&file).unwrap()).unwrap();
         assert_eq!(info["records"]["tokens"], 1);
         assert_eq!(info["server_key"], true);
+        assert_eq!(info["history"], false);
 
         let back = restore(&file, &d.join("b")).unwrap();
         assert_eq!(back["records"]["tokens"], 1);
@@ -214,6 +224,22 @@ mod tests {
         let e = restore(&d.join("bad.tar"), &d.join("c")).unwrap_err();
         assert!(e.contains("SHA256SUMS"), "{e}");
         assert!(!d.join("c").exists());
+
+        // With the field data history (faz-23/05): restored as it was.
+        let app = crate::api::App::new(Store::open(&d.join("h")).unwrap());
+        let history = app.history_bytes();
+        let file = d.join("h.tar");
+        let info = create(
+            &app.store,
+            Some(history.clone()),
+            fs::File::create(&file).unwrap(),
+        );
+        assert_eq!(info.unwrap()["history"], true);
+        restore(&file, &d.join("hb")).unwrap();
+        assert_eq!(
+            fs::read(d.join("hb").join(crate::history::FILE)).unwrap(),
+            history
+        );
         let _ = fs::remove_dir_all(&d);
     }
 

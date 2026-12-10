@@ -938,6 +938,7 @@ function deviceView(id) {
           <div class="card-b" id="d-live-b"></div>
           <div class="card-b live-chart" id="d-live-c" hidden><div class="live-ch"><b id="d-live-t"></b><span class="sub">every 5 minutes, kept 24 h on the server</span>
             <div class="seg-ctl right" id="d-live-span"><button data-span="1h">1 h</button><button data-span="6h">6 h</button><button data-span="24h" class="on">24 h</button></div>
+            <a class="btn ghost sm" id="d-live-csv" download title="The last 24 hours as CSV">${icon("down")}CSV</a>
             <button class="btn ghost sm icon-only" id="d-live-x" title="Close the chart" aria-label="Close the chart">${icon("x")}</button></div>
             <div class="chart m-chart" id="d-live-g"></div></div></section>
         <section class="card mt" id="d-metrics"><div class="card-h"><h2>Metrics</h2><span class="sub" id="m-sub"></span>
@@ -1099,6 +1100,7 @@ function deviceView(id) {
       const span = this.liveSpan || "24h";
       const u = liveUnit(sel.key);
       $("#d-live-t").textContent = `${sel.plugin} · ${liveLabel(sel.key)}${u ? ` (${u[1]})` : ""}`;
+      $("#d-live-csv").href = `/api/v1/devices/${encodeURIComponent(id)}/preview?${new URLSearchParams({ plugin: sel.plugin, key: sel.key, format: "csv" })}`;
       const r = await api("GET", `/devices/${encodeURIComponent(id)}/preview?${new URLSearchParams({ plugin: sel.plugin, key: sel.key, span })}`);
       if (this.liveSel !== sel) return;
       const fmt = (v) => `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${u ? ` ${u[1]}` : ""}`;

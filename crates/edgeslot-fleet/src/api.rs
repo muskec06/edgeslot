@@ -401,7 +401,8 @@ impl App {
                 // A consistent copy of the state (faz-22/05); it holds the
                 // server key and token hashes: keep it like the data folder.
                 let mut bytes = Vec::new();
-                match crate::backup::create(&self.store, &mut bytes) {
+                let history = (req.query("history") != Some("0")).then(|| self.history_bytes());
+                match crate::backup::create(&self.store, history, &mut bytes) {
                     Ok(info) => {
                         self.last_backup
                             .fetch_max(self.now(), std::sync::atomic::Ordering::Relaxed);

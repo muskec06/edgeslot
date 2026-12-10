@@ -16,13 +16,15 @@ const USAGE: &str = "usage:
                        [--repo <url|folder|oci://registry/ns> [--trust DIR] [--repo-every 30]]
                        [--dist DIR [--dist-repo URL] [--dist-channel stable]] [--public-url URL]
                        [--allow-local-webhooks] [--require-2fa] [--metrics-listen 127.0.0.1:9640]
+                       [--history-every 300 (0: only when stopping)]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer] [--reset-2fa]
                        (reads the password from stdin; sets it again if the user exists,
                         keeping its two-factor sign-in unless --reset-2fa)
-  edgeslot-fleet admin backup -o FILE (--url URL | --data DIR)
+  edgeslot-fleet admin backup -o FILE (--url URL | --data DIR) [--no-history]
                        (--url: from the running server, admin token in $EDGESLOT_FLEET_TOKEN;
-                        --data: from a stopped server's folder)
+                        --data: from a stopped server's folder;
+                        --no-history: without the field data and metrics history)
   edgeslot-fleet admin restore FILE --data DIR   (DIR must be empty or missing)
   edgeslot-fleet --version
 
@@ -48,6 +50,8 @@ struct Args {
     allow_local_webhooks: bool,
     require_2fa: bool,
     metrics_listen: Option<String>,
+    no_history: bool,
+    history_every: u64,
     reset_2fa: bool,
     out: Option<PathBuf>,
     url: Option<String>,
@@ -73,6 +77,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
         allow_local_webhooks: false,
         require_2fa: false,
         metrics_listen: None,
+        no_history: false,
+        history_every: 300,
         reset_2fa: false,
         out: None,
         url: None,
@@ -91,6 +97,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--allow-local-webhooks" => a.allow_local_webhooks = true,
             "--require-2fa" => a.require_2fa = true,
             "--metrics-listen" => a.metrics_listen = Some(val()?),
+            "--no-history" => a.no_history = true,
+            "--history-every" => {
+                a.history_every = val()?.parse().map_err(|_| "--history-every: seconds")?;
+            }
             "--reset-2fa" => a.reset_2fa = true,
             "--dist" => a.dist = Some(PathBuf::from(val()?)),
             "--dist-repo" => a.dist_repo = Some(val()?),
@@ -135,6 +145,15 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             let mut app = App::new(store);
             let _ = app.lock.set(lock);
+            // Field data and metrics history from the last run (faz-23/05).
+            match app.load_history() {
+                Ok(line) => {
+                    if !a.quiet {
+                        eprintln!("edgeslot-fleet: {line}");
+                    }
+                }
+                Err(e) => eprintln!("edgeslot-fleet: {e}"),
+            }
             if let Some(url) = &a.repo {
                 let trust = edgeslotd::sign::Trust::from_dir(&a.trust)?;
                 app.repo = Some(edgeslot_fleet::releases::Repo::new(url, trust)?);
@@ -205,6 +224,41 @@ fn run(args: &[String]) -> Result<(), String> {
             let addr = listener.local_addr().map_err(|e| e.to_string())?;
             // The first line on stdout names the address (port 0 picks one).
             println!("edgeslot-fleet {} listening on http://{addr}", api::VERSION);
+            {
+                // History to disk every five minutes, and on SIGTERM/SIGINT
+                // before the process ends.
+                let stop = Arc::new(AtomicBool::new(false));
+                for sig in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
+                    signal_hook::flag::register(sig, Arc::clone(&stop))
+                        .map_err(|e| format!("signal {sig}: {e}"))?;
+                }
+                let h = Arc::clone(&app);
+                let quiet = a.quiet;
+                let every = a.history_every;
+                std::thread::spawn(move || {
+                    let mut last = std::time::Instant::now();
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                        let stopping = stop.load(std::sync::atomic::Ordering::Relaxed);
+                        let due = every > 0 && last.elapsed().as_secs() >= every;
+                        if stopping || due {
+                            let t0 = std::time::Instant::now();
+                            match h.save_history() {
+                                Ok(n) if !quiet || stopping => eprintln!(
+                                    "edgeslot-fleet: history saved ({n} bytes, {} ms)",
+                                    t0.elapsed().as_millis()
+                                ),
+                                Ok(_) => {}
+                                Err(e) => eprintln!("edgeslot-fleet: history: {e}"),
+                            }
+                            last = std::time::Instant::now();
+                        }
+                        if stopping {
+                            std::process::exit(0);
+                        }
+                    }
+                });
+            }
             {
                 // The last backup on record, for /metrics; off the start path.
                 let a = Arc::clone(&app);
@@ -359,8 +413,9 @@ fn backup(args: &[String]) -> Result<(), String> {
             let token = std::env::var("EDGESLOT_FLEET_TOKEN")
                 .map_err(|_| "admin backup --url: an admin token in $EDGESLOT_FLEET_TOKEN")?;
             let url = edgeslot_tool::http::Url::parse(&format!(
-                "{}/api/v1/backup",
-                url.trim_end_matches('/')
+                "{}/api/v1/backup{}",
+                url.trim_end_matches('/'),
+                if a.no_history { "?history=0" } else { "" }
             ))?;
             let headers = [("Authorization".to_string(), format!("Bearer {token}"))];
             edgeslot_tool::http::request("GET", &url, &headers, None, &mut f)
@@ -379,8 +434,13 @@ fn backup(args: &[String]) -> Result<(), String> {
                     a.data.display()
                 ))
             } else {
+                let history = match std::fs::read(a.data.join(edgeslot_fleet::history::FILE)) {
+                    // A damaged one stays out: restore would refuse it.
+                    Ok(b) if !a.no_history && edgeslot_fleet::history::check(&b).is_ok() => Some(b),
+                    _ => None,
+                };
                 Store::open(&a.data)
-                    .and_then(|s| edgeslot_fleet::backup::create(&s, &mut f).map(|_| ()))
+                    .and_then(|s| edgeslot_fleet::backup::create(&s, history, &mut f).map(|_| ()))
             }
         }
     };

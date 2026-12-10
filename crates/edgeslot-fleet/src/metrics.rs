@@ -1,7 +1,7 @@
 //! Per-device metrics from heartbeats (faz-21/01): memory, plugin restarts
 //! and how many plugins run or have a problem, in two rings a device: the
 //! last 6 hours a minute apart and the last 24 hours five minutes apart.
-//! Memory only: a restarted server starts empty (D-148).
+//! In memory, written to `history.bin` (history.rs, faz-23/05, D-169).
 //!
 //! Field data history (faz-22/04): the numbers of a device's `preview`
 //! (D-152), one value every five minutes for 24 hours, at most
@@ -268,6 +268,197 @@ impl Metrics {
 }
 
 static EMPTY: VecDeque<Point> = VecDeque::new();
+
+/// Little-endian writer for [`Metrics::encode`].
+#[derive(Default)]
+pub(crate) struct Enc(pub Vec<u8>);
+
+impl Enc {
+    pub fn u16(&mut self, v: u16) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    pub fn u32(&mut self, v: u32) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    pub fn u64(&mut self, v: u64) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    /// At most 65535 bytes (ids, plugin and key names are far shorter).
+    pub fn str(&mut self, s: &str) {
+        let b = &s.as_bytes()[..s.len().min(u16::MAX as usize)];
+        self.u16(b.len() as u16);
+        self.0.extend_from_slice(b);
+    }
+    fn points(&mut self, ring: &VecDeque<Point>) {
+        self.u32(ring.len() as u32);
+        for p in ring {
+            self.u32(p.time);
+            self.u32(p.mem_kb);
+            self.u32(p.restarts);
+            self.u16(p.running);
+            self.u16(p.problems);
+        }
+    }
+}
+
+/// The reader matching [`Enc`]: every read is bounds-checked.
+pub(crate) struct Dec<'a>(pub &'a [u8]);
+
+impl Dec<'_> {
+    fn take(&mut self, n: usize) -> Result<&[u8], String> {
+        if self.0.len() < n {
+            return Err("truncated".into());
+        }
+        let (a, b) = self.0.split_at(n);
+        self.0 = b;
+        Ok(a)
+    }
+    pub fn u16(&mut self) -> Result<u16, String> {
+        Ok(u16::from_le_bytes(
+            self.take(2)?.try_into().unwrap_or_default(),
+        ))
+    }
+    pub fn u32(&mut self) -> Result<u32, String> {
+        Ok(u32::from_le_bytes(
+            self.take(4)?.try_into().unwrap_or_default(),
+        ))
+    }
+    pub fn u64(&mut self) -> Result<u64, String> {
+        Ok(u64::from_le_bytes(
+            self.take(8)?.try_into().unwrap_or_default(),
+        ))
+    }
+    pub fn str(&mut self) -> Result<String, String> {
+        let n = self.u16()? as usize;
+        String::from_utf8(self.take(n)?.to_vec()).map_err(|_| "bad text".to_string())
+    }
+    /// A count of items of at least `min` bytes each: no larger than what
+    /// is left, so a damaged count cannot make a huge allocation.
+    pub fn count(&mut self, min: usize) -> Result<usize, String> {
+        let n = self.u32()? as usize;
+        if n.saturating_mul(min.max(1)) > self.0.len() {
+            return Err("count past the end".into());
+        }
+        Ok(n)
+    }
+    fn points(&mut self, (_, cap): (u64, usize)) -> Result<VecDeque<Point>, String> {
+        let n = self.count(16)?;
+        let mut ring = VecDeque::with_capacity(n.min(cap));
+        for _ in 0..n {
+            let p = Point {
+                time: self.u32()?,
+                mem_kb: self.u32()?,
+                restarts: self.u32()?,
+                running: self.u16()?,
+                problems: self.u16()?,
+            };
+            ring.push_back(p);
+        }
+        while ring.len() > cap {
+            ring.pop_front();
+        }
+        Ok(ring)
+    }
+}
+
+impl Metrics {
+    /// The rings as bytes (faz-23/05): devices' metrics, then their field
+    /// data. Each map is copied under its own lock, one after the other.
+    pub(crate) fn encode(&self, e: &mut Enc) {
+        {
+            let all = self.lock();
+            e.u32(all.len() as u32);
+            for (id, s) in all.iter() {
+                e.str(id);
+                e.points(&s.fine);
+                e.points(&s.coarse);
+            }
+        }
+        let all = self.field_lock();
+        e.u32(all.len() as u32);
+        for (id, f) in all.iter() {
+            e.str(id);
+            e.u32(f.written.len() as u32);
+            for (plugin, t) in &f.written {
+                e.str(plugin);
+                e.u64(*t);
+            }
+            e.u32(f.rings.len() as u32);
+            for ((plugin, key), r) in &f.rings {
+                e.str(plugin);
+                e.str(key);
+                e.u64(r.last);
+                for v in r.vals.iter() {
+                    e.0.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+        }
+    }
+
+    /// Reads what [`Metrics::encode`] wrote, keeping the devices `keep`
+    /// accepts; nothing changes unless all of it reads. Returns the number
+    /// of devices with metrics and with field data.
+    pub(crate) fn decode(
+        &self,
+        d: &mut Dec,
+        keep: impl Fn(&str) -> bool,
+    ) -> Result<(usize, usize), String> {
+        let mut series = HashMap::new();
+        for _ in 0..d.count(2 + 8)? {
+            let id = d.str()?;
+            let s = Series {
+                fine: d.points(FINE)?,
+                coarse: d.points(COARSE)?,
+            };
+            if keep(&id) {
+                series.insert(id, s);
+            }
+        }
+        let mut field = HashMap::new();
+        for _ in 0..d.count(2 + 8)? {
+            let id = d.str()?;
+            let mut f = Field::default();
+            for _ in 0..d.count(2 + 8)? {
+                let plugin = d.str()?;
+                f.written.insert(plugin, d.u64()?);
+            }
+            for _ in 0..d.count(4 + 8 + 4 * PREVIEW_SLOTS)? {
+                let k = (d.str()?, d.str()?);
+                let mut r = Ring::new();
+                r.last = d.u64()?;
+                for v in r.vals.iter_mut() {
+                    *v = f32::from_le_bytes(d.take(4)?.try_into().unwrap_or_default());
+                }
+                if f.rings.len() < PREVIEW_KEYS {
+                    f.rings.insert(k, r);
+                }
+            }
+            if keep(&id) {
+                field.insert(id, f);
+            }
+        }
+        let n = (series.len(), field.len());
+        *self.lock() = series;
+        *self.field_lock() = field;
+        Ok(n)
+    }
+
+    /// A key's field data of the last 24 hours as CSV: `time,utc,value`.
+    pub fn preview_csv(&self, id: &str, plugin: &str, key: &str, now: u64) -> String {
+        let since = now.saturating_sub(PREVIEW_STEP * PREVIEW_SLOTS as u64);
+        let all = self.field_lock();
+        let mut out = String::from("time,utc,value\n");
+        let points = all
+            .get(id)
+            .and_then(|f| f.rings.get(&(plugin.to_string(), key.to_string())))
+            .map(|r| r.points(since))
+            .unwrap_or_default();
+        for (t, v) in points {
+            out.push_str(&format!("{t},{},{v}\n", crate::groups::utc(t)));
+        }
+        out
+    }
+}
 
 #[cfg(test)]
 mod tests {

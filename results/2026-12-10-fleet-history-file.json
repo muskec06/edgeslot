@@ -1,0 +1,13 @@
+{
+  "step": "faz-23/05",
+  "machine": "x86-64 cloud VM (not a board)",
+  "command": "cargo run -p edgeslot-fleet --release --example history_size -- 10000",
+  "devices": 10000,
+  "keys_per_device": 8,
+  "rings": "all full: 360 fine + 288 coarse metric points, 8 x 288 field values a device",
+  "bytes": 198030064,
+  "write_ms": 1251,
+  "read_ms": 1119,
+  "same_after_reload": true,
+  "devices_1000": {"bytes": 19803064, "write_ms": 121, "read_ms": 105}
+}

@@ -928,6 +928,25 @@ impl App {
                 let (Some(plugin), Some(key)) = (req.query("plugin"), req.query("key")) else {
                     return Some(Response::error(400, "bad_key", "plugin and key needed"));
                 };
+                if req.query("format") == Some("csv") {
+                    let csv = self.metrics.preview_csv(id, plugin, key, self.now());
+                    let name: String = format!("{id}-{plugin}-{key}.csv")
+                        .chars()
+                        .map(|c| {
+                            if c.is_ascii_alphanumeric() || "-_.".contains(c) {
+                                c
+                            } else {
+                                '_'
+                            }
+                        })
+                        .collect();
+                    return Some(
+                        Response::new(200, "text/csv; charset=utf-8", csv).with_header(
+                            "Content-Disposition",
+                            &format!("attachment; filename=\"{name}\""),
+                        ),
+                    );
+                }
                 let span = match req.query("span").unwrap_or("24h") {
                     "1h" => 3600,
                     "6h" => 21600,

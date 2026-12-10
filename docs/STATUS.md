@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-23/05-kalici-saha-gecmisi
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-23/06-faz23-kapisi
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-10-faz-23-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86)
 
@@ -48,7 +48,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-calisma-zamani-yayini](steps/faz-23/02-calisma-zamani-yayini.md) | tamam | (6feba67) |
 | [03-iki-asamali-giris](steps/faz-23/03-iki-asamali-giris.md) | tamam | (56fa8eb) |
 | [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | tamam | (2d3ab19) |
-| [05-kalici-saha-gecmisi](steps/faz-23/05-kalici-saha-gecmisi.md) | bekliyor |  |
+| [05-kalici-saha-gecmisi](steps/faz-23/05-kalici-saha-gecmisi.md) | tamam | (bu commit) |
 | [06-faz23-kapisi](steps/faz-23/06-faz23-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -62,14 +62,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-23/02-calisma-zamani-yayini — tamam (6feba67)
-- Ne var: fleet devices.rs `RUNTIME_PACKAGES`, `installed(status, pkg)` (çalışma zamanı/ajan: `trial` → `running`), `clean_runtime`, satırda `agent`, `?runtime=`/`?agent=`, özette `agents`; rollouts.rs hedefleri yalnız slotu olan cihazlar, denemedeki hedef beklemez; releases.rs kullanım sayımı; ajan nabzında `runtime` (update.json alanları); panel: "Agent versions" kartı, cihaz kutucuğunda ajan sürümü + tutulmayan güncelleme; demo ajan sürümleri
-- Sonraki adımın kullanacağı: yok (03 users.rs'e döner)
-- Çalıştır: `cargo test -p edgeslot-tool --test fleet agent_rollout`
-- Ölçüm: yok (iki gerçek ajanlı test x86'da 28,6 s)
-- Karar: D-166
-- Açık: kartta denenmedi; denemesi bitmeyen cihaz yayın zaman aşımına düşmez (ajan denemesi en çok 3 tur + 10 s)
 
 ### faz-23/03-iki-asamali-giris — tamam (56fa8eb)
 - Ne var: fleet totp.rs (`sha1`, `hmac_sha1`, `hotp`, `base32`, `check`, `uri`); users.rs `User.{totp, totp_pending, totp_step, recovery}`, `User::new`, `second_factor`, `own_2fa` (`users/me/2fa`, `/confirm`, `/recovery`, `/disable`), `DELETE users/<ad>/2fa`, genel `Limiter<K>` + `App.user_limiter`, `needs_2fa`; `serve --require-2fa`, `admin user --reset-2fa`; panel: giriş kod alanı, hesap sayfası kurulum/kurtarma/kapatma, kullanıcılar 2FA sütunu + sıfırlama
@@ -86,3 +78,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: 10 000 demo cihazda `/metrics` medyan 13,6 ms, p95 18,9 ms (x86, hedef < 50 ms; results/2026-12-10-fleet-metrics.json)
 - Karar: D-168; veri klasörü kilidi zaten vardı (serve.lock), readyz onun dosyasının yerinde olduğuna bakar
 - Açık: istek sayaçları her açılışta sıfırlanır; yedek zamanı yalnız sunucu üzerinden alınan yedeği görür (`--data` ile çevrimdışı yedek sayılmaz)
+
+### faz-23/05-kalici-saha-gecmisi — tamam (bu commit)
+- Ne var: fleet history.rs (`App::save_history`, `load_history`, `history_bytes`, `check`; ESFHIST1 + SHA-256), metrics.rs `Enc`/`Dec`, `Metrics::encode/decode`, `preview_csv`; `serve --history-every` (300 s, 0: yalnız kapanışta), SIGTERM/SIGINT'te yazıp çıkar; yedekte `history.bin` (`admin backup --no-history`, `?history=0`); `preview?...&format=csv`, panelde grafik "CSV" bağlantısı; examples/history_size.rs
+- Sonraki adımın kullanacağı: kapı `tests/serve.rs field_data_history_survives_a_restart` ve `history_size` örneğini koşabilir
+- Çalıştır: `cargo test -p edgeslot-fleet --test serve field_data`
+- Ölçüm: 10 000 cihaz × 8 anahtar, halkalar dolu: 198 MB, yazma 1,25 s, okuma 1,1 s (x86; results/2026-12-10-fleet-history-file.json)
+- Karar: D-169 (D-148/D-157 değişti); signal-hook fleet'e eklendi (ağaçta zaten vardı)
+- Açık: 10k filoda 5 dk'lık yazım günde ~57 GB (belgede uyarı, `--history-every`); kodlama sırasında metrik kilidi nabızları kısa süre bekletir (ölçülmedi)

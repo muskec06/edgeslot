@@ -207,3 +207,109 @@ fn a_running_server_is_backed_up_and_restored() {
     assert!(!out.status.success());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Starts `serve` on `data` with `extra` arguments; returns it and its address.
+fn serve_on(data: &std::path::Path, extra: &[&str]) -> (Child, String) {
+    let mut child = Command::new(BIN)
+        .args(["serve", "--quiet", "--listen", "127.0.0.1:0", "--data"])
+        .arg(data)
+        .args(extra)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let addr = line.trim().rsplit("http://").next().unwrap().to_string();
+    (child, addr)
+}
+
+fn get(addr: &str, token: &str, path: &str) -> String {
+    exchange(
+        addr,
+        &format!("GET {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"),
+    )
+}
+
+fn json_body(r: &str) -> serde_json::Value {
+    assert!(r.starts_with("HTTP/1.1 200"), "{r}");
+    serde_json::from_str(r.split("\r\n\r\n").nth(1).unwrap()).unwrap()
+}
+
+#[test]
+fn field_data_history_survives_a_restart() {
+    let (mut srv, token) = start("history");
+    // Only its folder and token are wanted: stopped (SIGKILL, no history).
+    let _ = srv.child.kill();
+    let _ = srv.child.wait();
+    // The demo makes up a day of metrics and field data at start.
+    let (mut child, addr) = serve_on(&srv.data, &["--demo", "3"]);
+    let list = json_body(&get(&addr, &token, "/api/v1/devices"));
+    let dev = list["devices"][0]["id"].as_str().unwrap().to_string();
+    let d = json_body(&get(&addr, &token, &format!("/api/v1/devices/{dev}")));
+    let keys = d["preview_history"].as_array().unwrap().clone();
+    assert!(!keys.is_empty(), "{d}");
+    let (plugin, key) = (keys[0][0].as_str().unwrap(), keys[0][1].as_str().unwrap());
+    let preview = format!("/api/v1/devices/{dev}/preview?plugin={plugin}&key={key}");
+    let before = json_body(&get(&addr, &token, &preview));
+    assert!(before["points"].as_array().unwrap().len() > 100, "{before}");
+    let metrics = format!("/api/v1/devices/{dev}/metrics?span=24h");
+    let before_m = json_body(&get(&addr, &token, &metrics));
+    // SIGTERM: the history is written before the process ends.
+    let st = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let status = child.wait().unwrap();
+    assert!(status.success(), "{status:?}");
+    let mut log = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut log)
+        .unwrap();
+    assert!(log.contains("history saved"), "{log}");
+    assert!(srv.data.join("history.bin").is_file());
+
+    // Without the demo: what is served comes from the file.
+    let (mut child, addr) = serve_on(&srv.data, &[]);
+    let after = json_body(&get(&addr, &token, &preview));
+    let after_m = json_body(&get(&addr, &token, &metrics));
+    let csv = get(&addr, &token, &format!("{preview}&format=csv"));
+    let _ = child.kill();
+    let _ = child.wait();
+    let pts = |v: &serde_json::Value| v["points"].as_array().unwrap().len();
+    // The demo's thread may have added a point after the first read.
+    assert!(pts(&after) >= pts(&before) && pts(&after) <= pts(&before) + 1);
+    assert_eq!(after["points"][0], before["points"][0]);
+    assert!(pts(&after_m) >= pts(&before_m) && pts(&after_m) <= pts(&before_m) + 2);
+    assert!(csv.starts_with("HTTP/1.1 200"), "{csv}");
+    assert!(csv.contains("text/csv"));
+    let body = csv.split("\r\n\r\n").nth(1).unwrap();
+    assert!(body.starts_with("time,utc,value\n"));
+    assert_eq!(body.lines().count(), pts(&after) + 1);
+
+    // A damaged file: the server starts, without history, and says so.
+    let p = srv.data.join("history.bin");
+    let mut b = std::fs::read(&p).unwrap();
+    let n = b.len();
+    b[n / 2] ^= 1;
+    std::fs::write(&p, &b).unwrap();
+    let (mut child, addr) = serve_on(&srv.data, &[]);
+    let empty = json_body(&get(&addr, &token, &preview));
+    let _ = child.kill();
+    let _ = child.wait();
+    let mut log = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut log)
+        .unwrap();
+    assert_eq!(pts(&empty), 0);
+    assert!(log.contains("checksum does not match"), "{log}");
+}
