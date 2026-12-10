@@ -1,0 +1,105 @@
+{
+  "machine": "x86_64 container (x86; board: not measured)",
+  "totp": {
+    "user_rc": 0,
+    "password_login": 200,
+    "gated": 403,
+    "setup": 200,
+    "confirm": 200,
+    "recovery_codes": 10,
+    "password_only": [
+      403,
+      "totp_required"
+    ],
+    "with_code": 200,
+    "signed_in_devices": 200,
+    "same_code_again": 401,
+    "recovery": 200,
+    "recovery_again": 401
+  },
+  "history": {
+    "stop_rc": 0,
+    "saved": true,
+    "file_bytes": 157608,
+    "points_before": 269,
+    "points_after": 269,
+    "same": true,
+    "csv_lines": 270,
+    "size_10000x8": {
+      "bytes": 198030064,
+      "devices": 10000,
+      "fill_s": 9,
+      "keys": 8,
+      "loaded": "history: 0 fleet samples, metrics of 10000 devices, field data of 10000 devices",
+      "read_ms": 1183.0,
+      "same_after_reload": true,
+      "store_open_ms": 62,
+      "write_ms": 1820.0
+    }
+  },
+  "metrics": {
+    "devices": 10000,
+    "start_s": 170.9,
+    "no_token": 401,
+    "with_token": 200,
+    "median_ms": 12.12,
+    "max_ms": 34.9,
+    "bytes": 6417,
+    "devices_metric": 10000.0,
+    "readyz": 200
+  },
+  "agent_ota": {
+    "ok": true,
+    "tests": 1,
+    "s": 80.8
+  },
+  "rollout": {
+    "ok": true,
+    "tests": 1,
+    "s": 28.2
+  },
+  "runtime": {
+    "ok": true,
+    "tests": 1,
+    "s": 19.3
+  },
+  "security": {
+    "panel_xss": true,
+    "sandbox": {
+      "ok": true,
+      "tests": 2,
+      "s": 2.2
+    },
+    "http": {
+      "ok": true,
+      "tests": 9,
+      "s": 11.9
+    },
+    "fuzz": {
+      "ok": true,
+      "tests": 3,
+      "s": 14.2
+    }
+  },
+  "units": {
+    "fleet": true,
+    "edgeslotd": true,
+    "agent": true
+  },
+  "size": {
+    "edgeslot_fleet_x86_64_musl_bytes": 2309896,
+    "panel_assets_bytes": 180597
+  },
+  "checks": {
+    "totp": true,
+    "history": true,
+    "metrics": true,
+    "agent_ota": true,
+    "rollout": true,
+    "runtime": true,
+    "security": true,
+    "units": true
+  },
+  "pass": 8,
+  "total": 8
+}
