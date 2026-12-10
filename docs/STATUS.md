@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-24/01-yayin-zaman-asimi
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-24/02-totp-qr
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-10-faz-23-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86)
 
@@ -45,7 +45,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-yayin-zaman-asimi](steps/faz-24/01-yayin-zaman-asimi.md) | bekliyor |  |
+| [01-yayin-zaman-asimi](steps/faz-24/01-yayin-zaman-asimi.md) | tamam | (bu commit) |
 | [02-totp-qr](steps/faz-24/02-totp-qr.md) | bekliyor |  |
 | [03-gecmis-yazim-maliyeti](steps/faz-24/03-gecmis-yazim-maliyeti.md) | bekliyor |  |
 | [04-bakim-penceresi](steps/faz-24/04-bakim-penceresi.md) | bekliyor |  |
@@ -63,14 +63,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-23/04-sunucu-gozlemi — tamam (2d3ab19)
-- Ne var: fleet observe.rs (`Stats::record`, `class`, `OPEN`, `App::metrics_text`, `App::ready`, `Lock`, `find_last_backup`); api.rs `GET /metrics` (her rolden token), `GET /readyz`, `handle` istek sayar; http.rs okuyucu açık bağlantıyı sayar; `serve --metrics-listen ADDR` (tokensız, yalnız /metrics + probe'lar); FLEET.md "Monitoring the server" (kazıma + 2 uyarı kuralı)
-- Sonraki adımın kullanacağı: yok (05 metrics.rs halkalarını diske yazar)
-- Çalıştır: `cargo test -p edgeslot-fleet --lib observe metrics_need`
-- Ölçüm: 10 000 demo cihazda `/metrics` medyan 13,6 ms, p95 18,9 ms (x86, hedef < 50 ms; results/2026-12-10-fleet-metrics.json)
-- Karar: D-168; veri klasörü kilidi zaten vardı (serve.lock), readyz onun dosyasının yerinde olduğuna bakar
-- Açık: istek sayaçları her açılışta sıfırlanır; yedek zamanı yalnız sunucu üzerinden alınan yedeği görür (`--data` ile çevrimdışı yedek sayılmaz)
-
 ### faz-23/05-kalici-saha-gecmisi — tamam (db3a266)
 - Ne var: fleet history.rs (`App::save_history`, `load_history`, `history_bytes`, `check`; ESFHIST1 + SHA-256), metrics.rs `Enc`/`Dec`, `Metrics::encode/decode`, `preview_csv`; `serve --history-every` (300 s, 0: yalnız kapanışta), SIGTERM/SIGINT'te yazıp çıkar; yedekte `history.bin` (`admin backup --no-history`, `?history=0`); `preview?...&format=csv`, panelde grafik "CSV" bağlantısı; examples/history_size.rs
 - Sonraki adımın kullanacağı: kapı `tests/serve.rs field_data_history_survives_a_restart` ve `history_size` örneğini koşabilir
@@ -86,3 +78,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: 8/8; /metrics 10 000 cihazda medyan 12,1 ms; history.bin 198 MB, yazma 1,8 s (x86)
 - Karar: D-170 (devam, Faz 24)
 - Açık: edgeslotd OTA'sı filo yayınıyla uçtan uca birlikte denenmedi (parçalar ayrı testlerde)
+
+### faz-24/01-yayin-zaman-asimi — tamam (bu commit)
+- Ne var: fleet rollouts.rs `TargetState::TimedOut`, `Rollout.deadline` + `Rollout::deadline()` (varsayılan timeout + 3×soak + 600), devam ettirmede duraklama süresi `since`'e eklenir; users.rs `Limiter::with_tries`, `NAME_TRIES`; api.rs `user_limiter` (ad+adres), `name_limiter` (100/dk), `code_limiter`; panel "Timed out" durumu, sağlık kutucuğunda deadline
+- Sonraki adımın kullanacağı: yok (02 panel JS)
+- Çalıştır: `cargo test -p edgeslot-fleet --lib stuck_on_trial one_address_cannot`
+- Ölçüm: yok
+- Karar: D-171; SECURITY.md F6 güncellendi
+- Açık: soak süresi cihaz çevrimdışı olsa da dolar (son nabız eski kalsa da sağlıklı sayılabilir); çok adresli saldırı adı dakikalık kilitleyebilir

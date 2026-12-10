@@ -28,6 +28,9 @@ pub enum TargetState {
     Failed,
     /// Offline for the whole timeout: left out, not a failure.
     Skipped,
+    /// Still updating at the rollout's deadline (on trial forever, ...):
+    /// counts as a failure (faz-24/01).
+    TimedOut,
     /// Pinned back to its previous version by a halt or a manual rollback.
     RolledBack,
 }
@@ -80,6 +83,10 @@ pub struct Rollout {
     pub max_failures: u32,
     /// Seconds a device has to install the version.
     pub timeout: u64,
+    /// Seconds after its pin by which a device must be healthy (0: the
+    /// default, [`Rollout::deadline`]).
+    #[serde(default)]
+    pub deadline: u64,
     pub state: State,
     pub wave: usize,
     pub waves: usize,
@@ -89,6 +96,18 @@ pub struct Rollout {
     #[serde(default)]
     pub reason: String,
     pub targets: BTreeMap<String, Target>,
+}
+
+impl Rollout {
+    /// Seconds a target may stay updating: `deadline`, or by default the
+    /// install timeout, three soaks and ten minutes.
+    pub fn deadline(&self) -> u64 {
+        if self.deadline > 0 {
+            self.deadline
+        } else {
+            self.timeout + 3 * self.soak + 600
+        }
+    }
 }
 
 fn label_match(d: &Device, sel: &BTreeMap<String, String>) -> bool {
@@ -250,6 +269,7 @@ impl App {
             max_restarts: num("max_restarts", 0),
             max_failures: num("max_failures", 1).max(1) as u32,
             timeout: num("timeout", 600),
+            deadline: num("deadline", 0),
             state: State::Running,
             wave: 0,
             waves,
@@ -266,7 +286,10 @@ impl App {
         for (id, t) in r.targets.iter_mut() {
             if matches!(
                 t.state,
-                TargetState::Updating | TargetState::Healthy | TargetState::Failed
+                TargetState::Updating
+                    | TargetState::Healthy
+                    | TargetState::Failed
+                    | TargetState::TimedOut
             ) {
                 // The previous version as a pin brings back an older one;
                 // a device that had none goes back to its old pin (or none).
@@ -330,6 +353,7 @@ impl App {
             );
         }
         // Follow the devices.
+        let deadline = r.deadline();
         for (id, t) in r.targets.iter_mut() {
             if t.state != TargetState::Updating {
                 continue;
@@ -377,7 +401,18 @@ impl App {
                     t.detail = "offline".into();
                 }
             }
-            if t.state == TargetState::Failed {
+            if t.state == TargetState::Updating && now.saturating_sub(t.since) > deadline {
+                t.state = TargetState::TimedOut;
+                t.detail = format!(
+                    "not healthy {deadline} s after its update ({})",
+                    if t.detail.is_empty() {
+                        "no news"
+                    } else {
+                        t.detail.as_str()
+                    }
+                );
+            }
+            if matches!(t.state, TargetState::Failed | TargetState::TimedOut) {
                 tx.event(
                     "rollout.device_failed",
                     id,
@@ -389,7 +424,7 @@ impl App {
         let failed = r
             .targets
             .values()
-            .filter(|t| t.state == TargetState::Failed)
+            .filter(|t| matches!(t.state, TargetState::Failed | TargetState::TimedOut))
             .count() as u32;
         if failed >= r.max_failures {
             Self::roll_back(tx, r, now);
@@ -411,7 +446,10 @@ impl App {
             .all(|t| {
                 matches!(
                     t.state,
-                    TargetState::Healthy | TargetState::Skipped | TargetState::Failed
+                    TargetState::Healthy
+                        | TargetState::Skipped
+                        | TargetState::Failed
+                        | TargetState::TimedOut
                 )
             });
         if wave_done {
@@ -419,7 +457,7 @@ impl App {
                 r.state = State::Done;
                 // Devices that failed under the limit go back to what they ran.
                 for (id, t) in r.targets.iter() {
-                    if t.state == TargetState::Failed {
+                    if matches!(t.state, TargetState::Failed | TargetState::TimedOut) {
                         let back = t.previous.as_deref().or(t.previous_pin.as_deref());
                         set_pin(tx, id, &pkg, back);
                     }
@@ -454,6 +492,7 @@ impl App {
                 TargetState::Healthy => "healthy",
                 TargetState::Failed => "failed",
                 TargetState::Skipped => "skipped",
+                TargetState::TimedOut => "timed_out",
                 TargetState::RolledBack => "rolled_back",
             };
             *counts.entry(k).or_default() += 1;
@@ -566,6 +605,14 @@ impl App {
                         }
                         ("resume", State::Paused) => {
                             r.state = State::Running;
+                            // The pause does not count against the
+                            // install timeout or the deadline.
+                            let paused = now.saturating_sub(r.updated);
+                            for t in r.targets.values_mut() {
+                                if t.state == TargetState::Updating {
+                                    t.since += paused;
+                                }
+                            }
                             true
                         }
                         ("abort", State::Running | State::Paused) => {
@@ -843,6 +890,83 @@ mod tests {
             )
             .unwrap_err();
         assert!(String::from_utf8_lossy(&err.body).contains("--runtime-root"));
+    }
+
+    #[test]
+    fn a_device_stuck_on_trial_times_out_and_counts_as_a_failure() {
+        let t = fleet("stuck", 3);
+        // Every device has the agent slot; d00 keeps the new version on
+        // trial forever (its heartbeat never reaches the end of the trial).
+        t.app.store.update(|tx| {
+            let ids: Vec<String> = tx.data.devices.keys().cloned().collect();
+            for id in ids {
+                let mut d = tx.data.devices[&id].clone();
+                d.status["runtime"] =
+                    json!({"edgeslot": {"version": "1.0.0", "update": "ok", "tried": "1.0.0"}});
+                tx.put(d).unwrap();
+            }
+        });
+        let follow = || {
+            t.app.store.update(|tx| {
+                let ids: Vec<String> = tx.data.devices.keys().cloned().collect();
+                for id in ids {
+                    let mut d = tx.data.devices[&id].clone();
+                    if let Some(v) = d.pins.get("edgeslot").cloned() {
+                        let update = if id == "d00" { "" } else { "ok" };
+                        d.status["runtime"]["edgeslot"] =
+                            json!({"version": v, "update": update, "tried": v});
+                    }
+                    tx.put(d).unwrap();
+                }
+            })
+        };
+        let r = t.create(
+            json!({"package": "edgeslot", "version": "2.0.0", "canary": 1,
+                                "steps": [100], "soak": 10, "timeout": 60, "max_failures": 1}),
+        );
+        assert_eq!(r.deadline(), 60 + 30 + 600);
+        t.app.rollouts_tick();
+        follow();
+        t.at(1100);
+        t.app.rollouts_tick();
+        let r = t.get(&r.id);
+        assert_eq!(r.targets["d00"].state, TargetState::Updating);
+        assert!(r.targets["d00"].detail.contains("on trial"), "{r:?}");
+        // A pause of an hour does not count.
+        let post = |what: &str| {
+            let caller = crate::api::Caller::test("ops");
+            let req = Request {
+                method: "POST".into(),
+                ..Default::default()
+            };
+            let path = ["rollouts", r.id.as_str(), what];
+            t.app
+                .rollout_api("POST", &path, &req, &caller)
+                .unwrap()
+                .status
+        };
+        assert_eq!(post("pause"), 200);
+        t.at(4700);
+        assert_eq!(post("resume"), 200);
+        t.app.rollouts_tick();
+        assert_eq!(t.get(&r.id).targets["d00"].state, TargetState::Updating);
+        // Past the deadline: timed out, a failure; the limit of 1 halts.
+        t.at(4700 + 691);
+        t.app.rollouts_tick();
+        let r = t.get(&r.id);
+        assert_eq!(r.state, State::RolledBack, "{r:?}");
+        assert!(r.reason.contains("1 device(s) failed"), "{}", r.reason);
+        let v = t.app.rollout_view(&r, true);
+        assert_eq!(v["counts"]["rolled_back"], 1);
+        let ev = t.app.store.read(|d| {
+            d.events.iter().any(|e| {
+                e.kind == "rollout.device_failed" && e.message.contains("not healthy 690 s")
+            })
+        });
+        assert!(ev);
+        // An explicit deadline is kept.
+        let r = t.create(json!({"package": "meter", "version": "1.1.0", "deadline": 120}));
+        assert_eq!(r.deadline(), 120);
     }
 
     #[test]

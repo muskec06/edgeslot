@@ -94,11 +94,13 @@ health-checks it and rolls it back on the device if it fails.
 | `max_restarts` | 0 | restarts allowed during the soak |
 | `max_failures` | 1 | failed devices that halt the rollout |
 | `timeout` | 600 | seconds to install; an offline device is then skipped, an online one failed |
+| `deadline` | timeout + 3 × soak + 600 | seconds after its update by which a device must be healthy; past it the device is `timed_out`, a failure (one kept on trial forever, ...). A pause does not count |
 
 A device fails when it reports the version among its rolled-back ones, or
 the plugin is `failed`/`backoff` on it, or restarts more than allowed, or
-does not install in time while online. A wave is finished when each of its
-devices is healthy, skipped or failed; then the next one starts. When the
+does not install in time while online, or is not healthy by the deadline
+(`timed_out`). A wave is finished when each of its
+devices is healthy, skipped, failed or timed out; then the next one starts. When the
 failures reach `max_failures` the rollout halts and every device it
 touched is pinned back to the version it ran before (`rolled_back`). When
 the last wave finishes the rollout is `done`: its devices keep the pin to
@@ -118,7 +120,7 @@ starts. One the device rolled back fails the device, as for a plugin.
 | Method and path | Answer |
 | --- | --- |
 | `POST /api/v1/rollouts/preview` `{"package","selector","canary","steps"}` | matching devices, wave sizes, their current versions |
-| `POST /api/v1/rollouts` `{"package","version","selector","canary","steps","soak","max_restarts","max_failures","timeout"}` | 201 the rollout; 400 unknown version (with `--repo`) or no devices; 409 another active rollout of the package |
+| `POST /api/v1/rollouts` `{"package","version","selector","canary","steps","soak","max_restarts","max_failures","timeout","deadline"}` | 201 the rollout; 400 unknown version (with `--repo`) or no devices; 409 another active rollout of the package |
 | `GET /api/v1/rollouts` | newest first, with counts per device state |
 | `GET /api/v1/rollouts/<id>` | with every target: wave, state, previous version, detail, name |
 | `POST /api/v1/rollouts/<id>/pause\|resume\|abort\|rollback` | the rollout; 409 when the state does not allow it |
@@ -283,7 +285,7 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/tokens` | id, name, role, created, last_used (never the token) |
 | `POST /api/v1/tokens` `{"name","role"}` | 201 `{"id","name","role","token"}`: the token is shown once; role defaults to admin |
 | `DELETE /api/v1/tokens/<id>` | 204; a token cannot delete itself (409) |
-| `POST /api/v1/session` `{"token"}` or `{"user","password","code"?}` | the panel's login: sets the `esf_session` cookie (HttpOnly, SameSite=Strict, 12 h; Secure behind HTTPS via `X-Forwarded-Proto`); a user with two-factor sign-in gets 403 `totp_required` without `code`, 401 `wrong_code` with a wrong or used one; 10 failed logins a minute per address and per user name, then 429 |
+| `POST /api/v1/session` `{"token"}` or `{"user","password","code"?}` | the panel's login: sets the `esf_session` cookie (HttpOnly, SameSite=Strict, 12 h; Secure behind HTTPS via `X-Forwarded-Proto`); a user with two-factor sign-in gets 403 `totp_required` without `code`, 401 `wrong_code` with a wrong or used one; 429 after 10 failed logins a minute from an address, 10 wrong passwords a minute for a user name from one address, 100 for a user name from all addresses, or 10 wrong two-factor codes a minute for a user name |
 | `DELETE /api/v1/session` | clears the cookie and ends a user session |
 | `GET /api/v1/users` | name, role, created, last_login, totp, recovery_left (admin) |
 | `POST /api/v1/users` `{"name","role","password"}` | 201 (admin); name `[a-z0-9_-]{1,32}`, password 10-256 characters |

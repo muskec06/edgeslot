@@ -49,8 +49,12 @@ pub struct App {
     pub sessions: crate::users::Sessions,
     /// Failed logins per client address.
     pub limiter: crate::users::Limiter,
-    /// Failed logins per user name (faz-23/03).
-    pub user_limiter: crate::users::Limiter<String>,
+    /// Wrong passwords per user name and address (faz-24/01).
+    pub user_limiter: crate::users::Limiter<(String, std::net::IpAddr)>,
+    /// Wrong passwords per user name from all addresses (looser).
+    pub name_limiter: crate::users::Limiter<String>,
+    /// Wrong two-factor codes per user name (faz-23/03).
+    pub code_limiter: crate::users::Limiter<String>,
     /// `serve --require-2fa`: users without a second factor see only their
     /// account until they set one up.
     pub require_2fa: std::sync::atomic::AtomicBool,
@@ -167,6 +171,8 @@ impl App {
             sessions: Default::default(),
             limiter: Default::default(),
             user_limiter: Default::default(),
+            name_limiter: crate::users::Limiter::with_tries(crate::users::NAME_TRIES),
+            code_limiter: Default::default(),
             require_2fa: std::sync::atomic::AtomicBool::new(false),
             alerts: Default::default(),
             logs: Default::default(),

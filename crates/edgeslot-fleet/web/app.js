@@ -1264,6 +1264,7 @@ const TG = [
   ["healthy", "Healthy", "s-good"],
   ["updating", "Updating", "s-acc"],
   ["failed", "Failed", "s-bad"],
+  ["timed_out", "Timed out", "s-bad"],
   ["rolled_back", "Rolled back", "s-warn"],
   ["skipped", "Skipped", "s-none"],
   ["pending", "Pending", "s-pend"],
@@ -1276,7 +1277,7 @@ function roBar(r) {
 }
 function roRate(r) {
   const ok = r.counts.healthy || 0;
-  const bad = (r.counts.failed || 0) + (r.counts.rolled_back || 0);
+  const bad = (r.counts.failed || 0) + (r.counts.timed_out || 0) + (r.counts.rolled_back || 0);
   return ok + bad ? Math.round((ok / (ok + bad)) * 100) : null;
 }
 const roTitle = (r) => `<span class="mono">${h(r.package)}</span> <span class="ro-arrow">→</span> <span class="mono ro-ver">${h(r.version)}</span>`;
@@ -1386,7 +1387,7 @@ function newRolloutView() {
               <div class="field"><label for="n-fail">Halt after failures</label><input class="input num" id="n-fail" type="number" min="1" value="1"></div>
               <div class="field"><label for="n-timeout">Give up on a device after (s)</label><input class="input num" id="n-timeout" type="number" min="10" value="${demo ? 90 : 900}"></div>
             </div>
-            <div class="hint">A device counts as healthy once it runs the new version without crashing for the soak time. When failures reach the limit the rollout halts and every updated device is pinned back to the version it ran before.</div>
+            <div class="hint">A device counts as healthy once it runs the new version without crashing for the soak time. A device still not healthy after the install timeout, three soak times and ten more minutes counts as timed out, a failure. When failures reach the limit the rollout halts and every updated device is pinned back to the version it ran before.</div>
             <div class="mt"><button class="btn primary" type="submit" id="n-go">${icon("rocket")}Start rollout</button>
               <a class="btn ghost" href="#/rollouts">Cancel</a></div>
           </div></form>
@@ -1544,18 +1545,18 @@ function rolloutView(id) {
         if (w < r.wave || (r.state === "done" && w <= r.wave)) st = "done";
         else if (w === r.wave) st = r.state === "rolled_back" ? "halted" : r.state === "running" ? "active" : r.state === "paused" ? "paused" : r.state === "done" ? "done" : "stopped";
         if (r.state === "rolled_back" && w < r.wave && ts.some((t) => t.state === "rolled_back")) st = "reverted";
-        return { w, n: ts.length, ok: c("healthy"), bad: c("failed") + c("rolled_back"), st };
+        return { w, n: ts.length, ok: c("healthy"), bad: c("failed") + c("timed_out") + c("rolled_back"), st };
       });
       const WST = { done: "Done", active: "In progress", paused: "Paused", halted: "Halted", stopped: "Stopped", pending: "Waiting", reverted: "Reverted" };
-      const order = { failed: 0, rolled_back: 1, updating: 2, healthy: 3, skipped: 4, pending: 5 };
+      const order = { failed: 0, timed_out: 0, rolled_back: 1, updating: 2, healthy: 3, skipped: 4, pending: 5 };
       targets.sort((a, b) => a.wave - b.wave || order[a.state] - order[b.state] || (a.name || "").localeCompare(b.name || ""));
       const lbl = Object.fromEntries(TG.map(([k, l]) => [k, l]));
       $("#ro-body").innerHTML = `
         <div class="grid g-4">
           <section class="card tile"><div class="tile-label">${icon("pulse")}Progress</div><div class="tile-value num">${pct(settled, r.total)}<small>%</small></div><div class="tile-foot">${settled} of ${r.total} devices settled</div></section>
           <section class="card tile"><div class="tile-label">${icon("check")}Healthy</div><div class="tile-value num">${r.counts.healthy || 0}</div><div class="tile-foot ${rate === 100 ? "good" : ""}">${rate == null ? "no result yet" : `${rate}% success`}</div></section>
-          <section class="card tile"><div class="tile-label">${icon("alert")}Failed</div><div class="tile-value num">${(r.counts.failed || 0) + (r.counts.rolled_back || 0)}</div><div class="tile-foot ${r.counts.failed || r.counts.rolled_back ? "bad" : ""}">halts at ${r.max_failures}</div></section>
-          <section class="card tile"><div class="tile-label">${icon("clock")}Health check</div><div class="tile-value num">${dur(r.soak)}</div><div class="tile-foot">≤ ${r.max_restarts} restarts · timeout ${dur(r.timeout)}</div></section>
+          <section class="card tile"><div class="tile-label">${icon("alert")}Failed</div><div class="tile-value num">${(r.counts.failed || 0) + (r.counts.timed_out || 0) + (r.counts.rolled_back || 0)}</div><div class="tile-foot ${r.counts.failed || r.counts.timed_out || r.counts.rolled_back ? "bad" : ""}">halts at ${r.max_failures}${r.counts.timed_out ? ` · ${r.counts.timed_out} timed out` : ""}</div></section>
+          <section class="card tile"><div class="tile-label">${icon("clock")}Health check</div><div class="tile-value num">${dur(r.soak)}</div><div class="tile-foot">≤ ${r.max_restarts} restarts · timeout ${dur(r.timeout)} · deadline ${dur(r.deadline || r.timeout + 3 * r.soak + 600)}</div></section>
         </div>
         <section class="card mt"><div class="card-h"><h2>Waves</h2><div class="right">${roBar(r)}</div></div>
           <div class="card-b"><ol class="waves">${waves

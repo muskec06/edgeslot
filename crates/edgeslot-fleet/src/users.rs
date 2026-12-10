@@ -291,23 +291,31 @@ impl Sessions {
     }
 }
 
-/// Failed logins per key (client address, user name): at most
-/// [`LOGIN_TRIES`] a minute.
-pub struct Limiter<K = IpAddr>(Mutex<HashMap<K, (u64, u32)>>);
+/// Failed logins per key (client address, user name and address, ...):
+/// at most `tries` a minute ([`LOGIN_TRIES`] by default).
+pub struct Limiter<K = IpAddr>(Mutex<HashMap<K, (u64, u32)>>, u32);
 
 impl<K> Default for Limiter<K> {
     fn default() -> Self {
-        Limiter(Mutex::new(HashMap::new()))
+        Limiter(Mutex::new(HashMap::new()), LOGIN_TRIES)
     }
 }
 
 pub const LOGIN_TRIES: u32 = 10;
+/// Wrong passwords for one user name from all addresses together, a
+/// minute (faz-24/01): one address cannot lock someone out (it stops at
+/// [`LOGIN_TRIES`]); a spread-out guess is still slowed.
+pub const NAME_TRIES: u32 = 100;
 
 impl<K: std::hash::Hash + Eq> Limiter<K> {
+    pub fn with_tries(tries: u32) -> Self {
+        Limiter(Mutex::new(HashMap::new()), tries)
+    }
+
     pub fn blocked(&self, key: &K, now: u64) -> bool {
         let m = self.0.lock().unwrap_or_else(|e| e.into_inner());
         m.get(key)
-            .is_some_and(|(start, n)| now < start + 60 && *n >= LOGIN_TRIES)
+            .is_some_and(|(start, n)| now < start + 60 && *n >= self.1)
     }
 
     pub fn failed(&self, key: K, now: u64) {
@@ -361,7 +369,11 @@ impl App {
         let now = self.now();
         let ip = client_ip(req);
         let key: String = name.chars().take(32).collect();
-        if self.limiter.blocked(&ip, now) || self.user_limiter.blocked(&key, now) {
+        let from = (key.clone(), ip);
+        if self.limiter.blocked(&ip, now)
+            || self.user_limiter.blocked(&from, now)
+            || self.name_limiter.blocked(&key, now)
+        {
             return Response::error(
                 429,
                 "too_many_attempts",
@@ -381,9 +393,17 @@ impl App {
                 false
             }
         };
-        let fail = |why: &str| {
+        // A wrong password counts for this address and, loosely, for the
+        // name; a wrong code (the password was right) counts strictly for
+        // the name: six digits are guessed from many addresses otherwise.
+        let fail = |why: &str, code: bool| {
             self.limiter.failed(ip, now);
-            self.user_limiter.failed(key.clone(), now);
+            if code {
+                self.code_limiter.failed(key.clone(), now);
+            } else {
+                self.user_limiter.failed(from.clone(), now);
+                self.name_limiter.failed(key.clone(), now);
+            }
             self.store.update(|tx| {
                 tx.event(
                     "session.failed",
@@ -394,10 +414,17 @@ impl App {
             });
         };
         let Some(mut u) = user.filter(|_| ok) else {
-            fail("wrong user name or password");
+            fail("wrong user name or password", false);
             return Response::error(401, "unauthorized", "wrong user name or password");
         };
         let mut how = "panel login";
+        if u.totp.is_some() && self.code_limiter.blocked(&key, now) {
+            return Response::error(
+                429,
+                "too_many_attempts",
+                "too many wrong codes for this user; wait a minute",
+            );
+        }
         if u.totp.is_some() {
             match code.map(str::trim).filter(|c| !c.is_empty()) {
                 None => {
@@ -411,7 +438,7 @@ impl App {
                     Some(false) => how = "panel login (two-factor)",
                     Some(true) => how = "panel login with a recovery code",
                     None => {
-                        fail("wrong two-factor code");
+                        fail("wrong two-factor code", true);
                         return Response::error(401, "wrong_code", "wrong or used code");
                     }
                 },
@@ -1186,6 +1213,52 @@ mod tests {
                 .count()
         });
         assert_eq!(failed, LOGIN_TRIES as usize);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn one_address_cannot_lock_a_user_out() {
+        let (app, root, d) = app("lockout");
+        let pw = "the right password";
+        call(
+            &app,
+            "POST",
+            "/api/v1/users",
+            &root,
+            json!({"name": "ada", "role": "admin", "password": pw}),
+        );
+        // Someone at 10.9.0.66 guesses until that address is blocked.
+        for _ in 0..LOGIN_TRIES {
+            let r = try_login(&app, 66, json!({"user": "ada", "password": "guess guess"}));
+            assert_eq!(r.status, 401);
+        }
+        let r = try_login(&app, 66, json!({"user": "ada", "password": pw}));
+        assert_eq!(r.status, 429);
+        // Ada, elsewhere, signs in.
+        let r = try_login(&app, 7, json!({"user": "ada", "password": pw}));
+        assert_eq!(r.status, 200);
+        // Guesses spread over many addresses: the name is limited too,
+        // at [`NAME_TRIES`] a minute.
+        let mut n = LOGIN_TRIES;
+        'outer: for from in 100..=255u8 {
+            for _ in 0..LOGIN_TRIES {
+                if n >= NAME_TRIES {
+                    break 'outer;
+                }
+                let r = try_login(&app, from, json!({"user": "ada", "password": "guess"}));
+                assert_eq!(r.status, 401);
+                n += 1;
+            }
+        }
+        let r = try_login(&app, 8, json!({"user": "ada", "password": pw}));
+        assert_eq!(r.status, 429);
+        // A minute later: open again.
+        app.clock.store(
+            crate::store::now() + 61,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        let r = try_login(&app, 8, json!({"user": "ada", "password": pw}));
+        assert_eq!(r.status, 200);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
