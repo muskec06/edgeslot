@@ -46,7 +46,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-calisma-zamani-ota](steps/faz-23/01-calisma-zamani-ota.md) | tamam | (dbd2987) |
 | [02-calisma-zamani-yayini](steps/faz-23/02-calisma-zamani-yayini.md) | tamam | (6feba67) |
-| [03-iki-asamali-giris](steps/faz-23/03-iki-asamali-giris.md) | tamam | (bu commit) |
+| [03-iki-asamali-giris](steps/faz-23/03-iki-asamali-giris.md) | tamam | (56fa8eb) |
 | [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | bekliyor |  |
 | [05-kalici-saha-gecmisi](steps/faz-23/05-kalici-saha-gecmisi.md) | bekliyor |  |
 | [06-faz23-kapisi](steps/faz-23/06-faz23-kapisi.md) | bekliyor |  |
@@ -80,7 +80,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-166
 - Açık: kartta denenmedi; denemesi bitmeyen cihaz yayın zaman aşımına düşmez (ajan denemesi en çok 3 tur + 10 s)
 
-### faz-23/03-iki-asamali-giris — tamam (bu commit)
+### faz-23/03-iki-asamali-giris — tamam (56fa8eb)
 - Ne var: fleet totp.rs (`sha1`, `hmac_sha1`, `hotp`, `base32`, `check`, `uri`); users.rs `User.{totp, totp_pending, totp_step, recovery}`, `User::new`, `second_factor`, `own_2fa` (`users/me/2fa`, `/confirm`, `/recovery`, `/disable`), `DELETE users/<ad>/2fa`, genel `Limiter<K>` + `App.user_limiter`, `needs_2fa`; `serve --require-2fa`, `admin user --reset-2fa`; panel: giriş kod alanı, hesap sayfası kurulum/kurtarma/kapatma, kullanıcılar 2FA sütunu + sıfırlama
 - Sonraki adımın kullanacağı: yok (04 http.rs sayaçları ve api.rs `healthz`)
 - Çalıştır: `cargo test -p edgeslot-fleet --lib totp users`
