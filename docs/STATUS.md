@@ -47,7 +47,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-calisma-zamani-ota](steps/faz-23/01-calisma-zamani-ota.md) | tamam | (dbd2987) |
 | [02-calisma-zamani-yayini](steps/faz-23/02-calisma-zamani-yayini.md) | tamam | (6feba67) |
 | [03-iki-asamali-giris](steps/faz-23/03-iki-asamali-giris.md) | tamam | (56fa8eb) |
-| [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | tamam | (bu commit) |
+| [04-sunucu-gozlemi](steps/faz-23/04-sunucu-gozlemi.md) | tamam | (2d3ab19) |
 | [05-kalici-saha-gecmisi](steps/faz-23/05-kalici-saha-gecmisi.md) | bekliyor |  |
 | [06-faz23-kapisi](steps/faz-23/06-faz23-kapisi.md) | bekliyor |  |
 
@@ -79,7 +79,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-167; SECURITY.md F6 düzeltildi (kullanıcı adı başına sınır)
 - Açık: QR kod yok (otpauth metni + anahtar); kullanıcı adı bilen biri o hesabı başarısız denemelerle dakika dakika kilitleyebilir
 
-### faz-23/04-sunucu-gozlemi — tamam (bu commit)
+### faz-23/04-sunucu-gozlemi — tamam (2d3ab19)
 - Ne var: fleet observe.rs (`Stats::record`, `class`, `OPEN`, `App::metrics_text`, `App::ready`, `Lock`, `find_last_backup`); api.rs `GET /metrics` (her rolden token), `GET /readyz`, `handle` istek sayar; http.rs okuyucu açık bağlantıyı sayar; `serve --metrics-listen ADDR` (tokensız, yalnız /metrics + probe'lar); FLEET.md "Monitoring the server" (kazıma + 2 uyarı kuralı)
 - Sonraki adımın kullanacağı: yok (05 metrics.rs halkalarını diske yazar)
 - Çalıştır: `cargo test -p edgeslot-fleet --lib observe metrics_need`
