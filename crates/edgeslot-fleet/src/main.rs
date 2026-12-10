@@ -15,6 +15,7 @@ const USAGE: &str = "usage:
   edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet] [--demo N [--story]]
                        [--repo <url|folder|oci://registry/ns> [--trust DIR] [--repo-every 30]]
                        [--dist DIR [--dist-repo URL] [--dist-channel stable]] [--public-url URL]
+                       [--allow-local-webhooks]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer]
                        (reads the password from stdin; sets it again if the user exists)
@@ -43,6 +44,7 @@ struct Args {
     dist_repo: Option<String>,
     dist_channel: String,
     public_url: Option<String>,
+    allow_local_webhooks: bool,
     out: Option<PathBuf>,
     url: Option<String>,
 }
@@ -64,6 +66,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         dist_repo: None,
         dist_channel: "stable".into(),
         public_url: None,
+        allow_local_webhooks: false,
         out: None,
         url: None,
     };
@@ -78,6 +81,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--story" => a.story = true,
             "--demo" => a.demo = val()?.parse().map_err(|_| "--demo: a number of devices")?,
             "--quiet" => a.quiet = true,
+            "--allow-local-webhooks" => a.allow_local_webhooks = true,
             "--dist" => a.dist = Some(PathBuf::from(val()?)),
             "--dist-repo" => a.dist_repo = Some(val()?),
             "--dist-channel" => a.dist_channel = val()?,
@@ -147,6 +151,11 @@ fn run(args: &[String]) -> Result<(), String> {
                 edgeslot_tool::http::Url::parse(u)
                     .map_err(|_| format!("--public-url {u}: an http(s) URL"))?;
                 app.public_url = Some(u.to_string());
+            }
+            if a.allow_local_webhooks {
+                app.alerts
+                    .allow_local
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
             }
             if a.demo > 0 && app.repo.is_none() {
                 app.repo = Some(edgeslot_fleet::demo::repo(&a.data)?);

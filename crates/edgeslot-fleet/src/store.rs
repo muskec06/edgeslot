@@ -266,7 +266,13 @@ pub struct Store {
     /// Called with (kind, id) for each record written, after the change
     /// (the lock released): the server wakes waiting devices with it.
     on_put: std::sync::OnceLock<Box<PutHook>>,
+    /// When each kind was last reloaded from disk (see [`Store::reload`]).
+    reloaded: Mutex<std::collections::HashMap<&'static str, std::time::Instant>>,
 }
+
+/// A kind is read from disk again at most this often: a miss on an unknown
+/// token is cheap for anyone to send.
+pub const RELOAD_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
 pub type PutHook = dyn Fn(&str, &str) + Send + Sync;
 
@@ -337,6 +343,7 @@ impl Store {
             dir: dir.to_path_buf(),
             data: Mutex::new(d),
             on_put: Default::default(),
+            reloaded: Default::default(),
         })
     }
 
@@ -365,12 +372,26 @@ impl Store {
 
     /// Loads one kind of record from disk again (records another process
     /// wrote, e.g. `edgeslot-fleet admin token` while the server runs).
-    pub fn reload<T: Record>(&self) -> Result<(), String> {
+    /// Reads one kind from disk again (records another process wrote, such
+    /// as `admin token`), at most once per [`RELOAD_EVERY`]: `Ok(false)`
+    /// when it was too soon. The read is under the lock, so a change made
+    /// meanwhile (a token revoked) is never undone by an older read.
+    pub fn reload<T: Record>(&self) -> Result<bool, String> {
+        {
+            let now = std::time::Instant::now();
+            let mut r = self.reloaded.lock().unwrap_or_else(|p| p.into_inner());
+            if r.get(T::KIND)
+                .is_some_and(|t| now.duration_since(*t) < RELOAD_EVERY)
+            {
+                return Ok(false);
+            }
+            r.insert(T::KIND, now);
+        }
+        let mut d = self.data.lock().unwrap_or_else(|p| p.into_inner());
         let mut fresh = Data::default();
         load::<T>(&self.dir, &mut fresh)?;
-        let mut d = self.data.lock().unwrap_or_else(|p| p.into_inner());
         *T::table(&mut d) = std::mem::take(T::table(&mut fresh));
-        Ok(())
+        Ok(true)
     }
 
     /// Reads under the lock.
@@ -577,6 +598,45 @@ mod tests {
             assert_eq!(data.events[0].kind, "token.create");
         });
         assert!(!d.join("tokens").join("t3.tmp").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Another process's token is picked up from disk, but a flood of
+    /// misses reads the disk at most once per [`RELOAD_EVERY`], and a
+    /// reload never brings back a token revoked meanwhile.
+    #[test]
+    fn reloads_are_throttled_and_never_undo_a_revoke() {
+        let d = tmp("throttle");
+        let s = Store::open(&d).unwrap();
+        let other = Store::open(&d).unwrap();
+        let t = Token {
+            id: "t1".into(),
+            name: "ops".into(),
+            sha256: "ab".into(),
+            created: 1,
+            last_used: 0,
+            role: Default::default(),
+        };
+        other.update(|tx| tx.put(t.clone())).unwrap();
+        assert_eq!(s.reload::<Token>(), Ok(true));
+        assert!(s.read(|d| d.tokens.contains_key("t1")));
+        assert_eq!(s.reload::<Token>(), Ok(false));
+        // Revoked here while reloads keep coming: it stays revoked.
+        let flood = std::thread::scope(|sc| {
+            let h = sc.spawn(|| {
+                let mut n = 0;
+                for _ in 0..2000 {
+                    n += usize::from(s.reload::<Token>().unwrap());
+                }
+                n
+            });
+            s.update(|tx| tx.remove::<Token>("t1")).unwrap();
+            h.join().unwrap()
+        });
+        assert!(flood <= 1, "{flood} reloads");
+        std::thread::sleep(RELOAD_EVERY);
+        assert_eq!(s.reload::<Token>(), Ok(true));
+        assert!(!s.read(|d| d.tokens.contains_key("t1")));
         fs::remove_dir_all(&d).unwrap();
     }
 

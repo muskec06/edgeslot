@@ -110,7 +110,7 @@ class Hooks(http.server.BaseHTTPRequestHandler):
 
 
 def serve(fleet, args, procs):
-    p = subprocess.Popen([fleet, "serve", "--quiet", "--listen", "127.0.0.1:0"] + args,
+    p = subprocess.Popen([fleet, "serve", "--quiet", "--listen", "127.0.0.1:0", "--allow-local-webhooks"] + args,
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     procs.append(p)
     return p.stdout.readline().strip().rsplit(" ", 1)[1]

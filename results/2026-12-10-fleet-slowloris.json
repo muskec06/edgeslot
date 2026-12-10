@@ -1,0 +1,33 @@
+{
+  "step": "faz-22/07",
+  "date": "2026-12-10",
+  "machine": "x86_64 cloud container (x86; board: not measured)",
+  "what": "slow clients (one header byte every 3 s) against the fleet server, then a normal GET /healthz",
+  "before": {
+    "server": "worker per connection (faz-22/06)",
+    "workers": 2,
+    "slow_clients": 4,
+    "normal_request_s": 29.0
+  },
+  "after": {
+    "server": "non-blocking reader + workers (faz-22/07)",
+    "workers": 2,
+    "slow_clients": 50,
+    "normal_request_s": 0.0
+  },
+  "scale_after": {
+    "devices": 10000,
+    "heartbeat_every_s": 30,
+    "measured_s": 60,
+    "latency_ms": {
+      "max": 21.898,
+      "p50": 0.312,
+      "p90": 0.435,
+      "p99": 2.005
+    },
+    "errors": {},
+    "workers": 8,
+    "command": "python3 scripts/fleet_scale.py --devices 10000 --seconds 60"
+  },
+  "tool": "slowloris.py (one-off, not kept): N sockets send 'GET / HTTP/1.1\\r\\n' then 'X' every 3 s"
+}

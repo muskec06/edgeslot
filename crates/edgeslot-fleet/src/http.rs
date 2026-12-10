@@ -1,13 +1,16 @@
 //! A small HTTP/1.1 server, standard library only (D-138).
 //!
 //! The fleet server sits behind a TLS reverse proxy in production, so this
-//! speaks plain HTTP: a fixed pool of worker threads, keep-alive with an
-//! idle timeout, bodies only with Content-Length (no chunked uploads), and
-//! hard limits on the header and body sizes.
+//! speaks plain HTTP: one thread reads every connection without blocking
+//! and hands whole requests to a fixed pool of worker threads (a slow or
+//! idle client holds no worker), keep-alive with an idle timeout, bodies
+//! only with Content-Length (no chunked uploads), hard limits on the header
+//! and body sizes and on the time a request may take to arrive.
 
 use std::collections::HashMap;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, Weak};
@@ -114,6 +117,9 @@ struct ParkerInner {
 
 /// At most this many connections wait at once; more are answered at once.
 pub const MAX_PARKED: usize = 50_000;
+/// At most this many wait on one key (a device has one agent): one
+/// misbehaving device cannot take the others' places.
+pub const MAX_PARKED_PER_KEY: usize = 4;
 
 fn answer(p: Parked, woken: bool) {
     let mut s = p.stream;
@@ -171,7 +177,11 @@ impl Parker {
             drop(g);
             return answer(parked, true);
         }
-        if g.count >= MAX_PARKED {
+        if g.count >= MAX_PARKED
+            || g.waiting
+                .get(&p.key)
+                .is_some_and(|v| v.len() >= MAX_PARKED_PER_KEY)
+        {
             drop(g);
             return answer(parked, false);
         }
@@ -437,63 +447,170 @@ pub fn write_response<W: Write>(
 
 pub type Handler = dyn Fn(&Request) -> Response + Send + Sync;
 
-fn connection(stream: TcpStream, handler: &Handler, quiet: bool) {
-    let peer = stream.peer_addr().ok();
-    let _ = stream.set_read_timeout(Some(IDLE_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(IDLE_TIMEOUT));
-    let _ = stream.set_nodelay(true);
-    let Ok(mut writer) = stream.try_clone() else {
-        return;
-    };
-    let mut reader = BufReader::new(stream);
-    for n in 0..MAX_REQUESTS_PER_CONNECTION {
-        let mut req = match read_request(&mut reader, MAX_BODY) {
-            Ok(r) => r,
-            Err(ReadError::Closed) => return,
-            Err(ReadError::Bad(status, msg)) => {
-                let _ = write_response(
-                    &mut writer,
-                    &Response::error(status, "bad_request", msg),
-                    false,
-                    false,
-                );
-                return;
-            }
-        };
-        req.peer = peer;
-        let started = Instant::now();
-        let resp = handler(&req);
-        let keep_alive = n + 1 < MAX_REQUESTS_PER_CONNECTION
-            && !req
-                .header("connection")
-                .is_some_and(|c| c.eq_ignore_ascii_case("close"));
-        if !quiet {
-            eprintln!(
-                "{} {} {} {}us",
-                req.method,
-                req.path,
-                resp.status,
-                started.elapsed().as_micros()
-            );
-        }
-        if let Some(p) = resp.park.clone() {
-            let mut timeout = resp;
-            timeout.park = None;
-            // A parked connection is answered once, then closed.
-            drop(reader);
-            p.parker.park(&p, writer, timeout);
-            return;
-        }
-        if write_response(&mut writer, &resp, req.method == "HEAD", keep_alive).is_err()
-            || !keep_alive
-        {
-            return;
-        }
+/// Most connections open at once outside the long-poll [`Parker`]: idle
+/// keep-alive ones and ones still sending their request. A new one past it
+/// is closed at once.
+pub const MAX_OPEN: usize = 10_000;
+/// From a request's first byte to its last: a client slower than that is
+/// dropped (slow headers or body, "slowloris").
+pub const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
+/// Bytes of unfinished requests held at once, over all connections.
+pub const MAX_BUFFERED: usize = 64 << 20;
+
+/// A connection between requests, owned by the reader thread until a whole
+/// request has arrived, then by a worker until it is answered.
+struct Conn {
+    stream: TcpStream,
+    /// Bytes received and not yet handled (a request, or the start of one).
+    buf: Vec<u8>,
+    /// When the connection went idle (empty `buf`) or got its first byte.
+    since: Instant,
+    served: usize,
+}
+
+enum Ready {
+    /// `buf` starts with a whole request of this many bytes.
+    Request(usize),
+    /// The bytes so far cannot become a request: a worker answers the error.
+    Malformed,
+    NeedMore,
+}
+
+fn header_end(buf: &[u8]) -> Option<usize> {
+    let mut i = 0;
+    // Blank lines before the request line are allowed (RFC 9112 2.2).
+    while buf[i..].starts_with(b"\r\n") || buf[i..].starts_with(b"\n") {
+        i += if buf[i] == b'\r' { 2 } else { 1 };
+    }
+    let rest = &buf[i..];
+    let crlf = rest
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map(|p| p + 4);
+    let lf = rest.windows(2).position(|w| w == b"\n\n").map(|p| p + 2);
+    match (crlf, lf) {
+        (Some(a), Some(b)) => Some(i + a.min(b)),
+        (a, b) => a.or(b).map(|p| i + p),
     }
 }
 
-/// Accepts connections until `stop` is set, handing each to one of
-/// `workers` threads. Blocks.
+/// Whether `buf` holds a whole request yet; limits as [`read_request`].
+fn ready(buf: &[u8]) -> Ready {
+    let Some(end) = header_end(buf) else {
+        return if buf.len() > MAX_HEADER + 4 {
+            Ready::Malformed
+        } else {
+            Ready::NeedMore
+        };
+    };
+    if end > MAX_HEADER + 4 {
+        return Ready::Malformed;
+    }
+    let head = String::from_utf8_lossy(&buf[..end]);
+    let mut len = 0usize;
+    for l in head.lines().skip(1) {
+        let Some((k, v)) = l.split_once(':') else {
+            continue;
+        };
+        let k = k.trim();
+        if k.eq_ignore_ascii_case("content-length") {
+            match v.trim().parse::<usize>() {
+                Ok(n) if n <= MAX_BODY => len = n,
+                _ => return Ready::Malformed,
+            }
+        } else if k.eq_ignore_ascii_case("transfer-encoding")
+            && !v.trim().eq_ignore_ascii_case("identity")
+        {
+            return Ready::Malformed;
+        }
+    }
+    if buf.len() >= end + len {
+        Ready::Request(end + len)
+    } else {
+        Ready::NeedMore
+    }
+}
+
+/// Handles the whole request at the start of `c.buf` (or answers why it is
+/// none) and says whether the connection goes on.
+fn handle_one(c: &mut Conn, n: Option<usize>, handler: &Handler, quiet: bool) -> bool {
+    let n = n.unwrap_or(c.buf.len());
+    let raw: Vec<u8> = c.buf.drain(..n).collect();
+    let mut req = match read_request(&mut io::Cursor::new(&raw), MAX_BODY) {
+        Ok(r) => r,
+        Err(e) => {
+            let (status, msg) = match e {
+                ReadError::Bad(s, m) => (s, m),
+                ReadError::Closed => (400, "incomplete request"),
+            };
+            let resp = Response::error(status, "bad_request", msg);
+            let _ = write_response(&mut c.stream, &resp, false, false);
+            return false;
+        }
+    };
+    req.peer = c.stream.peer_addr().ok();
+    c.served += 1;
+    let started = Instant::now();
+    // A panic in a handler answers 500 and keeps the worker: a request
+    // that hits a bug must not shrink the pool, one thread at a time.
+    let resp = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(&req)))
+        .unwrap_or_else(|_| Response::error(500, "internal", "internal error"));
+    let keep_alive = c.served < MAX_REQUESTS_PER_CONNECTION
+        && !req
+            .header("connection")
+            .is_some_and(|v| v.eq_ignore_ascii_case("close"));
+    if !quiet {
+        eprintln!(
+            "{} {} {} {}us",
+            req.method,
+            req.path,
+            resp.status,
+            started.elapsed().as_micros()
+        );
+    }
+    if let Some(p) = resp.park.clone() {
+        let mut timeout = resp;
+        timeout.park = None;
+        // A parked connection is answered once, then closed.
+        if let Ok(s) = c.stream.try_clone() {
+            p.parker.park(&p, s, timeout);
+        }
+        return false;
+    }
+    write_response(&mut c.stream, &resp, req.method == "HEAD", keep_alive).is_ok() && keep_alive
+}
+
+/// A worker: answers the requests of each connection it is given while
+/// whole ones are buffered, then hands it back to the reader.
+fn work(c: Conn, handler: &Handler, quiet: bool, back: &mpsc::Sender<Conn>, wake: &UnixStream) {
+    let mut c = c;
+    if c.stream.set_nonblocking(false).is_err() {
+        return;
+    }
+    let _ = c.stream.set_write_timeout(Some(IDLE_TIMEOUT));
+    loop {
+        let n = match ready(&c.buf) {
+            Ready::Request(n) => Some(n),
+            Ready::Malformed => None,
+            Ready::NeedMore => break,
+        };
+        if !handle_one(&mut c, n, handler, quiet) {
+            return;
+        }
+    }
+    if c.stream.set_nonblocking(true).is_err() {
+        return;
+    }
+    c.since = Instant::now();
+    if back.send(c).is_ok() {
+        let _ = (&*wake).write(&[1]);
+    }
+}
+
+/// Accepts connections until `stop` is set and reads them without
+/// blocking: a worker gets a connection only once a whole request has
+/// arrived, so slow or idle clients never hold one of the `workers`
+/// threads. Blocks.
 pub fn serve(
     listener: TcpListener,
     workers: usize,
@@ -501,28 +618,143 @@ pub fn serve(
     stop: Arc<AtomicBool>,
     quiet: bool,
 ) {
-    let (tx, rx) = mpsc::channel::<TcpStream>();
+    use rustix::event::{poll, PollFd, PollFlags, Timespec};
+    use std::os::fd::AsFd;
+    let Ok(()) = listener.set_nonblocking(true) else {
+        return;
+    };
+    let Ok((wake_rd, wake_wr)) = UnixStream::pair() else {
+        return;
+    };
+    let _ = wake_rd.set_nonblocking(true);
+    let wake_wr = Arc::new(wake_wr);
+    let (tx, rx) = mpsc::channel::<Conn>();
+    let (back_tx, back_rx) = mpsc::channel::<Conn>();
     let rx = Arc::new(Mutex::new(rx));
     let mut pool = Vec::new();
     for _ in 0..workers.max(1) {
         let rx = Arc::clone(&rx);
         let handler = Arc::clone(&handler);
+        let back = back_tx.clone();
+        let wake = Arc::clone(&wake_wr);
         pool.push(thread::spawn(move || loop {
             let next = rx.lock().map(|r| r.recv());
             match next {
-                Ok(Ok(stream)) => connection(stream, &*handler, quiet),
+                Ok(Ok(c)) => work(c, &*handler, quiet, &back, &wake),
                 _ => return,
             }
         }));
     }
-    for stream in listener.incoming() {
-        if stop.load(Ordering::Relaxed) {
-            break;
-        }
-        if let Ok(s) = stream {
-            if tx.send(s).is_err() {
-                break;
+    drop(back_tx);
+    let mut conns: Vec<Conn> = Vec::new();
+    let mut chunk = vec![0u8; 64 * 1024];
+    while !stop.load(Ordering::Relaxed) {
+        let (listen_ready, mut readable) = {
+            let mut fds = Vec::with_capacity(conns.len() + 2);
+            fds.push(PollFd::new(&listener, PollFlags::IN));
+            fds.push(PollFd::new(&wake_rd, PollFlags::IN));
+            for c in &conns {
+                fds.push(PollFd::from_borrowed_fd(c.stream.as_fd(), PollFlags::IN));
             }
+            let tick = Timespec {
+                tv_sec: 0,
+                tv_nsec: 200_000_000,
+            };
+            if poll(&mut fds, Some(&tick)).is_err() {
+                continue;
+            }
+            let ready: Vec<bool> = fds[2..].iter().map(|f| !f.revents().is_empty()).collect();
+            (!fds[0].revents().is_empty(), ready)
+        };
+        // Connections workers handed back, with what they still hold.
+        let mut drain = [0u8; 64];
+        while (&wake_rd).read(&mut drain).is_ok_and(|n| n > 0) {}
+        while let Ok(c) = back_rx.try_recv() {
+            // A pipelined request may already be whole.
+            readable.push(!c.buf.is_empty());
+            conns.push(c);
+        }
+        if listen_ready {
+            while let Ok((s, _)) = listener.accept() {
+                if conns.len() >= MAX_OPEN || s.set_nonblocking(true).is_err() {
+                    continue; // dropped: closed
+                }
+                // Read at once: a client usually sends right after connecting.
+                readable.push(true);
+                conns.push(Conn {
+                    stream: s,
+                    buf: Vec::new(),
+                    since: Instant::now(),
+                    served: 0,
+                });
+            }
+        }
+        let now = Instant::now();
+        let mut buffered: usize = conns.iter().map(|c| c.buf.len()).sum();
+        let mut i = 0;
+        while i < conns.len() {
+            let mut keep = true;
+            let mut dispatch = false;
+            if readable.get(i).copied().unwrap_or(true) {
+                let c = &mut conns[i];
+                loop {
+                    match c.stream.read(&mut chunk) {
+                        Ok(0) => {
+                            keep = false;
+                            break;
+                        }
+                        Ok(n) => {
+                            if c.buf.is_empty() {
+                                c.since = now;
+                            }
+                            buffered += n;
+                            if buffered > MAX_BUFFERED {
+                                keep = false;
+                                break;
+                            }
+                            c.buf.extend_from_slice(&chunk[..n]);
+                            if c.buf.len() > MAX_HEADER + MAX_BODY + 4 {
+                                break;
+                            }
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                        Err(_) => {
+                            keep = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            let c = &conns[i];
+            if keep {
+                if !c.buf.is_empty() {
+                    dispatch = !matches!(ready(&c.buf), Ready::NeedMore);
+                }
+                let limit = if c.buf.is_empty() {
+                    IDLE_TIMEOUT
+                } else {
+                    REQUEST_DEADLINE
+                };
+                if !dispatch && now.duration_since(c.since) > limit {
+                    keep = false;
+                    if !c.buf.is_empty() {
+                        let r = Response::error(408, "timeout", "request not received in time");
+                        let mut s = &c.stream;
+                        let _ = write_response(&mut s, &r, false, false);
+                    }
+                }
+            }
+            if !keep || dispatch {
+                let c = conns.swap_remove(i);
+                readable.swap_remove(i);
+                buffered -= c.buf.len().min(buffered);
+                if dispatch && tx.send(c).is_err() {
+                    return;
+                }
+                continue;
+            }
+            i += 1;
         }
     }
     drop(tx);
@@ -630,6 +862,26 @@ mod tests {
         assert!(t1.elapsed() < Duration::from_secs(1));
         parker.wake_all();
         assert_eq!(parker.generation("d3"), g + 2);
+        // One key holds at most MAX_PARKED_PER_KEY places; more time out
+        // at once.
+        let held: Vec<_> = (0..MAX_PARKED_PER_KEY)
+            .map(|_| {
+                let a = addr.clone();
+                thread::spawn(move || get(&a, "/wait/d4"))
+            })
+            .collect();
+        let end = Instant::now() + Duration::from_secs(5);
+        while parker.len() < MAX_PARKED_PER_KEY {
+            assert!(Instant::now() < end, "not parked");
+            thread::sleep(Duration::from_millis(10));
+        }
+        let t2 = Instant::now();
+        assert_eq!(get(&addr, "/wait/d4"), "timeout");
+        assert!(t2.elapsed() < Duration::from_secs(1));
+        parker.wake("d4");
+        for h in held {
+            assert_eq!(h.join().unwrap(), "woken");
+        }
     }
 
     #[test]
@@ -684,5 +936,102 @@ mod tests {
         write_response(&mut out, &r, true, false).unwrap();
         let s = String::from_utf8(out).unwrap();
         assert!(s.ends_with("Connection: close\r\n\r\n"), "{s}");
+    }
+
+    fn echo_server(workers: usize) -> String {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let handler: Arc<Handler> = Arc::new(|r: &Request| {
+            assert!(r.path != "/panic", "a handler bug");
+            Response::new(200, "text/plain", r.path.clone())
+        });
+        thread::spawn(move || serve(l, workers, handler, Arc::new(AtomicBool::new(false)), true));
+        addr
+    }
+
+    /// Slow and idle clients hold no worker: one worker still answers at
+    /// once while many connections dribble their headers ("slowloris").
+    #[test]
+    fn slow_clients_do_not_hold_the_workers() {
+        let addr = echo_server(1);
+        let mut slow = Vec::new();
+        for _ in 0..20 {
+            let mut s = TcpStream::connect(&addr).unwrap();
+            s.write_all(b"GET /slow HTTP/1.1\r\nX-A: ").unwrap();
+            slow.push(s);
+        }
+        let idle: Vec<TcpStream> = (0..20)
+            .map(|_| TcpStream::connect(&addr).unwrap())
+            .collect();
+        let t = Instant::now();
+        assert!(get(&addr, "/fast").ends_with("/fast"));
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+        drop((slow, idle));
+    }
+
+    #[test]
+    fn a_panicking_handler_answers_500_and_keeps_its_worker() {
+        let addr = echo_server(1);
+        for _ in 0..3 {
+            assert!(get(&addr, "/panic").contains("internal error"));
+        }
+        assert!(get(&addr, "/after").ends_with("/after"));
+    }
+
+    /// Keep-alive, pipelined requests and a body split over several
+    /// packets all reach the handler whole.
+    #[test]
+    fn keep_alive_pipelining_and_split_bodies() {
+        let addr = echo_server(2);
+        let mut s = TcpStream::connect(&addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        s.write_all(b"GET /a HTTP/1.1\r\n\r\nGET /b HTTP/1.1\r\n\r\n")
+            .unwrap();
+        s.write_all(b"POST /c HTTP/1.1\r\nContent-Length: 6\r\n\r\nab")
+            .unwrap();
+        thread::sleep(Duration::from_millis(100));
+        s.write_all(b"cdef").unwrap();
+        s.write_all(b"GET /d HTTP/1.1\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        let bodies: Vec<&str> = out
+            .split("HTTP/1.1 200 OK")
+            .skip(1)
+            .map(|r| r.rsplit("\r\n\r\n").next().unwrap())
+            .collect();
+        assert_eq!(bodies, ["/a", "/b", "/c", "/d"], "{out}");
+    }
+
+    #[test]
+    fn oversized_and_chunked_requests_are_refused() {
+        let addr = echo_server(1);
+        for (req, status) in [
+            (
+                format!(
+                    "POST / HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
+                    MAX_BODY + 1
+                ),
+                "413",
+            ),
+            (
+                "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n".into(),
+                "411",
+            ),
+            (
+                format!("GET / HTTP/1.1\r\nX: {}\r\n\r\n", "a".repeat(MAX_HEADER)),
+                "431",
+            ),
+        ] {
+            let mut s = TcpStream::connect(&addr).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let _ = s.write_all(req.as_bytes());
+            let mut out = String::new();
+            let _ = s.read_to_string(&mut out);
+            assert!(
+                out.starts_with(&format!("HTTP/1.1 {status}")),
+                "{status}: {out:.60}"
+            );
+        }
     }
 }

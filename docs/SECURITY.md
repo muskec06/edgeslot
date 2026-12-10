@@ -1,8 +1,8 @@
 # Security
 
-Threat model of the runtime (`edgeslotd`), its plugins and the package
-and update chain, and the results of the audits against it. The fleet
-server's own audit is faz-22/07 and is added here when done.
+Threat model of the runtime (`edgeslotd`), its plugins, the package and
+update chain and the fleet server (`edgeslot-fleet`, its API and panel),
+and the results of the audits against it.
 
 ## Assets
 
@@ -24,6 +24,9 @@ server's own audit is faz-22/07 and is added here when done.
 | Hostile or compromised plugin | run any code as its own user inside its sandbox; read and write its work folder; talk to the runtime on its control socket; map rings of the topics it declared | other plugins' devices, rings, files, memory or signals; files outside its declared paths; the runtime's privileges; a stall or crash of the runtime |
 | Compromised package repository or mirror | serve any bytes | a package or index not signed by a trusted key; an older index replayed (serial) |
 | Compromised fleet server | send any desired state, config or rollout to its devices | an unsigned package installed; the device key |
+| Anyone who reaches the fleet server | send any HTTP to it, slowly or in bulk | a stalled server; a session or token by guessing; anything past the API without a token |
+| Fleet operator (`operator` role) | change devices, configs, rollouts, alert rules | admin actions (users, tokens, backup); requests from the server to its own machine or to cloud metadata |
+| Compromised device (its key) | send signed heartbeats, logs and results as itself | another device's records; markup or script in the operators' browsers; a stalled server |
 | Local network | reach the device's open ports | anything: neither the runtime nor the agent listens on a network port (plugins with `net = "open"` may) |
 
 ## Trust boundaries
@@ -86,9 +89,48 @@ Checked, nothing found:
 - **Self-update:** the runtime installs like a signed package and must
   answer `--version` before it is executed; a crash on trial rolls back.
 
+## Audit faz-22/07 (2026-12-10, x86_64 cloud container)
+
+| # | Area | Finding | Severity | Status |
+| --- | --- | --- | --- | --- |
+| F1 | HTTP | Each connection held a worker thread while it sent its request, and the timeout was per read: 8 clients sending a byte every few seconds stopped the server for everyone (measured: 4 such clients against 2 workers held a normal request 29 s). No token needed. | High | Fixed: one thread reads all connections without blocking and hands only whole requests to workers; 30 s per request, 15 s idle, 10 000 connections, 64 MiB buffered (http.rs); with 50 slow clients a request is answered at once; tests `slow_clients_do_not_hold_the_workers`, `keep_alive_pipelining_and_split_bodies`, `oversized_and_chunked_requests_are_refused`. 10 000 devices: heartbeat p99 2.0 ms (x86) |
+| F2 | Tokens | An unknown `esf_` token read the tokens folder from disk again on every request, without a token or a limit; the read ran outside the store lock, so a reload racing a revoke could bring the revoked token back. | Medium | Fixed: reload under the lock, at most once a second per kind (store.rs); test `reloads_are_throttled_and_never_undo_a_revoke` |
+| F3 | Webhooks | An operator could point an alert webhook at the server's own machine or at 169.254.169.254 (cloud metadata) and probe them with "test" (SSRF). | Medium | Fixed: loopback, link-local, unspecified, multicast and broadcast targets refused on save and before each post; private networks allowed; `serve --allow-local-webhooks` for a receiver on the same machine; test `webhooks_to_this_machine_or_link_local_are_refused`. Residual: a name that resolves differently between check and connect (DNS rebinding) |
+| F4 | Handlers | A panic in a handler ended its worker thread for good; enough of them would empty the pool. No panic was found. | Low | Fixed: a panic answers 500 and keeps the worker; test `a_panicking_handler_answers_500_and_keeps_its_worker` |
+| F5 | Long-poll | One device could take all 50 000 `/wait` places with signed requests. | Low | Fixed: at most 4 per device |
+| F6 | Logins | Failed logins are limited per address (10 a minute), not per account: many addresses can still guess slowly; each try costs a PBKDF2. | Low | Accepted: passwords are at least 10 characters; put the server behind a proxy that limits by address too |
+
+Checked, nothing found:
+
+- **Roles:** every route needs `viewer` (GET), `operator` (changes) or
+  `admin` (users, tokens, backup); `each_role_can_do_exactly_its_share`.
+- **Tokens and sessions:** 256-bit random tokens, stored as SHA-256;
+  passwords PBKDF2-SHA256, compared in constant time, the same work for an
+  unknown user; session cookie `HttpOnly; SameSite=Strict` (`Secure`
+  behind https); a change through the cookie needs `X-Edgeslot-Panel: 1`
+  (CSRF); `X-Forwarded-For` is trusted only from loopback.
+- **Device channel:** the signature covers method, path, time, nonce and
+  body; ±300 s clock window; a nonce is accepted once; the device id is
+  derived from its key, so one device cannot write as another; a revoked
+  device is refused, also when it enrolls again.
+- **Input limits:** header 16 KiB, body 1 MiB, JSON depth (serde's 128),
+  config file 64 KiB, log lines 4 KiB and chunks 64 KiB, preview 32
+  plugins × 16 values × 64 characters, 8 webhooks per rule.
+- **Panel:** every text from devices and operators goes through `h()`;
+  CSP `default-src 'none'; script-src 'self'` (no inline script or event
+  attributes), `frame-ancestors 'none'`, `nosniff`.
+  `scripts/panel_xss_check.py` enrolls a real device whose name, version,
+  plugins and preview values are HTML and visits every page: shown as
+  text on 6, markup on none (`results/2026-12-10-panel-xss.json`).
+- **Fuzzing:** `crates/edgeslot-fleet/tests/fuzz.rs`: 6000 random
+  operator requests on 40 routes, 3000 signed device requests with random
+  bodies, 400 broken byte streams on a real socket: no panic, the server
+  answers afterwards.
+
 ## Regressions
 
-The tests named above run in `bash scripts/check.sh`. The dependency
+The tests named above run in `bash scripts/check.sh`, the panel check
+too where Node and Playwright are installed. The dependency
 audit needs the advisory database and network, so it runs by hand:
 
 ```

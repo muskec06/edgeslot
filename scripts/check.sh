@@ -132,6 +132,12 @@ stage fleet-sim python3 scripts/fleet_sim.py --devices 5 --canary 2
 # The shell blocks of README.md and docs/ marked <!-- doc-check --> (faz-3/03).
 stage doc-check python3 scripts/doc_check.py
 
+# Hostile device and operator text never becomes panel markup (faz-22/07);
+# needs Node and Playwright, as the panel screenshots do.
+if node -e 'require("playwright")' 2>/dev/null; then
+    stage panel-xss bash -c 'cargo build -q --release -p edgeslot-fleet && python3 scripts/panel_xss_check.py'
+fi
+
 for b in edgeslotd edgeslot container-run edgeslot-fleet; do
     if [ -x "target/aarch64-unknown-linux-musl/release/$b" ]; then
         echo "  info  aarch64 $b size: $(stat -c %s "target/aarch64-unknown-linux-musl/release/$b") bytes"

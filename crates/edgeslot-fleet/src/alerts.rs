@@ -119,6 +119,48 @@ pub struct Delivery {
 pub struct Alerts {
     first_seen: Mutex<HashMap<(String, String), u64>>,
     pub queue: Mutex<VecDeque<Delivery>>,
+    /// Webhooks may go to this machine or link-local addresses
+    /// (`serve --allow-local-webhooks`); off by default (faz-22/07).
+    pub allow_local: std::sync::atomic::AtomicBool,
+}
+
+/// Refuses a webhook host that resolves to this machine (loopback,
+/// unspecified), a link-local address (cloud metadata at 169.254.169.254)
+/// or a multicast/broadcast one: an operator must not reach the server's
+/// own services through it. Private networks (10/8, 192.168/16, ...) stay
+/// allowed: chat and automation servers live there. A name that does not
+/// resolve now is checked again when the message is sent.
+pub fn check_target(t: &str, allow_local: bool) -> Result<(), String> {
+    use std::net::{IpAddr, ToSocketAddrs};
+    let url = edgeslot_tool::http::Url::parse(target(t).1)?;
+    if allow_local {
+        return Ok(());
+    }
+    let host = url.host.trim_start_matches('[').trim_end_matches(']');
+    let Ok(addrs) = (host, url.port).to_socket_addrs() else {
+        return Ok(());
+    };
+    for a in addrs {
+        let ip = match a.ip() {
+            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
+            ip => ip,
+        };
+        let local = ip.is_loopback()
+            || ip.is_unspecified()
+            || ip.is_multicast()
+            || match ip {
+                IpAddr::V4(v4) => v4.is_link_local() || v4.is_broadcast(),
+                IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) == 0xfe80,
+            };
+        if local {
+            return Err(format!(
+                "{} resolves to {ip}, a local or link-local address \
+                 (allowed only with serve --allow-local-webhooks)",
+                url.host
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -517,8 +559,14 @@ impl App {
             q.extend(rest);
             d
         };
+        let allow_local = self
+            .alerts
+            .allow_local
+            .load(std::sync::atomic::Ordering::Relaxed);
         for mut d in due {
-            let r = post(&d.target, &render(target(&d.target).0, &d.body));
+            // Checked again: the name may resolve elsewhere by now.
+            let r = check_target(&d.target, allow_local)
+                .and_then(|()| post(&d.target, &render(target(&d.target).0, &d.body)));
             let host = masked(&d.target);
             match r {
                 Ok(()) => self
@@ -745,6 +793,10 @@ impl App {
                 &format!("targets: at most {MAX_TARGETS} webhook URLs"),
             ));
         }
+        let allow_local = self
+            .alerts
+            .allow_local
+            .load(std::sync::atomic::Ordering::Relaxed);
         for t in &targets {
             if t.len() > 1024 || edgeslot_tool::http::Url::parse(target(t).1).is_err() {
                 return Err(bad(
@@ -752,6 +804,7 @@ impl App {
                     &format!("not an http(s) URL: {}", masked(t)),
                 ));
             }
+            check_target(t, allow_local).map_err(|e| bad("bad_targets", &e))?;
         }
         Ok(AlertRule {
             id: format!("al{}", store::hex(&store::random(5))),
@@ -858,6 +911,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("es-fleet-al-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let app = App::new(Store::open(&dir).unwrap());
+        // The tests' receivers listen on 127.0.0.1.
+        app.alerts.allow_local.store(true, Ordering::Relaxed);
         app.clock.store(10_000, Ordering::Relaxed);
         app.store.update(|tx| {
             for i in 0..3 {
@@ -898,6 +953,49 @@ mod tests {
         });
         app.alerts_tick();
         app.deliver_due();
+    }
+
+    #[test]
+    fn webhooks_to_this_machine_or_link_local_are_refused() {
+        for t in [
+            "http://127.0.0.1:8640/api/v1/devices",
+            "http://localhost/x",
+            "http://169.254.169.254/latest/meta-data",
+            "http://[::1]/x",
+            "http://0.0.0.0/x",
+            "http://[::ffff:127.0.0.1]/x",
+            "http://[fe80::1]/x",
+            "slack:http://127.0.0.2/x",
+        ] {
+            assert!(check_target(t, false).is_err(), "{t}");
+            assert!(check_target(t, true).is_ok(), "{t}");
+        }
+        for t in [
+            "http://10.0.0.5/hook",
+            "https://192.168.1.2:8443/hook",
+            "teams:https://203.0.113.9/x",
+        ] {
+            assert!(check_target(t, false).is_ok(), "{t}");
+        }
+        let (app, dir) = app("ssrf");
+        app.alerts.allow_local.store(false, Ordering::Relaxed);
+        let caller = crate::api::Caller {
+            token: "t".into(),
+            name: "ops".into(),
+            role: crate::users::Role::Operator,
+        };
+        let body = json!({"name": "x", "kind": "device.offline", "minutes": 5,
+                          "targets": ["http://169.254.169.254/latest"]});
+        let req = Request {
+            method: "POST".into(),
+            path: "/api/v1/alert-rules".into(),
+            body: body.to_string().into_bytes(),
+            ..Default::default()
+        };
+        let r = app.make_rule(&req, &caller).unwrap_err();
+        assert_eq!(r.status, 400);
+        assert!(String::from_utf8_lossy(&r.body).contains("link-local"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

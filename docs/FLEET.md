@@ -22,6 +22,12 @@ picks a free port).
 
 Limits: request header 16 KiB, body 1 MiB, bodies only with
 `Content-Length` (no chunked uploads), keep-alive with a 15 s idle timeout.
+One thread reads every connection without blocking and hands only whole
+requests to the `--workers` threads, so slow or idle clients hold none
+of them: a request must arrive within 30 s of its first byte, at most
+10 000 connections are open and 64 MiB of unfinished requests buffered
+at once. A handler that panics answers 500 and keeps its thread. See
+docs/SECURITY.md for the threat model.
 
 As a service: packaging/edgeslot-fleet.service (its own user, a state
 directory, systemd hardening) and packaging/Caddyfile.example (Caddy gets
@@ -272,7 +278,11 @@ system `curl` like package downloads. A failed post is retried after 5,
 10 and 20 s, then given up; `alert.sent` / `alert.failed` record each.
 "Silence" (`POST /alerts/<id>/ack`) stops further posts until the alert
 resolves. A rule without webhooks shows in the panel only. Viewers see
-only the scheme and host of a webhook URL.
+only the scheme and host of a webhook URL. A target that resolves to
+this machine (loopback), a link-local address (cloud metadata,
+169.254.169.254) or a multicast one is refused, when the rule is saved
+and again before each post; private networks are allowed. A receiver on
+the server's own machine needs `serve --allow-local-webhooks`.
 
 | Route | |
 | --- | --- |
@@ -391,7 +401,8 @@ configuration changed), else `{"wake":false}`. Woken, the agent runs a
 round at once (at most one every 2 s); an agent that installed something
 reports it at once too. So a restart asked in the panel reaches a device
 with a 300 s heartbeat in about a second (0.55 s on x86 with edgeslotd).
-A waiting connection holds no worker thread, only a socket: give the
+A waiting connection holds no worker thread, only a socket (at most 4
+per device: one more is answered at once): give the
 server enough file descriptors (`LimitNOFILE=65536` in
 packaging/edgeslot-fleet.service) and keep a reverse proxy's read timeout
 above 25 s (nginx's default 60 s is fine). Measured: 5000 devices all
