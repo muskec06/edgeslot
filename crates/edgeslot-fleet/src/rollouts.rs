@@ -56,6 +56,9 @@ pub struct Target {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
+    /// Waiting for a second person's approval (`serve --require-approval`,
+    /// faz-26/03): nothing is pinned yet.
+    Proposed,
     Running,
     Paused,
     Done,
@@ -95,6 +98,11 @@ pub struct Rollout {
     /// skipped (not a failure); 0: as long as it takes (faz-25/04).
     #[serde(default)]
     pub window_wait: u64,
+    /// Who approved a proposed rollout, and when (faz-26/03).
+    #[serde(default)]
+    pub approved_by: String,
+    #[serde(default)]
+    pub approved: u64,
     pub state: State,
     pub wave: usize,
     pub waves: usize,
@@ -222,9 +230,10 @@ impl App {
         };
         let num = |k: &str, d: u64| body[k].as_u64().unwrap_or(d);
         let busy = self.store.read(|d| {
-            d.rollouts
-                .values()
-                .any(|r| r.package == package && matches!(r.state, State::Running | State::Paused))
+            d.rollouts.values().any(|r| {
+                r.package == package
+                    && matches!(r.state, State::Proposed | State::Running | State::Paused)
+            })
         });
         if busy {
             return Err(Response::error(
@@ -283,7 +292,16 @@ impl App {
             deadline: num("deadline", 0),
             ignore_windows: body["ignore_windows"].as_bool().unwrap_or(false),
             window_wait: num("window_wait", 0),
-            state: State::Running,
+            approved_by: String::new(),
+            approved: 0,
+            state: if self
+                .require_approval
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                State::Proposed
+            } else {
+                State::Running
+            },
             wave: 0,
             waves,
             created: now,
@@ -576,6 +594,102 @@ impl App {
         v
     }
 
+    /// Approves or rejects a proposed rollout (faz-26/03). Approving takes
+    /// an admin other than the one who proposed it; rejecting, any admin,
+    /// or the proposer (who withdraws it). A note in the body goes to the
+    /// event and the rollout's reason.
+    fn decide(&self, id: &str, action: &str, req: &Request, caller: &Caller) -> Response {
+        use crate::users::Role;
+        let who = caller.name().to_string();
+        let note: String = serde_json::from_slice::<Value>(&req.body)
+            .ok()
+            .and_then(|v| {
+                v["note"]
+                    .as_str()
+                    .map(|n| n.trim().chars().take(200).collect())
+            })
+            .unwrap_or_default();
+        let now = self.now();
+        let r = self.store.update(|tx| {
+            let Some(mut r) = tx.data.rollouts.get(id).cloned() else {
+                return Err(Response::error(404, "not_found", "no such rollout"));
+            };
+            if r.state != State::Proposed {
+                return Err(Response::error(
+                    409,
+                    "state",
+                    &format!("cannot {action} a {:?} rollout", r.state),
+                ));
+            }
+            let own = r.created_by == who;
+            if action == "approve" && caller.role < Role::Admin {
+                return Err(Response::error(
+                    403,
+                    "forbidden",
+                    "only an admin may approve",
+                ));
+            }
+            if action == "approve" && own {
+                return Err(Response::error(
+                    403,
+                    "own_proposal",
+                    "another admin must approve a rollout you proposed",
+                ));
+            }
+            if action == "reject" && caller.role < Role::Admin && !own {
+                return Err(Response::error(
+                    403,
+                    "forbidden",
+                    "only an admin or the proposer may reject",
+                ));
+            }
+            let with = if note.is_empty() {
+                String::new()
+            } else {
+                format!(": {note}")
+            };
+            if action == "approve" {
+                r.state = State::Running;
+                r.approved_by = who.clone();
+                r.approved = now;
+                // What the targets run and are pinned to may have changed
+                // while the proposal waited: a rollback restores this.
+                for (did, t) in r.targets.iter_mut() {
+                    if let Some(d) = tx.data.devices.get(did) {
+                        t.previous = running(d, &r.package).map(|x| x.0);
+                        t.previous_pin = d.pins.get(&r.package).cloned();
+                    }
+                }
+            } else {
+                r.state = State::Aborted;
+                r.reason = if own {
+                    format!("withdrawn by {who}{with}")
+                } else {
+                    format!("rejected by {who}{with}")
+                };
+            }
+            r.updated = now;
+            let msg = format!("{} {} {}: {action}{with}", r.id, r.package, r.version);
+            tx.put(r.clone())
+                .map_err(|e| Response::error(500, "store", &e))?;
+            tx.event(&format!("rollout.{action}"), "", &who, msg);
+            Ok(r)
+        });
+        match r {
+            Ok(r) => {
+                if r.state == State::Running {
+                    self.rollouts_tick();
+                }
+                let r = self
+                    .store
+                    .read(|d| d.rollouts.get(id).cloned())
+                    .unwrap_or(r);
+                Response::json(200, &self.rollout_view(&r, true))
+            }
+            Err(e) => e,
+        }
+    }
+
     pub fn rollout_api(
         &self,
         m: &str,
@@ -631,12 +745,17 @@ impl App {
                 Ok(r) => {
                     let v = self.rollout_view(&r, true);
                     let msg = format!(
-                        "{} {} {} on {} device(s) in {} wave(s)",
+                        "{} {} {} on {} device(s) in {} wave(s){}",
                         r.id,
                         r.package,
                         r.version,
                         r.targets.len(),
-                        r.waves
+                        r.waves,
+                        if r.state == State::Proposed {
+                            ", waiting for approval"
+                        } else {
+                            ""
+                        }
                     );
                     let res = self.store.update(|tx| {
                         tx.put(r)?;
@@ -657,6 +776,9 @@ impl App {
                 Some(r) => Response::json(200, &self.rollout_view(&r, true)),
                 None => Response::error(404, "not_found", "no such rollout"),
             },
+            ("POST", ["rollouts", id, action @ ("approve" | "reject")]) => {
+                self.decide(id, action, req, caller)
+            }
             ("POST", ["rollouts", id, action @ ("pause" | "resume" | "abort" | "rollback")]) => {
                 let now = self.now();
                 let r = self.store.update(|tx| {
@@ -680,7 +802,7 @@ impl App {
                             }
                             true
                         }
-                        ("abort", State::Running | State::Paused) => {
+                        ("abort", State::Proposed | State::Running | State::Paused) => {
                             r.state = State::Aborted;
                             true
                         }
@@ -908,6 +1030,98 @@ mod tests {
             .unwrap();
         assert_eq!(res.status, 201, "{}", String::from_utf8_lossy(&res.body));
         assert_eq!(t.pin("d03").as_deref(), Some("1.2.0"), "pinned at once");
+    }
+
+    #[test]
+    fn a_proposed_rollout_waits_for_another_admin() {
+        use crate::users::Role;
+        let t = fleet("approval", 3);
+        t.app.require_approval.store(true, Ordering::Relaxed);
+        let call = |path: &[&str], body: &str, name: &str, role: Role| {
+            let caller = crate::api::Caller {
+                role,
+                ..crate::api::Caller::test(name)
+            };
+            let req = Request {
+                method: "POST".into(),
+                body: body.as_bytes().to_vec(),
+                ..Default::default()
+            };
+            let r = t.app.rollout_api("POST", path, &req, &caller).unwrap();
+            let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+            (r.status, v)
+        };
+        let (s, v) = call(
+            &["rollouts"],
+            r#"{"package": "meter", "version": "1.1.0", "steps": [100]}"#,
+            "olga",
+            Role::Operator,
+        );
+        assert_eq!(s, 201, "{v}");
+        assert_eq!(v["state"], "proposed");
+        let id = v["id"].as_str().unwrap().to_string();
+        // Nothing moves while it waits, and the package takes no other.
+        for _ in 0..3 {
+            t.app.rollouts_tick();
+        }
+        assert!((0..3).all(|i| t.pin(&format!("d{i:02}")).is_none()));
+        let (s, _) = call(
+            &["rollouts"],
+            r#"{"package": "meter", "version": "1.2.0"}"#,
+            "olga",
+            Role::Operator,
+        );
+        assert_eq!(s, 409);
+        let path = ["rollouts", id.as_str(), "approve"];
+        // Not an operator, not the proposer herself as an admin.
+        assert_eq!(call(&path, "", "otto", Role::Operator).0, 403);
+        let (s, v) = call(&path, "", "olga", Role::Admin);
+        assert_eq!(
+            (s, v["error"]["code"].as_str()),
+            (403, Some("own_proposal"))
+        );
+        // Another operator may not reject it either.
+        let reject = ["rollouts", id.as_str(), "reject"];
+        assert_eq!(call(&reject, "", "otto", Role::Operator).0, 403);
+        let (s, v) = call(&path, r#"{"note": "change 42"}"#, "ada", Role::Admin);
+        assert_eq!(s, 200, "{v}");
+        assert_eq!(v["state"], "running");
+        assert_eq!(v["approved_by"], "ada");
+        assert_eq!(t.pin("d00").as_deref(), Some("1.1.0"));
+        assert_eq!(call(&path, "", "ada", Role::Admin).0, 409);
+        let ev = t.app.store.read(|d| {
+            d.events.iter().any(|e| {
+                e.kind == "rollout.approve" && e.actor == "ada" && e.message.contains("change 42")
+            })
+        });
+        assert!(ev);
+
+        // A proposal its author withdraws, and one an admin rejects.
+        let mut ids = Vec::new();
+        for pkg in ["other", "third"] {
+            let (s, v) = call(
+                &["rollouts"],
+                &format!(r#"{{"package": "{pkg}", "version": "2.0.0"}}"#),
+                "olga",
+                Role::Operator,
+            );
+            assert_eq!(s, 201, "{v}");
+            ids.push(v["id"].as_str().unwrap().to_string());
+        }
+        let (s, v) = call(&["rollouts", &ids[0], "reject"], "", "olga", Role::Operator);
+        assert_eq!((s, v["state"].as_str()), (200, Some("aborted")));
+        assert!(v["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("withdrawn by olga"));
+        let (s, v) = call(
+            &["rollouts", &ids[1], "reject"],
+            r#"{"note":"not this week"}"#,
+            "ada",
+            Role::Admin,
+        );
+        assert_eq!(s, 200);
+        assert_eq!(v["reason"], "rejected by ada: not this week");
     }
 
     #[test]

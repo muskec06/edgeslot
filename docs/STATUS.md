@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-26/03-iki-kisi-onayi
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-26/04-zincirli-denetim-kaydi
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-11-faz-25-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86)
 
@@ -49,7 +49,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-gecmis-yazim-gecikmesi](steps/faz-26/01-gecmis-yazim-gecikmesi.md) | tamam | (af92349) |
 | [02-kurulumda-sunucu-anahtari](steps/faz-26/02-kurulumda-sunucu-anahtari.md) | tamam | (2cf3d7e) |
-| [03-iki-kisi-onayi](steps/faz-26/03-iki-kisi-onayi.md) | bekliyor |  |
+| [03-iki-kisi-onayi](steps/faz-26/03-iki-kisi-onayi.md) | tamam | (bu commit) |
 | [04-zincirli-denetim-kaydi](steps/faz-26/04-zincirli-denetim-kaydi.md) | bekliyor |  |
 | [05-faz26-kapisi](steps/faz-26/05-faz26-kapisi.md) | bekliyor |  |
 
@@ -64,16 +64,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-Faz 26 başladı; önceki notlar docs/history/faz-25.md'de.
-
-### faz-25/05-faz25-kapisi — tamam (b2fdc94)
-- Ne var: scripts/gate_faz25.py (uç denetimi, DNS sabitleme, pencere, zaman aşımı, kilitleme, QR, günlük, nabız yükünde geçmiş, birim testleri, boyut); results/2026-12-11-gate-faz25.json; Faz 26 adım dosyaları
-- Sonraki adımın kullanacağı: scripts/history_load.py (faz-26/01)
-- Çalıştır: `python3 scripts/gate_faz25.py --quick`
-- Ölçüm (x86): 9/9; nabız p99 1,7 → 22,1 ms (10 s'de bir geçmiş yazımı, en kötü 398 ms), kilit ≤7 ms
-- Karar: D-179
-- Açık: ilk tam koşuda edgeslot-tool testleri bir kez düştü (tekrarlanmadı; kapı artık hata kuyruğunu kaydediyor)
 
 ### faz-26/01-gecmis-yazim-gecikmesi — tamam (af92349)
 - Ne var: fleet history.rs `writer_priority(idle)` (SCHED_IDLE; kapanıştaki kayıt öncesi normale), `trial()` (yalnız ölçüm: `EDGESLOT_FLEET_HISTORY_TRIAL`=normal|nosync|dry); main.rs yazıcı iş parçacığı adı "history"; history_load.py `--trials`, `--runs`
@@ -90,3 +80,11 @@ Faz 26 başladı; önceki notlar docs/history/faz-25.md'de.
 - Ölçüm: yok; panel Playwright ile denendi (satırdaki anahtar = server.pub, sayfa hatası 0, x86)
 - Karar: yok (D-176'nın uygulaması)
 - Açık: elle kurulan cihazda pin yoksa ilk temas belirler; pin kayıt jetonunu korumaz (https gerekir); anahtar döndürme yok
+
+### faz-26/03-iki-kisi-onayi — tamam (bu commit)
+- Ne var: fleet rollouts.rs `State::Proposed`, `Rollout.approved_by/approved`, `decide()` (`POST /rollouts/<id>/approve|reject`, not alanı); api.rs `require_approval` (`serve --require-approval`, `/info`); observe.rs `rollouts{state="proposed"}`; panel: "Propose rollout", Approve/Reject/Withdraw, "Awaiting approval"
+- Sonraki adımın kullanacağı: olaylar `rollout.approve`, `rollout.reject` (04 zincirine girer)
+- Çalıştır: `cargo test -p edgeslot-fleet --lib a_proposed_rollout`
+- Ölçüm: yok; panel Playwright ile iki kullanıcıyla denendi (olga önerir, ada onaylar; sayfa hatası 0, x86)
+- Karar: D-181
+- Açık: yapılandırma ve eylemler için onay yok (kapsam dışı); onay bekleme süresi sınırı yok

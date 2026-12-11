@@ -1258,6 +1258,7 @@ function releasesView() {
 
 // ---------- rollouts ----------
 const RO_STATE = {
+  proposed: ["warn", "Awaiting approval"],
   running: ["accent", "Running"],
   paused: ["warn", "Paused"],
   done: ["good", "Completed"],
@@ -1376,11 +1377,12 @@ function rolloutsView() {
         }),
       );
       const active = list.filter((r) => r.state === "running" || r.state === "paused").length;
+      const proposed = list.filter((r) => r.state === "proposed").length;
       const done = list.filter((r) => r.state === "done").length;
       const back = list.filter((r) => r.state === "rolled_back").length;
       const upd = list.reduce((a, r) => a + (r.counts.healthy || 0), 0);
       $("#ro-tiles").innerHTML = [
-        ["rocket", "Active", active, "running or paused"],
+        ["rocket", "Active", active, proposed ? `running or paused · ${proposed} awaiting approval` : "running or paused"],
         ["check", "Completed", done, "every wave healthy"],
         ["back", "Rolled back", back, "halted by health checks or by hand"],
         ["chip", "Devices updated", upd, "healthy after a rollout"],
@@ -1462,7 +1464,7 @@ function newRolloutView() {
               <div class="field"><label for="n-wwait">Skip a device whose maintenance window has not opened after (h) <span class="faint">(0: wait)</span></label><input class="input num" id="n-wwait" type="number" min="0" step="0.5" value="0"></div>
             </div>
             ${role() === "admin" ? `<label class="check mt"><input type="checkbox" id="n-urgent"> Urgent: ignore maintenance windows</label>` : ""}
-            <div class="mt"><button class="btn primary" type="submit" id="n-go">${icon("rocket")}Start rollout</button>
+            <div class="mt"><button class="btn primary" type="submit" id="n-go">${icon("rocket")}${S.info && S.info.require_approval ? "Propose rollout" : "Start rollout"}</button>
               <a class="btn ghost" href="#/rollouts">Cancel</a></div>
           </div></form>
           <section class="card"><div class="card-h"><h2>Preview</h2></div><div class="card-b" id="n-prev"><div class="empty">Loading…</div></div></section>
@@ -1489,7 +1491,7 @@ function newRolloutView() {
         $("#n-go").disabled = true;
         try {
           const r = await api("POST", "/rollouts", form());
-          toast(`Rollout ${r.id} started`);
+          toast(r.state === "proposed" ? `Rollout ${r.id} proposed: another admin approves it` : `Rollout ${r.id} started`);
           location.hash = `#/rollouts/${r.id}`;
         } catch (err) {
           toast(err.message);
@@ -1584,23 +1586,37 @@ function rolloutView(id) {
       const ev = await api("GET", "/events?limit=300");
       const live = r.state === "running" || r.state === "paused";
       const acts = [];
+      // Four eyes (faz-26/03): another admin approves; any admin or the
+      // proposer rejects.
+      const me = S.info && S.info.operator;
+      if (r.state === "proposed") {
+        if (role() === "admin" && me !== r.created_by) acts.push(["approve", "Approve", "primary"]);
+        if (role() === "admin" || me === r.created_by) acts.push(["reject", me === r.created_by ? "Withdraw" : "Reject", ""]);
+      }
       if (r.state === "running") acts.push(["pause", "Pause", ""]);
       if (r.state === "paused") acts.push(["resume", "Resume", "primary"]);
       if (live) acts.push(["abort", "Abort", ""]);
-      if (r.state !== "rolled_back") acts.push(["rollback", "Roll back", "danger"]);
+      if (r.state !== "rolled_back" && r.state !== "proposed") acts.push(["rollback", "Roll back", "danger"]);
       $("#ro-head").innerHTML = `
         <div class="hero"><div><h1>${roTitle(r)}</h1>
-          <p>${roPill(r.state)} · ${selText(r.selector)} · started ${ago(r.created)} by ${h(r.created_by)}</p></div>
-          <div class="ro-acts">${acts.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}">${icon(a === "rollback" ? "back" : a === "resume" ? "rocket" : a === "pause" ? "pause" : "x")}${l}</button>`).join("")}</div></div>
+          <p>${roPill(r.state)} · ${selText(r.selector)} · ${r.state === "proposed" ? "proposed" : "started"} ${ago(r.created)} by ${h(r.created_by)}${r.approved_by ? ` · approved by ${h(r.approved_by)}` : ""}</p></div>
+          <div class="ro-acts">${acts.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}">${icon(a === "rollback" ? "back" : a === "resume" || a === "approve" ? "rocket" : a === "pause" ? "pause" : "x")}${l}</button>`).join("")}</div></div>
+        ${r.state === "proposed" ? `<div class="ro-reason">${icon("shield")}<div><b>Awaiting approval</b><div>Nothing is pinned until an admin other than ${h(r.created_by)} approves it.</div></div></div>` : ""}
         ${r.reason ? `<div class="ro-reason ${r.state === "rolled_back" ? "bad" : ""}">${icon(r.state === "rolled_back" ? "alert" : "check")}<div><b>${r.state === "rolled_back" ? "Halted and rolled back" : "Note"}</b><div>${h(r.reason)}</div></div></div>` : ""}`;
       $$("#ro-head [data-act]").forEach((b) =>
         b.addEventListener("click", async () => {
           const a = b.dataset.act;
           if (a === "rollback" && !confirm("Pin every updated device back to the version it ran before?")) return;
           if (a === "abort" && !confirm("Stop this rollout? Devices already updated keep the new version.")) return;
+          let body;
+          if (a === "approve" || a === "reject") {
+            const note = prompt(a === "approve" ? "Approve: a note for the record (optional)" : "Reject: why? (optional)", "");
+            if (note === null) return;
+            body = { note };
+          }
           try {
-            await api("POST", `/rollouts/${encodeURIComponent(id)}/${a}`);
-            toast(`Rollout ${{ pause: "paused", resume: "resumed", abort: "aborted", rollback: "rolled back" }[a]}`);
+            await api("POST", `/rollouts/${encodeURIComponent(id)}/${a}`, body);
+            toast(`Rollout ${{ pause: "paused", resume: "resumed", abort: "aborted", rollback: "rolled back", approve: "approved", reject: "rejected" }[a]}`);
           } catch (e) {
             toast(e.message);
           }
@@ -1617,7 +1633,7 @@ function rolloutView(id) {
         const c = (s) => ts.filter((t) => t.state === s).length;
         let st = "pending";
         if (w < r.wave || (r.state === "done" && w <= r.wave)) st = "done";
-        else if (w === r.wave) st = r.state === "rolled_back" ? "halted" : r.state === "running" ? "active" : r.state === "paused" ? "paused" : r.state === "done" ? "done" : "stopped";
+        else if (w === r.wave) st = r.state === "rolled_back" ? "halted" : r.state === "running" ? "active" : r.state === "paused" ? "paused" : r.state === "done" ? "done" : r.state === "proposed" ? "pending" : "stopped";
         if (r.state === "rolled_back" && w < r.wave && ts.some((t) => t.state === "rolled_back")) st = "reverted";
         return { w, n: ts.length, ok: c("healthy"), bad: c("failed") + c("timed_out") + c("rolled_back"), st };
       });

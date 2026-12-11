@@ -214,7 +214,7 @@ impl App {
                 }
                 problem += u64::from(crate::devices::has_problem(&dev.status));
             }
-            let mut rollouts = [0u64; 5];
+            let mut rollouts = [0u64; 6];
             for r in d.rollouts.values() {
                 use crate::rollouts::State;
                 rollouts[match r.state {
@@ -223,6 +223,7 @@ impl App {
                     State::Done => 2,
                     State::RolledBack => 3,
                     State::Aborted => 4,
+                    State::Proposed => 5,
                 }] += 1;
             }
             let open = d.alerts.values().filter(|a| a.closed == 0).count();
@@ -239,7 +240,14 @@ impl App {
             devices[3],
         );
         head(&mut o, "rollouts", "gauge", "Rollouts by state.");
-        let states = ["running", "paused", "done", "rolled_back", "aborted"];
+        let states = [
+            "running",
+            "paused",
+            "done",
+            "rolled_back",
+            "aborted",
+            "proposed",
+        ];
         for (s, n) in states.iter().zip(rollouts) {
             let _ = writeln!(o, "edgeslot_fleet_rollouts{{state=\"{s}\"}} {n}");
         }

@@ -58,6 +58,9 @@ pub struct App {
     /// `serve --require-2fa`: users without a second factor see only their
     /// account until they set one up.
     pub require_2fa: std::sync::atomic::AtomicBool,
+    /// `serve --require-approval`: a new rollout waits for a second admin
+    /// (faz-26/03).
+    pub require_approval: std::sync::atomic::AtomicBool,
     /// Alert first-seen times and the webhook queue (memory only).
     pub alerts: crate::alerts::Alerts,
     /// Live plugin log watches (memory only).
@@ -177,6 +180,7 @@ impl App {
             name_limiter: crate::users::Limiter::with_tries(crate::users::NAME_TRIES),
             code_limiter: Default::default(),
             require_2fa: std::sync::atomic::AtomicBool::new(false),
+            require_approval: std::sync::atomic::AtomicBool::new(false),
             alerts: Default::default(),
             logs: Default::default(),
             metrics: Default::default(),
@@ -531,6 +535,7 @@ impl App {
             "dist": self.dist.is_some(),
             "public_url": self.public_url,
             "dist_repo": self.dist.as_ref().map(|d| d.repo.is_some()),
+            "require_approval": self.require_approval.load(std::sync::atomic::Ordering::Relaxed),
         })
     }
 }

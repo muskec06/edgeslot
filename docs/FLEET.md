@@ -112,6 +112,19 @@ package. Events: `rollout.create`, `rollout.wave`,
 `rollout.device_failed`, `rollout.halted`, `rollout.done`,
 `rollout.pause|resume|abort|rollback`.
 
+With `serve --require-approval` (faz-26/03, four eyes) a new rollout is
+`proposed`: nothing is pinned until an admin other than the one who made
+it approves (`approved_by`, `approved`); the proposer may withdraw it and
+any admin may reject it (it ends `aborted`, with the reason). An admin's
+own rollout needs another admin too, and so does an urgent one
+(`ignore_windows`). Approval reads again what the targets run and are
+pinned to, for a rollback. A proposal counts as the package's active
+rollout. Pause, abort and rollback need no approval: they only stop
+things. The panel shows the policy (`require_approval` in `/info`):
+"Propose rollout", and Approve / Reject / Withdraw on the rollout. Events
+`rollout.approve`, `rollout.reject`; `/metrics` counts
+`edgeslot_fleet_rollouts{state="proposed"}`.
+
 The runtime (`edgeslotd`) and the agent (`edgeslot`) roll out the same
 way (faz-23/02), to the devices that report them as slots (installed with
 `--runtime-root`, as install.sh does; others are left out, and a selector
@@ -127,6 +140,7 @@ starts. One the device rolled back fails the device, as for a plugin.
 | `GET /api/v1/rollouts` | newest first, with counts per device state |
 | `GET /api/v1/rollouts/<id>` | with every target: wave, state, previous version, detail, name |
 | `POST /api/v1/rollouts/<id>/pause\|resume\|abort\|rollback` | the rollout; 409 when the state does not allow it |
+| `POST /api/v1/rollouts/<id>/approve\|reject` `{"note"}` | a proposed rollout (`serve --require-approval`); approve: an admin other than its proposer (403 `own_proposal`), reject: any admin or the proposer (withdraw); 409 when it is not proposed |
 
 ### Maintenance windows
 

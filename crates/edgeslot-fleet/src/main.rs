@@ -15,7 +15,7 @@ const USAGE: &str = "usage:
   edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet] [--demo N [--story]]
                        [--repo <url|folder|oci://registry/ns> [--trust DIR] [--repo-every 30]]
                        [--dist DIR [--dist-repo URL] [--dist-channel stable]] [--public-url URL]
-                       [--allow-local-webhooks] [--require-2fa] [--metrics-listen 127.0.0.1:9640]
+                       [--allow-local-webhooks] [--require-2fa] [--require-approval] [--metrics-listen 127.0.0.1:9640]
                        [--history-every 300 (0: only when stopping)]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer] [--reset-2fa]
@@ -49,6 +49,7 @@ struct Args {
     public_url: Option<String>,
     allow_local_webhooks: bool,
     require_2fa: bool,
+    require_approval: bool,
     metrics_listen: Option<String>,
     no_history: bool,
     history_every: u64,
@@ -76,6 +77,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         public_url: None,
         allow_local_webhooks: false,
         require_2fa: false,
+        require_approval: false,
         metrics_listen: None,
         no_history: false,
         history_every: 300,
@@ -96,6 +98,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--quiet" => a.quiet = true,
             "--allow-local-webhooks" => a.allow_local_webhooks = true,
             "--require-2fa" => a.require_2fa = true,
+            "--require-approval" => a.require_approval = true,
             "--metrics-listen" => a.metrics_listen = Some(val()?),
             "--no-history" => a.no_history = true,
             "--history-every" => {
@@ -179,6 +182,10 @@ fn run(args: &[String]) -> Result<(), String> {
                 edgeslot_tool::http::Url::parse(u)
                     .map_err(|_| format!("--public-url {u}: an http(s) URL"))?;
                 app.public_url = Some(u.to_string());
+            }
+            if a.require_approval {
+                app.require_approval
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
             }
             if a.require_2fa {
                 app.require_2fa
