@@ -48,7 +48,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-gecmis-yazim-gecikmesi](steps/faz-26/01-gecmis-yazim-gecikmesi.md) | tamam | (af92349) |
-| [02-kurulumda-sunucu-anahtari](steps/faz-26/02-kurulumda-sunucu-anahtari.md) | tamam | (bu commit) |
+| [02-kurulumda-sunucu-anahtari](steps/faz-26/02-kurulumda-sunucu-anahtari.md) | tamam | (2cf3d7e) |
 | [03-iki-kisi-onayi](steps/faz-26/03-iki-kisi-onayi.md) | bekliyor |  |
 | [04-zincirli-denetim-kaydi](steps/faz-26/04-zincirli-denetim-kaydi.md) | bekliyor |  |
 | [05-faz26-kapisi](steps/faz-26/05-faz26-kapisi.md) | bekliyor |  |
@@ -83,7 +83,7 @@ Faz 26 başladı; önceki notlar docs/history/faz-25.md'de.
 - Karar: D-180
 - Açık: hedef "≤2× sessiz" tutmadı (kalan ≈ kilit tutma ≤9 ms; CHUNK küçültme denenmedi); ayrıcalıksız sunucu kapanışta normale dönemeyebilir; musl wrapper ENOSYS → doğrudan syscall; tool testleri /tmp/es-agent-* klasörlerini silmiyor (disk 21 GB doldu)
 
-### faz-26/02-kurulumda-sunucu-anahtari — tamam (bu commit)
+### faz-26/02-kurulumda-sunucu-anahtari — tamam (2cf3d7e)
 - Ne var: fleet devices.rs `POST /enroll-tokens` yanıtına `server_key`; panel kayıt sayfası kurulum satırına (install.sh ve agent) `--server-key <hex>`; tools tests/fleet.rs `Env.server_key`, `round_with`
 - Sonraki adımın kullanacağı: yok
 - Çalıştır: `cargo test -p edgeslot-tool --test fleet the_install_line`
