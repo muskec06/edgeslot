@@ -1155,9 +1155,14 @@ impl App {
                     Ok::<_, String>(())
                 });
                 match r {
-                    Ok(()) => {
-                        Response::json(201, &json!({"id": id, "name": name, "token": secret}))
-                    }
+                    // The server key travels with the token (faz-26/02): the
+                    // install line pins it, so a device trusts no other
+                    // key for configuration, even on its first contact.
+                    Ok(()) => Response::json(
+                        201,
+                        &json!({"id": id, "name": name, "token": secret,
+                                "server_key": self.key.as_ref().map(|k| k.public_hex())}),
+                    ),
                     Err(e) => Response::error(500, "store", &e),
                 }
             }

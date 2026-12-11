@@ -26,6 +26,8 @@ struct Env {
     op: String,
     url: String,
     enroll: String,
+    /// The server key the enrollment token came with (faz-26/02).
+    server_key: String,
     trust: PathBuf,
 }
 
@@ -80,6 +82,7 @@ impl Env {
             op,
             url,
             enroll: String::new(),
+            server_key: String::new(),
             trust,
         };
         let (s, v) = e.call(
@@ -89,6 +92,7 @@ impl Env {
         );
         assert_eq!(s, 201, "{v}");
         e.enroll = v["token"].as_str().unwrap().to_string();
+        e.server_key = v["server_key"].as_str().unwrap().to_string();
         e
     }
 
@@ -111,9 +115,15 @@ impl Env {
 
     /// One `edgeslot agent --once` round of device `n`; returns stderr.
     fn round(&self, n: u32, url: &str) -> String {
+        self.round_with(n, url, &[])
+    }
+
+    /// A round with more agent arguments.
+    fn round_with(&self, n: u32, url: &str, more: &[&str]) -> String {
         let dev = self.d.join(format!("gw-{n}"));
         let out = Command::new(BIN)
             .args(["agent", "--once", "--every", "5", "--want", "meter"])
+            .args(more)
             .arg("--state-dir")
             .arg(dev.join("state"))
             .args(["--device", &format!("gw-{n}"), "--fleet", url])
@@ -447,6 +457,39 @@ fn a_closed_maintenance_window_holds_updates_back() {
 
 /// Two agents on one cache (faz-25/01): the second one refuses to start
 /// instead of installing into the same slots at the same time.
+#[test]
+fn the_install_line_pins_the_server_key_and_a_wrong_one_refuses_configuration() {
+    let e = Env::new("pin");
+    assert_eq!(e.server_key, e.app.key.as_ref().unwrap().public_hex());
+    // Device 1 is installed with the key from the panel's line, device 2
+    // with another server's key: it enrolls, but trusts nothing signed.
+    let other = sign::keygen(&e.d.join("other"), "other").unwrap().0;
+    let other = Signer::load(&other).unwrap().public_hex();
+    assert_ne!(other, e.server_key);
+    let err = e.round_with(1, &e.url, &["--server-key", &e.server_key]);
+    assert!(err.contains("installed meter 1.0.0"), "{err}");
+    let err = e.round_with(2, &e.url, &["--server-key", &other]);
+    assert!(err.contains("installed meter 1.0.0"), "{err}");
+    let (s, c) = e.call(
+        "POST",
+        "/api/v1/configs",
+        r#"{"plugin":"meter","file":"meter.toml","selector":{"site":"lab"},"content":"rate = 7\n"}"#,
+    );
+    assert_eq!(s, 201, "{c}");
+    let err = e.round(1, &e.url);
+    assert!(
+        err.contains("config meter/meter.toml rev 1 applied"),
+        "{err}"
+    );
+    let err = e.round(2, &e.url);
+    assert!(err.contains("refused, the server key changed"), "{err}");
+    assert!(!e.d.join("gw-2/slots/meter/.config/meter.toml").exists());
+    let kept =
+        |n: u32| fs::read_to_string(e.d.join(format!("gw-{n}/cache/fleet-server.pub"))).unwrap();
+    assert_eq!(kept(1).trim(), e.server_key);
+    assert_eq!(kept(2).trim(), other);
+}
+
 #[test]
 fn a_second_agent_on_the_same_cache_refuses_to_start() {
     let e = Env::new("lock");

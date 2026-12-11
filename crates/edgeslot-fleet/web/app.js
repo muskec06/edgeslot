@@ -2142,9 +2142,11 @@ function enrollView() {
           const t = await api("POST", "/enroll-tokens", body);
           const i = S.info || {};
           const one = i.dist && i.dist_repo;
+          // The server key pins this server for signed configuration.
+          const key = t.server_key ? ` \\\n  --server-key ${t.server_key}` : "";
           const cmd = one
-            ? `curl -fsSL ${location.origin}/install.sh | sudo sh -s -- \\\n  --fleet ${location.origin} --enroll-token ${t.token}`
-            : `edgeslot agent --fleet ${location.origin} \\\n  --enroll-token ${t.token} \\\n  --repo <your package repository> --every 60`;
+            ? `curl -fsSL ${location.origin}/install.sh | sudo sh -s -- \\\n  --fleet ${location.origin} --enroll-token ${t.token}${key}`
+            : `edgeslot agent --fleet ${location.origin} \\\n  --enroll-token ${t.token}${key} \\\n  --repo <your package repository> --every 60`;
           const how = one
             ? "It is shown only once. Run this on each device: it installs the runtime and the update agent as services, trusts this fleet's package repository and enrolls the device (add <span class=\"mono\">--name gw-01</span> to name it)."
             : "It is shown only once. Run this on each device (the agent keeps its own key afterwards). For a one-line install, start the server with <span class=\"mono\">--dist</span> and <span class=\"mono\">--repo</span>.";

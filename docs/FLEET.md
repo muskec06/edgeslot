@@ -53,7 +53,8 @@ page then shows one command per token:
 
 ```
 curl -fsSL https://fleet.example/install.sh | sudo sh -s -- \
-  --fleet https://fleet.example --enroll-token ese_... [--name gw-01]
+  --fleet https://fleet.example --enroll-token ese_... \
+  --server-key <hex of server.pub> [--name gw-01]
 ```
 
 install.sh picks the architecture, checks every file against SHA256SUMS
@@ -627,7 +628,10 @@ The enrollment answer and every heartbeat answer carry its public key as
 by any other. To leave nothing to the first answer, pin it before the
 first contact: `edgeslot agent --server-key <hex>` (`install.sh
 --server-key`), the hex of the server's `server.pub`; a different key kept
-already is an error. An agent pointed at plain `http://` on another
+already is an error. The Enrollment page puts it in every install line
+(`POST /api/v1/enroll-tokens` answers `server_key` with the token,
+faz-26/02), so a device installed from the panel trusts no other key from
+its first contact on. An agent pointed at plain `http://` on another
 machine warns at start: answers are not signed, so use https (a TLS proxy
 in front of the server).
 

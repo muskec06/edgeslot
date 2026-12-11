@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-26/02-kurulumda-sunucu-anahtari
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-26/03-iki-kisi-onayi
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-11-faz-25-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86)
 
@@ -48,7 +48,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-gecmis-yazim-gecikmesi](steps/faz-26/01-gecmis-yazim-gecikmesi.md) | tamam | (af92349) |
-| [02-kurulumda-sunucu-anahtari](steps/faz-26/02-kurulumda-sunucu-anahtari.md) | bekliyor |  |
+| [02-kurulumda-sunucu-anahtari](steps/faz-26/02-kurulumda-sunucu-anahtari.md) | tamam | (bu commit) |
 | [03-iki-kisi-onayi](steps/faz-26/03-iki-kisi-onayi.md) | bekliyor |  |
 | [04-zincirli-denetim-kaydi](steps/faz-26/04-zincirli-denetim-kaydi.md) | bekliyor |  |
 | [05-faz26-kapisi](steps/faz-26/05-faz26-kapisi.md) | bekliyor |  |
@@ -82,3 +82,11 @@ Faz 26 başladı; önceki notlar docs/history/faz-25.md'de.
 - Ölçüm (x86, 10k cihaz, 10 s'de bir yazım, yük üreticiyle aynı 4 CPU): p99 sessiz 1,0 / normal öncelik 24,6 / SCHED_IDLE 10,9 ms; fsync'siz ve yazımsız denemelerde 17–39 ms (kaynak IO değil, CPU payı); en kötü istek 403 ms (anlık görüntü)
 - Karar: D-180
 - Açık: hedef "≤2× sessiz" tutmadı (kalan ≈ kilit tutma ≤9 ms; CHUNK küçültme denenmedi); ayrıcalıksız sunucu kapanışta normale dönemeyebilir; musl wrapper ENOSYS → doğrudan syscall; tool testleri /tmp/es-agent-* klasörlerini silmiyor (disk 21 GB doldu)
+
+### faz-26/02-kurulumda-sunucu-anahtari — tamam (bu commit)
+- Ne var: fleet devices.rs `POST /enroll-tokens` yanıtına `server_key`; panel kayıt sayfası kurulum satırına (install.sh ve agent) `--server-key <hex>`; tools tests/fleet.rs `Env.server_key`, `round_with`
+- Sonraki adımın kullanacağı: yok
+- Çalıştır: `cargo test -p edgeslot-tool --test fleet the_install_line`
+- Ölçüm: yok; panel Playwright ile denendi (satırdaki anahtar = server.pub, sayfa hatası 0, x86)
+- Karar: yok (D-176'nın uygulaması)
+- Açık: elle kurulan cihazda pin yoksa ilk temas belirler; pin kayıt jetonunu korumaz (https gerekir); anahtar döndürme yok
