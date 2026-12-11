@@ -102,7 +102,14 @@ def start(fleet, data, extra, procs, wait_s=600):
 
 def cargo_tests(name, cmd):
     t0 = time.monotonic()
-    p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    # Tests leave scratch folders under TMPDIR (faz-27/02): a folder of
+    # their own, removed after (short name: Unix sockets go there).
+    tmp = tempfile.mkdtemp(prefix="es.g", dir="/tmp")
+    os.chmod(tmp, 0o1777)
+    try:
+        p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, env={**os.environ, "TMPDIR": tmp})
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     ran = sum(int(x.split()[0]) for x in p.stdout.split("test result: ok. ")[1:])
     return {"ok": p.returncode == 0 and ran > 0, "tests": ran, "s": round(time.monotonic() - t0, 1),
             **({} if p.returncode == 0 else {"tail": (p.stdout + p.stderr)[-800:]})}

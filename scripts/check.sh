@@ -157,8 +157,14 @@ if [ "$outside" -gt 0 ]; then
     echo "warn  new /tmp/edgeslot-* outside TMPDIR:"
     find /tmp -maxdepth 1 -name 'edgeslot-*' ! -name 'edgeslot-check.log*' -newer "$LOG.tmpmark" 2>/dev/null | head -n 5
 fi
+# Folders kept by earlier failed runs go once nothing touched them for two
+# hours (a run takes ~16 min): they added up to gigabytes (faz-27/02).
+find /tmp -maxdepth 1 -type d -name 'es.????' -mmin +120 ! -path "$RUN_TMP" 2>/dev/null |
+    while read -r old; do
+        case "$old" in /tmp/es.????) rm -rf "$old" && echo "info  removed a kept tmp of an earlier run: $old" ;; esac
+    done
 if [ "${EDGESLOT_KEEP_TMP:-0}" = 1 ] || [ "$FAILED" = 1 ]; then
-    echo "info  tmp kept: $RUN_TMP"
+    echo "info  tmp kept: $RUN_TMP ($(du -sh "$RUN_TMP" 2>/dev/null | cut -f1))"
 else
     case "$RUN_TMP" in /tmp/es.?*) rm -rf "$RUN_TMP" ;; esac
 fi
