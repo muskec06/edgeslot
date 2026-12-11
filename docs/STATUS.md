@@ -49,7 +49,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-uc-guvenlik-denetimi-2](steps/faz-25/01-uc-guvenlik-denetimi-2.md) | tamam | (a696b97) |
 | [02-webhook-dns-sabitleme](steps/faz-25/02-webhook-dns-sabitleme.md) | tamam | (9b10a76) |
 | [03-nabiz-yukunde-gecmis](steps/faz-25/03-nabiz-yukunde-gecmis.md) | tamam | (edab226) |
-| [04-pencere-gorunurlugu](steps/faz-25/04-pencere-gorunurlugu.md) | tamam | (bu commit) |
+| [04-pencere-gorunurlugu](steps/faz-25/04-pencere-gorunurlugu.md) | tamam | (d535dd1) |
 | [05-faz25-kapisi](steps/faz-25/05-faz25-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -80,7 +80,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: yok
 - Açık: p99 artışının kaynağı ayrılmadı (kilit değil; CPU/disk senkronu olası); varsayılan 300 s ayrıca ölçülmedi
 
-### faz-25/04-pencere-gorunurlugu — tamam (bu commit)
+### faz-25/04-pencere-gorunurlugu — tamam (d535dd1)
 - Ne var: fleet rollouts.rs `Rollout.window_wait` (bekleme `since`'ten sayılır; aşılınca `Skipped`, olay `rollout.window_skipped`); configs.rs `config_view` pencere yüzünden bekleyeni `waiting_window` sayar; devices.rs `GET /devices/<id>` → `windows` + `window_open`; panel: yayın formunda saat cinsinden bekleme sınırı, cihaz kutucuğunda "updates held … opens in", yapılandırmada "Waiting for window"
 - Sonraki adımın kullanacağı: yok
 - Çalıştır: `cargo test -p edgeslot-fleet --lib window` · `cargo test -p edgeslot-tool --test fleet maintenance_window`
