@@ -2234,7 +2234,7 @@ function activityView() {
       setNav("#/activity", "<b>Activity</b>");
       el.innerHTML = `
         <div class="hero"><div><h1>Activity</h1><p>Every change and every device event, newest first: the fleet's audit trail. Exports cover every log file the server keeps.</p></div>
-          <div class="ro-acts"><a class="btn" id="x-csv" download>${icon("down")}Export CSV</a><a class="btn ghost" id="x-json" download>JSON</a></div></div>
+          <div class="ro-acts"><a class="btn" id="x-csv" download>${icon("down")}Export CSV</a><a class="btn ghost" id="x-json" download>JSON</a>${role() === "admin" ? `<a class="btn ghost" href="/api/v1/events/export" download title="The whole log as written, chained and signed by the server key: check it with edgeslot verify-events">${icon("shield")}Signed log</a>` : ""}</div></div>
         <div class="toolbar"><div class="seg-ctl" id="a-f">
           ${KINDS.map(([k, l]) => `<button data-f="${k}" class="${k === f.kind ? "on" : ""}">${l}</button>`).join("")}</div></div>
         <div class="toolbar">

@@ -77,6 +77,11 @@ pub struct Event {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub actor: String,
     pub message: String,
+    /// The SHA-256 (hex) of the line before it in the log, as written
+    /// (faz-26/04): a changed or removed line breaks the chain. Empty in
+    /// lines from before the chain.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub prev: String,
 }
 
 /// Lets devices join: made by an operator, only its SHA-256 is stored.
@@ -148,6 +153,8 @@ pub struct Live {
 
 #[derive(Debug, Default)]
 pub struct Data {
+    /// The SHA-256 of the last event line written (the next one's `prev`).
+    pub last_event: String,
     pub tokens: BTreeMap<String, Token>,
     pub users: BTreeMap<String, crate::users::User>,
     pub enroll: BTreeMap<String, EnrollToken>,
@@ -340,6 +347,13 @@ impl Store {
         load::<crate::alerts::Alert>(dir, &mut d)?;
         load::<crate::actions::Action>(dir, &mut d)?;
         load::<crate::windows::Window>(dir, &mut d)?;
+        // The chain goes on from the last line written, in whichever file.
+        if let Some(f) = event_files(dir).last() {
+            let text = fs::read_to_string(f).unwrap_or_default();
+            if let Some(l) = text.lines().rev().find(|l| !l.is_empty()) {
+                d.last_event = edgeslot_tool::audit::line_hash(l);
+            }
+        }
         let ev = dir.join(EVENTS_FILE);
         if let Ok(f) = File::open(&ev) {
             for line in BufReader::new(f).lines().map_while(Result::ok) {
@@ -376,6 +390,24 @@ impl Store {
             }
         }
         out
+    }
+
+    /// The event log as written, every kept file oldest first, and its
+    /// line count and last line's SHA-256 (faz-26/04). Under the lock: no
+    /// line is written or file rotated meanwhile.
+    pub fn event_log(&self) -> (Vec<u8>, u64, String) {
+        let d = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        let mut out = Vec::new();
+        for f in event_files(&self.dir) {
+            if let Ok(b) = fs::read(&f) {
+                out.extend_from_slice(&b);
+                if !out.ends_with(b"\n") && !out.is_empty() {
+                    out.push(b'\n');
+                }
+            }
+        }
+        let count = out.split(|b| *b == b'\n').filter(|l| !l.is_empty()).count() as u64;
+        (out, count, d.last_event.clone())
     }
 
     pub fn dir(&self) -> &Path {
@@ -538,9 +570,17 @@ impl Tx<'_> {
             device: device.into(),
             actor: actor.into(),
             message: message.into(),
+            // The first line of a new log starts the chain from zeros.
+            prev: if self.data.last_event.is_empty() {
+                "0".repeat(64)
+            } else {
+                self.data.last_event.clone()
+            },
         };
         let p = self.dir.join(EVENTS_FILE);
-        let line = serde_json::to_string(&e).unwrap_or_default() + "\n";
+        let line = serde_json::to_string(&e).unwrap_or_default();
+        self.data.last_event = edgeslot_tool::audit::line_hash(&line);
+        let line = line + "\n";
         let max = match self.data.events_max {
             0 => EVENTS_MAX_BYTES,
             m => m,

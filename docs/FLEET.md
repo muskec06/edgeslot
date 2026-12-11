@@ -200,6 +200,21 @@ an admin; events `window.create`, `window.delete`. Windows are a record kind
 kept), and exports read every one of them. `serve` holds a lock on
 `DIR/serve.lock`: one server a folder.
 
+Every event line carries `prev`, the SHA-256 of the line before it
+(faz-26/04). `GET /api/v1/events/export` (admin; the Activity page's
+"Signed log") gives the whole log as written and a last line
+`{"export": {"count", "last", "time", "server_key", "signature"}}` signed
+by the server key over `edgeslot fleet events v1\n` +
+`count\nlast\ntime`. Check it anywhere:
+
+```
+edgeslot verify-events edgeslot-fleet-events-<time>.jsonl --server-key <hex of server.pub>
+```
+
+A changed, removed or inserted line, or a cut end, fails it (see
+docs/SECURITY.md for what it does not cover). The export is read under
+the store lock: up to 40 MiB of log, a rare admin action.
+
 ### Backup and restore
 
 ```

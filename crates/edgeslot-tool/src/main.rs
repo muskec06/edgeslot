@@ -37,6 +37,7 @@ const USAGE: &str = "usage:
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
   edgeslot cache prune [--dir <blob-cache>] [--max-mb N] [--older-than <N[s|m|h|d]>]
+  edgeslot verify-events <fleet events export.jsonl> [--server-key <hex>]
 
 A repository is a folder (served by any static HTTP server, or read
 directly) holding pkgs/*.slot, an index and its signature. Downloads are
@@ -290,6 +291,32 @@ fn run(args: &[String]) -> Result<(), String> {
                 &signer(&o)?,
             )?;
             println!("{name} {version} -> {channel}");
+            Ok(())
+        }
+        ["verify-events", ..] => {
+            let o = parse(&args[1..])?;
+            let [file] = &o.pos[..] else {
+                return Err(USAGE.into());
+            };
+            let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+            let r = edgeslot_tool::audit::verify(&text, o.server_key.as_deref())
+                .map_err(|e| format!("{file}: {e}"))?;
+            println!(
+                "{file}: {} events, chain intact{}, signed at {} by server key {}{}",
+                r.events,
+                if r.unchained > 0 {
+                    format!(" (the first {} from before the chain)", r.unchained)
+                } else {
+                    String::new()
+                },
+                r.time,
+                r.server_key,
+                if o.server_key.is_some() {
+                    " (as given)"
+                } else {
+                    " (named by the file: compare it with server.pub)"
+                }
+            );
             Ok(())
         }
         ["list", ..] => {

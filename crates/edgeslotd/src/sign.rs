@@ -25,6 +25,7 @@ const DOMAIN: &[u8] = b"edgeslot .slot v1\n";
 const INDEX_DOMAIN: &[u8] = b"edgeslot index v1\n";
 const REQUEST_DOMAIN: &[u8] = b"edgeslot fleet request v1\n";
 const CONFIG_DOMAIN: &[u8] = b"edgeslot fleet config v1\n";
+const EVENTS_DOMAIN: &[u8] = b"edgeslot fleet events v1\n";
 const SECRET_TAG: &str = "edgeslot-secret-key-v1";
 const PUBLIC_TAG: &str = "edgeslot-public-key-v1";
 
@@ -113,6 +114,34 @@ pub fn verify_config(
     pk.verify(message_in(CONFIG_DOMAIN, &text), &sig).is_ok()
 }
 
+/// What a fleet server signs at the end of an event log export
+/// (faz-26/04): the number of event lines, the SHA-256 of the last one and
+/// the export's Unix time, one per line.
+pub fn events_text(count: u64, last: &str, time: u64) -> String {
+    format!("{count}\n{last}\n{time}")
+}
+
+/// Checks an event export's signature (hex) by the server's public key (hex).
+pub fn verify_events(
+    public_hex: &str,
+    signature_hex: &str,
+    count: u64,
+    last: &str,
+    time: u64,
+) -> bool {
+    let (Some(pk), Some(sig)) = (unhex(public_hex), unhex(signature_hex)) else {
+        return false;
+    };
+    let (Ok(pk), Ok(sig)) = (PublicKey::from_slice(&pk), Signature::from_slice(&sig)) else {
+        return false;
+    };
+    pk.verify(
+        message_in(EVENTS_DOMAIN, &events_text(count, last, time)),
+        &sig,
+    )
+    .is_ok()
+}
+
 /// A secret key loaded from its file.
 pub struct Signer {
     kp: KeyPair,
@@ -174,6 +203,12 @@ impl Signer {
     ) -> String {
         let text = config_text(id, plugin, file, rev, content);
         hex(&self.kp.sk.sign(message_in(CONFIG_DOMAIN, &text), None)[..])
+    }
+
+    /// The signature (hex) of an event export's end ([`events_text`]).
+    pub fn sign_events(&self, count: u64, last: &str, time: u64) -> String {
+        let text = events_text(count, last, time);
+        hex(&self.kp.sk.sign(message_in(EVENTS_DOMAIN, &text), None)[..])
     }
 
     /// The SIGNATURE line for a package with this SHA256SUMS text.

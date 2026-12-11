@@ -407,6 +407,7 @@ impl App {
                 Response::json(200, &v)
             }
             ("GET", ["events"]) => self.events_api(req),
+            ("GET", ["events", "export"]) => self.events_export(caller),
             ("POST", ["devices", id, "logs"]) => self.logs_watch(req, id, caller),
             (m @ ("GET" | "POST"), ["devices", id, "actions"]) => {
                 self.actions_api(m, id, req, caller)
@@ -521,6 +522,33 @@ impl App {
         }
     }
 
+    /// The event log as written, ending in a line signed by the server key
+    /// (faz-26/04): `edgeslot verify-events FILE` checks it.
+    fn events_export(&self, caller: &Caller) -> Response {
+        let Some(key) = &self.key else {
+            return Response::error(503, "no_key", "the server has no key to sign with");
+        };
+        let (mut body, count, last) = self.store.event_log();
+        let time = self.now();
+        let end = json!({"export": {"count": count, "last": last, "time": time,
+                                    "server_key": key.public_hex(),
+                                    "signature": key.sign_events(count, &last, time)}});
+        body.extend_from_slice(end.to_string().as_bytes());
+        body.push(b'\n');
+        self.store.update(|tx| {
+            tx.event(
+                "events.export",
+                "",
+                caller.name(),
+                format!("{count} events exported"),
+            )
+        });
+        Response::new(200, "application/x-ndjson", body).with_header(
+            "Content-Disposition",
+            &format!("attachment; filename=\"edgeslot-fleet-events-{time}.jsonl\""),
+        )
+    }
+
     pub fn info(&self) -> Value {
         let now = store::now();
         json!({
@@ -570,6 +598,67 @@ mod tests {
 
     fn body(r: &Response) -> Value {
         serde_json::from_slice(&r.body).unwrap()
+    }
+
+    #[test]
+    fn the_event_export_is_chained_across_rotation_and_restart() {
+        let d = std::env::temp_dir().join(format!("es-fleet-api-chain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        // Two lines from before the chain.
+        std::fs::write(
+            d.join(store::EVENTS_FILE),
+            "{\"time\":1,\"kind\":\"old\",\"message\":\"a\"}\n{\"time\":2,\"kind\":\"old\",\"message\":\"b\"}\n",
+        )
+        .unwrap();
+        let store = Store::open(&d).unwrap();
+        let (t, admin) = new_token("ada", Role::Admin);
+        let (o, op) = new_token("olga", Role::Operator);
+        store
+            .update(|tx| {
+                tx.put(t)?;
+                tx.put(o)?;
+                // Small files: the log rotates while it is written.
+                tx.data.events_max = 1500;
+                for i in 0..40 {
+                    tx.event("test.event", "", "ada", format!("event {i}"));
+                }
+                Ok::<_, String>(())
+            })
+            .unwrap();
+        let app = App::new(store);
+        let key = app.key.as_ref().unwrap().public_hex();
+        let export = |app: &App| {
+            let r = app.handle(&req("GET", "/api/v1/events/export", Some(&admin), ""));
+            assert_eq!(r.status, 200);
+            String::from_utf8(r.body).unwrap()
+        };
+        let text = export(&app);
+        assert!(store::event_files(&d).len() > 2, "rotated");
+        let r = edgeslot_tool::audit::verify(&text, Some(&key)).unwrap();
+        // The pre-chain lines are still kept, first.
+        assert_eq!(r.unchained, 2);
+        assert!(r.events > 10);
+        // An operator may read events, not export the signed trail.
+        let r = app.handle(&req("GET", "/api/v1/events/export", Some(&op), ""));
+        assert_eq!(r.status, 403);
+        // After a restart the chain goes on from the last line written.
+        drop(app);
+        let app = App::new(Store::open(&d).unwrap());
+        app.store
+            .update(|tx| tx.event("test.event", "", "ada", "after restart"));
+        let text = export(&app);
+        assert!(edgeslot_tool::audit::verify(&text, Some(&key)).is_ok());
+        // A line edited on disk breaks it.
+        let f = d.join(store::EVENTS_FILE);
+        let s = std::fs::read_to_string(&f).unwrap();
+        std::fs::write(&f, s.replacen("after restart", "after restarT", 1)).unwrap();
+        let e = edgeslot_tool::audit::verify(&export(&app), Some(&key)).unwrap_err();
+        assert!(
+            e.contains("chain breaks") || e.contains("signed end"),
+            "{e}"
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

@@ -533,6 +533,7 @@ mod tests {
             device: String::new(),
             actor: "=cmd".into(),
             message: "a, \"b\"\nc".into(),
+            prev: String::new(),
         };
         let text = csv(&[e]);
         assert!(

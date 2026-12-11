@@ -163,6 +163,25 @@ Checked, nothing found:
 - **Pins and channels from an answer:** only versions in the signed index
   install (an older signed one is a rollback, out of scope as before).
 
+## Tamper-evident audit trail (faz-26/04)
+
+Each line of the server's event log carries `prev`, the SHA-256 of the
+line before it as written (the first line of a new log: 64 zeros; lines
+from before faz-26/04 have none and may only come first). `GET
+/api/v1/events/export` (admin) gives every kept file as written and ends
+with a line signed by the server key: the number of lines, the last
+line's digest and the time. `edgeslot verify-events FILE --server-key
+<hex>` finds a changed, removed or inserted line (the chain breaks) and a
+cut end (no longer the signed count and digest); tests
+`a_changed_removed_or_cut_event_is_caught`,
+`the_event_export_is_chained_across_rotation_and_restart`.
+
+What it does not do: someone with the data folder and the server key can
+rewrite the whole log and sign it again, so keep earlier exports (or
+their last line) outside the server: a later export must still contain
+the earlier last digest. Files rotated out are gone; the oldest kept line
+starts the chain. No outside time stamping (out of scope).
+
 ## Regressions
 
 The tests named above run in `bash scripts/check.sh`, the panel check
