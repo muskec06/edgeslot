@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-25/02-webhook-dns-sabitleme
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-25/03-nabiz-yukunde-gecmis
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-10-faz-24-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86)
 
@@ -47,7 +47,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-uc-guvenlik-denetimi-2](steps/faz-25/01-uc-guvenlik-denetimi-2.md) | tamam | (a696b97) |
-| [02-webhook-dns-sabitleme](steps/faz-25/02-webhook-dns-sabitleme.md) | bekliyor |  |
+| [02-webhook-dns-sabitleme](steps/faz-25/02-webhook-dns-sabitleme.md) | tamam | (bu commit) |
 | [03-nabiz-yukunde-gecmis](steps/faz-25/03-nabiz-yukunde-gecmis.md) | bekliyor |  |
 | [04-pencere-gorunurlugu](steps/faz-25/04-pencere-gorunurlugu.md) | bekliyor |  |
 | [05-faz25-kapisi](steps/faz-25/05-faz25-kapisi.md) | bekliyor |  |
@@ -64,14 +64,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-24/04-bakim-penceresi — tamam (ce7d8c3)
-- Ne var: fleet windows.rs (`Window`, `Slot`, `open(now)` gece yarısını aşan aralık + sabit UTC ofseti, `opens_in`, `allowed(data, device, now)`, `from_body`, `window_api` GET/POST/DELETE /windows, yazma yalnız admin); store kind `windows` (yedekte); rollouts.rs `ignore_windows` (admin, yoksa 403), `WAITING`, sayım `waiting_window`, olay `rollout.waiting`; configs.rs `for_heartbeat(data, d, open)` pencere dışında içerik göndermez; panel: Rollouts sayfasında pencere kartı/formu, "Waiting for window" durumu, acil yayın kutusu
-- Sonraki adımın kullanacağı: `crate::windows::allowed`
-- Çalıştır: `cargo test -p edgeslot-fleet --lib windows window` · `cargo test -p edgeslot-tool --test fleet maintenance_window`
-- Ölçüm: yok
-- Karar: D-174
-- Açık: elle pin, kanal ve uzak eylemler pencereyle tutulmaz (bilinçli); yaz saati yok (sabit ofset); bekleyen cihaz dalgayı süresiz bekletir
-
 ### faz-24/05-faz24-kapisi — tamam (93030f2)
 - Ne var: scripts/gate_faz24.py (lockout 127.0.0.2'den gerçek HTTP, qr, journal, timeout, window, faz 23'ün totp/metrics/history'si, units); results/2026-12-10-gate-faz24.json 9/9; faz raporu; docs/steps/faz-25/01–05
 - Sonraki adımın kullanacağı: SECURITY.md faz-22/06 bölümü (uç denetimi 2'nin tabanı)
@@ -87,3 +79,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok; fuzz: 3000 rastgele yanıt + anahtarla imzalı 2000 kötü adlı yapılandırma (x86)
 - Karar: D-176
 - Açık: `--server-key` ve https olmadan ilk temas anahtarı belirler (uyarı var); Landlock kartta denenmedi
+
+### faz-25/02-webhook-dns-sabitleme — tamam (bu commit)
+- Ne var: edgeslot-tool http.rs `request_to(method, url, addr, ...)` (http: doğrudan adrese; https: curl `--resolve`, SNI/sertifika adı korunur, yönlendirme izlenmez); fleet alerts.rs `checked_addrs(t, allow_local, lookup)` (bir kez çöz + denetle), `send` (denetlenen adrese gönder; çözülmeyen ad hata, yeniden denenir)
+- Sonraki adımın kullanacağı: yok
+- Çalıştır: `cargo test -p edgeslot-fleet --lib a_webhook_goes_to` · `cargo test -p edgeslot-tool --test https`
+- Ölçüm: yok
+- Karar: D-177
+- Açık: sunucunun giden HTTPS vekili (https_proxy) adı kendisi çözer; vekil kapsam dışı

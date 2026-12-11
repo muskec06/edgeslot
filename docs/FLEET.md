@@ -420,8 +420,11 @@ resolves. A rule without webhooks shows in the panel only. Viewers see
 only the scheme and host of a webhook URL. A target that resolves to
 this machine (loopback), a link-local address (cloud metadata,
 169.254.169.254) or a multicast one is refused, when the rule is saved
-and again before each post; private networks are allowed. A receiver on
-the server's own machine needs `serve --allow-local-webhooks`.
+and again before each post; private networks are allowed. The post goes
+to the address that check passed, not to whatever the name answers a
+moment later (DNS rebinding); https still checks the certificate against
+the name. A receiver on the server's own machine needs
+`serve --allow-local-webhooks`.
 
 | Route | |
 | --- | --- |

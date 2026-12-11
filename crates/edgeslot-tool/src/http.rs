@@ -121,9 +121,13 @@ pub struct Response {
     pub written: u64,
 }
 
-fn connect(url: &Url) -> io::Result<TcpStream> {
+fn connect(url: &Url, pin: Option<std::net::SocketAddr>) -> io::Result<TcpStream> {
     let mut last = io::Error::new(io::ErrorKind::NotFound, "no address");
-    for addr in (url.host.as_str(), url.port).to_socket_addrs()? {
+    let addrs: Vec<std::net::SocketAddr> = match pin {
+        Some(a) => vec![a],
+        None => (url.host.as_str(), url.port).to_socket_addrs()?.collect(),
+    };
+    for addr in addrs {
         match TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
             Ok(s) => {
                 s.set_read_timeout(Some(IO_TIMEOUT))?;
@@ -140,6 +144,25 @@ fn bad(msg: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
 }
 
+/// One request to `addr` only, whatever `url`'s name resolves to now (the
+/// name still goes in Host, SNI and the certificate check): an address
+/// checked once stays the one connected to (DNS rebinding, faz-25/02).
+/// No redirects are followed.
+pub fn request_to(
+    method: &str,
+    url: &Url,
+    addr: std::net::SocketAddr,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+    sink: &mut dyn Write,
+) -> io::Result<Reply> {
+    if url.https {
+        curl(method, url, Some(addr), headers, body, sink)
+    } else {
+        plain(method, url, Some(addr), headers, body, sink)
+    }
+}
+
 /// Sends one request and returns the reply whatever its status; only a
 /// 2xx body goes to `sink` (others are dropped). GET and HEAD follow redirects.
 pub fn request(
@@ -152,9 +175,9 @@ pub fn request(
     let mut url = url.clone();
     for _ in 0..=MAX_REDIRECTS {
         let reply = if url.https {
-            curl(method, &url, headers, body, sink)?
+            curl(method, &url, None, headers, body, sink)?
         } else {
-            plain(method, &url, headers, body, sink)?
+            plain(method, &url, None, headers, body, sink)?
         };
         let follow =
             matches!(method, "GET" | "HEAD") && matches!(reply.status, 301 | 302 | 303 | 307 | 308);
@@ -273,11 +296,12 @@ pub fn check_get(r: &Reply, from: Option<u64>, what: &str) -> io::Result<Respons
 fn plain(
     method: &str,
     url: &Url,
+    pin: Option<std::net::SocketAddr>,
     headers: &[(String, String)],
     body: Option<&[u8]>,
     sink: &mut dyn Write,
 ) -> io::Result<Reply> {
-    let mut s = connect(url)?;
+    let mut s = connect(url, pin)?;
     let mut head = format!(
         "{method} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: edgeslot/{}\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
         url.path,
@@ -345,6 +369,7 @@ fn plain(
 fn curl(
     method: &str,
     url: &Url,
+    pin: Option<std::net::SocketAddr>,
     headers: &[(String, String)],
     body: Option<&[u8]>,
     sink: &mut dyn Write,
@@ -366,13 +391,19 @@ fn curl(
         "-o",
         "-",
     ]);
-    let follow = matches!(method, "GET" | "HEAD");
+    // A pinned request follows no redirect: another host would be resolved.
+    let follow = pin.is_none() && matches!(method, "GET" | "HEAD");
     match method {
         "HEAD" => {
-            cmd.args(["-I", "-L"]);
+            cmd.arg("-I");
+            if follow {
+                cmd.arg("-L");
+            }
         }
         "GET" => {
-            cmd.arg("-L");
+            if follow {
+                cmd.arg("-L");
+            }
         }
         m => {
             cmd.args(["-X", m]);
@@ -383,6 +414,17 @@ fn curl(
     }
     if body.is_some() {
         cmd.args(["--data-binary", "@-"]);
+    }
+    if let Some(a) = pin {
+        // The name stays in the URL (SNI, certificate name, Host); only
+        // the address it connects to is fixed.
+        let ip = match a.ip() {
+            std::net::IpAddr::V6(v6) => format!("[{v6}]"),
+            ip => ip.to_string(),
+        };
+        let host = url.host.trim_start_matches('[').trim_end_matches(']');
+        cmd.arg("--resolve")
+            .arg(format!("{host}:{}:{ip}", url.port));
     }
     cmd.arg(url.to_url_string())
         .stdin(if body.is_some() {

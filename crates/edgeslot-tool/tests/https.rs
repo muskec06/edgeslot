@@ -88,7 +88,7 @@ fn start() -> Option<(Server, String)> {
             "-subj",
             "/CN=localhost",
             "-addext",
-            "subjectAltName=IP:127.0.0.1",
+            "subjectAltName=IP:127.0.0.1,DNS:pinned.invalid",
         ])
         .arg("-keyout")
         .arg(&key)
@@ -115,8 +115,8 @@ fn start() -> Option<(Server, String)> {
         .unwrap();
     // curl trusts the test certificate and goes direct, not through a proxy.
     std::env::set_var("CURL_CA_BUNDLE", &cert);
-    std::env::set_var("NO_PROXY", "127.0.0.1");
-    std::env::set_var("no_proxy", "127.0.0.1");
+    std::env::set_var("NO_PROXY", "127.0.0.1,pinned.invalid");
+    std::env::set_var("no_proxy", "127.0.0.1,pinned.invalid");
     Some((Server(child), format!("https://127.0.0.1:{}", line.trim())))
 }
 
@@ -175,4 +175,16 @@ fn curl_streams_replies_ranges_redirects_and_bodies() {
 
     let r = http::get(&url("/missing"), None, &mut Vec::new()).unwrap_err();
     assert_eq!(r.kind(), io::ErrorKind::NotFound);
+
+    // Pinned (faz-25/02): a name that resolves nowhere reaches the given
+    // address, and the certificate is checked against the name.
+    let port: u16 = base.rsplit(':').next().unwrap().parse().unwrap();
+    let pinned = Url::parse(&format!("https://pinned.invalid:{port}/up")).unwrap();
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let mut out = Vec::new();
+    let r = http::request_to("PUT", &pinned, addr, &[], Some(b"abc"), &mut out).unwrap();
+    assert_eq!((r.status, out.as_slice()), (201, &b"3"[..]));
+    // A name the certificate does not carry is refused, even pinned.
+    let other = Url::parse(&format!("https://other.invalid:{port}/up")).unwrap();
+    assert!(http::request_to("PUT", &other, addr, &[], Some(b"abc"), &mut Vec::new()).is_err());
 }

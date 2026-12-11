@@ -131,16 +131,38 @@ pub struct Alerts {
 /// allowed: chat and automation servers live there. A name that does not
 /// resolve now is checked again when the message is sent.
 pub fn check_target(t: &str, allow_local: bool) -> Result<(), String> {
-    use std::net::{IpAddr, ToSocketAddrs};
+    checked_addrs(t, allow_local, &system_lookup).map(|_| ())
+}
+
+/// The system resolver.
+fn system_lookup(host: &str, port: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    use std::net::ToSocketAddrs;
+    Ok((host, port).to_socket_addrs()?.collect())
+}
+
+type Lookup<'a> = dyn Fn(&str, u16) -> std::io::Result<Vec<std::net::SocketAddr>> + 'a;
+
+/// Resolves the target's host once with `lookup` and checks every
+/// address ([`check_target`]); returns them (empty: it does not resolve,
+/// or `allow_local` makes the check moot). The message then goes to one
+/// of exactly these addresses (faz-25/02): a name that answers a public
+/// address to the check and a local one to the connection (DNS
+/// rebinding) cannot reach this machine.
+fn checked_addrs(
+    t: &str,
+    allow_local: bool,
+    lookup: &Lookup<'_>,
+) -> Result<Vec<std::net::SocketAddr>, String> {
+    use std::net::IpAddr;
     let url = edgeslot_tool::http::Url::parse(target(t).1)?;
     if allow_local {
-        return Ok(());
+        return Ok(vec![]);
     }
     let host = url.host.trim_start_matches('[').trim_end_matches(']');
-    let Ok(addrs) = (host, url.port).to_socket_addrs() else {
-        return Ok(());
+    let Ok(addrs) = lookup(host, url.port) else {
+        return Ok(vec![]);
     };
-    for a in addrs {
+    for a in &addrs {
         let ip = match a.ip() {
             IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
             ip => ip,
@@ -160,7 +182,7 @@ pub fn check_target(t: &str, allow_local: bool) -> Result<(), String> {
             ));
         }
     }
-    Ok(())
+    Ok(addrs)
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -564,9 +586,9 @@ impl App {
             .allow_local
             .load(std::sync::atomic::Ordering::Relaxed);
         for mut d in due {
-            // Checked again: the name may resolve elsewhere by now.
-            let r = check_target(&d.target, allow_local)
-                .and_then(|()| post(&d.target, &render(target(&d.target).0, &d.body)));
+            // Checked again: the name may resolve elsewhere by now; the
+            // message goes to the address just checked.
+            let r = send(&d.target, allow_local, &system_lookup, &d.body);
             let host = masked(&d.target);
             match r {
                 Ok(()) => self
@@ -838,8 +860,19 @@ fn prune(tx: &mut store::Tx) {
     }
 }
 
-/// POSTs a JSON body; any 2xx is success.
-fn post(t: &str, body: &Value) -> Result<(), String> {
+/// Checks the target and POSTs the rendered body to an address the check
+/// passed (or by name, with `allow_local`).
+fn send(t: &str, allow_local: bool, lookup: &Lookup<'_>, body: &Value) -> Result<(), String> {
+    let addrs = checked_addrs(t, allow_local, lookup)?;
+    if addrs.is_empty() && !allow_local {
+        let host = edgeslot_tool::http::Url::parse(target(t).1)?.host;
+        return Err(format!("{host} does not resolve"));
+    }
+    post(t, addrs.first().copied(), &render(target(t).0, body))
+}
+
+/// POSTs a JSON body, to `addr` when given; any 2xx is success.
+fn post(t: &str, addr: Option<std::net::SocketAddr>, body: &Value) -> Result<(), String> {
     let url = edgeslot_tool::http::Url::parse(target(t).1)?;
     let headers = vec![
         ("Content-Type".to_string(), "application/json".to_string()),
@@ -849,13 +882,23 @@ fn post(t: &str, body: &Value) -> Result<(), String> {
         ),
     ];
     let text = body.to_string();
-    let r = edgeslot_tool::http::request(
-        "POST",
-        &url,
-        &headers,
-        Some(text.as_bytes()),
-        &mut std::io::sink(),
-    )
+    let r = match addr {
+        Some(a) => edgeslot_tool::http::request_to(
+            "POST",
+            &url,
+            a,
+            &headers,
+            Some(text.as_bytes()),
+            &mut std::io::sink(),
+        ),
+        None => edgeslot_tool::http::request(
+            "POST",
+            &url,
+            &headers,
+            Some(text.as_bytes()),
+            &mut std::io::sink(),
+        ),
+    }
     .map_err(|e| e.to_string())?;
     if (200..300).contains(&r.status) {
         Ok(())
@@ -953,6 +996,71 @@ mod tests {
         });
         app.alerts_tick();
         app.deliver_due();
+    }
+
+    /// DNS rebinding (faz-25/02): the name is resolved once; the message
+    /// goes to the address that was checked, never to what the name
+    /// answers next.
+    #[test]
+    fn a_webhook_goes_to_the_address_that_was_checked() {
+        use std::cell::Cell;
+        use std::net::SocketAddr;
+        let public: SocketAddr = "203.0.113.9:80".parse().unwrap();
+        let local: SocketAddr = "127.0.0.1:80".parse().unwrap();
+        // A rebinding name: public to the first question, local after.
+        let asked = Cell::new(0);
+        let rebinding = |_: &str, _: u16| {
+            asked.set(asked.get() + 1);
+            Ok(vec![if asked.get() == 1 { public } else { local }])
+        };
+        let t = "http://rebind.invalid/hook";
+        assert_eq!(checked_addrs(t, false, &rebinding).unwrap(), vec![public]);
+        assert!(
+            checked_addrs(t, false, &rebinding).is_err(),
+            "the local answer is refused"
+        );
+
+        // A name that answers local is refused before anything is sent.
+        let (url, got) = receiver(200);
+        let port: u16 = url
+            .split(':')
+            .nth(2)
+            .unwrap()
+            .split('/')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let to_local = |_: &str, _: u16| Ok(vec![SocketAddr::from(([127, 0, 0, 1], port))]);
+        let hook = format!("http://rebind.invalid:{port}/hook");
+        let body = json!({"text": "x"});
+        let e = send(&hook, false, &to_local, &body).unwrap_err();
+        assert!(e.contains("local"), "{e}");
+        // Sent, it connects to the address given, not to the name (which
+        // does not resolve at all): nothing resolves it a second time.
+        let once = Cell::new(0);
+        let lookup = |_: &str, _: u16| {
+            once.set(once.get() + 1);
+            Ok(vec![SocketAddr::from(([127, 0, 0, 1], port))])
+        };
+        let _ = send(&hook, true, &lookup, &body); // allow_local: by name
+        assert_eq!(once.get(), 0, "allow_local skips the check");
+        post(&hook, Some(SocketAddr::from(([127, 0, 0, 1], port))), &body).unwrap();
+        let mut waited = 0;
+        while got.lock().unwrap().is_empty() && waited < 50 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            waited += 1;
+        }
+        assert_eq!(
+            got.lock().unwrap().len(),
+            1,
+            "delivered to the pinned address only"
+        );
+        // A name that does not resolve at send time is an error (retried).
+        let nothing = |_: &str, _: u16| Err(std::io::Error::other("no such host"));
+        assert!(send(&hook, false, &nothing, &body)
+            .unwrap_err()
+            .contains("does not resolve"));
     }
 
     #[test]
