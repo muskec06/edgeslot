@@ -49,7 +49,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kilit-parcalari](steps/faz-27/01-kilit-parcalari.md) | tamam | (f395593) |
-| [02-test-gecici-klasorleri](steps/faz-27/02-test-gecici-klasorleri.md) | tamam | (bu commit) |
+| [02-test-gecici-klasorleri](steps/faz-27/02-test-gecici-klasorleri.md) | tamam | (1676371) |
 | [03-onay-kapsami](steps/faz-27/03-onay-kapsami.md) | bekliyor |  |
 | [04-zincir-sabitleme](steps/faz-27/04-zincir-sabitleme.md) | bekliyor |  |
 | [05-faz27-kapisi](steps/faz-27/05-faz27-kapisi.md) | bekliyor |  |
@@ -82,7 +82,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: yok
 - Açık: anlık görüntü sırasında bellek tepesi ~2 × 294 MB (örneklemede 1,13 GB, bitişte 567 MB; yeni değil, artık görülüyor); varsayılan 300 s ayrı ölçülmedi
 
-### faz-27/02-test-gecici-klasorleri — tamam (bu commit)
+### faz-27/02-test-gecici-klasorleri — tamam (1676371)
 - Ne var: scripts/check.sh 2 saattir dokunulmamış `/tmp/es.????` (eski başarısız koşuların klasörleri) silinir, tutulanın boyutu yazılır; scripts/gate_faz23.py `cargo_tests` ayrı TMPDIR'da koşar ve siler (tüm kapılar bunu kullanır)
 - Sonraki adımın kullanacağı: yok
 - Çalıştır: `bash scripts/check.sh` (son satırlarda "info tmp: ...")
