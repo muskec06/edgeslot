@@ -1,0 +1,128 @@
+{
+  "machine": "x86_64 container, 4 CPUs (x86; board: not measured)",
+  "edge_audit": {
+    "agent": {
+      "ok": true,
+      "tests": 6,
+      "s": 4.4
+    },
+    "lock": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    }
+  },
+  "dns": {
+    "webhook": {
+      "ok": true,
+      "tests": 2,
+      "s": 0.1
+    },
+    "https": {
+      "ok": true,
+      "tests": 1,
+      "s": 5.5
+    }
+  },
+  "window": {
+    "engine": {
+      "ok": true,
+      "tests": 7,
+      "s": 0.1
+    },
+    "agent": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    }
+  },
+  "timeout": {
+    "ok": true,
+    "tests": 1,
+    "s": 0.1
+  },
+  "lockout": {
+    "user_rc": 0,
+    "attacker": {
+      "401": 10,
+      "429": 5
+    },
+    "attacker_right_password": 429,
+    "user_other_address": 200
+  },
+  "qr": {
+    "ok": true,
+    "zbarimg": true,
+    "out": "qr: 12 symbols, 0 failures (zbarimg decoded each)"
+  },
+  "journal": {
+    "devices": 10000,
+    "keys": 8,
+    "snapshot_bytes": 198030064,
+    "snapshot_ms": 1508.0,
+    "journal_bytes": 5710072,
+    "journal_ms": 137.0,
+    "lock_hold_one_ms": 166.45773,
+    "lock_hold_chunk_ms": 5.007251,
+    "journal_hold_ms": 1.82954,
+    "read_ms": 1848.0,
+    "bytes_per_day_5min": 4812981760.0,
+    "bytes_per_day_snapshots_only": 57032658432.0,
+    "same_after_reload": true
+  },
+  "load": {
+    "devices": 10000,
+    "history_devices": 10000,
+    "seconds": 180,
+    "quiet_ms": {
+      "max": 45.568,
+      "p50": 0.458,
+      "p90": 0.642,
+      "p99": 1.713
+    },
+    "writing_ms": {
+      "max": 398.052,
+      "p50": 0.456,
+      "p90": 0.641,
+      "p99": 22.106
+    },
+    "errors": {},
+    "writes": 21,
+    "snapshots": 1,
+    "max_hold_ms": 7
+  },
+  "units": {
+    "fleet": {
+      "ok": true,
+      "tests": 81,
+      "s": 20.0
+    },
+    "edgeslotd": {
+      "ok": true,
+      "tests": 111,
+      "s": 62.2
+    },
+    "tool": {
+      "ok": true,
+      "tests": 87,
+      "s": 47.0
+    }
+  },
+  "size": {
+    "edgeslot_fleet_x86_64_musl_bytes": 2406696,
+    "panel_assets_bytes": 196984
+  },
+  "checks": {
+    "edge_audit": true,
+    "dns": true,
+    "window": true,
+    "timeout": true,
+    "lockout": true,
+    "qr": true,
+    "journal": true,
+    "load": true,
+    "units": true
+  },
+  "pass": 9,
+  "total": 9
+}
