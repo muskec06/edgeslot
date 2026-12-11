@@ -49,7 +49,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-gecmis-yazim-gecikmesi](steps/faz-26/01-gecmis-yazim-gecikmesi.md) | tamam | (af92349) |
 | [02-kurulumda-sunucu-anahtari](steps/faz-26/02-kurulumda-sunucu-anahtari.md) | tamam | (2cf3d7e) |
-| [03-iki-kisi-onayi](steps/faz-26/03-iki-kisi-onayi.md) | tamam | (bu commit) |
+| [03-iki-kisi-onayi](steps/faz-26/03-iki-kisi-onayi.md) | tamam | (bdb10a0) |
 | [04-zincirli-denetim-kaydi](steps/faz-26/04-zincirli-denetim-kaydi.md) | bekliyor |  |
 | [05-faz26-kapisi](steps/faz-26/05-faz26-kapisi.md) | bekliyor |  |
 
@@ -81,7 +81,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: yok (D-176'nın uygulaması)
 - Açık: elle kurulan cihazda pin yoksa ilk temas belirler; pin kayıt jetonunu korumaz (https gerekir); anahtar döndürme yok
 
-### faz-26/03-iki-kisi-onayi — tamam (bu commit)
+### faz-26/03-iki-kisi-onayi — tamam (bdb10a0)
 - Ne var: fleet rollouts.rs `State::Proposed`, `Rollout.approved_by/approved`, `decide()` (`POST /rollouts/<id>/approve|reject`, not alanı); api.rs `require_approval` (`serve --require-approval`, `/info`); observe.rs `rollouts{state="proposed"}`; panel: "Propose rollout", Approve/Reject/Withdraw, "Awaiting approval"
 - Sonraki adımın kullanacağı: olaylar `rollout.approve`, `rollout.reject` (04 zincirine girer)
 - Çalıştır: `cargo test -p edgeslot-fleet --lib a_proposed_rollout`
