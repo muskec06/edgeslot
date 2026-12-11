@@ -48,7 +48,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-uc-guvenlik-denetimi-2](steps/faz-25/01-uc-guvenlik-denetimi-2.md) | tamam | (a696b97) |
 | [02-webhook-dns-sabitleme](steps/faz-25/02-webhook-dns-sabitleme.md) | tamam | (9b10a76) |
-| [03-nabiz-yukunde-gecmis](steps/faz-25/03-nabiz-yukunde-gecmis.md) | tamam | (bu commit) |
+| [03-nabiz-yukunde-gecmis](steps/faz-25/03-nabiz-yukunde-gecmis.md) | tamam | (edab226) |
 | [04-pencere-gorunurlugu](steps/faz-25/04-pencere-gorunurlugu.md) | bekliyor |  |
 | [05-faz25-kapisi](steps/faz-25/05-faz25-kapisi.md) | bekliyor |  |
 
@@ -80,7 +80,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-177
 - Açık: sunucunun giden HTTPS vekili (https_proxy) adı kendisi çözer; vekil kapsam dışı
 
-### faz-25/03-nabiz-yukunde-gecmis — tamam (bu commit)
+### faz-25/03-nabiz-yukunde-gecmis — tamam (edab226)
 - Ne var: scripts/history_load.py (10k cihazlık tam geçmiş + 10k nabız gönderen cihaz; `--history-every` 0 ile 10 karşılaştırması, sunucunun yazım satırları); examples/history_size.rs `--keep` (dolu veri klasörünü bırakır)
 - Sonraki adımın kullanacağı: yok
 - Çalıştır: `python3 scripts/history_load.py --devices 1000 --history 1000 --seconds 30`
