@@ -32,7 +32,7 @@
 - Karar: D-178
 - Açık: takvim istisnaları ve yaz saati yok (kapsam dışı)
 
-### faz-25/05-faz25-kapisi — tamam (bu commit)
+### faz-25/05-faz25-kapisi — tamam (b2fdc94)
 - Ne var: scripts/gate_faz25.py (uç denetimi, DNS sabitleme, pencere, zaman aşımı, kilitleme, QR, günlük, nabız yükünde geçmiş, birim testleri, boyut); results/2026-12-11-gate-faz25.json; Faz 26 adım dosyaları
 - Sonraki adımın kullanacağı: scripts/history_load.py (faz-26/01)
 - Çalıştır: `python3 scripts/gate_faz25.py --quick`
@@ -50,5 +50,5 @@
 | [02-webhook-dns-sabitleme](../steps/faz-25/02-webhook-dns-sabitleme.md) | tamam | (9b10a76) |
 | [03-nabiz-yukunde-gecmis](../steps/faz-25/03-nabiz-yukunde-gecmis.md) | tamam | (edab226) |
 | [04-pencere-gorunurlugu](../steps/faz-25/04-pencere-gorunurlugu.md) | tamam | (d535dd1) |
-| [05-faz25-kapisi](../steps/faz-25/05-faz25-kapisi.md) | tamam | (bu commit) |
+| [05-faz25-kapisi](../steps/faz-25/05-faz25-kapisi.md) | tamam | (b2fdc94) |
 

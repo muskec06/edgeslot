@@ -67,7 +67,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 Faz 26 başladı; önceki notlar docs/history/faz-25.md'de.
 
-### faz-25/05-faz25-kapisi — tamam (bu commit)
+### faz-25/05-faz25-kapisi — tamam (b2fdc94)
 - Ne var: scripts/gate_faz25.py (uç denetimi, DNS sabitleme, pencere, zaman aşımı, kilitleme, QR, günlük, nabız yükünde geçmiş, birim testleri, boyut); results/2026-12-11-gate-faz25.json; Faz 26 adım dosyaları
 - Sonraki adımın kullanacağı: scripts/history_load.py (faz-26/01)
 - Çalıştır: `python3 scripts/gate_faz25.py --quick`
