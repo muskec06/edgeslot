@@ -48,7 +48,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kilit-parcalari](steps/faz-27/01-kilit-parcalari.md) | tamam | (bu commit) |
+| [01-kilit-parcalari](steps/faz-27/01-kilit-parcalari.md) | tamam | (f395593) |
 | [02-test-gecici-klasorleri](steps/faz-27/02-test-gecici-klasorleri.md) | bekliyor |  |
 | [03-onay-kapsami](steps/faz-27/03-onay-kapsami.md) | bekliyor |  |
 | [04-zincir-sabitleme](steps/faz-27/04-zincir-sabitleme.md) | bekliyor |  |
@@ -74,7 +74,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-183
 - Açık: normal–idle farkı koşudan koşuya değişiyor (24,6→15,9 ms normal)
 
-### faz-27/01-kilit-parcalari — tamam (bu commit)
+### faz-27/01-kilit-parcalari — tamam (f395593)
 - Ne var: fleet history.rs `CHUNK` 256 → 32; metrics.rs `encode` kilit altında yalnız parçanın kopyası (`Series`/`Field`/`Ring` Clone), kodlama kilit dışında; examples/history_size.rs `by_chunk` (parça boyutuna göre kilit ve süre)
 - Sonraki adımın kullanacağı: yok
 - Çalıştır: `python3 scripts/history_load.py --seconds 180 --trials normal`
