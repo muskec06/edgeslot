@@ -239,8 +239,19 @@ more sending signed heartbeats every 30 s, one 4-CPU x86 machine shared
 with the load generator), heartbeat p99 was 1.9 ms with no history write
 and 26.3 ms with a write every 10 s, 30 times the default (p50 0.47 ms
 both, longest lock hold 9 ms, one 294 MB snapshot in 2.7 s among them;
-`results/2026-12-11-fleet-history-load.json`). The default 300 s was not
-measured separately.
+`results/2026-12-11-fleet-history-load.json`).
+
+The writer thread runs under SCHED_IDLE (faz-26/01): it takes only CPU
+time nothing else wants, and goes back to the normal policy for the save
+at shutdown (an unprivileged server may not be allowed to; that save then
+runs idle). Trials separated the cause: without fsync or without writing
+at all (encoding only) p99 stayed 17–39 ms, nice 19 did not help, SCHED_IDLE
+did. Same run, 180 s: p99 1.0 ms quiet, 24.6 ms with a write every 10 s at
+normal priority, 10.9 ms idle (longest lock hold 9 ms, which is about what
+a heartbeat still waits; `results/2026-12-11-fleet-history-load-2.json`,
+x86, load generator on the same 4 CPUs). Trials:
+`python3 scripts/history_load.py --trials normal,nice,nosync,dry`. The
+default 300 s was not measured separately.
 
 A heartbeat alone rewrites its device's file at most every 5 minutes (a
 new version, a plugin problem or coming back online writes at once), so

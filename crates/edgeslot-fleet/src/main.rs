@@ -235,7 +235,11 @@ fn run(args: &[String]) -> Result<(), String> {
                 let h = Arc::clone(&app);
                 let quiet = a.quiet;
                 let every = a.history_every;
-                std::thread::spawn(move || {
+                let spawn = std::thread::Builder::new().name("history".into());
+                spawn.spawn(move || {
+                    if let Err(e) = edgeslot_fleet::history::writer_priority(true) {
+                        eprintln!("edgeslot-fleet: history writer at normal priority: {e}");
+                    }
                     let mut last = std::time::Instant::now();
                     loop {
                         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -246,6 +250,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             // A journal record while running; a snapshot
                             // when stopping (the next start reads one file).
                             let r = if stopping {
+                                let _ = edgeslot_fleet::history::writer_priority(false);
                                 h.save_history()
                             } else {
                                 h.write_history()
@@ -267,7 +272,8 @@ fn run(args: &[String]) -> Result<(), String> {
                             std::process::exit(0);
                         }
                     }
-                });
+                })
+                .map_err(|e| format!("history thread: {e}"))?;
             }
             {
                 // The last backup on record, for /metrics; off the start path.

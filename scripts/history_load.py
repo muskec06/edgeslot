@@ -11,7 +11,11 @@ sending signed heartbeats with 8 preview numbers over real HTTP:
            journal passed half a snapshot) every 10 s, 30 times more often
            than the default 300 s
 
-Heartbeat p50/p99/max of both runs, and the server's own lines about each
+--trials adds writing runs that separate the cause (faz-26/01): normal
+(writer at normal priority instead of SCHED_IDLE), nice (normal, nice 19),
+nosync (no fsync), dry (encode, write nothing); --runs picks base runs.
+
+Heartbeat p50/p99/max of every run, and the server's own lines about each
 write (kind, bytes, ms, longest lock hold). The load generator shares the
 machine with the server. x86 numbers only; board: not measured.
 
@@ -32,19 +36,25 @@ REL = os.path.join(ROOT, "target", "release")
 SERVER = os.path.join(REL, "edgeslot-fleet")
 
 
-def run_one(name, data, every, a, w):
+def run_one(name, data, every, a, w, trial=""):
     token = subprocess.run([SERVER, "admin", "token", "--data", data, "--name", "load", "--role", "operator"],
                            check=True, capture_output=True, text=True).stdout.strip()
     err_path = os.path.join(w, f"{name}.stderr")
     with open(err_path, "w") as err:
         srv = subprocess.Popen([SERVER, "serve", "--listen", "127.0.0.1:0", "--data", data,
                                 "--history-every", str(every)],
-                               stdout=subprocess.PIPE, stderr=err, text=True)
+                               stdout=subprocess.PIPE, stderr=err, text=True,
+                               env={**os.environ, "EDGESLOT_FLEET_HISTORY_TRIAL": trial})
         try:
             line = srv.stdout.readline()
             url = line.strip().rsplit(" ", 1)[-1]
             if not url.startswith("http://"):
                 raise SystemExit(f"server did not start: {line!r}")
+            if trial == "nice":
+                task = f"/proc/{srv.pid}/task"
+                tid = next(t for t in os.listdir(task) if open(f"{task}/{t}/comm").read().strip() == "history")
+                subprocess.run(["chrt", "-o", "-p", "0", tid], check=True, capture_output=True)
+                subprocess.run(["renice", "-n", "19", "-p", tid], check=True, capture_output=True)
             cmd = [os.path.join(REL, "examples", "fleet_load"), "--url", url, "--token", token,
                    "--devices", str(a.devices), "--every", str(a.every), "--seconds", str(a.seconds),
                    "--pid", str(srv.pid), "--panel-every", "0", "--preview", "8"]
@@ -78,6 +88,11 @@ def main():
     p.add_argument("--history", type=int, default=10_000, help="devices with a full day of history")
     p.add_argument("--every", type=int, default=30)
     p.add_argument("--seconds", type=int, default=240)
+    p.add_argument("--runs", default="quiet,writing", help="base runs to do (both for the report)")
+    p.add_argument("--trials", default="",
+                   help="extra writing runs, comma separated: normal (writer at normal priority, as "
+                        "before faz-26/01), nice (normal policy, nice 19), nosync (no fsync), "
+                        "dry (encode only)")
     p.add_argument("--out")
     p.add_argument("--no-build", action="store_true")
     a = p.parse_args()
@@ -91,13 +106,19 @@ def main():
                              check=True, capture_output=True, text=True)
         prefill = json.loads(out.stdout.strip().splitlines()[-1])
         res = {}
-        for name, every in (("quiet", 0), ("writing", 10)):
+        runs = [r for r in (("quiet", 0, ""), ("writing", 10, "")) if r[0] in a.runs.split(",")]
+        runs += [(t, 10, t) for t in a.trials.split(",") if t]
+        for name, every, trial in runs:
             data = os.path.join(w, name)
             shutil.copytree(base, data)
-            res[name] = run_one(name, data, every, a, w)
+            res[name] = run_one(name, data, every, a, w, trial)
             shutil.rmtree(data, ignore_errors=True)
     finally:
         shutil.rmtree(w, ignore_errors=True)
+    if not {"quiet", "writing"} <= res.keys():
+        print(json.dumps({k: {"latency_ms": v["latency_ms"], "errors": v["errors"],
+                              "writes_ms": [x["ms"] for x in v["writes"]]} for k, v in res.items()}, indent=2))
+        return
     q, wr = res["quiet"]["latency_ms"], res["writing"]["latency_ms"]
     report = {
         "machine": f"{platform.machine()} container, {os.cpu_count()} CPUs (x86; board: not measured)",

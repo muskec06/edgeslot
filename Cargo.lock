@@ -59,6 +59,7 @@ version = "0.0.1"
 dependencies = [
  "edgeslot-tool",
  "edgeslotd",
+ "libc",
  "rustix",
  "serde",
  "serde_json",

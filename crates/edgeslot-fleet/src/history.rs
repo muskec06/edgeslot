@@ -204,12 +204,18 @@ impl App {
         let bytes = seal_as(JMAGIC, &e.0);
         let path = dir.join(JOURNAL);
         let r = (|| {
+            if trial() == "dry" {
+                return Ok(());
+            }
             let mut f = std::fs::OpenOptions::new()
                 .append(true)
                 .create(true)
                 .mode(0o600)
                 .open(&path)?;
             f.write_all(&bytes)?;
+            if trial() == "nosync" {
+                return Ok(());
+            }
             f.sync_all()
         })();
         r.map_err(|e| format!("{}: {e}", path.display()))?;
@@ -312,7 +318,61 @@ impl App {
     }
 }
 
+/// Puts the calling thread under SCHED_IDLE (`idle`) or back under the
+/// normal policy. The history writer runs idle: encoding a day of history
+/// for 10 000 devices takes a core for ~150 ms, and at normal priority
+/// heartbeats arriving meanwhile waited for it (faz-26/01: p99 24.5 ms →
+/// 9 ms, x86). It goes back to normal before the save at shutdown, which
+/// must not starve. The `normal` trial keeps it normal for comparison.
+#[allow(unsafe_code)]
+pub fn writer_priority(idle: bool) -> Result<(), String> {
+    if idle && trial() == "normal" {
+        return Ok(());
+    }
+    // The kernel's struct sched_param is one int; libc's differs by C
+    // library (musl adds fields, and its wrapper only returns ENOSYS), so
+    // the system call is made directly.
+    let priority: libc::c_int = 0;
+    let policy = if idle {
+        libc::SCHED_IDLE
+    } else {
+        libc::SCHED_OTHER
+    };
+    // SAFETY: sched_setscheduler with pid 0 changes only the calling
+    // thread's policy; the pointer is to a live, initialized int, the
+    // kernel's whole sched_param, and is only read. rustix has no wrapper
+    // for it (D-180).
+    let r = unsafe {
+        libc::syscall(
+            libc::SYS_sched_setscheduler,
+            0 as libc::pid_t,
+            policy,
+            &priority as *const libc::c_int,
+        )
+    };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "sched_setscheduler: {}",
+            std::io::Error::last_os_error()
+        ))
+    }
+}
+
+/// A measurement trial (scripts/history_load.py only), from
+/// `EDGESLOT_FLEET_HISTORY_TRIAL`: `nosync` writes without fsync, `dry`
+/// encodes but writes nothing, `normal` keeps the writer at normal
+/// priority. Empty in normal use.
+pub(crate) fn trial() -> &'static str {
+    static T: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    T.get_or_init(|| std::env::var("EDGESLOT_FLEET_HISTORY_TRIAL").unwrap_or_default())
+}
+
 fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if trial() == "dry" {
+        return Ok(());
+    }
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let tmp = path.with_extension("tmp");
@@ -324,7 +384,9 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
             .mode(0o600)
             .open(&tmp)?;
         f.write_all(bytes)?;
-        f.sync_all()?;
+        if trial() != "nosync" {
+            f.sync_all()?;
+        }
         std::fs::rename(&tmp, path)
     })();
     r.map_err(|e| format!("{}: {e}", path.display()))
@@ -427,6 +489,24 @@ mod tests {
         std::fs::write(d.join(FILE), &good[..good.len() - 10]).unwrap();
         assert!(app(&d).load_history().is_err());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_writer_thread_runs_idle_and_only_that_thread() {
+        // Field 41 of /proc/thread-self/stat is the policy (SCHED_IDLE = 5).
+        fn policy() -> u32 {
+            let s = std::fs::read_to_string("/proc/thread-self/stat").unwrap();
+            let rest = &s[s.rfind(')').unwrap() + 2..];
+            rest.split(' ').nth(38).unwrap().parse().unwrap()
+        }
+        let before = policy();
+        std::thread::spawn(|| {
+            writer_priority(true).unwrap();
+            assert_eq!(policy(), libc::SCHED_IDLE as u32);
+        })
+        .join()
+        .unwrap();
+        assert_eq!(policy(), before);
     }
 
     #[test]

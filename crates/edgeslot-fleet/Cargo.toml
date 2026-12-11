@@ -22,6 +22,8 @@ edgeslotd = { version = "0.0.1", path = "../edgeslotd" }
 # Already in the tree (runtime, SDK): poll() for the HTTP reader (faz-22/07).
 rustix = { version = "1.1.6", features = ["event"] }
 serde = { version = "1.0.229", features = ["derive"] }
+# Already in the tree (runtime): SCHED_IDLE for the history writer (faz-26/01).
+libc = "0.2"
 # Already in the tree (runtime): the history is written on SIGTERM (faz-23/05).
 signal-hook = { version = "0.4.6", default-features = false }
 serde_json = "1.0.157"  # RUSTSEC-2026-0649, -0650, -0659
