@@ -1,0 +1,202 @@
+{
+  "machine": "x86_64 container, 4 CPUs (x86; board: not measured)",
+  "server_key": {
+    "ok": true,
+    "tests": 1,
+    "s": 0.8
+  },
+  "edge_audit": {
+    "agent": {
+      "ok": true,
+      "tests": 6,
+      "s": 4.5
+    },
+    "lock": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    }
+  },
+  "dns": {
+    "webhook": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    },
+    "https": {
+      "ok": true,
+      "tests": 1,
+      "s": 5.2
+    }
+  },
+  "window": {
+    "engine": {
+      "ok": true,
+      "tests": 7,
+      "s": 0.1
+    },
+    "agent": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    }
+  },
+  "idle": {
+    "history_thread_policy": 5,
+    "sched_idle": 5
+  },
+  "approval": {
+    "propose": [
+      201,
+      "proposed"
+    ],
+    "while_proposed": {
+      "state": "proposed",
+      "counts": {
+        "pending": 6
+      }
+    },
+    "olga_approves": 403,
+    "ada_approves": [
+      200,
+      "running",
+      "ada"
+    ],
+    "event": true,
+    "info_require_approval": true,
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    }
+  },
+  "chain": {
+    "export": 200,
+    "operator_export": 403,
+    "events": 14,
+    "good": {
+      "rc": 0,
+      "out": "14 events, chain intact, signed at 1797009129 by server key 1002e5f1acea49272b38d3bbcfa657b26dca225ea39412145f4172a6477c61bf (as given)"
+    },
+    "wrong_key": {
+      "rc": 1,
+      "out": "/tmp/es-gate26-c2tl07nm/wrongkey.jsonl: signed end: not signed by the given server key"
+    },
+    "edited": {
+      "rc": 1,
+      "out": "/tmp/es-gate26-c2tl07nm/edited.jsonl: line 4: the chain breaks (the line before it was changed, removed or inserted)"
+    },
+    "removed": {
+      "rc": 1,
+      "out": "/tmp/es-gate26-c2tl07nm/removed.jsonl: line 4: the chain breaks (the line before it was changed, removed or inserted)"
+    },
+    "cut_end": {
+      "rc": 1,
+      "out": "/tmp/es-gate26-c2tl07nm/cut.jsonl: signed end: 14 events ending in 9bebba9513714781e16caac9eaf516d1098e39cf5dda827417de26a83b11bc46, the file has 13 ending in 4"
+    },
+    "unit": {
+      "fleet": {
+        "ok": true,
+        "tests": 1,
+        "s": 0.1
+      },
+      "tool": {
+        "ok": true,
+        "tests": 1,
+        "s": 0.1
+      }
+    }
+  },
+  "lockout": {
+    "user_rc": 0,
+    "attacker": {
+      "401": 10,
+      "429": 5
+    },
+    "attacker_right_password": 429,
+    "user_other_address": 200
+  },
+  "qr": {
+    "ok": true,
+    "zbarimg": true,
+    "out": "qr: 12 symbols, 0 failures (zbarimg decoded each)"
+  },
+  "journal": {
+    "devices": 10000,
+    "keys": 8,
+    "snapshot_bytes": 198030064,
+    "snapshot_ms": 1268.0,
+    "journal_bytes": 5710072,
+    "journal_ms": 122.0,
+    "lock_hold_one_ms": 228.856797,
+    "lock_hold_chunk_ms": 5.950256,
+    "journal_hold_ms": 1.590838,
+    "read_ms": 1442.0,
+    "bytes_per_day_5min": 4812981760.0,
+    "bytes_per_day_snapshots_only": 57032658432.0,
+    "same_after_reload": true
+  },
+  "load": {
+    "devices": 10000,
+    "history_devices": 10000,
+    "seconds": 180,
+    "quiet_ms": {
+      "max": 41.359,
+      "p50": 0.442,
+      "p90": 0.613,
+      "p99": 1.54
+    },
+    "idle_writer_ms": {
+      "max": 372.997,
+      "p50": 0.498,
+      "p90": 0.665,
+      "p99": 10.634
+    },
+    "normal_writer_ms": {
+      "max": 433.623,
+      "p50": 0.391,
+      "p90": 0.566,
+      "p99": 15.944
+    },
+    "errors": {},
+    "writes": 21,
+    "max_hold_ms": 8
+  },
+  "units": {
+    "fleet": {
+      "ok": true,
+      "tests": 84,
+      "s": 24.4
+    },
+    "edgeslotd": {
+      "ok": true,
+      "tests": 111,
+      "s": 71.0
+    },
+    "tool": {
+      "ok": true,
+      "tests": 89,
+      "s": 48.5
+    }
+  },
+  "size": {
+    "edgeslot_fleet_x86_64_musl_bytes": 2427432,
+    "panel_assets_bytes": 198842
+  },
+  "checks": {
+    "server_key": true,
+    "edge_audit": true,
+    "dns": true,
+    "window": true,
+    "idle": true,
+    "approval": true,
+    "chain": true,
+    "lockout": true,
+    "qr": true,
+    "journal": true,
+    "load": true,
+    "units": true
+  },
+  "pass": 12,
+  "total": 12
+}

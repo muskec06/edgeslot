@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-26/05-faz26-kapisi
+**Sıradaki adım:** faz-27/01-kilit-parcalari
 **Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-11-faz-26-ara.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86)
+**Son rapor:** docs/reports/2026-12-11-faz-26-faz-sonu.md
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86)
 
 ## Fazlar
 
@@ -39,19 +39,20 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 23 | Çalışma zamanı OTA, iki aşamalı giriş, gözlem | 6 | tamam (x86; kart ölçülmedi) |
 | 24 | Sahada işletme: yayın zaman aşımı, TOTP QR, geçmiş maliyeti, bakım penceresi | 5 | tamam (x86; kart ölçülmedi) |
 | 25 | Uç güvenlik denetimi 2, webhook DNS, yük altında geçmiş, pencere görünürlüğü | 5 | tamam (x86; kart ölçülmedi) |
-| 26 | Kurumsal güven: gecikme kaynağı, kurulumda sunucu anahtarı, iki kişi onayı, zincirli denetim kaydı | 5 | aktif (kapı: devam, D-179) |
+| 26 | Kurumsal güven: gecikme kaynağı, kurulumda sunucu anahtarı, iki kişi onayı, zincirli denetim kaydı | 5 | tamam (x86; kart ölçülmedi) |
+| 27 | Güvenin kalıntıları: kısa kilit, test klasörleri, onay kapsamı, zincir sabitleme | 5 | aktif (kapı: devam, D-183) |
 
-## Faz 26
+## Faz 27
 
-**Kurumsal güven: geçmiş yazımında gecikme kaynağı, kurulum satırında sunucu anahtarı (TOFU kapanışı), yayın için iki kişi onayı, zincirli denetim kaydı (kapı kararı: devam, D-179). Kart yok (D-049). Lisans tescilli (D-101).**
+**Güvenin kalıntıları: geçmiş kodlamasında daha kısa kilit, testlerin geçici klasörleri, onayın yapılandırma ve toplu eylemlere yayılması, denetim zincirini dışarıda sabitleme (kapı kararı: devam, D-183). Kart yok (D-049). Lisans tescilli (D-101).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-gecmis-yazim-gecikmesi](steps/faz-26/01-gecmis-yazim-gecikmesi.md) | tamam | (af92349) |
-| [02-kurulumda-sunucu-anahtari](steps/faz-26/02-kurulumda-sunucu-anahtari.md) | tamam | (2cf3d7e) |
-| [03-iki-kisi-onayi](steps/faz-26/03-iki-kisi-onayi.md) | tamam | (bdb10a0) |
-| [04-zincirli-denetim-kaydi](steps/faz-26/04-zincirli-denetim-kaydi.md) | tamam | (ef564a1) |
-| [05-faz26-kapisi](steps/faz-26/05-faz26-kapisi.md) | bekliyor |  |
+| [01-kilit-parcalari](steps/faz-27/01-kilit-parcalari.md) | bekliyor |  |
+| [02-test-gecici-klasorleri](steps/faz-27/02-test-gecici-klasorleri.md) | bekliyor |  |
+| [03-onay-kapsami](steps/faz-27/03-onay-kapsami.md) | bekliyor |  |
+| [04-zincir-sabitleme](steps/faz-27/04-zincir-sabitleme.md) | bekliyor |  |
+| [05-faz27-kapisi](steps/faz-27/05-faz27-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -65,26 +66,12 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-26/02-kurulumda-sunucu-anahtari — tamam (2cf3d7e)
-- Ne var: fleet devices.rs `POST /enroll-tokens` yanıtına `server_key`; panel kayıt sayfası kurulum satırına (install.sh ve agent) `--server-key <hex>`; tools tests/fleet.rs `Env.server_key`, `round_with`
-- Sonraki adımın kullanacağı: yok
-- Çalıştır: `cargo test -p edgeslot-tool --test fleet the_install_line`
-- Ölçüm: yok; panel Playwright ile denendi (satırdaki anahtar = server.pub, sayfa hatası 0, x86)
-- Karar: yok (D-176'nın uygulaması)
-- Açık: elle kurulan cihazda pin yoksa ilk temas belirler; pin kayıt jetonunu korumaz (https gerekir); anahtar döndürme yok
+Faz 27 başladı; önceki notlar docs/history/faz-26.md'de.
 
-### faz-26/03-iki-kisi-onayi — tamam (bdb10a0)
-- Ne var: fleet rollouts.rs `State::Proposed`, `Rollout.approved_by/approved`, `decide()` (`POST /rollouts/<id>/approve|reject`, not alanı); api.rs `require_approval` (`serve --require-approval`, `/info`); observe.rs `rollouts{state="proposed"}`; panel: "Propose rollout", Approve/Reject/Withdraw, "Awaiting approval"
-- Sonraki adımın kullanacağı: olaylar `rollout.approve`, `rollout.reject` (04 zincirine girer)
-- Çalıştır: `cargo test -p edgeslot-fleet --lib a_proposed_rollout`
-- Ölçüm: yok; panel Playwright ile iki kullanıcıyla denendi (olga önerir, ada onaylar; sayfa hatası 0, x86)
-- Karar: D-181
-- Açık: yapılandırma ve eylemler için onay yok (kapsam dışı); onay bekleme süresi sınırı yok
-
-### faz-26/04-zincirli-denetim-kaydi — tamam (ef564a1)
-- Ne var: fleet store.rs `Event.prev`, `Data.last_event` (açılışta son satırdan), `event_log()`; api.rs `GET /events/export` (admin, imzalı son satır); edgeslotd sign.rs `events_text`, `sign_events`, `verify_events`; edgeslot-tool audit.rs `verify`, `line_hash`; `edgeslot verify-events`; panel "Signed log"
-- Sonraki adımın kullanacağı: `edgeslot_tool::audit::verify(text, key)` (kapı)
-- Çalıştır: `cargo test -p edgeslot-fleet --lib the_event_export` · `cargo test -p edgeslot-tool --lib audit`
-- Ölçüm: yok; uçtan uca: demo sunucu → dışa aktar → doğru anahtar ✓, yanlış anahtar ✗, değişen satır ✗ (x86)
-- Karar: D-182
-- Açık: veri + anahtar ele geçirilirse tam yeniden yazım ancak dışarıda saklanan önceki dışa aktarımla yakalanır; dışa aktarım store kilidi altında okunur (≤40 MiB)
+### faz-26/05-faz26-kapisi — tamam (bu commit)
+- Ne var: scripts/gate_faz26.py (yük: idle < normal aynı koşuda; musl'de history iş parçacığı SCHED_IDLE; anahtarlı kurulum; gerçek HTTP'de onay; imzalı dışa aktarım + `edgeslot verify-events` dört bozma; faz 24/25 kontrolleri; birim; boyut); results/2026-12-11-gate-faz26.json; Faz 27 adım dosyaları
+- Sonraki adımın kullanacağı: scripts/history_load.py `--trials`, examples/history_size.rs (faz-27/01)
+- Çalıştır: `python3 scripts/gate_faz26.py --quick`
+- Ölçüm (x86): 12/12; nabız p99 sessiz 1,5 / normal 15,9 / idle 10,6 ms; kilit ≤8 ms
+- Karar: D-183
+- Açık: normal–idle farkı koşudan koşuya değişiyor (24,6→15,9 ms normal)
