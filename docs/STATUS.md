@@ -47,7 +47,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-gecmis-yazim-gecikmesi](steps/faz-26/01-gecmis-yazim-gecikmesi.md) | tamam | (bu commit) |
+| [01-gecmis-yazim-gecikmesi](steps/faz-26/01-gecmis-yazim-gecikmesi.md) | tamam | (af92349) |
 | [02-kurulumda-sunucu-anahtari](steps/faz-26/02-kurulumda-sunucu-anahtari.md) | bekliyor |  |
 | [03-iki-kisi-onayi](steps/faz-26/03-iki-kisi-onayi.md) | bekliyor |  |
 | [04-zincirli-denetim-kaydi](steps/faz-26/04-zincirli-denetim-kaydi.md) | bekliyor |  |
@@ -75,7 +75,7 @@ Faz 26 başladı; önceki notlar docs/history/faz-25.md'de.
 - Karar: D-179
 - Açık: ilk tam koşuda edgeslot-tool testleri bir kez düştü (tekrarlanmadı; kapı artık hata kuyruğunu kaydediyor)
 
-### faz-26/01-gecmis-yazim-gecikmesi — tamam (bu commit)
+### faz-26/01-gecmis-yazim-gecikmesi — tamam (af92349)
 - Ne var: fleet history.rs `writer_priority(idle)` (SCHED_IDLE; kapanıştaki kayıt öncesi normale), `trial()` (yalnız ölçüm: `EDGESLOT_FLEET_HISTORY_TRIAL`=normal|nosync|dry); main.rs yazıcı iş parçacığı adı "history"; history_load.py `--trials`, `--runs`
 - Sonraki adımın kullanacağı: yok
 - Çalıştır: `python3 scripts/history_load.py --seconds 180 --trials normal`
