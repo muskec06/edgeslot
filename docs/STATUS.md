@@ -47,7 +47,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-uc-guvenlik-denetimi-2](steps/faz-25/01-uc-guvenlik-denetimi-2.md) | tamam | (a696b97) |
-| [02-webhook-dns-sabitleme](steps/faz-25/02-webhook-dns-sabitleme.md) | tamam | (bu commit) |
+| [02-webhook-dns-sabitleme](steps/faz-25/02-webhook-dns-sabitleme.md) | tamam | (9b10a76) |
 | [03-nabiz-yukunde-gecmis](steps/faz-25/03-nabiz-yukunde-gecmis.md) | bekliyor |  |
 | [04-pencere-gorunurlugu](steps/faz-25/04-pencere-gorunurlugu.md) | bekliyor |  |
 | [05-faz25-kapisi](steps/faz-25/05-faz25-kapisi.md) | bekliyor |  |
@@ -80,7 +80,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-176
 - Açık: `--server-key` ve https olmadan ilk temas anahtarı belirler (uyarı var); Landlock kartta denenmedi
 
-### faz-25/02-webhook-dns-sabitleme — tamam (bu commit)
+### faz-25/02-webhook-dns-sabitleme — tamam (9b10a76)
 - Ne var: edgeslot-tool http.rs `request_to(method, url, addr, ...)` (http: doğrudan adrese; https: curl `--resolve`, SNI/sertifika adı korunur, yönlendirme izlenmez); fleet alerts.rs `checked_addrs(t, allow_local, lookup)` (bir kez çöz + denetle), `send` (denetlenen adrese gönder; çözülmeyen ad hata, yeniden denenir)
 - Sonraki adımın kullanacağı: yok
 - Çalıştır: `cargo test -p edgeslot-fleet --lib a_webhook_goes_to` · `cargo test -p edgeslot-tool --test https`
