@@ -226,7 +226,14 @@ With every ring full, 10 000 devices with 8 keys: a snapshot is 198 MB
 (1.3 s to write), a journal record 5.7 MB (95 ms), reading both 1.3 s;
 the 5-minute writes add up to about 4.8 GB a day instead of 57 GB, and
 the longest lock hold is 4.3 ms instead of 163 ms (x86,
-`results/2026-12-10-fleet-history-journal.json`).
+`results/2026-12-10-fleet-history-journal.json`). Under load
+(`scripts/history_load.py`: a day of history for 10 000 devices, 10 000
+more sending signed heartbeats every 30 s, one 4-CPU x86 machine shared
+with the load generator), heartbeat p99 was 1.9 ms with no history write
+and 26.3 ms with a write every 10 s, 30 times the default (p50 0.47 ms
+both, longest lock hold 9 ms, one 294 MB snapshot in 2.7 s among them;
+`results/2026-12-11-fleet-history-load.json`). The default 300 s was not
+measured separately.
 
 A heartbeat alone rewrites its device's file at most every 5 minutes (a
 new version, a plugin problem or coming back online writes at once), so

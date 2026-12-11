@@ -1,6 +1,8 @@
 //! Size and write/read time of `history.bin` with every ring full
 //! (faz-23/05): `cargo run -p edgeslot-fleet --release --example
-//! history_size -- [devices] [data-dir]`. Prints one JSON line.
+//! history_size -- [devices] [data-dir] [--keep]`. Prints one JSON line.
+//! `--keep` leaves the data folder with its full history (a server started
+//! on it has a day of history for every device; faz-25/03).
 
 use std::time::Instant;
 
@@ -78,6 +80,14 @@ fn main() -> Result<(), String> {
     let w = Instant::now();
     let journal = app.write_history()?;
     let journal_ms = w.elapsed().as_secs_f64() * 1000.0;
+    if args.get(3).map(String::as_str) == Some("--keep") {
+        println!(
+            "{}",
+            json!({"devices": n, "snapshot_bytes": snap.bytes, "journal_bytes": journal.bytes,
+                   "kept": dir.display().to_string()})
+        );
+        return Ok(());
+    }
     let r = Instant::now();
     let fresh = App::new(Store::open(&dir)?);
     fresh

@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-25/03-nabiz-yukunde-gecmis
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-25/04-pencere-gorunurlugu
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-10-faz-24-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86)
 
@@ -48,7 +48,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-uc-guvenlik-denetimi-2](steps/faz-25/01-uc-guvenlik-denetimi-2.md) | tamam | (a696b97) |
 | [02-webhook-dns-sabitleme](steps/faz-25/02-webhook-dns-sabitleme.md) | tamam | (9b10a76) |
-| [03-nabiz-yukunde-gecmis](steps/faz-25/03-nabiz-yukunde-gecmis.md) | bekliyor |  |
+| [03-nabiz-yukunde-gecmis](steps/faz-25/03-nabiz-yukunde-gecmis.md) | tamam | (bu commit) |
 | [04-pencere-gorunurlugu](steps/faz-25/04-pencere-gorunurlugu.md) | bekliyor |  |
 | [05-faz25-kapisi](steps/faz-25/05-faz25-kapisi.md) | bekliyor |  |
 
@@ -63,14 +63,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-24/05-faz24-kapisi — tamam (93030f2)
-- Ne var: scripts/gate_faz24.py (lockout 127.0.0.2'den gerçek HTTP, qr, journal, timeout, window, faz 23'ün totp/metrics/history'si, units); results/2026-12-10-gate-faz24.json 9/9; faz raporu; docs/steps/faz-25/01–05
-- Sonraki adımın kullanacağı: SECURITY.md faz-22/06 bölümü (uç denetimi 2'nin tabanı)
-- Çalıştır: `python3 scripts/gate_faz24.py --quick`
-- Ölçüm (x86): 10k cihaz, kilit tutma 4,1 ms (parçalı) / 1,2 ms (günlük); /metrics medyan 17,4 ms; musl 2,41 MB; panel 196 KB
-- Karar: D-175 (devam; Faz 25 tanımlandı)
-- Açık: uç tarafın son güvenlik denetimi faz-22/06'da; ajan kendini güncelleme ve yapılandırma yazımı Faz 25/01'de denetlenecek
 
 ### faz-25/01-uc-guvenlik-denetimi-2 — tamam (a696b97)
 - Ne var: SECURITY.md "Audit faz-25/01" (U1–U5); edgeslot-tool fleet.rs `write_config` (.config 0750, dosya 0640, slot sahibi), `write_private` (0600: fleet-desired.json, fleet-configs.json), `MAX_ANSWER` 16 MiB (`Capped`), `read_log` O_NOFOLLOW|O_NONBLOCK, `pin_server_key`, `plain_http_warning`; main.rs `--server-key`, `<cache>/agent.lock`; install.sh `--server-key`
@@ -87,3 +79,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok
 - Karar: D-177
 - Açık: sunucunun giden HTTPS vekili (https_proxy) adı kendisi çözer; vekil kapsam dışı
+
+### faz-25/03-nabiz-yukunde-gecmis — tamam (bu commit)
+- Ne var: scripts/history_load.py (10k cihazlık tam geçmiş + 10k nabız gönderen cihaz; `--history-every` 0 ile 10 karşılaştırması, sunucunun yazım satırları); examples/history_size.rs `--keep` (dolu veri klasörünü bırakır)
+- Sonraki adımın kullanacağı: yok
+- Çalıştır: `python3 scripts/history_load.py --devices 1000 --history 1000 --seconds 30`
+- Ölçüm (x86, 4 CPU, yük üreticiyle aynı makine): nabız p99 1,9 ms (yazım yok) → 26,3 ms (10 s'de bir yazım, varsayılanın 30 katı); p50 0,47 ms; kilit ≤9 ms; 294 MB anlık görüntü 2,7 s; hata 0 (results/2026-12-11-fleet-history-load.json); hedef < 50 ms tuttu
+- Karar: yok
+- Açık: p99 artışının kaynağı ayrılmadı (kilit değil; CPU/disk senkronu olası); varsayılan 300 s ayrıca ölçülmedi
