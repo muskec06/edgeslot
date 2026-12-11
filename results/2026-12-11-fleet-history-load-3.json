@@ -1,0 +1,333 @@
+{
+  "machine": "x86_64 container, 4 CPUs (x86; board: not measured)",
+  "devices": 10000,
+  "history_devices": 10000,
+  "every": 30,
+  "seconds": 180,
+  "prefill": {
+    "devices": 10000,
+    "journal_bytes": 5710072,
+    "kept": "/tmp/es-history-load-1b58urqu/base",
+    "snapshot_bytes": 198030064
+  },
+  "quiet": {
+    "history_every": 0,
+    "latency_ms": {
+      "max": 37.194,
+      "p50": 0.428,
+      "p90": 0.621,
+      "p99": 1.432
+    },
+    "errors": {},
+    "heartbeats": 60001,
+    "enroll_s": 8.62,
+    "server": {
+      "cpu_percent": 12.02,
+      "disk_write_kb_per_s": 18.91,
+      "rss_end_kb": 548108,
+      "rss_idle_kb": 344036,
+      "rss_max_kb": 548108
+    },
+    "writes": [],
+    "loaded": "edgeslot-fleet: history: 0 fleet samples, metrics of 10000 devices, field data of 10000 devices, 1 journal records"
+  },
+  "writing": {
+    "history_every": 10,
+    "latency_ms": {
+      "max": 42.06,
+      "p50": 0.422,
+      "p90": 0.62,
+      "p99": 1.753
+    },
+    "errors": {},
+    "heartbeats": 60001,
+    "enroll_s": 10.07,
+    "server": {
+      "cpu_percent": 15.01,
+      "disk_write_kb_per_s": 2218.95,
+      "rss_end_kb": 567044,
+      "rss_idle_kb": 344132,
+      "rss_max_kb": 1133688
+    },
+    "writes": [
+      {
+        "kind": "journal",
+        "bytes": 2350104,
+        "ms": 136,
+        "hold_ms": 1
+      },
+      {
+        "kind": "journal",
+        "bytes": 3795812,
+        "ms": 159,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 5250012,
+        "ms": 238,
+        "hold_ms": 1
+      },
+      {
+        "kind": "journal",
+        "bytes": 6482824,
+        "ms": 237,
+        "hold_ms": 2
+      },
+      {
+        "kind": "journal",
+        "bytes": 6537416,
+        "ms": 229,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6554376,
+        "ms": 203,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6554408,
+        "ms": 205,
+        "hold_ms": 3
+      },
+      {
+        "kind": "journal",
+        "bytes": 6554408,
+        "ms": 260,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6595768,
+        "ms": 239,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6490376,
+        "ms": 215,
+        "hold_ms": 1
+      },
+      {
+        "kind": "journal",
+        "bytes": 6544840,
+        "ms": 193,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6554472,
+        "ms": 225,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6554472,
+        "ms": 199,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6554472,
+        "ms": 235,
+        "hold_ms": 2
+      },
+      {
+        "kind": "journal",
+        "bytes": 6602920,
+        "ms": 230,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6497592,
+        "ms": 249,
+        "hold_ms": 0
+      },
+      {
+        "kind": "snapshot",
+        "bytes": 294232736,
+        "ms": 2395,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6554536,
+        "ms": 269,
+        "hold_ms": 2
+      },
+      {
+        "kind": "journal",
+        "bytes": 6554536,
+        "ms": 255,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6664552,
+        "ms": 223,
+        "hold_ms": 3
+      },
+      {
+        "kind": "journal",
+        "bytes": 5980616,
+        "ms": 197,
+        "hold_ms": 0
+      }
+    ],
+    "loaded": "edgeslot-fleet: history: 0 fleet samples, metrics of 10000 devices, field data of 10000 devices, 1 journal records"
+  },
+  "normal": {
+    "history_every": 10,
+    "latency_ms": {
+      "max": 41.525,
+      "p50": 0.449,
+      "p90": 0.616,
+      "p99": 1.415
+    },
+    "errors": {},
+    "heartbeats": 60001,
+    "enroll_s": 8.92,
+    "server": {
+      "cpu_percent": 15.47,
+      "disk_write_kb_per_s": 2209.39,
+      "rss_end_kb": 567328,
+      "rss_idle_kb": 344032,
+      "rss_max_kb": 717800
+    },
+    "writes": [
+      {
+        "kind": "journal",
+        "bytes": 2029890,
+        "ms": 122,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 3477072,
+        "ms": 122,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 4926817,
+        "ms": 184,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6168456,
+        "ms": 246,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6223048,
+        "ms": 189,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6277448,
+        "ms": 190,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6307032,
+        "ms": 193,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6307032,
+        "ms": 201,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6307064,
+        "ms": 206,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6335224,
+        "ms": 216,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6389736,
+        "ms": 248,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6444456,
+        "ms": 272,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6467096,
+        "ms": 182,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6467096,
+        "ms": 193,
+        "hold_ms": 1
+      },
+      {
+        "kind": "journal",
+        "bytes": 6467128,
+        "ms": 210,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6502584,
+        "ms": 245,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6557176,
+        "ms": 234,
+        "hold_ms": 0
+      },
+      {
+        "kind": "snapshot",
+        "bytes": 294292400,
+        "ms": 2267,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6627160,
+        "ms": 182,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6627160,
+        "ms": 270,
+        "hold_ms": 0
+      },
+      {
+        "kind": "journal",
+        "bytes": 6627192,
+        "ms": 200,
+        "hold_ms": 3
+      }
+    ],
+    "loaded": "edgeslot-fleet: history: 0 fleet samples, metrics of 10000 devices, field data of 10000 devices, 1 journal records"
+  },
+  "p99_delta_ms": 0.32,
+  "target": "heartbeat p99 < 50 ms while writing",
+  "pass": true
+}

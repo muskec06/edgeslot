@@ -256,8 +256,10 @@ reads the snapshot, then replays the journal up to its first damaged
 record (a write cut short), keeping the history of devices still
 enrolled. A damaged or foreign snapshot is logged ("starting without
 history") and the server starts empty. A server killed without a signal
-loses at most the last interval. The rings are encoded 256 devices at a
-time, so a heartbeat waits for the history at most about 4 ms.
+loses at most the last interval. The rings are copied 32 devices at a
+time under the lock and encoded after it is let go (faz-27/01), so a
+heartbeat waits for the history well under a millisecond (0.24 ms per
+hold, 10 000 devices, x86).
 
 With every ring full, 10 000 devices with 8 keys: a snapshot is 198 MB
 (1.3 s to write), a journal record 5.7 MB (95 ms), reading both 1.3 s;
@@ -280,8 +282,17 @@ did. Same run, 180 s: p99 1.0 ms quiet, 24.6 ms with a write every 10 s at
 normal priority, 10.9 ms idle (longest lock hold 9 ms, which is about what
 a heartbeat still waits; `results/2026-12-11-fleet-history-load-2.json`,
 x86, load generator on the same 4 CPUs). Trials:
-`python3 scripts/history_load.py --trials normal,nice,nosync,dry`. The
-default 300 s was not measured separately.
+`python3 scripts/history_load.py --trials normal,nice,nosync,dry`.
+
+What was left was the lock (faz-27/01): an idle writer preempted while
+holding it kept heartbeats waiting. With 32 devices a hold and only a
+copy made under it, same run, 180 s: p99 1.43 ms quiet, 1.75 ms with a
+write every 10 s (idle), 1.42 ms at normal priority; worst 42 ms instead
+of 373 ms (`results/2026-12-11-fleet-history-load-3.json`, x86). Encoding
+takes ~30 % longer (copies). The server's memory peaks while a snapshot
+is built (the encoded bytes and their sealed copy, ~2 × 294 MB here;
+1.13 GB sampled, 567 MB after); the default 300 s was not measured
+separately.
 
 A heartbeat alone rewrites its device's file at most every 5 minutes (a
 new version, a plugin problem or coming back online writes at once), so

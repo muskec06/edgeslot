@@ -25,8 +25,11 @@ pub const FILE: &str = "history.bin";
 pub const JOURNAL: &str = "history.log";
 const MAGIC: &[u8; 8] = b"ESFHIST1";
 const JMAGIC: &[u8; 8] = b"ESFJRNL1";
-/// Devices encoded under one hold of a metrics lock.
-pub const CHUNK: usize = 256;
+/// Devices encoded under one hold of a metrics lock: 32 holds ~0.7 ms
+/// where 256 held ~4 ms, for ~7 % more encoding time (10 000 devices,
+/// x86; faz-27/01). The writer runs SCHED_IDLE, so a hold can be stretched
+/// by preemption: the shorter, the less a heartbeat waits behind it.
+pub const CHUNK: usize = 32;
 /// A journal record starts this long before the last write's time: the
 /// newest interval of every ring may have changed since.
 const OVERLAP: u64 = 300;

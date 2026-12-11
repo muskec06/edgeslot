@@ -59,6 +59,16 @@ fn main() -> Result<(), String> {
     // chunks (faz-24/03).
     let (_, hold_one) = app.measure_snapshot(usize::MAX);
     let (_, hold_chunk) = app.measure_snapshot(edgeslot_fleet::history::CHUNK);
+    // Longest hold and whole encoding time by chunk size (faz-27/01).
+    let chunks: Vec<serde_json::Value> = [256usize, 128, 64, 32, 16, 8]
+        .iter()
+        .map(|&c| {
+            let t = Instant::now();
+            let (_, h) = app.measure_snapshot(c);
+            json!({"chunk": c, "hold_ms": h.as_secs_f64() * 1000.0,
+                   "encode_ms": t.elapsed().as_secs_f64() * 1000.0})
+        })
+        .collect();
     let w = Instant::now();
     let snap = app.save_history()?;
     let snapshot_ms = w.elapsed().as_secs_f64() * 1000.0;
@@ -117,6 +127,7 @@ fn main() -> Result<(), String> {
                "journal_hold_ms": journal.hold.as_secs_f64() * 1000.0,
                "lock_hold_one_ms": hold_one.as_secs_f64() * 1000.0,
                "lock_hold_chunk_ms": hold_chunk.as_secs_f64() * 1000.0,
+               "by_chunk": chunks,
                "chunk": edgeslot_fleet::history::CHUNK,
                "read_ms": read_ms.round(), "same_after_reload": same,
                "bytes_per_day_5min": per_day.round(),

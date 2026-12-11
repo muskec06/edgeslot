@@ -30,7 +30,7 @@ struct Point {
     problems: u16,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Series {
     fine: VecDeque<Point>,
     coarse: VecDeque<Point>,
@@ -62,7 +62,7 @@ const PREVIEW_SLOTS: usize = 288;
 
 /// One key's last 24 hours: slot `(t / step) % 288` holds the latest value
 /// written in the five minutes starting at `t`; NaN where none was.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Ring {
     /// Start of the newest slot written (0: none yet).
     last: u64,
@@ -115,7 +115,7 @@ impl Ring {
 /// A device's field data: rings by (plugin, key), and the time of the last
 /// preview of each plugin (a value the plugin did not write again is not
 /// recorded again).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Field {
     rings: HashMap<(String, String), Ring>,
     written: HashMap<String, u64>,
@@ -380,18 +380,24 @@ impl Metrics {
         e.u32(0);
         let mut n = 0u32;
         for part in ids.chunks(chunk.max(1)) {
+            // Under the lock only a copy of the chunk (faz-27/01): the
+            // writer runs SCHED_IDLE and may be preempted; encoding comes
+            // after the lock is let go.
             let t0 = Instant::now();
             let all = self.lock();
-            for id in part {
-                let Some(s) = all.get(id) else { continue };
+            let copy: Vec<(&String, Series)> = part
+                .iter()
+                .filter_map(|id| all.get(id).map(|s| (id, s.clone())))
+                .collect();
+            drop(all);
+            longest = longest.max(t0.elapsed());
+            for (id, s) in &copy {
                 e.str(id);
                 let t = since.unwrap_or(0) as u32;
                 e.points(s.fine.iter().filter(|p| p.time >= t));
                 e.points(s.coarse.iter().filter(|p| p.time >= t));
                 n += 1;
             }
-            drop(all);
-            longest = longest.max(t0.elapsed());
         }
         e.0[at..at + 4].copy_from_slice(&n.to_le_bytes());
 
@@ -402,8 +408,13 @@ impl Metrics {
         for part in ids.chunks(chunk.max(1)) {
             let t0 = Instant::now();
             let all = self.field_lock();
-            for id in part {
-                let Some(f) = all.get(id) else { continue };
+            let copy: Vec<(&String, Field)> = part
+                .iter()
+                .filter_map(|id| all.get(id).map(|f| (id, f.clone())))
+                .collect();
+            drop(all);
+            longest = longest.max(t0.elapsed());
+            for (id, f) in &copy {
                 e.str(id);
                 e.u32(f.written.len() as u32);
                 for (plugin, t) in &f.written {
@@ -434,8 +445,6 @@ impl Metrics {
                 }
                 n += 1;
             }
-            drop(all);
-            longest = longest.max(t0.elapsed());
         }
         e.0[at..at + 4].copy_from_slice(&n.to_le_bytes());
         longest
