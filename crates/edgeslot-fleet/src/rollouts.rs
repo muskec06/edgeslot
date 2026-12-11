@@ -91,6 +91,10 @@ pub struct Rollout {
     /// admins only).
     #[serde(default)]
     pub ignore_windows: bool,
+    /// Seconds a target may wait for its maintenance window before it is
+    /// skipped (not a failure); 0: as long as it takes (faz-25/04).
+    #[serde(default)]
+    pub window_wait: u64,
     pub state: State,
     pub wave: usize,
     pub waves: usize,
@@ -278,6 +282,7 @@ impl App {
             timeout: num("timeout", 600),
             deadline: num("deadline", 0),
             ignore_windows: body["ignore_windows"].as_bool().unwrap_or(false),
+            window_wait: num("window_wait", 0),
             state: State::Running,
             wave: 0,
             waves,
@@ -352,7 +357,21 @@ impl App {
                 if !open {
                     if t.detail.is_empty() {
                         t.detail = WAITING.into();
+                        // While pending, `since` is when the wait began.
+                        t.since = now;
                         waiting += 1;
+                    } else if r.window_wait > 0 && now.saturating_sub(t.since) > r.window_wait {
+                        t.state = TargetState::Skipped;
+                        t.detail = format!(
+                            "its maintenance window did not open within {} s",
+                            r.window_wait
+                        );
+                        tx.event(
+                            "rollout.window_skipped",
+                            id,
+                            "",
+                            format!("{} {pkg} {ver}: {}", r.id, t.detail),
+                        );
                     }
                     continue;
                 }
@@ -889,6 +908,44 @@ mod tests {
             .unwrap();
         assert_eq!(res.status, 201, "{}", String::from_utf8_lossy(&res.body));
         assert_eq!(t.pin("d03").as_deref(), Some("1.2.0"), "pinned at once");
+    }
+
+    #[test]
+    fn a_window_that_never_opens_skips_its_targets_after_window_wait() {
+        let t = fleet("window-wait", 4);
+        let w = crate::windows::from_body(
+            &json!({"name": "never now", "slots": [{"days": ["mon"], "start": "01:00", "end": "02:00"}]}),
+            "ops",
+            1000,
+        )
+        .unwrap();
+        t.app.store.update(|tx| tx.put(w)).unwrap();
+        let r = t.create(json!({"package": "meter", "version": "1.1.0", "soak": 10,
+                                "window_wait": 100, "steps": [100]}));
+        let mut now = 1000;
+        for _ in 0..20 {
+            t.app.rollouts_tick();
+            now += 60;
+            t.at(now);
+        }
+        let r = t.get(&r.id);
+        assert_eq!(r.state, State::Done, "{r:?}");
+        assert!(
+            r.targets.values().all(|x| x.state == TargetState::Skipped
+                && x.detail.contains("did not open within 100 s")),
+            "{r:?}"
+        );
+        assert!(
+            (0..4).all(|i| t.pin(&format!("d{i:02}")).is_none()),
+            "nothing pinned"
+        );
+        let skipped = t.app.store.read(|d| {
+            d.events
+                .iter()
+                .filter(|e| e.kind == "rollout.window_skipped")
+                .count()
+        });
+        assert_eq!(skipped, 4);
     }
 
     #[test]

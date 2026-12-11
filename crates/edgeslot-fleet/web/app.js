@@ -842,6 +842,15 @@ function devicesView() {
 }
 
 // ---------- device detail ----------
+// The device tile's note on its maintenance windows (faz-25/04).
+function winFoot(d) {
+  const ws = d.windows || [];
+  if (!ws.length) return "";
+  if (d.window_open) return " · maintenance window open";
+  const next = Math.min(...ws.map((w) => (w.opens_in == null ? Infinity : w.opens_in)));
+  return ` · updates held: window ${ws.map((w) => w.name).join(", ")} ${next === Infinity ? "closed" : `opens in ${dur(next)}`}`;
+}
+
 function deviceView(id) {
   let d = null;
   return {
@@ -1135,7 +1144,7 @@ function deviceView(id) {
         .map(([n, x]) => `${n} ${x.tried || ""} ${x.update.replace("_", " ")}`);
       $("#d-tiles").innerHTML = [
         ["server", "Runtime", d.version || "—", [`agent ${d.agent || "—"}`, d.arch, `channel ${d.channel}`, ...notKept].filter(Boolean).join(" · ")],
-        ["clock", "Uptime", dur(s.uptime), `heartbeat every ${d.every || "—"} s`],
+        ["clock", "Uptime", dur(s.uptime), `heartbeat every ${d.every || "—"} s${winFoot(d)}`],
         ["memory", "Memory used", mb(s.mem_kb), memTotal ? `of ${mb(memTotal)} (${pct(s.mem_kb, memTotal)}%)` : ""],
         ["box", "Plugins", `${(s.plugins || []).length}`, d.problems.length ? `${d.problems.length} need attention` : "all healthy"],
       ]
@@ -1418,6 +1427,7 @@ function newRolloutView() {
     soak: Number($("#n-soak").value),
     max_failures: Number($("#n-fail").value),
     timeout: Number($("#n-timeout").value),
+    window_wait: Math.round(Number($("#n-wwait").value || 0) * 3600),
     ignore_windows: !!($("#n-urgent") && $("#n-urgent").checked),
   });
   return {
@@ -1448,6 +1458,9 @@ function newRolloutView() {
               <div class="field"><label for="n-timeout">Give up on a device after (s)</label><input class="input num" id="n-timeout" type="number" min="10" value="${demo ? 90 : 900}"></div>
             </div>
             <div class="hint">A device counts as healthy once it runs the new version without crashing for the soak time. A device still not healthy after the install timeout, three soak times and ten more minutes counts as timed out, a failure. When failures reach the limit the rollout halts and every updated device is pinned back to the version it ran before.</div>
+            <div class="form-row">
+              <div class="field"><label for="n-wwait">Skip a device whose maintenance window has not opened after (h) <span class="faint">(0: wait)</span></label><input class="input num" id="n-wwait" type="number" min="0" step="0.5" value="0"></div>
+            </div>
             ${role() === "admin" ? `<label class="check mt"><input type="checkbox" id="n-urgent"> Urgent: ignore maintenance windows</label>` : ""}
             <div class="mt"><button class="btn primary" type="submit" id="n-go">${icon("rocket")}Start rollout</button>
               <a class="btn ghost" href="#/rollouts">Cancel</a></div>
@@ -1655,6 +1668,7 @@ function rolloutView(id) {
 const CF = [
   ["applied", "Applied", "s-good"],
   ["pending", "Pending", "s-pend"],
+  ["waiting_window", "Waiting for window", "s-wait"],
   ["failed", "Failed", "s-bad"],
   ["overridden", "Overridden", "s-none"],
 ];
@@ -1877,10 +1891,10 @@ function configView(id) {
       const tiles = `
         <section class="card tile"><div class="tile-label">${icon("sliders")}Revision</div><div class="tile-value num">${c.rev}</div><div class="tile-foot">${h(cur.note || "no note")} · ${h(cur.created_by)}</div></section>
         <section class="card tile"><div class="tile-label">${icon("check")}Applied</div><div class="tile-value num">${n.applied || 0}<small>/ ${total}</small></div><div class="tile-foot ${n.applied === total && total ? "good" : ""}">${pct(n.applied || 0, total)}% on revision ${c.rev}</div></section>
-        <section class="card tile"><div class="tile-label">${icon("clock")}Pending</div><div class="tile-value num">${n.pending || 0}</div><div class="tile-foot">offline, or plugin not installed</div></section>
+        <section class="card tile"><div class="tile-label">${icon("clock")}Pending</div><div class="tile-value num">${(n.pending || 0) + (n.waiting_window || 0)}</div><div class="tile-foot">${n.waiting_window ? `${n.waiting_window} waiting for a maintenance window · ` : ""}offline, or plugin not installed</div></section>
         <section class="card tile"><div class="tile-label">${icon("alert")}Failed</div><div class="tile-value num">${n.failed || 0}</div><div class="tile-foot ${n.failed ? "bad" : ""}">refused or not written</div></section>`;
       const devRows = c.devices
-        .sort((a, b) => ["failed", "pending", "applied", "overridden"].indexOf(a.state) - ["failed", "pending", "applied", "overridden"].indexOf(b.state) || a.name.localeCompare(b.name))
+        .sort((a, b) => ["failed", "pending", "waiting_window", "applied", "overridden"].indexOf(a.state) - ["failed", "pending", "waiting_window", "applied", "overridden"].indexOf(b.state) || a.name.localeCompare(b.name))
         .map(
           (d) => `<tr class="link" data-href="#/devices/${h(d.id)}"><td><span class="mono">${h(d.name)}</span></td>
           <td><span class="cf-st ${d.state}"><i></i>${h(CF.find(([k]) => k === d.state)?.[1] || d.state)}</span></td>

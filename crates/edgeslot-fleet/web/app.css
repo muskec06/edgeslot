@@ -527,6 +527,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .cf-st.failed i { background: var(--critical); }
 .cf-st.pending i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-faint); }
 .cf-st.overridden { color: var(--text-secondary); }
+.cf-st.waiting_window i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--warning); }
 .dev-list { display: grid; gap: 7px; }
 .dev-list div { display: flex; align-items: center; gap: 10px; }
 .dev-list .status { min-width: 90px; }

@@ -975,9 +975,22 @@ impl App {
                 Response::json(200, &self.metrics.view(id, span, self.now()))
             }
             ("GET", ["devices", id]) => match self.store.read(|d| {
-                d.devices
-                    .get(*id)
-                    .map(|dev| self.device_view(dev, d.live.get(*id), true))
+                d.devices.get(*id).map(|dev| {
+                    let mut v = self.device_view(dev, d.live.get(*id), true);
+                    // The maintenance windows that select it (faz-25/04).
+                    let now = self.now();
+                    v["windows"] = d
+                        .windows
+                        .values()
+                        .filter(|w| w.selects(dev))
+                        .map(|w| {
+                            json!({"id": w.id, "name": w.name, "open": w.open(now),
+                                   "opens_in": w.opens_in(now)})
+                        })
+                        .collect();
+                    v["window_open"] = json!(crate::windows::allowed(d, dev, now));
+                    v
+                })
             }) {
                 Some(v) => Response::json(200, &v),
                 None => Response::error(404, "not_found", "no such device"),

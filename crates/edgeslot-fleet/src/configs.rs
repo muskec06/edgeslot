@@ -174,6 +174,7 @@ impl App {
     /// A set for the panel and the API: with `full`, every revision and
     /// each matching device's state; otherwise counts.
     pub fn config_view(&self, s: &ConfigSet, full: bool) -> Value {
+        let now = self.now();
         let (counts, devices) = self.store.read(|data| {
             let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
             let mut devices = Vec::new();
@@ -182,7 +183,11 @@ impl App {
                 .values()
                 .filter(|d| !d.revoked && matches(s, d))
             {
-                let (st, rev, err) = device_state(data, s, d);
+                let (mut st, rev, err) = device_state(data, s, d);
+                // Not sent while its maintenance window is closed (faz-24/04).
+                if st == "pending" && !crate::windows::allowed(data, d, now) {
+                    st = "waiting_window";
+                }
                 *counts.entry(st).or_default() += 1;
                 if full {
                     devices.push(json!({"id": d.id, "name": d.name, "state": st, "rev": rev,

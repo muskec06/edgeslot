@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-25/04-pencere-gorunurlugu
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-10-faz-24-faz-sonu.md
+**Sıradaki adım:** faz-25/05-faz25-kapisi
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-11-faz-25-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86)
 
 ## Fazlar
@@ -49,7 +49,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-uc-guvenlik-denetimi-2](steps/faz-25/01-uc-guvenlik-denetimi-2.md) | tamam | (a696b97) |
 | [02-webhook-dns-sabitleme](steps/faz-25/02-webhook-dns-sabitleme.md) | tamam | (9b10a76) |
 | [03-nabiz-yukunde-gecmis](steps/faz-25/03-nabiz-yukunde-gecmis.md) | tamam | (edab226) |
-| [04-pencere-gorunurlugu](steps/faz-25/04-pencere-gorunurlugu.md) | bekliyor |  |
+| [04-pencere-gorunurlugu](steps/faz-25/04-pencere-gorunurlugu.md) | tamam | (bu commit) |
 | [05-faz25-kapisi](steps/faz-25/05-faz25-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -63,14 +63,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-25/01-uc-guvenlik-denetimi-2 — tamam (a696b97)
-- Ne var: SECURITY.md "Audit faz-25/01" (U1–U5); edgeslot-tool fleet.rs `write_config` (.config 0750, dosya 0640, slot sahibi), `write_private` (0600: fleet-desired.json, fleet-configs.json), `MAX_ANSWER` 16 MiB (`Capped`), `read_log` O_NOFOLLOW|O_NONBLOCK, `pin_server_key`, `plain_http_warning`; main.rs `--server-key`, `<cache>/agent.lock`; install.sh `--server-key`
-- Sonraki adımın kullanacağı: yok (02 sunucu tarafı)
-- Çalıştır: `cargo test -p edgeslot-tool --lib fleet::` · `cargo test -p edgeslot-tool --test fleet second_agent`
-- Ölçüm: yok; fuzz: 3000 rastgele yanıt + anahtarla imzalı 2000 kötü adlı yapılandırma (x86)
-- Karar: D-176
-- Açık: `--server-key` ve https olmadan ilk temas anahtarı belirler (uyarı var); Landlock kartta denenmedi
 
 ### faz-25/02-webhook-dns-sabitleme — tamam (9b10a76)
 - Ne var: edgeslot-tool http.rs `request_to(method, url, addr, ...)` (http: doğrudan adrese; https: curl `--resolve`, SNI/sertifika adı korunur, yönlendirme izlenmez); fleet alerts.rs `checked_addrs(t, allow_local, lookup)` (bir kez çöz + denetle), `send` (denetlenen adrese gönder; çözülmeyen ad hata, yeniden denenir)
@@ -87,3 +79,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86, 4 CPU, yük üreticiyle aynı makine): nabız p99 1,9 ms (yazım yok) → 26,3 ms (10 s'de bir yazım, varsayılanın 30 katı); p50 0,47 ms; kilit ≤9 ms; 294 MB anlık görüntü 2,7 s; hata 0 (results/2026-12-11-fleet-history-load.json); hedef < 50 ms tuttu
 - Karar: yok
 - Açık: p99 artışının kaynağı ayrılmadı (kilit değil; CPU/disk senkronu olası); varsayılan 300 s ayrıca ölçülmedi
+
+### faz-25/04-pencere-gorunurlugu — tamam (bu commit)
+- Ne var: fleet rollouts.rs `Rollout.window_wait` (bekleme `since`'ten sayılır; aşılınca `Skipped`, olay `rollout.window_skipped`); configs.rs `config_view` pencere yüzünden bekleyeni `waiting_window` sayar; devices.rs `GET /devices/<id>` → `windows` + `window_open`; panel: yayın formunda saat cinsinden bekleme sınırı, cihaz kutucuğunda "updates held … opens in", yapılandırmada "Waiting for window"
+- Sonraki adımın kullanacağı: yok
+- Çalıştır: `cargo test -p edgeslot-fleet --lib window` · `cargo test -p edgeslot-tool --test fleet maintenance_window`
+- Ölçüm: yok; panel Playwright ile denendi, sayfa hatası 0 (x86)
+- Karar: D-178
+- Açık: takvim istisnaları ve yaz saati yok (kapsam dışı)

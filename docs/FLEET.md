@@ -96,6 +96,7 @@ health-checks it and rolls it back on the device if it fails.
 | `timeout` | 600 | seconds to install; an offline device is then skipped, an online one failed |
 | `deadline` | timeout + 3 × soak + 600 | seconds after its update by which a device must be healthy; past it the device is `timed_out`, a failure (one kept on trial forever, ...). A pause does not count |
 | `ignore_windows` | false | pin devices outside their maintenance window too (an urgent fix); admins only (403 otherwise) |
+| `window_wait` | 0 | seconds a device may wait for its maintenance window; past it the device is `skipped` (not a failure, event `rollout.window_skipped`) and the wave goes on; 0: it waits as long as it takes |
 
 A device fails when it reports the version among its rolled-back ones, or
 the plugin is `failed`/`backoff` on it, or restarts more than allowed, or
@@ -138,10 +139,16 @@ is open while any of them is. Outside its window:
   "waiting for its maintenance window" (count `waiting_window`, panel
   "Waiting for window"); it is not a failure, its install timeout has not
   started, and its wave waits for it. Event `rollout.waiting` once per device.
-  A rollout with `ignore_windows` (admin) pins at once.
+  A rollout with `ignore_windows` (admin) pins at once; one with
+  `window_wait` skips a device whose window has not opened in time.
 - a new configuration revision is listed in the heartbeat answer without
   its content, so the agent keeps the file it has; inside the window the
-  content follows as usual.
+  content follows as usual. The set shows such a device as
+  `waiting_window` (counts and device list).
+
+`GET /api/v1/devices/<id>` carries `windows` (each that selects it:
+`id`, `name`, `open`, `opens_in`) and `window_open`; the panel's device
+page says when held updates can go.
 
 Pins set by hand, channels and remote actions are not held: they are an
 operator's explicit choice. A range whose end is not after its start runs

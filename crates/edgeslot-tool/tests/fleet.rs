@@ -416,6 +416,14 @@ fn a_closed_maintenance_window_holds_updates_back() {
     let (_, v) = e.call("GET", &format!("/api/v1/rollouts/{rid}"), "");
     assert_eq!(v["counts"]["waiting_window"], 1, "{v}");
     assert_eq!(v["state"], "running");
+    // The device and the configuration show the wait (faz-25/04).
+    let (_, d) = e.call("GET", &format!("/api/v1/devices/{}", e.id(1)), "");
+    assert_eq!(d["window_open"], false, "{d}");
+    assert_eq!(d["windows"][0]["name"], "night");
+    assert!(d["windows"][0]["opens_in"].as_u64().unwrap() > 0);
+    let cid = c["id"].as_str().unwrap();
+    let (_, cv) = e.call("GET", &format!("/api/v1/configs/{cid}"), "");
+    assert_eq!(cv["counts"]["waiting_window"], 1, "{cv}");
 
     // The window goes: the next tick pins, the next round installs both.
     let wid = w["id"].as_str().unwrap();
