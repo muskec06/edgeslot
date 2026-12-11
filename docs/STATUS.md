@@ -68,7 +68,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 Faz 27 başladı; önceki notlar docs/history/faz-26.md'de.
 
-### faz-26/05-faz26-kapisi — tamam (bu commit)
+### faz-26/05-faz26-kapisi — tamam (e6a42a3)
 - Ne var: scripts/gate_faz26.py (yük: idle < normal aynı koşuda; musl'de history iş parçacığı SCHED_IDLE; anahtarlı kurulum; gerçek HTTP'de onay; imzalı dışa aktarım + `edgeslot verify-events` dört bozma; faz 24/25 kontrolleri; birim; boyut); results/2026-12-11-gate-faz26.json; Faz 27 adım dosyaları
 - Sonraki adımın kullanacağı: scripts/history_load.py `--trials`, examples/history_size.rs (faz-27/01)
 - Çalıştır: `python3 scripts/gate_faz26.py --quick`

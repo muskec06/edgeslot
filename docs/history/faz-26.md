@@ -32,7 +32,7 @@
 - Karar: D-182
 - Açık: veri + anahtar ele geçirilirse tam yeniden yazım ancak dışarıda saklanan önceki dışa aktarımla yakalanır; dışa aktarım store kilidi altında okunur (≤40 MiB)
 
-### faz-26/05-faz26-kapisi — tamam (bu commit)
+### faz-26/05-faz26-kapisi — tamam (e6a42a3)
 - Ne var: scripts/gate_faz26.py (yük: idle < normal aynı koşuda; musl'de history iş parçacığı SCHED_IDLE; anahtarlı kurulum; gerçek HTTP'de onay; imzalı dışa aktarım + `edgeslot verify-events` dört bozma; faz 24/25 kontrolleri; birim; boyut); results/2026-12-11-gate-faz26.json; Faz 27 adım dosyaları
 - Sonraki adımın kullanacağı: scripts/history_load.py `--trials`, examples/history_size.rs (faz-27/01)
 - Çalıştır: `python3 scripts/gate_faz26.py --quick`
@@ -50,5 +50,5 @@
 | [02-kurulumda-sunucu-anahtari](../steps/faz-26/02-kurulumda-sunucu-anahtari.md) | tamam | (2cf3d7e) |
 | [03-iki-kisi-onayi](../steps/faz-26/03-iki-kisi-onayi.md) | tamam | (bdb10a0) |
 | [04-zincirli-denetim-kaydi](../steps/faz-26/04-zincirli-denetim-kaydi.md) | tamam | (ef564a1) |
-| [05-faz26-kapisi](../steps/faz-26/05-faz26-kapisi.md) | tamam | (bu commit) |
+| [05-faz26-kapisi](../steps/faz-26/05-faz26-kapisi.md) | tamam | (e6a42a3) |
 
