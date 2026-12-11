@@ -50,7 +50,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-gecmis-yazim-gecikmesi](steps/faz-26/01-gecmis-yazim-gecikmesi.md) | tamam | (af92349) |
 | [02-kurulumda-sunucu-anahtari](steps/faz-26/02-kurulumda-sunucu-anahtari.md) | tamam | (2cf3d7e) |
 | [03-iki-kisi-onayi](steps/faz-26/03-iki-kisi-onayi.md) | tamam | (bdb10a0) |
-| [04-zincirli-denetim-kaydi](steps/faz-26/04-zincirli-denetim-kaydi.md) | tamam | (bu commit) |
+| [04-zincirli-denetim-kaydi](steps/faz-26/04-zincirli-denetim-kaydi.md) | tamam | (ef564a1) |
 | [05-faz26-kapisi](steps/faz-26/05-faz26-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -81,7 +81,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-181
 - Açık: yapılandırma ve eylemler için onay yok (kapsam dışı); onay bekleme süresi sınırı yok
 
-### faz-26/04-zincirli-denetim-kaydi — tamam (bu commit)
+### faz-26/04-zincirli-denetim-kaydi — tamam (ef564a1)
 - Ne var: fleet store.rs `Event.prev`, `Data.last_event` (açılışta son satırdan), `event_log()`; api.rs `GET /events/export` (admin, imzalı son satır); edgeslotd sign.rs `events_text`, `sign_events`, `verify_events`; edgeslot-tool audit.rs `verify`, `line_hash`; `edgeslot verify-events`; panel "Signed log"
 - Sonraki adımın kullanacağı: `edgeslot_tool::audit::verify(text, key)` (kapı)
 - Çalıştır: `cargo test -p edgeslot-fleet --lib the_event_export` · `cargo test -p edgeslot-tool --lib audit`
