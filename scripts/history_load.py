@@ -125,6 +125,10 @@ def main():
         "devices": a.devices, "history_devices": a.history, "every": a.every, "seconds": a.seconds,
         "prefill": prefill, **res,
         "p99_delta_ms": round(wr["p99"] - q["p99"], 2),
+        # Memory a write adds over the same run without writes (faz-28/01:
+        # the snapshot was built whole in memory, then copied).
+        "rss_write_extra_kb": ((res["writing"].get("server") or {}).get("rss_max_kb", 0)
+                               - (res["quiet"].get("server") or {}).get("rss_max_kb", 0)),
         "target": "heartbeat p99 < 50 ms while writing",
         "pass": wr["p99"] < 50 and not res["writing"]["errors"] and bool(res["writing"]["writes"]),
     }

@@ -27,3 +27,11 @@
 | [03-onay-kapsami](steps/faz-27/03-onay-kapsami.md) | tamam | (336bfc8) |
 | [04-zincir-sabitleme](steps/faz-27/04-zincir-sabitleme.md) | tamam | (25ed92a) |
 | [05-faz27-kapisi](steps/faz-27/05-faz27-kapisi.md) | tamam | (77c615e) |
+
+### faz-27/03-onay-kapsami — tamam (336bfc8)
+- Ne var: fleet approval.rs (`note`, `may`, `with`: dört göz kuralları, rollouts.rs de kullanıyor); configs.rs `ConfigSet.pending`, `decide_config` (`POST /configs/<id>/approve|reject`), `--require-approval` ile yeni küme/revizyon/geri alma öneri olur; panelde öneri bandı + Onayla/Reddet/Geri çek
+- Sonraki adımın kullanacağı: store.rs `event_log()`, edgeslotd sign.rs `events_text`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib a_revision_waits_for_another_admin`
+- Ölçüm: yok
+- Karar: D-185
+- Açık: eylemler (restart, reboot) onaysız: tek cihazlık, toplu yol yok

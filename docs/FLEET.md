@@ -307,10 +307,19 @@ holding it kept heartbeats waiting. With 32 devices a hold and only a
 copy made under it, same run, 180 s: p99 1.43 ms quiet, 1.75 ms with a
 write every 10 s (idle), 1.42 ms at normal priority; worst 42 ms instead
 of 373 ms (`results/2026-12-11-fleet-history-load-3.json`, x86). Encoding
-takes ~30 % longer (copies). The server's memory peaks while a snapshot
-is built (the encoded bytes and their sealed copy, ~2 × 294 MB here;
-1.13 GB sampled, 567 MB after); the default 300 s was not measured
+takes ~30 % longer (copies). The default 300 s was not measured
 separately.
+
+The snapshot is written to `history.tmp` as it is encoded (faz-28/01):
+the checksum is taken on the way and the length goes into the header at
+the end, so at most a chunk and 1 MiB of encoded bytes are in memory. A
+device that leaves while it is written is written with nothing (a load
+keeps only enrolled devices). Same file as before, byte for byte. Same
+run, 10 000 devices: the server's peak while writing 569 MB = its memory
+after, 19 MB over the run without writes (before: 1.13 GB, the whole file
+and its sealed copy); the 294 MB snapshot takes 3.0 s instead of 2.4 s
+(`results/2026-12-12-fleet-history-load-4.json`, x86). A backup still
+builds the snapshot in memory.
 
 A heartbeat alone rewrites its device's file at most every 5 minutes (a
 new version, a plugin problem or coming back online writes at once), so

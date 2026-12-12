@@ -18,7 +18,7 @@
 use std::path::Path;
 
 use crate::api::App;
-use crate::metrics::{Dec, Enc};
+use crate::metrics::{Dec, Enc, SPILL};
 use crate::store::Sample;
 
 pub const FILE: &str = "history.bin";
@@ -144,6 +144,67 @@ impl App {
         (seal(&e.0), hold)
     }
 
+    /// Writes a snapshot to `path` as it is encoded (faz-28/01): the
+    /// same bytes as [`App::history_bytes`], but no more than a chunk and
+    /// [`SPILL`] of them in memory, where the whole file and its sealed
+    /// copy were before (~2 × 200 MB for 10 000 devices). The checksum is
+    /// taken on the way; the length goes into the header at the end; the
+    /// file replaces the old one atomically.
+    fn write_snapshot(
+        &self,
+        path: &Path,
+        spill_at: usize,
+    ) -> Result<(usize, std::time::Duration), String> {
+        use std::io::{Seek, SeekFrom, Write};
+        use std::os::unix::fs::OpenOptionsExt;
+        let tmp = path.with_extension("tmp");
+        let r = (|| {
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)
+                .map_err(|e| e.to_string())?;
+            let mut head = Vec::with_capacity(20);
+            head.extend_from_slice(MAGIC);
+            head.extend_from_slice(&FORMAT.to_le_bytes());
+            head.extend_from_slice(&0u64.to_le_bytes());
+            f.write_all(&head).map_err(|e| e.to_string())?;
+            let mut sum = edgeslotd::sha256::Sha256::default();
+            let mut len = 0u64;
+            let mut e = Enc(Vec::with_capacity(spill_at.min(SPILL) * 2));
+            let samples: Vec<Sample> = self.store.read(|d| d.history.iter().cloned().collect());
+            put_samples(&mut e, &samples);
+            drop(samples);
+            let hold = {
+                let mut out = |b: &[u8]| -> Result<(), String> {
+                    sum.update(b);
+                    len += b.len() as u64;
+                    f.write_all(b).map_err(|e| e.to_string())
+                };
+                let hold = self
+                    .metrics
+                    .encode_to(&mut e, None, CHUNK, spill_at, Some(&mut out))?;
+                out(&e.0)?;
+                hold
+            };
+            f.write_all(&sum.finish()).map_err(|e| e.to_string())?;
+            f.seek(SeekFrom::Start(12))
+                .and_then(|_| f.write_all(&len.to_le_bytes()))
+                .map_err(|e| e.to_string())?;
+            if trial() != "nosync" {
+                f.sync_all().map_err(|e| e.to_string())?;
+            }
+            std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
+            Ok((len as usize + 52, hold))
+        })();
+        if r.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        r.map_err(|e: String| format!("{}: {e}", path.display()))
+    }
+
     /// A snapshot's size and longest lock hold with `chunk` devices a
     /// hold (examples/history_size.rs compares chunk sizes).
     pub fn measure_snapshot(&self, chunk: usize) -> (usize, std::time::Duration) {
@@ -161,9 +222,13 @@ impl App {
     /// the journal.
     pub fn save_history(&self) -> Result<Written, String> {
         let t0 = self.now();
-        let (bytes, hold) = self.snapshot();
         let dir = self.store.dir();
-        write_file(&dir.join(FILE), &bytes)?;
+        let (bytes, hold) = if trial() == "dry" {
+            let (b, hold) = self.snapshot();
+            (b.len(), hold)
+        } else {
+            self.write_snapshot(&dir.join(FILE), SPILL)?
+        };
         match std::fs::remove_file(dir.join(JOURNAL)) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -175,7 +240,7 @@ impl App {
         );
         Ok(Written {
             snapshot: true,
-            bytes: bytes.len(),
+            bytes,
             hold,
         })
     }
@@ -372,29 +437,6 @@ pub(crate) fn trial() -> &'static str {
     T.get_or_init(|| std::env::var("EDGESLOT_FLEET_HISTORY_TRIAL").unwrap_or_default())
 }
 
-fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if trial() == "dry" {
-        return Ok(());
-    }
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let tmp = path.with_extension("tmp");
-    let r = (|| {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)?;
-        f.write_all(bytes)?;
-        if trial() != "nosync" {
-            f.sync_all()?;
-        }
-        std::fs::rename(&tmp, path)
-    })();
-    r.map_err(|e| format!("{}: {e}", path.display()))
-}
-
 /// Checks a history file's bytes (a backup member) without loading them.
 pub fn check(bytes: &[u8]) -> Result<(), String> {
     open(bytes).map(|_| ())
@@ -459,6 +501,13 @@ mod tests {
             .unwrap();
         let w = a.save_history().unwrap();
         assert!(w.snapshot && w.bytes > 288 * 4, "{w:?}");
+        // Written as encoded (faz-28/01), spilling after every chunk here:
+        // the same bytes as the snapshot made in memory.
+        let whole = a.history_bytes();
+        assert_eq!(std::fs::read(d.join(FILE)).unwrap(), whole);
+        a.write_snapshot(&d.join(FILE), 1).unwrap();
+        assert_eq!(std::fs::read(d.join(FILE)).unwrap(), whole);
+        assert!(!d.join("history.tmp").exists());
         drop(a);
 
         let b = app(&d);

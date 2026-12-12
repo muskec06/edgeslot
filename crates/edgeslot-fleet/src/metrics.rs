@@ -270,6 +270,12 @@ impl Metrics {
 
 static EMPTY: VecDeque<Point> = VecDeque::new();
 
+/// Where [`Metrics::encode_to`] hands its bytes.
+pub(crate) type Spill<'a> = dyn FnMut(&[u8]) -> Result<(), String> + 'a;
+
+/// Encoded bytes kept before they go to [`Metrics::encode_to`]'s `out`.
+pub(crate) const SPILL: usize = 1 << 20;
+
 /// Little-endian writer for [`Metrics::encode`].
 #[derive(Default)]
 pub(crate) struct Enc(pub Vec<u8>);
@@ -374,43 +380,71 @@ impl Metrics {
     /// `chunk` devices at a time, so heartbeats wait at most for one
     /// chunk; returns the longest hold.
     pub(crate) fn encode(&self, e: &mut Enc, since: Option<u64>, chunk: usize) -> Duration {
+        self.encode_to(e, since, chunk, SPILL, None)
+            .unwrap_or(Duration::ZERO)
+    }
+
+    /// [`Metrics::encode`], handing the bytes to `out` whenever a chunk
+    /// leaves `spill` or more of them ([`SPILL`]) (faz-28/01: a snapshot of 10 000
+    /// devices is ~200 MB; written as it is made, one chunk is in memory).
+    /// The counts are the device lists taken first: a device that went
+    /// away meanwhile is written with nothing (a load keeps only enrolled
+    /// devices), so no count has to be filled in afterwards.
+    pub(crate) fn encode_to(
+        &self,
+        e: &mut Enc,
+        since: Option<u64>,
+        chunk: usize,
+        spill_at: usize,
+        mut out: Option<&mut Spill<'_>>,
+    ) -> Result<Duration, String> {
+        let mut spill = |e: &mut Enc| -> Result<(), String> {
+            if let Some(o) = out.as_mut() {
+                if e.0.len() >= spill_at {
+                    o(&e.0)?;
+                    e.0.clear();
+                }
+            }
+            Ok(())
+        };
         let mut longest = Duration::ZERO;
         let ids: Vec<String> = self.lock().keys().cloned().collect();
-        let at = e.0.len();
-        e.u32(0);
-        let mut n = 0u32;
+        e.u32(ids.len() as u32);
         for part in ids.chunks(chunk.max(1)) {
             // Under the lock only a copy of the chunk (faz-27/01): the
             // writer runs SCHED_IDLE and may be preempted; encoding comes
             // after the lock is let go.
             let t0 = Instant::now();
             let all = self.lock();
-            let copy: Vec<(&String, Series)> = part
-                .iter()
-                .filter_map(|id| all.get(id).map(|s| (id, s.clone())))
-                .collect();
+            let copy: Vec<(&String, Option<Series>)> =
+                part.iter().map(|id| (id, all.get(id).cloned())).collect();
             drop(all);
             longest = longest.max(t0.elapsed());
             for (id, s) in &copy {
                 e.str(id);
                 let t = since.unwrap_or(0) as u32;
-                e.points(s.fine.iter().filter(|p| p.time >= t));
-                e.points(s.coarse.iter().filter(|p| p.time >= t));
-                n += 1;
+                match s {
+                    Some(s) => {
+                        e.points(s.fine.iter().filter(|p| p.time >= t));
+                        e.points(s.coarse.iter().filter(|p| p.time >= t));
+                    }
+                    None => {
+                        e.u32(0);
+                        e.u32(0);
+                    }
+                }
             }
+            spill(e)?;
         }
-        e.0[at..at + 4].copy_from_slice(&n.to_le_bytes());
 
         let ids: Vec<String> = self.field_lock().keys().cloned().collect();
-        let at = e.0.len();
-        e.u32(0);
-        let mut n = 0u32;
+        e.u32(ids.len() as u32);
         for part in ids.chunks(chunk.max(1)) {
             let t0 = Instant::now();
             let all = self.field_lock();
             let copy: Vec<(&String, Field)> = part
                 .iter()
-                .filter_map(|id| all.get(id).map(|f| (id, f.clone())))
+                .map(|id| (id, all.get(id).cloned().unwrap_or_default()))
                 .collect();
             drop(all);
             longest = longest.max(t0.elapsed());
@@ -443,11 +477,10 @@ impl Metrics {
                         }
                     }
                 }
-                n += 1;
             }
+            spill(e)?;
         }
-        e.0[at..at + 4].copy_from_slice(&n.to_le_bytes());
-        longest
+        Ok(longest)
     }
 
     /// Replays a journal record ([`Metrics::encode`] with `since`) over

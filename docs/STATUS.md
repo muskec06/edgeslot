@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-28/01-anlik-goruntu-akisi
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-28/02-toplu-eylem
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-12-faz-27-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86)
 
@@ -49,7 +49,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-anlik-goruntu-akisi](steps/faz-28/01-anlik-goruntu-akisi.md) | bekliyor |  |
+| [01-anlik-goruntu-akisi](steps/faz-28/01-anlik-goruntu-akisi.md) | tamam | (bu commit) |
 | [02-toplu-eylem](steps/faz-28/02-toplu-eylem.md) | bekliyor |  |
 | [03-onay-bildirimi](steps/faz-28/03-onay-bildirimi.md) | bekliyor |  |
 | [04-denetim-gorunumu](steps/faz-28/04-denetim-gorunumu.md) | bekliyor |  |
@@ -67,14 +67,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-27/03-onay-kapsami — tamam (336bfc8)
-- Ne var: fleet approval.rs (`note`, `may`, `with`: dört göz kuralları, rollouts.rs de kullanıyor); configs.rs `ConfigSet.pending`, `decide_config` (`POST /configs/<id>/approve|reject`), `--require-approval` ile yeni küme/revizyon/geri alma öneri olur; panelde öneri bandı + Onayla/Reddet/Geri çek
-- Sonraki adımın kullanacağı: store.rs `event_log()`, edgeslotd sign.rs `events_text`
-- Çalıştır: `cargo test -p edgeslot-fleet --lib a_revision_waits_for_another_admin`
-- Ölçüm: yok
-- Karar: D-185
-- Açık: eylemler (restart, reboot) onaysız: tek cihazlık, toplu yol yok
-
 ### faz-27/04-zincir-sabitleme — tamam (25ed92a)
 - Ne var: fleet anchor.rs (`App::anchor_tick`, `Anchors`), store.rs `event_head()` (satır sayısı bellekte, dönüşümde düşülür); `serve --audit-anchor-every <s> --audit-anchor-url <webhook>`; edgeslot-tool audit.rs `check_anchor` → `Anchored::{Found, RotatedOut}`; `verify-events --anchor <dosya>...`
 - Sonraki adımın kullanacağı: stdout'taki `{"anchor":...}` satırı; kapı için gerçek HTTP dışa aktarım + yeniden yazım
@@ -90,3 +82,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): 11/11; nabız p99 sessiz 1,80 / yazarken 1,92 ms; kilit ≤1 ms
 - Karar: D-187
 - Açık: toplu eylem yolu yok (faz-28/02)
+
+### faz-28/01-anlik-goruntu-akisi — tamam (bu commit)
+- Ne var: fleet history.rs `write_snapshot` (geçici dosyaya akışla, sağlama yolda, uzunluk sonda başlığa); metrics.rs `encode_to(.., spill_at, out)` + `SPILL` (1 MiB); sayılar baştaki listeden, giden cihaz boş yazılır; history_load.py `rss_write_extra_kb`
+- Sonraki adımın kullanacağı: approval.rs (`may`), actions.rs
+- Çalıştır: `python3 scripts/history_load.py --devices 10000 --history 10000 --seconds 180`
+- Ölçüm (x86, 10k, aynı koşu): yazarken RSS tepesi 569 MB = bitiş (önce 1,13 GB); yazımsız koşudan +19 MB; 294 MB anlık görüntü 3,0 s (önce 2,4 s); p99 1,62 / sessiz 1,48 ms
+- Karar: D-188
+- Açık: yedek (`history_bytes`) hâlâ bellekte kuruyor; kararsız `a_second_agent_on_the_same_cache_refuses_to_start` (fork–exec arası paylaşılan flock) yeniden denemeyle düzeltildi

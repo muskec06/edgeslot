@@ -501,7 +501,17 @@ fn a_second_agent_on_the_same_cache_refuses_to_start() {
     let err = e.round(1, &e.url);
     assert!(err.contains("another agent is running"), "{err}");
     drop(held);
-    let err = e.round(1, &e.url);
+    // Other tests in this process spawn children: one forked while `held`
+    // was open shares its lock until it execs (close-on-exec), which a
+    // loaded machine can stretch. The lock must come free, not at once.
+    let mut err = String::new();
+    for _ in 0..20 {
+        err = e.round(1, &e.url);
+        if !err.contains("another agent") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
     assert!(!err.contains("another agent"), "{err}");
 }
 
