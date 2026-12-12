@@ -49,7 +49,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-anlik-goruntu-akisi](steps/faz-28/01-anlik-goruntu-akisi.md) | tamam | (bu commit) |
+| [01-anlik-goruntu-akisi](steps/faz-28/01-anlik-goruntu-akisi.md) | tamam | (cc2d87a) |
 | [02-toplu-eylem](steps/faz-28/02-toplu-eylem.md) | bekliyor |  |
 | [03-onay-bildirimi](steps/faz-28/03-onay-bildirimi.md) | bekliyor |  |
 | [04-denetim-gorunumu](steps/faz-28/04-denetim-gorunumu.md) | bekliyor |  |
@@ -83,7 +83,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-187
 - Açık: toplu eylem yolu yok (faz-28/02)
 
-### faz-28/01-anlik-goruntu-akisi — tamam (bu commit)
+### faz-28/01-anlik-goruntu-akisi — tamam (cc2d87a)
 - Ne var: fleet history.rs `write_snapshot` (geçici dosyaya akışla, sağlama yolda, uzunluk sonda başlığa); metrics.rs `encode_to(.., spill_at, out)` + `SPILL` (1 MiB); sayılar baştaki listeden, giden cihaz boş yazılır; history_load.py `rss_write_extra_kb`
 - Sonraki adımın kullanacağı: approval.rs (`may`), actions.rs
 - Çalıştır: `python3 scripts/history_load.py --devices 10000 --history 10000 --seconds 180`
