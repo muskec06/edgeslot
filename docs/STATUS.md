@@ -50,7 +50,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-yedek-akisi](steps/faz-29/01-yedek-akisi.md) | tamam | (bu commit) |
+| [01-yedek-akisi](steps/faz-29/01-yedek-akisi.md) | tamam | (409c040) |
 | [02-kilit-kok-nedeni](steps/faz-29/02-kilit-kok-nedeni.md) | bekliyor |  |
 | [03-kapsamli-rol](steps/faz-29/03-kapsamli-rol.md) | bekliyor |  |
 | [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | bekliyor |  |
@@ -84,7 +84,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-192 (devam)
 - Açık: demo bazen bir cihazı düşürür, toplu eylemi kuyrukta kalır (kapı bunu kabul ediyor)
 
-### faz-29/01-yedek-akisi — tamam (bu commit)
+### faz-29/01-yedek-akisi — tamam (409c040)
 - Ne var: fleet store.rs `backup_spool` (`Spooled`), backup.rs `create` (ara dosya, `history: Option<(&mut dyn Read, u64)>`), history.rs `history_file`/`encode_snapshot`, http.rs `Response::file`/`body_bytes` (`park` kutulandı); edgeslotd package.rs `write_archive_with`, `Streamed`; history_load.py `--runs quiet,backup`, `--server`
 - Sonraki adımın kullanacağı: edgeslotd lockfile.rs, tool `agent` kolu
 - Çalıştır: `python3 scripts/history_load.py --runs quiet,backup`
