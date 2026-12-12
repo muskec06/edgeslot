@@ -1,0 +1,39 @@
+{
+ "step": "faz-29/04-denetim-raporu",
+ "date": "2026-12-12",
+ "machine": "x86-64 (bulut kapsayıcı), kart yok",
+ "setup": "serve --demo 6 --require-approval; olga (operator) iki toplu eylem önerdi; olga kendi önerisini onaylamaya çalıştı (403); bea onayladı; ada reddetti",
+ "summary": {
+  "access_denied": 1,
+  "approved": 1,
+  "four_eyes_violations": 0,
+  "logins_failed": 0,
+  "pending": 0,
+  "proposals": 2,
+  "rejected": 1,
+  "wait_max": 2,
+  "wait_median": 2,
+  "withdrawn": 0
+ },
+ "proposals": [
+  {
+   "kind": "bulk",
+   "by": "olga",
+   "decision": "approved",
+   "decided_by": "bea",
+   "wait": 2
+  },
+  {
+   "kind": "bulk",
+   "by": "olga",
+   "decision": "rejected",
+   "decided_by": "ada",
+   "wait": 0
+  }
+ ],
+ "head_count": 22,
+ "head_signed": true,
+ "verify_events_anchor": "rapor başı sonraki dışa aktarımda 22. satırda bulundu, zincir sağlam (çıkış 0)",
+ "operator_report_status": 403,
+ "panel": "Activity → Audit report CSV indirildi; zaman filtresi from= olarak geçiyor; sayfa hatası yok"
+}

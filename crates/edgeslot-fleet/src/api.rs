@@ -432,6 +432,7 @@ impl App {
                 Response::json(200, &json!({ "approvals": list }))
             }
             ("GET", ["events", "export"]) => self.events_export(caller),
+            ("GET", ["audit", "report"]) => self.audit_report(req, caller),
             ("POST", ["devices", id, "logs"]) => self.logs_watch(req, id, caller),
             (m @ ("GET" | "POST"), ["devices", id, "actions"]) => {
                 self.actions_api(m, id, req, caller)

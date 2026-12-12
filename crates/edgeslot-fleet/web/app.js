@@ -2467,7 +2467,7 @@ function activityView() {
       setNav("#/activity", "<b>Activity</b>");
       el.innerHTML = `
         <div class="hero"><div><h1>Activity</h1><p>Every change and every device event, newest first: the fleet's audit trail. Exports cover every log file the server keeps.</p></div>
-          <div class="ro-acts">${scoped() ? "" : `<a class="btn" id="x-csv" download>${icon("down")}Export CSV</a><a class="btn ghost" id="x-json" download>JSON</a>`}${role() === "admin" ? `<a class="btn ghost" href="/api/v1/events/export" download title="The whole log as written, chained and signed by the server key: check it with edgeslot verify-events">${icon("shield")}Signed log</a>` : ""}</div></div>
+          <div class="ro-acts">${scoped() ? "" : `<a class="btn" id="x-csv" download>${icon("down")}Export CSV</a><a class="btn ghost" id="x-json" download>JSON</a>`}${role() === "admin" ? `<a class="btn ghost" id="x-audit" download title="Who proposed what, who approved or rejected it and how long it waited, failed sign-ins and the log's signed head (CSV; the period follows the time filter)">${icon("down")}Audit report</a><a class="btn ghost" href="/api/v1/events/export" download title="The whole log as written, chained and signed by the server key: check it with edgeslot verify-events">${icon("shield")}Signed log</a>` : ""}</div></div>
         <div class="toolbar"><div class="seg-ctl" id="a-f">
           ${KINDS.map(([k, l]) => `<button data-f="${k}" class="${k === f.kind ? "on" : ""}">${l}</button>`).join("")}</div></div>
         <div class="toolbar">
@@ -2520,7 +2520,8 @@ function activityView() {
       $("#a-list").innerHTML = timeline(ev.events, nameOf);
       $("#a-n").textContent = `${ev.events.length}${ev.events.length === 300 ? "+" : ""} event${ev.events.length === 1 ? "" : "s"}`;
       if ($("#x-csv")) $("#x-csv").href = `/api/v1/events?${query({ format: "csv" })}`;
-      $("#x-json").href = `/api/v1/events?${query({ format: "json" })}`;
+      if ($("#x-json")) $("#x-json").href = `/api/v1/events?${query({ format: "json" })}`;
+      if ($("#x-audit")) $("#x-audit").href = `/api/v1/audit/report?format=csv${f.since ? `&from=${nowS() - Number(f.since)}` : ""}`;
     },
   };
 }

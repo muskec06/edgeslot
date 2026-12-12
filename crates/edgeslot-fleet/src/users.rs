@@ -55,6 +55,8 @@ pub fn required(method: &str, rest: &[&str]) -> Role {
         ["users" | "tokens" | "backup", ..] => Role::Admin,
         // The whole audit trail, signed (faz-26/04).
         ["events", "export"] => Role::Admin,
+        // Who proposed and approved what (faz-29/04).
+        ["audit", ..] => Role::Admin,
         // A window holds updates back: only an admin changes one.
         ["windows", ..] if method != "GET" => Role::Admin,
         _ if method == "GET" => Role::Viewer,

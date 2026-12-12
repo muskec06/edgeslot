@@ -243,6 +243,23 @@ attempt opens a built-in alert (`audit.anchor_failed`, no rule needed,
 shown on the Alerts page; not sent to a webhook: that is what failed); the
 next anchor that arrives resolves it.
 
+Audit report (faz-29/04): `GET /api/v1/audit/report?from=&to=` (admin;
+Unix seconds, default the whole kept log; `format=csv` for CSV; the
+Activity page's "Audit report", its period the time filter) reads the
+log and pairs each four-eyes proposal (rollout, configuration revision,
+bulk action) with its decision: kind, id, subject, proposer, approver or
+rejecter, `approved`/`rejected`/`withdrawn`/`pending`, wait in seconds. A
+proposal made or decided in the period counts. `summary` has the counts,
+median and longest wait, `four_eyes_violations` (approved by its own
+proposer: the server refuses it, so 0 unless the log says otherwise),
+failed sign-ins (`session.failed`) and refused requests
+(`access.denied`); `anchor` the anchoring state; `head` the log's head
+taken before reading, signed like an export (`{"export": {...}}`). Saved
+as a file, the report is an anchor: `edgeslot verify-events EXPORT
+--anchor report.json` shows that a later export still holds every line it
+counted. Each report is logged (`audit.report`), after its head. The CSV
+puts the period, the head and the counts in `#` lines before the rows.
+
 ### Backup and restore
 
 ```
@@ -434,6 +451,7 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/info` | name, version, `api` (1), time, started, uptime |
 | `GET /api/v1/events?limit=N` | newest first, default 100, each with its device's `device_name`; filters `kind` (comma-separated prefixes such as `device.,config.update`), `device`, `actor`, `since`, `until` (Unix time), `q` (text in the message) |
 | `GET /api/v1/events?format=csv\|json&...` | every matching event on disk (rotated logs too, at most 100 000), newest first, as a download; CSV columns `time,utc,kind,device,actor,message` (a value starting with `= + - @` gets a `'`) |
+| `GET /api/v1/audit/report?from=&to=&format=csv` | admin: proposals paired with their decisions, counts, failed sign-ins, anchoring state and the signed head (faz-29/04) |
 | `GET /api/v1/groups?by=<label>` | devices per value of the label (default `site`): devices, online, degraded, runtime versions, channels, plugins; the label keys in use |
 | `POST /api/v1/devices/bulk` `{"selector","labels","remove_labels","channel"}` | changes every device the selector picks (`{}`: all); an event per device plus `device.bulk` |
 | `GET /api/v1/backup` | admin: the state as a backup archive (see Backup and restore); `?history=0` leaves `history.bin` out |

@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-29/04-denetim-raporu
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-29/05-faz29-kapisi
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-12-faz-29-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86)
 
@@ -54,7 +54,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-kilit-kok-nedeni](steps/faz-29/02-kilit-kok-nedeni.md) | tamam | (22af077) |
 | [03a-kapsamli-rol-sunucu](steps/faz-29/03a-kapsamli-rol-sunucu.md) | tamam | (1fcd1e4) |
 | [03b-kapsamli-rol-panel](steps/faz-29/03b-kapsamli-rol-panel.md) | tamam | (dad24df) |
-| [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | bekliyor |  |
+| [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | tamam | (bu commit) |
 | [05-faz29-kapisi](steps/faz-29/05-faz29-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -68,15 +68,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-29/02-kilit-kok-nedeni — tamam (22af077)
-- Ne var: edgeslotd lockfile.rs `try_lock` → `Held` (POSIX kayıt kilidi `fcntl_lock`, aynı süreç için yol tablosu `HELD`); fleet observe.rs `Lock` `Held` tutar; tool testinden yeniden deneme kalktı
-- Neden: flock açık dosyaya bağlı; başka iş parçacığının fork'ladığı çocuk exec'e kadar kilidi paylaşıyordu
-- Sonraki adımın kullanacağı: users.rs `Caller`, `required`; devices.rs, rollouts.rs, configs.rs, actions.rs seçicileri
-- Çalıştır: `cargo test -p edgeslotd --lib lockfile`
-- Ölçüm (x86): önce bırakılan kilit 6000 denemede 806–2428 kez meşgul; şimdi 0; tests/fleet.rs 200/200 yeniden denemesiz (`results/2026-12-12-agent-lock-200.json`)
-- Karar: D-194 (D-176'nın kilit türü)
-- Açık: kilit dosyası süreç içinde başka yerde açılıp kapanırsa kilit düşer (belgelendi; açan yok)
 
 ### faz-29/03a-kapsamli-rol-sunucu — tamam (1fcd1e4)
 - Ne var: fleet scope.rs (`Scope`, `covers`, `App::scope_gate`, `scope_filter`); `Token.scope`, `User.scope`, `Caller.scope`; devices.rs `list_in`, `summary_in`; API `scope` (tokens, users POST/PATCH), CLI `--scope`; `/info` `scope`
@@ -93,3 +84,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (Playwright, demo 6, x86: kapsamlı operatör tüm sayfalarda yalnız izmir; kayıt sayfası gizli)
 - Karar: D-196
 - Açık: kapsamlı hesap için filo geçmişi grafiği yok (cihaz geçmişi var)
+
+### faz-29/04-denetim-raporu — tamam (bu commit)
+- Ne var: fleet report.rs (`pairs`, `summary`, `csv`, `App::audit_report`); `GET /api/v1/audit/report?from=&to=&format=csv` (admin); panel Activity → "Audit report"
+- Sonraki adımın kullanacağı: rapor JSON `summary`, `head.export` (`verify-events --anchor` ile), scripts/history_load.py, tests/fleet.rs
+- Çalıştır: `cargo test -p edgeslot-fleet --lib report::`
+- Ölçüm: yok (gerçek HTTP, demo 6, x86: 2 öneri → 1 onay 2 s, 1 ret; baş sonraki dışa aktarımda bulundu; `results/2026-12-12-audit-report.json`)
+- Karar: D-197
+- Açık: yapılandırmada `config.rollback` önerisi de çift sayılır (doğru); rapor tüm kaydı okur (dışa aktarım gibi, en çok 40 MiB)

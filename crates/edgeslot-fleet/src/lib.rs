@@ -19,6 +19,7 @@ pub mod logs;
 pub mod metrics;
 pub mod observe;
 pub mod releases;
+pub mod report;
 pub mod rollouts;
 pub mod scope;
 pub mod store;
