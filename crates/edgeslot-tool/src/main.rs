@@ -37,7 +37,7 @@ const USAGE: &str = "usage:
   edgeslot push <file.slot> <registry/repository:tag>
   edgeslot pull <registry/repository:tag> [--install] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
   edgeslot cache prune [--dir <blob-cache>] [--max-mb N] [--older-than <N[s|m|h|d]>]
-  edgeslot verify-events <fleet events export.jsonl> [--server-key <hex>]
+  edgeslot verify-events <fleet events export.jsonl> [--server-key <hex>] [--anchor <anchor.json>]...
 
 A repository is a folder (served by any static HTTP server, or read
 directly) holding pkgs/*.slot, an index and its signature. Downloads are
@@ -66,6 +66,7 @@ struct Opts {
     fleet: Option<String>,
     enroll_token: Option<String>,
     server_key: Option<String>,
+    anchors: Vec<String>,
     device_key: PathBuf,
     reports: Option<PathBuf>,
     min_ok: usize,
@@ -115,6 +116,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         fleet: None,
         enroll_token: None,
         server_key: None,
+        anchors: Vec::new(),
         device_key: PathBuf::from(edgeslot_tool::fleet::DEFAULT_KEY),
         reports: None,
         min_ok: 1,
@@ -198,6 +200,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--fleet" => o.fleet = Some(val()?),
             "--enroll-token" => o.enroll_token = Some(val()?),
             "--server-key" => o.server_key = Some(val()?),
+            "--anchor" => o.anchors.push(val()?),
             "--device-key" => o.device_key = PathBuf::from(val()?),
             "--every" => o.every = val()?.parse().map_err(|_| "--every needs seconds")?,
             "--want" => {
@@ -317,6 +320,25 @@ fn run(args: &[String]) -> Result<(), String> {
                     " (named by the file: compare it with server.pub)"
                 }
             );
+            // Signed heads kept elsewhere (faz-27/04): a rewrite shows.
+            let mut checked = 0;
+            for a in &o.anchors {
+                let at = std::fs::read_to_string(a).map_err(|e| format!("{a}: {e}"))?;
+                match edgeslot_tool::audit::check_anchor(&text, &at, o.server_key.as_deref())
+                    .map_err(|e| format!("{file}: anchor {a}: {e}"))?
+                {
+                    edgeslot_tool::audit::Anchored::Found(n) => {
+                        checked += 1;
+                        println!("{a}: anchored line found at line {n}");
+                    }
+                    edgeslot_tool::audit::Anchored::RotatedOut => {
+                        println!("{a}: older than every kept line (rotated out), not checked");
+                    }
+                }
+            }
+            if !o.anchors.is_empty() && checked == 0 {
+                return Err(format!("{file}: no anchor covers the kept lines"));
+            }
             Ok(())
         }
         ["list", ..] => {

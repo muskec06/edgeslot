@@ -15,7 +15,8 @@ const USAGE: &str = "usage:
   edgeslot-fleet serve [--listen 127.0.0.1:8640] [--data DIR] [--workers 8] [--quiet] [--demo N [--story]]
                        [--repo <url|folder|oci://registry/ns> [--trust DIR] [--repo-every 30]]
                        [--dist DIR [--dist-repo URL] [--dist-channel stable]] [--public-url URL]
-                       [--allow-local-webhooks] [--require-2fa] [--require-approval] [--metrics-listen 127.0.0.1:9640]
+                       [--allow-local-webhooks] [--require-2fa] [--require-approval]
+                       [--audit-anchor-every <s> [--audit-anchor-url <webhook>]...] [--metrics-listen 127.0.0.1:9640]
                        [--history-every 300 (0: only when stopping)]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer] [--reset-2fa]
@@ -50,6 +51,8 @@ struct Args {
     allow_local_webhooks: bool,
     require_2fa: bool,
     require_approval: bool,
+    anchor_every: u64,
+    anchor_urls: Vec<String>,
     metrics_listen: Option<String>,
     no_history: bool,
     history_every: u64,
@@ -78,6 +81,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
         allow_local_webhooks: false,
         require_2fa: false,
         require_approval: false,
+        anchor_every: 0,
+        anchor_urls: Vec::new(),
         metrics_listen: None,
         no_history: false,
         history_every: 300,
@@ -99,6 +104,12 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--allow-local-webhooks" => a.allow_local_webhooks = true,
             "--require-2fa" => a.require_2fa = true,
             "--require-approval" => a.require_approval = true,
+            "--audit-anchor-every" => {
+                a.anchor_every = val()?
+                    .parse()
+                    .map_err(|_| "--audit-anchor-every: seconds")?;
+            }
+            "--audit-anchor-url" => a.anchor_urls.push(val()?),
             "--metrics-listen" => a.metrics_listen = Some(val()?),
             "--no-history" => a.no_history = true,
             "--history-every" => {
@@ -196,6 +207,14 @@ fn run(args: &[String]) -> Result<(), String> {
                     .allow_local
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
+            if !a.anchor_urls.is_empty() && a.anchor_every == 0 {
+                return Err("--audit-anchor-url needs --audit-anchor-every".into());
+            }
+            for u in &a.anchor_urls {
+                edgeslot_fleet::alerts::check_target(u, a.allow_local_webhooks)
+                    .map_err(|e| format!("--audit-anchor-url: {e}"))?;
+            }
+            *app.anchors.targets.lock().unwrap() = a.anchor_urls.clone();
             if a.demo > 0 && app.repo.is_none() {
                 app.repo = Some(edgeslot_fleet::demo::repo(&a.data)?);
             }
@@ -221,6 +240,21 @@ fn run(args: &[String]) -> Result<(), String> {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 sender.deliver_due();
             });
+            // Signed log heads go out (faz-27/04): on stdout, one JSON line
+            // each, and to the --audit-anchor-url webhooks.
+            if a.anchor_every > 0 {
+                let anchorer = Arc::clone(&app);
+                let every = a.anchor_every.max(10);
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_secs(every));
+                    if let Some(v) = anchorer.anchor_tick() {
+                        use std::io::Write;
+                        let mut out = std::io::stdout().lock();
+                        let _ = writeln!(out, "{v}");
+                        let _ = out.flush();
+                    }
+                });
+            }
             let ticker = Arc::clone(&app);
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));

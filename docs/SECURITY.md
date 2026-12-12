@@ -176,11 +176,19 @@ cut end (no longer the signed count and digest); tests
 `a_changed_removed_or_cut_event_is_caught`,
 `the_event_export_is_chained_across_rotation_and_restart`.
 
-What it does not do: someone with the data folder and the server key can
-rewrite the whole log and sign it again, so keep earlier exports (or
-their last line) outside the server: a later export must still contain
-the earlier last digest. Files rotated out are gone; the oldest kept line
-starts the chain. No outside time stamping (out of scope).
+Someone with the data folder and the server key can rewrite the whole
+log and sign it again. Against that, the server sends signed heads out
+itself (faz-27/04, `serve --audit-anchor-every <s> --audit-anchor-url
+<webhook>`, also on stdout); `verify-events --anchor <file>` checks that
+the export still holds each anchored line at or before its place (test
+`an_anchor_sent_earlier_catches_a_log_rewritten_and_signed_again`,
+`a_rewritten_log_signed_again_is_caught_by_an_earlier_anchor`). An
+anchor older than every kept line cannot be checked: a rewrite that also
+moves the times of all kept lines past the newest anchor looks rotated
+out, so keep anchors frequent and check the newest. What it does not do:
+a rewrite of lines logged after the newest anchor, files rotated out
+(gone; the oldest kept line starts the chain), outside time stamping
+(out of scope).
 
 ## Regressions
 

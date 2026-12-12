@@ -215,6 +215,24 @@ A changed, removed or inserted line, or a cut end, fails it (see
 docs/SECURITY.md for what it does not cover). The export is read under
 the store lock: up to 40 MiB of log, a rare admin action.
 
+Anchors (faz-27/04): `serve --audit-anchor-every <s> [--audit-anchor-url
+<webhook>]...` signs the log's head the same way every `<s>` seconds
+(minimum 10) when something was logged since the last one: one line
+`{"anchor": {"count", "last", "time", "server_key", "signature"}}` on
+stdout and a webhook message `{"text", "anchor"}` through the alert queue
+(same retries, same address checks, Slack/Teams formats; event
+`audit.anchor`). The count is kept in memory, the log is not read. Keep
+the anchors outside the server (a log collector, a chat channel), then:
+
+```
+edgeslot verify-events export.jsonl --server-key <hex> --anchor a1.json --anchor a2.json
+```
+
+An anchor file is that line, or an earlier export. Each must be signed by
+the key and its line must still be in the export, no later than its place
+then; an anchor older than every kept line is reported rotated out, and at
+least one anchor must be checked.
+
 ### Backup and restore
 
 ```

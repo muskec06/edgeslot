@@ -63,6 +63,8 @@ pub struct App {
     pub require_approval: std::sync::atomic::AtomicBool,
     /// Alert first-seen times and the webhook queue (memory only).
     pub alerts: crate::alerts::Alerts,
+    /// Signed log heads sent outward (faz-27/04).
+    pub anchors: crate::anchor::Anchors,
     /// Live plugin log watches (memory only).
     pub logs: crate::logs::Logs,
     /// Per-device metrics from heartbeats (memory only).
@@ -182,6 +184,7 @@ impl App {
             require_2fa: std::sync::atomic::AtomicBool::new(false),
             require_approval: std::sync::atomic::AtomicBool::new(false),
             alerts: Default::default(),
+            anchors: Default::default(),
             logs: Default::default(),
             metrics: Default::default(),
             dist: None,
@@ -635,6 +638,9 @@ mod tests {
         };
         let text = export(&app);
         assert!(store::event_files(&d).len() > 2, "rotated");
+        // The count an anchor signs follows rotation without reading the
+        // files (faz-27/04).
+        assert_eq!(app.store.event_head().0, app.store.event_log().1);
         let r = edgeslot_tool::audit::verify(&text, Some(&key)).unwrap();
         // The pre-chain lines are still kept, first.
         assert_eq!(r.unchained, 2);
@@ -649,6 +655,7 @@ mod tests {
             .update(|tx| tx.event("test.event", "", "ada", "after restart"));
         let text = export(&app);
         assert!(edgeslot_tool::audit::verify(&text, Some(&key)).is_ok());
+        assert_eq!(app.store.event_head().0, app.store.event_log().1);
         // A line edited on disk breaks it.
         let f = d.join(store::EVENTS_FILE);
         let s = std::fs::read_to_string(&f).unwrap();

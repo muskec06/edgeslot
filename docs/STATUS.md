@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-27/04-zincir-sabitleme
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-11-faz-26-faz-sonu.md
+**Sıradaki adım:** faz-27/05-faz27-kapisi
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-12-faz-27-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86)
 
 ## Fazlar
@@ -51,7 +51,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kilit-parcalari](steps/faz-27/01-kilit-parcalari.md) | tamam | (f395593) |
 | [02-test-gecici-klasorleri](steps/faz-27/02-test-gecici-klasorleri.md) | tamam | (1676371) |
 | [03-onay-kapsami](steps/faz-27/03-onay-kapsami.md) | tamam | (336bfc8) |
-| [04-zincir-sabitleme](steps/faz-27/04-zincir-sabitleme.md) | bekliyor |  |
+| [04-zincir-sabitleme](steps/faz-27/04-zincir-sabitleme.md) | tamam | (bu commit) |
 | [05-faz27-kapisi](steps/faz-27/05-faz27-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -65,14 +65,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-27/01-kilit-parcalari — tamam (f395593)
-- Ne var: fleet history.rs `CHUNK` 256 → 32; metrics.rs `encode` kilit altında yalnız parçanın kopyası (`Series`/`Field`/`Ring` Clone), kodlama kilit dışında; examples/history_size.rs `by_chunk` (parça boyutuna göre kilit ve süre)
-- Sonraki adımın kullanacağı: yok
-- Çalıştır: `python3 scripts/history_load.py --seconds 180 --trials normal`
-- Ölçüm (x86, 10k cihaz, 10 s'de bir yazım, aynı koşu): p99 sessiz 1,43 / idle 1,75 / normal 1,42 ms (önce 10,6 ms); en kötü 42 ms (önce 373); kilit tutma 0,24 ms (yalıtık); kodlama ~%30 uzun
-- Karar: yok
-- Açık: anlık görüntü sırasında bellek tepesi ~2 × 294 MB (örneklemede 1,13 GB, bitişte 567 MB; yeni değil, artık görülüyor); varsayılan 300 s ayrı ölçülmedi
 
 ### faz-27/02-test-gecici-klasorleri — tamam (1676371)
 - Ne var: scripts/check.sh 2 saattir dokunulmamış `/tmp/es.????` (eski başarısız koşuların klasörleri) silinir, tutulanın boyutu yazılır; scripts/gate_faz23.py `cargo_tests` ayrı TMPDIR'da koşar ve siler (tüm kapılar bunu kullanır)
@@ -89,3 +81,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok
 - Karar: D-185
 - Açık: eylemler (restart, reboot) onaysız: tek cihazlık, toplu yol yok
+
+### faz-27/04-zincir-sabitleme — tamam (bu commit)
+- Ne var: fleet anchor.rs (`App::anchor_tick`, `Anchors`), store.rs `event_head()` (satır sayısı bellekte, dönüşümde düşülür); `serve --audit-anchor-every <s> --audit-anchor-url <webhook>`; edgeslot-tool audit.rs `check_anchor` → `Anchored::{Found, RotatedOut}`; `verify-events --anchor <dosya>...`
+- Sonraki adımın kullanacağı: stdout'taki `{"anchor":...}` satırı; kapı için gerçek HTTP dışa aktarım + yeniden yazım
+- Çalıştır: `edgeslot verify-events export.jsonl --server-key <hex> --anchor a.json`
+- Ölçüm: yok (uçtan uca elle: stdout + yerel webhook özeti aldı, x86)
+- Karar: D-186
+- Açık: dönüşümle düşen satırlar denetlenmez; zamanları kaydıran yeniden yazım en yeni başla yakalanır

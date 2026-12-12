@@ -4,6 +4,7 @@
 
 pub mod actions;
 pub mod alerts;
+pub mod anchor;
 pub mod api;
 pub mod approval;
 pub mod backup;

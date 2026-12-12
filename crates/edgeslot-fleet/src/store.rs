@@ -155,6 +155,8 @@ pub struct Live {
 pub struct Data {
     /// The SHA-256 of the last event line written (the next one's `prev`).
     pub last_event: String,
+    /// Lines in the kept event files (faz-27/04: the count an anchor signs).
+    pub event_lines: u64,
     pub tokens: BTreeMap<String, Token>,
     pub users: BTreeMap<String, crate::users::User>,
     pub enroll: BTreeMap<String, EnrollToken>,
@@ -263,8 +265,10 @@ pub fn event_files(dir: &Path) -> Vec<PathBuf> {
     v.into_iter().filter(|p| p.exists()).collect()
 }
 
-fn rotate(dir: &Path) -> std::io::Result<()> {
+/// Rotates the event files; answers how many lines left with the oldest.
+fn rotate(dir: &Path) -> std::io::Result<u64> {
     let old = dir.join(format!("events.{EVENTS_KEEP}.jsonl"));
+    let gone = lines_in(&old);
     match fs::remove_file(&old) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
         _ => {}
@@ -275,7 +279,15 @@ fn rotate(dir: &Path) -> std::io::Result<()> {
             fs::rename(&from, dir.join(format!("events.{}.jsonl", k + 1)))?;
         }
     }
-    fs::rename(dir.join(EVENTS_FILE), dir.join("events.1.jsonl"))
+    fs::rename(dir.join(EVENTS_FILE), dir.join("events.1.jsonl"))?;
+    Ok(gone)
+}
+
+/// Non-empty lines in a file (0 when it is missing).
+fn lines_in(p: &Path) -> u64 {
+    fs::read(p)
+        .map(|b| b.split(|c| *c == b'\n').filter(|l| !l.is_empty()).count() as u64)
+        .unwrap_or(0)
 }
 
 pub struct Store {
@@ -347,6 +359,7 @@ impl Store {
         load::<crate::alerts::Alert>(dir, &mut d)?;
         load::<crate::actions::Action>(dir, &mut d)?;
         load::<crate::windows::Window>(dir, &mut d)?;
+        d.event_lines = event_files(dir).iter().map(|f| lines_in(f)).sum();
         // The chain goes on from the last line written, in whichever file.
         if let Some(f) = event_files(dir).last() {
             let text = fs::read_to_string(f).unwrap_or_default();
@@ -408,6 +421,13 @@ impl Store {
         }
         let count = out.split(|b| *b == b'\n').filter(|l| !l.is_empty()).count() as u64;
         (out, count, d.last_event.clone())
+    }
+
+    /// The log's line count and last line's SHA-256, without reading it
+    /// (faz-27/04).
+    pub fn event_head(&self) -> (u64, String) {
+        let d = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        (d.event_lines, d.last_event.clone())
     }
 
     pub fn dir(&self) -> &Path {
@@ -580,6 +600,7 @@ impl Tx<'_> {
         let p = self.dir.join(EVENTS_FILE);
         let line = serde_json::to_string(&e).unwrap_or_default();
         self.data.last_event = edgeslot_tool::audit::line_hash(&line);
+        self.data.event_lines += 1;
         let line = line + "\n";
         let max = match self.data.events_max {
             0 => EVENTS_MAX_BYTES,
@@ -595,7 +616,9 @@ impl Tx<'_> {
             })
             .and_then(|m| {
                 if m.len() > max {
-                    rotate(self.dir)
+                    let gone = rotate(self.dir)?;
+                    self.data.event_lines = self.data.event_lines.saturating_sub(gone);
+                    Ok(())
                 } else {
                     Ok(())
                 }

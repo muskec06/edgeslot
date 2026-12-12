@@ -98,6 +98,80 @@ pub fn verify(text: &str, key: Option<&str>) -> Result<Report, String> {
     })
 }
 
+/// What an anchor says about an export (faz-27/04).
+#[derive(Debug, PartialEq)]
+pub enum Anchored {
+    /// The anchored line is in the export, at this line (1-based).
+    Found(u64),
+    /// Every kept line is newer than the anchor: rotated out, not checked.
+    RotatedOut,
+}
+
+/// The signed head inside an anchor file: a line `{"anchor": {...}}` (what
+/// `serve --audit-anchor-every` sends) or an earlier export, whose last
+/// line `{"export": {...}}` signs the same fields.
+fn anchor_head(text: &str) -> Result<Value, String> {
+    let line = text
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .ok_or("empty")?;
+    let v: Value = serde_json::from_str(line).map_err(|_| "not JSON")?;
+    for k in ["anchor", "export"] {
+        if v[k].is_object() {
+            return Ok(v[k].clone());
+        }
+    }
+    Err("no {\"anchor\"} or {\"export\"} line".into())
+}
+
+/// Checks that an export (already checked with [`verify`]) still holds the
+/// line an earlier signed head (`anchor`, kept elsewhere) ended with, no
+/// later than where it was: lines only leave the log from the front. With
+/// `key`, the anchor must be signed by that server key, otherwise by the
+/// key it names. A log rewritten and signed again, even with the server
+/// key, no longer holds the anchored line.
+pub fn check_anchor(export: &str, anchor: &str, key: Option<&str>) -> Result<Anchored, String> {
+    let h = anchor_head(anchor)?;
+    let count = h["count"].as_u64().ok_or("no count")?;
+    let time = h["time"].as_u64().ok_or("no time")?;
+    let last = h["last"].as_str().unwrap_or("");
+    let sig = h["signature"].as_str().unwrap_or("");
+    let pk = key
+        .unwrap_or(h["server_key"].as_str().unwrap_or(""))
+        .to_ascii_lowercase();
+    if !edgeslotd::sign::verify_events(&pk, sig, count, last, time) {
+        return Err("bad signature (or not by the given server key)".into());
+    }
+    let mut first: Option<u64> = None;
+    let mut n = 0u64;
+    for line in export.lines().filter(|l| !l.is_empty()) {
+        let v: Value = serde_json::from_str(line).map_err(|_| "export: not JSON")?;
+        if v.get("export").is_some() {
+            break;
+        }
+        n += 1;
+        first.get_or_insert(v["time"].as_u64().unwrap_or(0));
+        if line_hash(line) == last {
+            if n > count {
+                return Err(format!(
+                    "the anchored line is at line {n}, after its place then ({count}): lines were added before it"
+                ));
+            }
+            return Ok(Anchored::Found(n));
+        }
+    }
+    match first {
+        // Kept lines from the anchor's time or before: its line must be
+        // among them (a rotation drops whole 8 MiB files, never part of a
+        // second's lines in practice).
+        Some(t) if t <= time => Err(format!(
+            "the line anchored at {time} ({count} events) is missing: the log was rewritten"
+        )),
+        _ => Ok(Anchored::RotatedOut),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,5 +245,64 @@ mod tests {
         let mut l = good;
         l.push(json!({"time": 1, "kind": "x", "message": "late"}).to_string());
         assert!(fails(l, None).contains("after the signed end"));
+    }
+
+    #[test]
+    fn a_rewritten_log_signed_again_is_caught_by_an_earlier_anchor() {
+        let key = edgeslotd::sign::Signer::from_seed([7; 32]);
+        let other = edgeslotd::sign::Signer::from_seed([8; 32]);
+        let good = export(0, 6, &key);
+        // An anchor taken after 4 events, as the server sends it.
+        let a4 = {
+            let last = line_hash(&good[3]);
+            json!({"anchor": {"count": 4, "last": last, "time": 1003,
+                              "server_key": key.public_hex(),
+                              "signature": key.sign_events(4, &last, 1003)}})
+            .to_string()
+        };
+        let text = good.join("\n");
+        assert_eq!(check_anchor(&text, &a4, None), Ok(Anchored::Found(4)));
+        // An earlier export serves as an anchor too.
+        let older = export(0, 3, &key).join("\n");
+        assert_eq!(
+            check_anchor(&text, &older, Some(&key.public_hex())),
+            Ok(Anchored::Found(3))
+        );
+        // Someone with the data and the key rewrites event 2, chains the
+        // rest again and signs a new end: the export itself checks out...
+        let mut forged: Vec<String> = Vec::new();
+        let mut prev = String::new();
+        for (i, l) in good[..6].iter().enumerate() {
+            let mut v: Value = serde_json::from_str(l).unwrap();
+            if i == 2 {
+                v["message"] = json!("nothing happened");
+            }
+            v["prev"] = json!(prev);
+            let l = v.to_string();
+            prev = line_hash(&l);
+            forged.push(l);
+        }
+        forged.push(end(&forged, &key));
+        let ftext = forged.join("\n");
+        assert!(verify(&ftext, Some(&key.public_hex())).is_ok());
+        // ...but not against the anchor kept elsewhere.
+        assert!(check_anchor(&ftext, &a4, None)
+            .unwrap_err()
+            .contains("missing"));
+        // Lines slipped in before the anchored one.
+        let mut l = good.clone();
+        l.insert(0, good[0].clone());
+        assert!(check_anchor(&l.join("\n"), &a4, None)
+            .unwrap_err()
+            .contains("after its place"));
+        // Rotated out: every kept line is newer than the anchor.
+        let tail = good[4..].join("\n");
+        assert_eq!(check_anchor(&tail, &a4, None), Ok(Anchored::RotatedOut));
+        // A forged anchor, or one by another key than the given one.
+        let bad = a4.replace("\"count\":4", "\"count\":5");
+        assert!(check_anchor(&text, &bad, None)
+            .unwrap_err()
+            .contains("bad signature"));
+        assert!(check_anchor(&text, &a4, Some(&other.public_hex())).is_err());
     }
 }
