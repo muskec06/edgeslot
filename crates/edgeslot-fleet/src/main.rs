@@ -17,7 +17,7 @@ const USAGE: &str = "usage:
                        [--dist DIR [--dist-repo URL] [--dist-channel stable]] [--public-url URL]
                        [--allow-local-webhooks] [--require-2fa] [--require-approval]
                        [--audit-anchor-every <s> [--audit-anchor-url <webhook>]...] [--metrics-listen 127.0.0.1:9640]
-                       [--history-every 300 (0: only when stopping)]
+                       [--history-every 300 (0: only when stopping)] [--history-by LABEL (e.g. site)]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer] [--scope label=value,...]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer] [--scope label=value,...] [--reset-2fa]
                        (--scope: only devices with these labels; not for admins; an empty one: all)
@@ -54,6 +54,7 @@ struct Args {
     allow_local_webhooks: bool,
     require_2fa: bool,
     require_approval: bool,
+    history_by: Option<String>,
     anchor_every: u64,
     anchor_urls: Vec<String>,
     metrics_listen: Option<String>,
@@ -85,6 +86,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         allow_local_webhooks: false,
         require_2fa: false,
         require_approval: false,
+        history_by: None,
         anchor_every: 0,
         anchor_urls: Vec::new(),
         metrics_listen: None,
@@ -108,6 +110,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--allow-local-webhooks" => a.allow_local_webhooks = true,
             "--require-2fa" => a.require_2fa = true,
             "--require-approval" => a.require_approval = true,
+            "--history-by" => a.history_by = Some(val()?),
             "--audit-anchor-every" => {
                 a.anchor_every = val()?
                     .parse()
@@ -198,6 +201,12 @@ fn run(args: &[String]) -> Result<(), String> {
                 edgeslot_tool::http::Url::parse(u)
                     .map_err(|_| format!("--public-url {u}: an http(s) URL"))?;
                 app.public_url = Some(u.to_string());
+            }
+            if let Some(k) = &a.history_by {
+                if !edgeslot_fleet::devices::valid_label(k) {
+                    return Err(format!("--history-by {k}: a label key"));
+                }
+                let _ = app.history_by.set(k.clone());
             }
             if a.require_approval {
                 app.require_approval

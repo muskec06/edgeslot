@@ -190,6 +190,20 @@ pub struct Sample {
     pub devices: u64,
     pub online: u64,
     pub problems: u64,
+    /// The same counts per value of the label `serve --history-by` names
+    /// (faz-30/01), by value; empty without it.
+    #[serde(skip)]
+    pub groups: Vec<GroupCount>,
+}
+
+/// One label value's counts in a [`Sample`]. The value is shared with the
+/// sample before it (about 28 bytes a group).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupCount {
+    pub value: std::sync::Arc<str>,
+    pub devices: u32,
+    pub online: u32,
+    pub problems: u32,
 }
 
 /// One kind of record and its folder.

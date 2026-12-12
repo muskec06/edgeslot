@@ -83,6 +83,9 @@ pub struct App {
     /// Where the next history journal record starts (faz-24/03; 0: no
     /// snapshot on disk yet, the next write takes one).
     pub history_mark: std::sync::atomic::AtomicU64,
+    /// `serve --history-by KEY`: history samples also count devices per
+    /// value of this label (faz-30/01).
+    pub history_by: std::sync::OnceLock<String>,
     /// The last backup taken through the server (Unix time; 0: none).
     pub last_backup: std::sync::atomic::AtomicU64,
 }
@@ -197,6 +200,7 @@ impl App {
             lock: Default::default(),
             last_backup: Default::default(),
             history_mark: Default::default(),
+            history_by: Default::default(),
         }
     }
 
@@ -411,6 +415,7 @@ impl App {
                 v["operator"] = json!(caller.name());
                 v["role"] = json!(caller.role);
                 v["scope"] = json!(caller.scope);
+                v["history_by"] = json!(self.history_by.get());
                 v["user"] = json!(caller.token.is_empty());
                 let own = self.store.read(|d| d.users.get(caller.name()).cloned());
                 v["totp"] = json!(own.as_ref().is_some_and(|u| u.totp.is_some()));

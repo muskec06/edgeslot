@@ -37,3 +37,11 @@
 | [03b-kapsamli-rol-panel](steps/faz-29/03b-kapsamli-rol-panel.md) | tamam | (dad24df) |
 | [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | tamam | (7a1c5a3) |
 | [05-faz29-kapisi](steps/faz-29/05-faz29-kapisi.md) | tamam | (635ff4a) |
+
+### faz-29/03b-kapsamli-rol-panel — tamam (dad24df)
+- Ne var: fleet scope.rs `Keep`, `LISTS` (süzme), `scope_gate` olay/grup/uyarı/onay/pencere/toplu eylem kolları; groups.rs `groups_in`, `events_in`; web/app.js `scoped()`, `parseScope`, kapsam rozeti, kullanıcı/anahtar formunda Scope
+- Sonraki adımın kullanacağı: store.rs olay zinciri (`events.jsonl`), groups.rs `events_in`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib scope::`
+- Ölçüm: yok (Playwright, demo 6, x86: kapsamlı operatör tüm sayfalarda yalnız izmir; kayıt sayfası gizli)
+- Karar: D-196
+- Açık: kapsamlı hesap için filo geçmişi grafiği yok (cihaz geçmişi var)

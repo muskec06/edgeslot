@@ -770,7 +770,16 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
             booted: now - 3600 * (2 + rng.below(300)),
         });
     }
-    // A day of history from the same model, every 30 s.
+    // A day of history from the same model, every 30 s; per value of the
+    // `--history-by` label too (faz-30/01).
+    let by: Vec<Option<String>> = app.store.read(|d| {
+        sims.iter()
+            .map(|s| {
+                let key = app.history_by.get()?;
+                d.devices.get(&s.id)?.labels.get(key).cloned()
+            })
+            .collect()
+    });
     app.store.update(|tx| {
         let steps = BACKFILL / crate::devices::SAMPLE_EVERY;
         for k in (1..=steps).rev() {
@@ -779,11 +788,29 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
             let prob = (0..n)
                 .filter(|&i| !offline(i, n, t) && failing(i, sims[i].plugins.len(), t).is_some())
                 .count() as u64;
+            let groups = if app.history_by.get().is_some() {
+                let prev = tx
+                    .data
+                    .history
+                    .back()
+                    .map_or(&[][..], |s| s.groups.as_slice());
+                crate::devices::group_counts(
+                    (0..n).filter_map(|i| {
+                        let on = !offline(i, n, t);
+                        let bad = on && failing(i, sims[i].plugins.len(), t).is_some();
+                        by[i].as_deref().map(|v| (v, on, bad))
+                    }),
+                    prev,
+                )
+            } else {
+                Vec::new()
+            };
             tx.data.history.push_back(Sample {
                 time: t,
                 devices: n as u64,
                 online: n as u64 - off,
                 problems: prob,
+                groups,
             });
         }
     });

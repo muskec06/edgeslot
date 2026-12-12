@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-30/01-kapsamli-gecmis
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-30/02-toplu-etiket
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-12-faz-29-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86)
 
@@ -51,7 +51,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsamli-gecmis](steps/faz-30/01-kapsamli-gecmis.md) | bekliyor |  |
+| [01-kapsamli-gecmis](steps/faz-30/01-kapsamli-gecmis.md) | tamam | (bu commit) |
 | [02-toplu-etiket](steps/faz-30/02-toplu-etiket.md) | bekliyor |  |
 | [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | bekliyor |  |
 | [04-oidc-giris](steps/faz-30/04-oidc-giris.md) | bekliyor |  |
@@ -70,14 +70,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-29/03b-kapsamli-rol-panel — tamam (dad24df)
-- Ne var: fleet scope.rs `Keep`, `LISTS` (süzme), `scope_gate` olay/grup/uyarı/onay/pencere/toplu eylem kolları; groups.rs `groups_in`, `events_in`; web/app.js `scoped()`, `parseScope`, kapsam rozeti, kullanıcı/anahtar formunda Scope
-- Sonraki adımın kullanacağı: store.rs olay zinciri (`events.jsonl`), groups.rs `events_in`
-- Çalıştır: `cargo test -p edgeslot-fleet --lib scope::`
-- Ölçüm: yok (Playwright, demo 6, x86: kapsamlı operatör tüm sayfalarda yalnız izmir; kayıt sayfası gizli)
-- Karar: D-196
-- Açık: kapsamlı hesap için filo geçmişi grafiği yok (cihaz geçmişi var)
-
 ### faz-29/04-denetim-raporu — tamam (7a1c5a3)
 - Ne var: fleet report.rs (`pairs`, `summary`, `csv`, `App::audit_report`); `GET /api/v1/audit/report?from=&to=&format=csv` (admin); panel Activity → "Audit report"
 - Sonraki adımın kullanacağı: rapor JSON `summary`, `head.export` (`verify-events --anchor` ile), scripts/history_load.py, tests/fleet.rs
@@ -93,3 +85,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86, 10k+10k): yedek sırasında RSS +16 MB (567 / 550 MB), p99 1,9 ms, en uzun 114 ms; kilit testi 40/40; birim 93 / 112 / 90; musl 2,64 MB, panel 217 KB (`results/2026-12-12-gate-faz29.json`)
 - Karar: D-198 (kapı geçti, devam)
 - Açık: kart ölçülmedi (D-049)
+
+### faz-30/01-kapsamli-gecmis — tamam (bu commit)
+- Ne var: store.rs `Sample.groups`/`GroupCount`; devices.rs `group_counts`, `shared`, `GROUPS`, `history_in` (`?group=`); `App.history_by`, `serve --history-by`; history.rs biçim 2; scope.rs `/history` kolu; panel `ownHistory()`; examples/history_groups.rs
+- Sonraki adımın kullanacağı: scope.rs `POST devices/bulk` kolu (`new_work`), devices.rs `labels`, `valid_label`
+- Çalıştır: `cargo run -p edgeslot-fleet --release --example history_groups`
+- Ölçüm (x86, 10k cihaz, 64 site, 2880 örnek): örnek başına 0,28 ms; bellek +6 MB; history.bin +3,9 MB (`results/2026-12-12-history-groups.json`)
+- Karar: D-199
+- Açık: biçim 2'yi eski sunucu okuyamaz (geri dönüşte geçmiş kenara bırakılır)

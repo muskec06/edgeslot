@@ -46,7 +46,9 @@ pub struct Written {
     pub hold: std::time::Duration,
 }
 /// The payload layout this server writes and reads.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
+/// The oldest layout still read: format 1 has no groups (before faz-30/01).
+pub const FORMAT_MIN: u32 = 1;
 
 /// Wraps a payload with the header and checksum.
 fn seal(payload: &[u8]) -> Vec<u8> {
@@ -64,7 +66,7 @@ fn seal_as(magic: &[u8; 8], payload: &[u8]) -> Vec<u8> {
 }
 
 /// The payload of a sealed file, checked.
-fn open(bytes: &[u8]) -> Result<&[u8], String> {
+fn open(bytes: &[u8]) -> Result<(u32, &[u8]), String> {
     if bytes.len() < 20 + 32 || &bytes[..8] != MAGIC {
         return Err("not a history file".into());
     }
@@ -73,7 +75,7 @@ fn open(bytes: &[u8]) -> Result<&[u8], String> {
 
 /// The journal's records in order: the payloads up to the first damaged
 /// or cut one, and whether one was.
-fn records(mut bytes: &[u8]) -> (Vec<&[u8]>, bool) {
+fn records(mut bytes: &[u8]) -> (Vec<(u32, &[u8])>, bool) {
     let mut out = Vec::new();
     while !bytes.is_empty() {
         if bytes.len() < 52 || &bytes[..8] != JMAGIC {
@@ -95,10 +97,12 @@ fn records(mut bytes: &[u8]) -> (Vec<&[u8]>, bool) {
     (out, false)
 }
 
-fn open_payload(bytes: &[u8]) -> Result<&[u8], String> {
+fn open_payload(bytes: &[u8]) -> Result<(u32, &[u8]), String> {
     let format = u32::from_le_bytes(bytes[8..12].try_into().unwrap_or_default());
-    if format != FORMAT {
-        return Err(format!("format {format}, this server reads {FORMAT}"));
+    if !(FORMAT_MIN..=FORMAT).contains(&format) {
+        return Err(format!(
+            "format {format}, this server reads {FORMAT_MIN} to {FORMAT}"
+        ));
     }
     let len = u64::from_le_bytes(bytes[12..20].try_into().unwrap_or_default());
     if len != (bytes.len() - 52) as u64 {
@@ -108,7 +112,7 @@ fn open_payload(bytes: &[u8]) -> Result<&[u8], String> {
     if edgeslotd::sha256::digest(payload)[..] != sum[..] {
         return Err("checksum does not match".into());
     }
-    Ok(payload)
+    Ok((format, payload))
 }
 
 fn put_samples(e: &mut Enc, samples: &[Sample]) {
@@ -118,18 +122,40 @@ fn put_samples(e: &mut Enc, samples: &[Sample]) {
         e.u64(s.devices);
         e.u64(s.online);
         e.u64(s.problems);
+        e.u32(s.groups.len() as u32);
+        for g in &s.groups {
+            e.str(&g.value);
+            e.u32(g.devices);
+            e.u32(g.online);
+            e.u32(g.problems);
+        }
     }
 }
 
-fn read_samples(d: &mut Dec) -> Result<Vec<Sample>, String> {
-    let mut out = Vec::new();
+fn read_samples(d: &mut Dec, format: u32) -> Result<Vec<Sample>, String> {
+    let mut out: Vec<Sample> = Vec::new();
     for _ in 0..d.count(32)? {
-        out.push(Sample {
+        let mut s = Sample {
             time: d.u64()?,
             devices: d.u64()?,
             online: d.u64()?,
             problems: d.u64()?,
-        });
+            groups: Vec::new(),
+        };
+        if format >= 2 {
+            let prev = out.last().map(|p| p.groups.as_slice()).unwrap_or(&[]);
+            // A group: the value (u16 length + bytes) and three u32.
+            for _ in 0..d.count(14)? {
+                let value = d.str()?;
+                s.groups.push(crate::store::GroupCount {
+                    value: crate::devices::shared(&value, prev),
+                    devices: d.u32()?,
+                    online: d.u32()?,
+                    problems: d.u32()?,
+                });
+            }
+        }
+        out.push(s);
     }
     Ok(out)
 }
@@ -359,11 +385,11 @@ impl App {
         let ids: std::collections::HashSet<String> =
             self.store.read(|d| d.devices.keys().cloned().collect());
         let mut applied = 0;
-        for p in recs {
+        for (format, p) in recs {
             let mut d = Dec(p);
             let r = (|| {
                 let _since = d.u64()?;
-                let samples = read_samples(&mut d)?;
+                let samples = read_samples(&mut d, format)?;
                 self.metrics.apply(&mut d, |id| ids.contains(id))?;
                 if !d.0.is_empty() {
                     return Err("bytes after the end".to_string());
@@ -395,8 +421,9 @@ impl App {
     }
 
     fn restore_history(&self, bytes: &[u8]) -> Result<String, String> {
-        let mut d = Dec(open(bytes)?);
-        let samples: std::collections::VecDeque<Sample> = read_samples(&mut d)?.into();
+        let (format, payload) = open(bytes)?;
+        let mut d = Dec(payload);
+        let samples: std::collections::VecDeque<Sample> = read_samples(&mut d, format)?.into();
         let ids: std::collections::HashSet<String> =
             self.store.read(|d| d.devices.keys().cloned().collect());
         let (m, f) = self.metrics.decode(&mut d, |id| ids.contains(id))?;
@@ -509,6 +536,10 @@ mod tests {
                     devices: 2,
                     online: 2,
                     problems: 0,
+                    groups: crate::devices::group_counts(
+                        [("bursa", true, false), ("izmir", true, true)].into_iter(),
+                        &[],
+                    ),
                 });
                 Ok::<_, String>(())
             })
@@ -559,6 +590,14 @@ mod tests {
         assert_eq!(before_p["points"].as_array().unwrap().len(), 3);
         assert_eq!(b.metrics.view("gone", 86400, t0)["points"], json!([]));
         assert_eq!(b.store.read(|d| d.history.len()), 1);
+        // The per-label counts too (faz-30/01).
+        let g = b.store.read(|d| d.history[0].groups.clone());
+        assert_eq!(
+            g.iter()
+                .map(|g| (&*g.value, g.devices, g.online, g.problems))
+                .collect::<Vec<_>>(),
+            [("bursa", 1, 1, 0), ("izmir", 1, 1, 1)]
+        );
         let csv = b.metrics.preview_csv("d1", "meter", "voltage", t0 + 900);
         assert_eq!(csv.lines().count(), 4, "{csv}");
         assert!(csv.lines().nth(1).unwrap().ends_with(",230.5"), "{csv}");
@@ -684,5 +723,42 @@ mod tests {
         assert!(f.load_history().unwrap().ends_with("0 journal records"));
         assert_eq!(got(&f), want);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn samples_of_format_1_are_read_without_groups() {
+        let mut e = Enc(Vec::new());
+        e.u32(1);
+        for v in [7u64, 3, 2, 1] {
+            e.u64(v);
+        }
+        let s = read_samples(&mut Dec(&e.0), 1).unwrap();
+        assert_eq!((s[0].time, s[0].devices, s[0].groups.len()), (7, 3, 0));
+        // Format 2: the values a sample shares with the one before it.
+        let g = crate::devices::group_counts([("a", true, false)].into_iter(), &[]);
+        let samples = vec![
+            Sample {
+                time: 1,
+                devices: 1,
+                online: 1,
+                problems: 0,
+                groups: g.clone(),
+            },
+            Sample {
+                time: 2,
+                devices: 1,
+                online: 1,
+                problems: 0,
+                groups: g,
+            },
+        ];
+        let mut e = Enc(Vec::new());
+        put_samples(&mut e, &samples);
+        let back = read_samples(&mut Dec(&e.0), 2).unwrap();
+        assert_eq!(back, samples);
+        assert!(std::sync::Arc::ptr_eq(
+            &back[0].groups[0].value,
+            &back[1].groups[0].value
+        ));
     }
 }

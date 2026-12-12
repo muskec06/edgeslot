@@ -1,0 +1,29 @@
+{
+ "step": "faz-30/01-kapsamli-gecmis",
+ "date": "2026-12-12",
+ "machine": "x86_64 container (x86; board: not measured)",
+ "command": "cargo run -p edgeslot-fleet --release --example history_groups -- 10000 64|200",
+ "runs": [
+  {
+   "devices": 10000,
+   "values": 64,
+   "groups": 64,
+   "samples": 2880,
+   "count_one_sample_ms": 0.28,
+   "rss_groups_kb": 5980,
+   "history_bin_groups_bytes": 3870720,
+   "history_bin_bytes_without": 103744
+  },
+  {
+   "devices": 10000,
+   "values": 200,
+   "groups": 64,
+   "samples": 2880,
+   "count_one_sample_ms": 0.35,
+   "rss_groups_kb": 18236,
+   "history_bin_groups_bytes": 4008960
+  }
+ ],
+ "panel": "serve --demo 6 --history-by site; site=izmir operatörü /history: 2880 örnek, yalnız izmir (2 cihaz), yanıtta bursa yok; Overview grafiği görünür; sayfalarda başka saha yok",
+ "note": "200 değerde RSS artışı 64'ten büyük (ayırıcı parçalanması, sayılan grup yine 64)"
+}

@@ -223,6 +223,9 @@ const role = () => (S.info && S.info.role) || "viewer";
 // Label scopes (faz-29/03): `site=izmir,ring=a` <-> {site: "izmir", ring: "a"}.
 const scopeText = (sc) => Object.entries(sc || {}).map(([k, v]) => `${k}=${v}`).join(",");
 const scoped = () => !!(S.info && S.info.scope && Object.keys(S.info.scope).length);
+// A scoped account sees its own history when the server counts by the one
+// label its scope names (serve --history-by, faz-30/01).
+const ownHistory = () => scoped() && !!S.info.history_by && Object.keys(S.info.scope).length === 1 && Object.keys(S.info.scope)[0] === S.info.history_by;
 function parseScope(t) {
   const out = {};
   for (const kv of (t || "").split(",").map((x) => x.trim()).filter(Boolean)) {
@@ -725,7 +728,7 @@ function overviewView() {
     async update() {
       // Only what needs attention, not the device list: a few KB with
       // 10 000 devices.
-      const [attn, hist, ev] = await Promise.all([api("GET", "/devices?state=attention&sort=status&limit=5"), scoped() ? { samples: [] } : api("GET", "/history"), api("GET", "/events?limit=8")]);
+      const [attn, hist, ev] = await Promise.all([api("GET", "/devices?state=attention&sort=status&limit=5"), scoped() && !ownHistory() ? { samples: [] } : api("GET", "/history"), api("GET", "/events?limit=8")]);
       const s = S.summary;
       s.problem_devices_online = s.degraded || 0;
       const onlinePct = pct(s.online, s.devices);
@@ -767,7 +770,8 @@ function overviewView() {
       $("#arches").innerHTML = meterList(s.arches, s.devices, "No devices yet.");
       $("#ov-events").innerHTML = timeline(ev.events, nameOf);
       applyWidths($("#view"));
-      if (scoped()) $("#hist").innerHTML = `<div class="empty">The fleet-wide history is not shown to an account limited to ${h(scopeText(S.info.scope))}.</div>`;
+      if (scoped() && !ownHistory()) $("#hist").innerHTML = `<div class="empty">The fleet-wide history is not shown to an account limited to ${h(scopeText(S.info.scope))}.</div>`;
+      else if (scoped() && !hist.samples.length) $("#hist").innerHTML = `<div class="empty">No history of ${h(scopeText(S.info.scope))} yet: it is sampled every ${hist.every || 30} s.</div>`;
       else lineChart($("#hist"), hist.samples);
     },
   };

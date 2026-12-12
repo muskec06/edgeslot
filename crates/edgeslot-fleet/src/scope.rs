@@ -129,6 +129,14 @@ impl App {
             ("GET", ["summary"]) => Some(Response::json(200, &self.summary_in(scope))),
             ("GET", ["devices"]) => Some(self.list_in(req, scope)),
             ("GET", ["groups"]) => Some(self.groups_in(req, scope)),
+            // The history of its own group when the server counts by the
+            // one label the scope names (faz-30/01); the fleet's otherwise.
+            ("GET", ["history"]) => match (self.history_by.get(), scope.iter().next()) {
+                (Some(by), Some((k, v))) if scope.len() == 1 && k == by => {
+                    Some(self.history_in(req, Some(v)))
+                }
+                _ => Some(self.out_of_scope(caller, "the fleet's history")),
+            },
             // The log on screen: what happened to its devices, and what it
             // did itself; no export (all of the fleet's history).
             ("GET", ["events"]) if req.query("format").is_none() => {
@@ -598,5 +606,51 @@ mod tests {
         assert_eq!(text(&l("b=2,a=1")), "a=1,b=2");
         assert!(parse_text("site").is_err());
         assert!(parse_text("site=a b").is_err());
+    }
+
+    #[test]
+    fn a_scoped_account_sees_the_history_of_its_own_site() {
+        let dir = std::env::temp_dir().join(format!("es-fleet-scope-hist-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::new(Store::open(&dir).unwrap());
+        app.store.update(|tx| {
+            for i in 0..5 {
+                let d: Device = serde_json::from_value(json!({
+                    "id": format!("d{i}"), "name": format!("gw-{i}"), "public_key": "", "enrolled": 0,
+                    "labels": {"site": if i < 3 { "izmir" } else { "bursa" }, "line": "a"},
+                }))
+                .unwrap();
+                tx.put(d).unwrap();
+            }
+        });
+        let ada = token(&app, "ada", Role::Admin, "");
+        let ida = token(&app, "ida", Role::Operator, "site=izmir");
+        let two = token(&app, "two", Role::Viewer, "site=izmir,line=a");
+        let lea = token(&app, "lea", Role::Viewer, "line=a");
+        let get = |tok: &str, path: &str| call(&app, "GET", path, tok, Value::Null);
+        // Without --history-by: closed, as before.
+        app.sample(1000);
+        assert_eq!(get(&ida, "/api/v1/history").0, 403);
+        assert_eq!(get(&ada, "/api/v1/history?group=izmir").0, 400);
+        app.history_by.set("site".into()).unwrap();
+        app.sample(1030);
+        let (s, v) = get(&ida, "/api/v1/history");
+        assert_eq!(s, 200, "{v}");
+        // Only the sample counted by site, only izmir's numbers.
+        assert_eq!(v["samples"].as_array().unwrap().len(), 1);
+        assert_eq!(v["samples"][0]["devices"], 3);
+        assert_eq!(v["group"], "izmir");
+        assert!(!v.to_string().contains("bursa"));
+        // A scope of another label, or of two: the fleet's history stays closed.
+        assert_eq!(get(&two, "/api/v1/history").0, 403);
+        assert_eq!(get(&lea, "/api/v1/history").0, 403);
+        // An admin: the fleet, or one site.
+        let (_, v) = get(&ada, "/api/v1/history");
+        assert_eq!(v["samples"][1]["devices"], 5);
+        assert_eq!(
+            get(&ada, "/api/v1/history?group=bursa").1["samples"][0]["devices"],
+            2
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

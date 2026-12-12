@@ -21,6 +21,56 @@ pub const MISSED_BEATS: u64 = 3;
 pub const MIN_EVERY: u64 = 2;
 /// Seconds between history samples, and how many are kept (24 h).
 pub const SAMPLE_EVERY: u64 = 30;
+/// Most label values a history sample counts apart (faz-30/01); the
+/// smaller ones beyond it are summed as [`OTHER`].
+pub const GROUPS: usize = 64;
+pub const OTHER: &str = "(other)";
+
+/// `value` as the [`Arc`](std::sync::Arc) the sample before used for it,
+/// or a new one.
+pub fn shared(value: &str, prev: &[store::GroupCount]) -> std::sync::Arc<str> {
+    match prev.binary_search_by(|g| (*g.value).cmp(value)) {
+        Ok(i) => prev[i].value.clone(),
+        Err(_) => value.into(),
+    }
+}
+
+/// Counts per label value from `(value, online, problem)` of each active
+/// device that has the label: by value, the [`GROUPS`] - 1 largest apart
+/// and the rest summed as [`OTHER`] when there are more.
+pub fn group_counts<'a>(
+    devices: impl Iterator<Item = (&'a str, bool, bool)>,
+    prev: &[store::GroupCount],
+) -> Vec<store::GroupCount> {
+    let mut by: BTreeMap<&str, [u32; 3]> = BTreeMap::new();
+    for (v, online, problem) in devices {
+        let c = by.entry(v).or_default();
+        c[0] += 1;
+        c[1] += u32::from(online);
+        c[2] += u32::from(problem);
+    }
+    let mut all: Vec<(&str, [u32; 3])> = by.into_iter().collect();
+    if all.len() > GROUPS {
+        all.sort_by(|a, b| b.1[0].cmp(&a.1[0]).then_with(|| a.0.cmp(b.0)));
+        let rest = all.split_off(GROUPS - 1);
+        let mut other = [0u32; 3];
+        for (_, c) in rest {
+            for k in 0..3 {
+                other[k] += c[k];
+            }
+        }
+        all.push((OTHER, other));
+        all.sort_by(|a, b| a.0.cmp(b.0));
+    }
+    all.into_iter()
+        .map(|(v, c)| store::GroupCount {
+            value: shared(v, prev),
+            devices: c[0],
+            online: c[1],
+            problems: c[2],
+        })
+        .collect()
+}
 pub const SAMPLES: usize = 2880;
 /// The device record is written at most this often for heartbeats alone
 /// (a version, plugin problem or coming back online writes at once); at
@@ -644,7 +694,7 @@ impl App {
     }
 
     /// Records a history sample when one is due.
-    fn sample(&self, now: u64) {
+    pub(crate) fn sample(&self, now: u64) {
         let due = self.store.read(|d| {
             d.history
                 .back()
@@ -654,11 +704,26 @@ impl App {
             return;
         }
         let s = self.summary();
+        let groups = match self.history_by.get() {
+            Some(key) => self.store.read(|d| {
+                let prev = d.history.back().map_or(&[][..], |s| s.groups.as_slice());
+                group_counts(
+                    d.devices.values().filter(|x| !x.revoked).filter_map(|x| {
+                        let v = x.labels.get(key)?;
+                        let online = self.is_online(x, d.live.get(&x.id), now);
+                        Some((v.as_str(), online, has_problem(&x.status)))
+                    }),
+                    prev,
+                )
+            }),
+            None => Vec::new(),
+        };
         let sample = store::Sample {
             time: now,
             devices: s["devices"].as_u64().unwrap_or(0),
             online: s["online"].as_u64().unwrap_or(0),
             problems: s["problem_devices"].as_u64().unwrap_or(0),
+            groups,
         };
         self.store.update(|tx| {
             tx.data.history.push_back(sample);
@@ -666,6 +731,48 @@ impl App {
                 tx.data.history.pop_front();
             }
         });
+    }
+
+    /// `GET /api/v1/history[?since=&group=]`: the dashboard samples, or
+    /// with `group` one value's counts of the `--history-by` label
+    /// (faz-30/01; samples from before it was counted left out).
+    pub(crate) fn history_in(&self, req: &Request, group: Option<&str>) -> Response {
+        let since = req
+            .query("since")
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        let by = self.history_by.get();
+        if group.is_some() && by.is_none() {
+            return Response::error(
+                400,
+                "no_groups",
+                "the server was started without --history-by",
+            );
+        }
+        let h: Vec<Value> = self.store.read(|d| {
+            let recent = d.history.iter().filter(|s| s.time >= since);
+            match group {
+                None => recent
+                    .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
+                    .collect(),
+                Some(g) => recent
+                    .filter(|s| !s.groups.is_empty())
+                    .map(|s| {
+                        let c = s.groups.iter().find(|x| &*x.value == g);
+                        json!({"time": s.time,
+                               "devices": c.map_or(0, |c| c.devices),
+                               "online": c.map_or(0, |c| c.online),
+                               "problems": c.map_or(0, |c| c.problems)})
+                    })
+                    .collect(),
+            }
+        });
+        let mut v = json!({ "every": SAMPLE_EVERY, "samples": h });
+        if let Some(g) = group {
+            v["by"] = json!(by);
+            v["group"] = json!(g);
+        }
+        Response::json(200, &v)
     }
 
     /// `GET /api/v1/devices`: filtered, sorted and paged on the server, so
@@ -937,20 +1044,7 @@ impl App {
         let who = caller.name().to_string();
         Some(match (m, rest) {
             ("GET", ["summary"]) => Response::json(200, &self.summary()),
-            ("GET", ["history"]) => {
-                let since = req
-                    .query("since")
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(0);
-                let h: Vec<Value> = self.store.read(|d| {
-                    d.history
-                        .iter()
-                        .filter(|s| s.time >= since)
-                        .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
-                        .collect()
-                });
-                Response::json(200, &json!({ "every": SAMPLE_EVERY, "samples": h }))
-            }
+            ("GET", ["history"]) => self.history_in(req, req.query("group")),
             ("GET", ["devices"]) => self.list(req),
             ("GET", ["device-names"]) => {
                 // Every device's name, for pickers: about 40 bytes a device.
@@ -1769,5 +1863,29 @@ mod tests {
             assert_eq!(d.devices[&id].status["plugins"][0]["state"], "running");
             assert_eq!(d.devices[&id].last_seen, now + 41);
         });
+    }
+
+    #[test]
+    fn history_groups_keep_the_largest_values_and_sum_the_rest() {
+        // 70 sites, site k with k + 1 devices, the even ones online.
+        let names: Vec<String> = (0..70).map(|k| format!("s{k:02}")).collect();
+        let devs: Vec<(&str, bool, bool)> = names
+            .iter()
+            .enumerate()
+            .flat_map(|(k, n)| (0..=k).map(move |i| (n.as_str(), i % 2 == 0, i == 0)))
+            .collect();
+        let g = group_counts(devs.iter().copied(), &[]);
+        assert_eq!(g.len(), GROUPS);
+        let total: u32 = g.iter().map(|x| x.devices).sum();
+        assert_eq!(total as usize, devs.len());
+        // s00..s06 (1 to 7 devices) are the smallest: summed.
+        let other = g.iter().find(|x| &*x.value == OTHER).unwrap();
+        assert_eq!((other.devices, other.problems), (28, 7));
+        assert!(g.iter().all(|x| &*x.value != "s06"));
+        assert!(g.iter().any(|x| &*x.value == "s07"));
+        assert!(g.windows(2).all(|w| w[0].value < w[1].value));
+        // The next sample shares the strings.
+        let h = group_counts(devs.iter().copied(), &g);
+        assert!(std::sync::Arc::ptr_eq(&g[5].value, &h[5].value));
     }
 }

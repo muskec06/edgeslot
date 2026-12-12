@@ -471,6 +471,7 @@ status. API answers carry `Cache-Control: no-store`.
 | `POST /api/v1/users/me/2fa/disable` `{"password","code"}` | 204 off (a recovery code counts); 409 under `--require-2fa` |
 | `DELETE /api/v1/users/<name>/2fa` | 204 (admin): off for that user (a lost phone); signs them out |
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (kept in `history.bin`) |
+| `GET /api/v1/history?group=V` | with `serve --history-by KEY`: the same counts of the devices whose label KEY is V (faz-30/01); a caller scoped to `KEY=V` alone gets this without asking |
 | `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
 | `GET /api/v1/approvals` | proposals waiting for an admin, oldest first: `{kind, id, subject, by, since, selector, page}` (faz-28/03; the panel's "awaiting approval" badge and page) |
@@ -528,8 +529,15 @@ sets, bulk actions, approvals, alert rules and maintenance windows whose
 selector holds its scope, and the alerts of its devices; a new one, a
 rollout preview or a bulk action must hold it too (403 `out_of_scope`
 otherwise). The activity log shows the events of its devices and its own
-actions; export (`format`), the fleet history and enrollment stay closed
-(403 `out_of_scope`), as does any route not made scope-aware. The panel
+actions; export (`format`) and enrollment stay closed (403
+`out_of_scope`), as does any route not made scope-aware. The fleet
+history is closed too, unless the server counts it by the one label the
+scope names (`serve --history-by site` and a scope `site=izmir`): then
+`GET /history` is that site's curve (faz-30/01). With `--history-by`
+every sample also counts devices per value of the label: at most 64
+values, the smallest beyond 63 summed as `(other)`; x86, 10 000 devices
+over 64 sites: 0.3 ms a sample, a day of it ~6 MB of memory and ~3.9 MB
+in `history.bin` (format 2; format 1 files are still read). The panel
 hides those pages and shows the scope under the account name. `GET /info`
 shows the caller's
 `scope`; scope changes are logged in `user.update`.
