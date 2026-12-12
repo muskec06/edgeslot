@@ -1,0 +1,348 @@
+{
+  "machine": "x86_64 container, 4 CPUs (x86; board: not measured)",
+  "tmp": {
+    "unit": {
+      "ok": true,
+      "tests": 83,
+      "s": 11.0
+    },
+    "new_in_tmp": [],
+    "check_sh_cleans_old": true
+  },
+  "bulk": {
+    "propose": [
+      201,
+      "proposed",
+      4
+    ],
+    "while_proposed": {
+      "state": "proposed",
+      "counts": {},
+      "rows": 0
+    },
+    "olga_approves": 403,
+    "ada_approves": [
+      200,
+      "sent"
+    ],
+    "targets": 4,
+    "skipped": 0,
+    "sent_actions": 4,
+    "again": 409,
+    "after": {
+      "counts": {
+        "done": 4
+      },
+      "s": 5.0
+    },
+    "device_action_has_bulk": true,
+    "events": {
+      "bulk.request": 1,
+      "bulk.approve": 1
+    },
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    },
+    "agent": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.3
+    }
+  },
+  "approval_notify": {
+    "rule": 201,
+    "propose": 201,
+    "open_after_s": 2.0,
+    "open": {
+      "kind": "approval.pending",
+      "url": null,
+      "message": "meter/gate.toml rev 1 by olga waits for an admin's approval (1 s so far)"
+    },
+    "approvals": [
+      "config"
+    ],
+    "summary_pending": 1,
+    "metric": {
+      "edgeslot_fleet_pending_approvals{kind=\"rollout\"}": 0.0,
+      "edgeslot_fleet_pending_approvals{kind=\"config\"}": 1.0,
+      "edgeslot_fleet_pending_approvals{kind=\"bulk\"}": 0.0
+    },
+    "approve": 200,
+    "resolved_after_s": 3.0,
+    "summary_after": 0,
+    "deliveries": [
+      "open",
+      "resolved"
+    ],
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.3
+    }
+  },
+  "audit_visibility": {
+    "failed_after_s": 45.1,
+    "metric": {
+      "edgeslot_fleet_audit_anchor_last_time_seconds": 1797090469.0,
+      "edgeslot_fleet_audit_anchor_failed": 1.0
+    },
+    "alert": [
+      [
+        "audit.anchor_failed",
+        "builtin-audit-anchor"
+      ]
+    ],
+    "info_admin": [
+      "every",
+      "failed",
+      "last_count",
+      "last_head",
+      "last_time",
+      "sent",
+      "targets"
+    ],
+    "info_viewer": [
+      "every",
+      "failed",
+      "last_time"
+    ],
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.2
+    }
+  },
+  "config_approval": {
+    "propose": [
+      201,
+      1,
+      null
+    ],
+    "while_pending": {
+      "devices": 0,
+      "counts": {}
+    },
+    "olga_approves": 403,
+    "ada_approves": [
+      200,
+      1,
+      false
+    ],
+    "after_devices": 6,
+    "second": [
+      200,
+      2
+    ],
+    "second_again": 409,
+    "reject": 200,
+    "after_reject": {
+      "rev": 1,
+      "content": "a = 1\n",
+      "pending": false
+    },
+    "events": {
+      "config.approve": 1,
+      "config.reject": 1
+    },
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    },
+    "bulk_actions": "none exist (single-device actions, D-185)"
+  },
+  "anchor": {
+    "stdout_anchor": [
+      "count",
+      "last",
+      "server_key",
+      "signature",
+      "time"
+    ],
+    "webhook_same_head": true,
+    "good": {
+      "rc": 0,
+      "out": "/tmp/es-gate28-ozuvce1i/anchor.json: anchored line found at line 2"
+    },
+    "forged_without_anchor": {
+      "rc": 0,
+      "out": "8-ozuvce1i/forged0.jsonl: 6 events, chain intact, signed at 1797090518 by server key 046ede8f208daa84361de19baca96107333c752f6bbf459418fb5b0ddc458d34 (as given)"
+    },
+    "forged_with_anchor": {
+      "rc": 1,
+      "out": ": /tmp/es-gate28-ozuvce1i/forged.jsonl: anchor /tmp/es-gate28-ozuvce1i/anchor.json: the line anchored at 1797090517 (2 events) is missing: the log was rewritten"
+    },
+    "unit": {
+      "fleet": {
+        "ok": true,
+        "tests": 1,
+        "s": 0.1
+      },
+      "tool": {
+        "ok": true,
+        "tests": 2,
+        "s": 1.7
+      }
+    }
+  },
+  "approval": {
+    "propose": [
+      201,
+      "proposed"
+    ],
+    "while_proposed": {
+      "state": "proposed",
+      "counts": {
+        "pending": 6
+      }
+    },
+    "olga_approves": 403,
+    "ada_approves": [
+      200,
+      "running",
+      "ada"
+    ],
+    "event": true,
+    "info_require_approval": true,
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    }
+  },
+  "chain": {
+    "export": 200,
+    "operator_export": 403,
+    "events": 14,
+    "good": {
+      "rc": 0,
+      "out": "14 events, chain intact, signed at 1797090522 by server key 364c236aa582456a483297daed0fe08887e85f159310715afbc16d5d1675ce56 (as given)"
+    },
+    "wrong_key": {
+      "rc": 1,
+      "out": "/tmp/es-gate28-ozuvce1i/wrongkey.jsonl: signed end: not signed by the given server key"
+    },
+    "edited": {
+      "rc": 1,
+      "out": "/tmp/es-gate28-ozuvce1i/edited.jsonl: line 4: the chain breaks (the line before it was changed, removed or inserted)"
+    },
+    "removed": {
+      "rc": 1,
+      "out": "/tmp/es-gate28-ozuvce1i/removed.jsonl: line 4: the chain breaks (the line before it was changed, removed or inserted)"
+    },
+    "cut_end": {
+      "rc": 1,
+      "out": "/tmp/es-gate28-ozuvce1i/cut.jsonl: signed end: 14 events ending in 21ba803c4639c956dcabe48a7c0f78709bcfec07567c6889ab5b0b36a6561ace, the file has 13 ending in a"
+    },
+    "unit": {
+      "fleet": {
+        "ok": true,
+        "tests": 1,
+        "s": 0.1
+      },
+      "tool": {
+        "ok": true,
+        "tests": 2,
+        "s": 0.1
+      }
+    }
+  },
+  "lockout": {
+    "user_rc": 0,
+    "attacker": {
+      "401": 10,
+      "429": 5
+    },
+    "attacker_right_password": 429,
+    "user_other_address": 200
+  },
+  "idle": {
+    "history_thread_policy": 5,
+    "sched_idle": 5
+  },
+  "qr": {
+    "ok": true,
+    "zbarimg": true,
+    "out": "qr: 12 symbols, 0 failures (zbarimg decoded each)"
+  },
+  "journal": {
+    "devices": 10000,
+    "keys": 8,
+    "snapshot_bytes": 198030064,
+    "snapshot_ms": 2441.0,
+    "journal_bytes": 5710072,
+    "journal_ms": 183.0,
+    "lock_hold_one_ms": 303.349455,
+    "lock_hold_chunk_ms": 0.748536,
+    "journal_hold_ms": 0.815824,
+    "read_ms": 2350.0,
+    "bytes_per_day_5min": 4812981760.0,
+    "bytes_per_day_snapshots_only": 57032658432.0,
+    "same_after_reload": true
+  },
+  "rss": {
+    "devices": 10000,
+    "history_devices": 10000,
+    "seconds": 180,
+    "quiet_ms": {
+      "max": 39.367,
+      "p50": 0.548,
+      "p90": 0.713,
+      "p99": 2.02
+    },
+    "writing_ms": {
+      "max": 36.596,
+      "p50": 0.603,
+      "p90": 0.735,
+      "p99": 2.298
+    },
+    "errors": {},
+    "writes": 20,
+    "max_hold_ms": 2,
+    "rss_quiet_max_kb": 549236,
+    "rss_writing_max_kb": 563580,
+    "rss_write_extra_kb": 14344,
+    "snapshot_bytes": 198030064
+  },
+  "units": {
+    "fleet": {
+      "ok": true,
+      "tests": 89,
+      "s": 28.8
+    },
+    "edgeslotd": {
+      "ok": true,
+      "tests": 111,
+      "s": 86.9
+    },
+    "tool": {
+      "ok": true,
+      "tests": 90,
+      "s": 52.4
+    }
+  },
+  "size": {
+    "edgeslot_fleet_x86_64_musl_bytes": 2525736,
+    "panel_assets_bytes": 213091
+  },
+  "checks": {
+    "tmp": true,
+    "bulk": true,
+    "approval_notify": true,
+    "audit_visibility": true,
+    "config_approval": true,
+    "anchor": true,
+    "approval": true,
+    "chain": true,
+    "lockout": true,
+    "idle": true,
+    "qr": true,
+    "journal": true,
+    "rss": true,
+    "units": true
+  },
+  "pass": 14,
+  "total": 14
+}

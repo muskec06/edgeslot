@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-28/05-faz28-kapisi
+**Sıradaki adım:** faz-29/01-yedek-akisi
 **Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-12-faz-28-ara.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86)
+**Son rapor:** docs/reports/2026-12-12-faz-28-faz-sonu.md
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86)
 
 ## Fazlar
 
@@ -41,19 +41,20 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 25 | Uç güvenlik denetimi 2, webhook DNS, yük altında geçmiş, pencere görünürlüğü | 5 | tamam (x86; kart ölçülmedi) |
 | 26 | Kurumsal güven: gecikme kaynağı, kurulumda sunucu anahtarı, iki kişi onayı, zincirli denetim kaydı | 5 | tamam (x86; kart ölçülmedi) |
 | 27 | Güvenin kalıntıları: kısa kilit, test klasörleri, onay kapsamı, zincir sabitleme | 5 | tamam (x86; kart ölçülmedi) |
-| 28 | Ölçek ve onay akışı: akışla anlık görüntü, onaylı toplu eylem, onay bildirimi, denetim görünürlüğü | 5 | aktif (kapı: devam, D-187) |
+| 28 | Ölçek ve onay akışı: akışla anlık görüntü, onaylı toplu eylem, onay bildirimi, denetim görünürlüğü | 5 | tamam (x86; kart ölçülmedi) |
+| 29 | Kurumsal işletme: akışla yedek, kilit kök nedeni, etiket kapsamlı roller, denetim raporu | 5 | aktif (kapı: devam, D-192) |
 
-## Faz 28
+## Faz 29
 
-**Ölçek ve onay akışı: geçmiş anlık görüntüsünün akışla yazılması, onaylı toplu eylem, bekleyen onay bildirimi, denetim izinin panelde görünmesi (kapı kararı: devam, D-187). Kart yok (D-049). Lisans tescilli (D-101).**
+**Kurumsal işletme: yedeğin akışla alınması, agent kilidi kararsızlığının kök nedeni, etiket kapsamlı roller (saha ekibi yalnız kendi cihazları), denetim raporu (kapı kararı: devam, D-192). Kart yok (D-049). Lisans tescilli (D-101).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-anlik-goruntu-akisi](steps/faz-28/01-anlik-goruntu-akisi.md) | tamam | (cc2d87a) |
-| [02-toplu-eylem](steps/faz-28/02-toplu-eylem.md) | tamam | (988c836) |
-| [03-onay-bildirimi](steps/faz-28/03-onay-bildirimi.md) | tamam | (fdd84b0) |
-| [04-denetim-gorunumu](steps/faz-28/04-denetim-gorunumu.md) | tamam | (4f0900d) |
-| [05-faz28-kapisi](steps/faz-28/05-faz28-kapisi.md) | bekliyor |  |
+| [01-yedek-akisi](steps/faz-29/01-yedek-akisi.md) | bekliyor |  |
+| [02-kilit-kok-nedeni](steps/faz-29/02-kilit-kok-nedeni.md) | bekliyor |  |
+| [03-kapsamli-rol](steps/faz-29/03-kapsamli-rol.md) | bekliyor |  |
+| [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | bekliyor |  |
+| [05-faz29-kapisi](steps/faz-29/05-faz29-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -66,14 +67,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-28/02-toplu-eylem — tamam (988c836)
-- Ne var: fleet actions.rs `Bulk` (kayıt türü `bulk-actions`), `bulk_api` (`GET/POST /actions`, `/actions/<id>`, `approve|reject`), `dispatch`; `Action.bulk`; `prune` açık eylemi silmez; panel: Cihazlar → "Bulk action", Actions sayfası
-- Sonraki adımın kullanacağı: önerili üç tür (rollout `proposed`, config `pending`, bulk `proposed`), approval.rs
-- Çalıştır: `cargo test -p edgeslot-fleet --lib a_bulk_action_waits`
-- Ölçüm: yok (panel elle: öneri → başka admin onayı, Playwright, x86)
-- Karar: D-189
-- Açık: seçim kutuları yerine seçici (arama kutusunun etiket kısmı); demo cihazlar eylemi yürütmez (queued kalır)
 
 ### faz-28/03-onay-bildirimi — tamam (fdd84b0)
 - Ne var: fleet approval.rs `Pending`, `pending(&Data)` (yayın/yapılandırma/toplu); alerts.rs tür `approval.pending` (kararla hemen kapanır); `GET /api/v1/approvals`; özet `approvals_pending`; metrik `edgeslot_fleet_pending_approvals{kind}`; panel: üst çubuk rozeti + "Awaiting approval" sayfası
@@ -90,3 +83,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (panel elle, kapalı port hedefiyle, x86)
 - Karar: D-191
 - Açık: yok
+
+### faz-28/05-faz28-kapisi — tamam (bu commit)
+- Ne var: scripts/gate_faz28.py (`check_rss`, `check_bulk`, `check_approval_notify`, `check_audit_visibility`, `--only`); results/2026-12-12-gate-faz28.json 14/14; faz raporu; docs/steps/faz-29/01–05
+- Sonraki adımın kullanacağı: history.rs `write_snapshot`, metrics.rs `encode_to`, backup.rs
+- Çalıştır: `python3 scripts/gate_faz28.py --quick`
+- Ölçüm (x86, 10k + 10k): RSS yazarken +14 MB; p99 2,02 / 2,30 ms; toplu eylem 4/4 cihazda 5 s; bildirim 2 s / 3 s; sabitleme uyarısı 45 s
+- Karar: D-192 (devam)
+- Açık: demo bazen bir cihazı düşürür, toplu eylemi kuyrukta kalır (kapı bunu kabul ediyor)

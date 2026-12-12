@@ -8,3 +8,22 @@
 - Karar: D-188
 - Açık: yedek (`history_bytes`) hâlâ bellekte kuruyor; kararsız `a_second_agent_on_the_same_cache_refuses_to_start` (fork–exec arası paylaşılan flock) yeniden denemeyle düzeltildi
 
+### faz-28/02-toplu-eylem — tamam (988c836)
+- Ne var: fleet actions.rs `Bulk` (kayıt türü `bulk-actions`), `bulk_api` (`GET/POST /actions`, `/actions/<id>`, `approve|reject`), `dispatch`; `Action.bulk`; `prune` açık eylemi silmez; panel: Cihazlar → "Bulk action", Actions sayfası
+- Sonraki adımın kullanacağı: önerili üç tür (rollout `proposed`, config `pending`, bulk `proposed`), approval.rs
+- Çalıştır: `cargo test -p edgeslot-fleet --lib a_bulk_action_waits`
+- Ölçüm: yok (panel elle: öneri → başka admin onayı, Playwright, x86)
+- Karar: D-189
+- Açık: seçim kutuları yerine seçici (arama kutusunun etiket kısmı); demo cihazlar eylemi yürütmez (queued kalır)
+
+## Faz 28 tablosu
+
+**Ölçek ve onay akışı: geçmiş anlık görüntüsünün akışla yazılması, onaylı toplu eylem, bekleyen onay bildirimi, denetim izinin panelde görünmesi (kapı kararı: devam, D-187). Kart yok (D-049). Lisans tescilli (D-101).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-anlik-goruntu-akisi](steps/faz-28/01-anlik-goruntu-akisi.md) | tamam | (cc2d87a) |
+| [02-toplu-eylem](steps/faz-28/02-toplu-eylem.md) | tamam | (988c836) |
+| [03-onay-bildirimi](steps/faz-28/03-onay-bildirimi.md) | tamam | (fdd84b0) |
+| [04-denetim-gorunumu](steps/faz-28/04-denetim-gorunumu.md) | tamam | (4f0900d) |
+| [05-faz28-kapisi](steps/faz-28/05-faz28-kapisi.md) | tamam | (bu commit) |
