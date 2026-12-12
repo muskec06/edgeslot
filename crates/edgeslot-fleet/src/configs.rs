@@ -44,6 +44,10 @@ pub struct ConfigSet {
     pub selector: BTreeMap<String, String>,
     /// Oldest first; the last one is in effect.
     pub revisions: Vec<Revision>,
+    /// A revision waiting for a second admin (`serve --require-approval`,
+    /// faz-27/03): no device gets it until it is approved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<Revision>,
     pub created: u64,
     pub created_by: String,
     pub updated: u64,
@@ -73,7 +77,12 @@ fn matches(set: &ConfigSet, d: &Device) -> bool {
 /// matching set with the most specific selector (then the newest).
 pub fn effective<'a>(data: &'a Data, d: &Device) -> Vec<&'a ConfigSet> {
     let mut best: BTreeMap<(&str, &str), &ConfigSet> = BTreeMap::new();
-    for s in data.configs.values().filter(|s| matches(s, d)) {
+    // A set whose first revision waits for approval does not count yet.
+    for s in data
+        .configs
+        .values()
+        .filter(|s| s.current().is_some() && matches(s, d))
+    {
         let k = (s.plugin.as_str(), s.file.as_str());
         let better = match best.get(&k) {
             None => true,
@@ -160,6 +169,13 @@ impl App {
             ));
         }
         let rev = s.current().map_or(1, |r| r.rev + 1);
+        if s.pending.is_some() {
+            return Err(Response::error(
+                409,
+                "pending",
+                "a revision of this set waits for approval: approve or reject it first",
+            ));
+        }
         Ok(Revision {
             rev,
             content: content.to_string(),
@@ -183,6 +199,10 @@ impl App {
                 .values()
                 .filter(|d| !d.revoked && matches(s, d))
             {
+                // A set with no approved revision yet is in effect nowhere.
+                if s.current().is_none() {
+                    break;
+                }
                 let (mut st, rev, err) = device_state(data, s, d);
                 // Not sent while its maintenance window is closed (faz-24/04).
                 if st == "pending" && !crate::windows::allowed(data, d, now) {
@@ -203,6 +223,13 @@ impl App {
             "created": s.created, "created_by": s.created_by, "updated": s.updated,
             "counts": counts,
         });
+        if let Some(p) = &s.pending {
+            v["pending"] = if full {
+                json!(p)
+            } else {
+                json!({"rev": p.rev, "created": p.created, "created_by": p.created_by, "note": p.note})
+            };
+        }
         if full {
             v["revisions"] = json!(s.revisions.iter().rev().collect::<Vec<_>>());
             v["devices"] = json!(devices);
@@ -275,6 +302,7 @@ impl App {
                     file: file.to_string(),
                     selector,
                     revisions: Vec::new(),
+                    pending: None,
                     created: now,
                     created_by: who.clone(),
                     updated: now,
@@ -283,13 +311,21 @@ impl App {
                     Ok(r) => r,
                     Err(e) => return Some(e),
                 };
-                s.revisions.push(r);
+                let held = self
+                    .require_approval
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                if held {
+                    s.pending = Some(r);
+                } else {
+                    s.revisions.push(r);
+                }
                 let msg = format!(
-                    "{} {}/{} rev 1 for {}",
+                    "{} {}/{} rev 1 for {}{}",
                     s.id,
                     s.plugin,
                     s.file,
-                    selector_text(&s.selector)
+                    selector_text(&s.selector),
+                    if held { ", waiting for approval" } else { "" }
                 );
                 let saved = s.clone();
                 match self.store.update(|tx| {
@@ -351,10 +387,19 @@ impl App {
                         format!(": {note}")
                     }
                 );
-                s.revisions.push(r);
-                if s.revisions.len() > MAX_REVISIONS {
-                    s.revisions.remove(0);
-                }
+                let held = self
+                    .require_approval
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                let msg = if held {
+                    s.pending = Some(r);
+                    format!("{msg}, waiting for approval")
+                } else {
+                    s.revisions.push(r);
+                    if s.revisions.len() > MAX_REVISIONS {
+                        s.revisions.remove(0);
+                    }
+                    msg
+                };
                 s.updated = self.now();
                 let kind = if *action == "rollback" {
                     "config.rollback"
@@ -370,6 +415,9 @@ impl App {
                     Ok(()) => Response::json(200, &self.config_view(&saved, true)),
                     Err(e) => Response::error(500, "store", &e),
                 }
+            }
+            ("POST", ["configs", id, action @ ("approve" | "reject")]) => {
+                self.decide_config(id, action, req, caller)
             }
             ("DELETE", ["configs", id]) => {
                 let Some(s) = get(id) else {
@@ -396,6 +444,62 @@ impl App {
     }
 }
 
+impl App {
+    /// Approves or rejects a set's pending revision (faz-27/03; the rules
+    /// in [`crate::approval::may`]). A rejected first revision takes the
+    /// set away: it never was in effect.
+    fn decide_config(&self, id: &str, action: &str, req: &Request, caller: &Caller) -> Response {
+        let who = caller.name().to_string();
+        let note = crate::approval::note(req);
+        let now = self.now();
+        let r = self.store.update(|tx| {
+            let Some(mut s) = tx.data.configs.get(id).cloned() else {
+                return Err(Response::error(404, "not_found", "no such config set"));
+            };
+            let Some(p) = s.pending.take() else {
+                return Err(Response::error(
+                    409,
+                    "state",
+                    "no revision of this set waits for approval",
+                ));
+            };
+            let own = crate::approval::may(action, caller, &p.created_by, "a revision")?;
+            let with = crate::approval::with(&note);
+            let rev = p.rev;
+            let gone = if action == "approve" {
+                s.revisions.push(p);
+                if s.revisions.len() > MAX_REVISIONS {
+                    s.revisions.remove(0);
+                }
+                false
+            } else {
+                s.revisions.is_empty()
+            };
+            s.updated = now;
+            let what = format!("{} {}/{} rev {rev}", s.id, s.plugin, s.file);
+            let msg = match (action, own) {
+                ("approve", _) => format!("{what}: approved{with}"),
+                (_, true) => format!("{what}: withdrawn{with}"),
+                _ => format!("{what}: rejected{with}"),
+            };
+            if gone {
+                tx.remove::<ConfigSet>(&s.id)
+                    .map_err(|e| Response::error(500, "store", &e))?;
+            } else {
+                tx.put(s.clone())
+                    .map_err(|e| Response::error(500, "store", &e))?;
+            }
+            tx.event(&format!("config.{action}"), "", &who, msg);
+            Ok((s, gone))
+        });
+        match r {
+            Ok((_, true)) => Response::json(200, &json!({"deleted": id})),
+            Ok((s, false)) => Response::json(200, &self.config_view(&s, true)),
+            Err(e) => e,
+        }
+    }
+}
+
 fn selector_text(sel: &BTreeMap<String, String>) -> String {
     if sel.is_empty() {
         return "all devices".into();
@@ -404,4 +508,104 @@ fn selector_text(sel: &BTreeMap<String, String>) -> String {
         .map(|(k, v)| format!("{k}={v}"))
         .collect::<Vec<_>>()
         .join(",")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::users::Role;
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn a_revision_waits_for_another_admin_before_any_device_gets_it() {
+        let dir = std::env::temp_dir().join(format!("es-fleet-cfg-ap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::new(store::Store::open(&dir).unwrap());
+        app.require_approval.store(true, Ordering::Relaxed);
+        app.store.update(|tx| {
+            let d: Device = serde_json::from_value(json!({
+                "id": "d00", "name": "gw", "public_key": "", "enrolled": 0,
+            }))
+            .unwrap();
+            tx.put(d).unwrap();
+        });
+        let call = |path: &[&str], body: &str, name: &str, role: Role| {
+            let caller = Caller {
+                role,
+                ..Caller::test(name)
+            };
+            let req = Request {
+                method: "POST".into(),
+                body: body.as_bytes().to_vec(),
+                ..Default::default()
+            };
+            let r = app.config_api("POST", path, &req, &caller).unwrap();
+            let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+            (r.status, v)
+        };
+        let in_effect = || {
+            app.store.read(|d| {
+                let dev = &d.devices["d00"];
+                effective(d, dev)
+                    .iter()
+                    .map(|s| s.id.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
+        let new = r#"{"plugin": "meter", "file": "meter.toml", "content": "a = 1\n"}"#;
+        let (s, v) = call(&["configs"], new, "olga", Role::Operator);
+        assert_eq!(s, 201, "{v}");
+        assert_eq!(v["pending"]["rev"], 1, "{v}");
+        let id = v["id"].as_str().unwrap().to_string();
+        assert!(in_effect().is_empty());
+        // One proposal at a time.
+        let revise = ["configs", id.as_str(), "revisions"];
+        let (s, _) = call(&revise, r#"{"content": "a = 2\n"}"#, "olga", Role::Operator);
+        assert_eq!(s, 409);
+        let approve = ["configs", id.as_str(), "approve"];
+        assert_eq!(call(&approve, "", "otto", Role::Operator).0, 403);
+        let (s, v) = call(&approve, "", "olga", Role::Admin);
+        assert_eq!(
+            (s, v["error"]["code"].as_str()),
+            (403, Some("own_proposal"))
+        );
+        let (s, v) = call(&approve, r#"{"note": "ok"}"#, "ada", Role::Admin);
+        assert_eq!(s, 200, "{v}");
+        assert!(v.get("pending").is_none_or(Value::is_null), "{v}");
+        assert_eq!(in_effect(), vec![id.clone()]);
+        // A second revision waits too; the first stays in effect meanwhile.
+        let (s, _) = call(&revise, r#"{"content": "a = 2\n"}"#, "olga", Role::Operator);
+        assert_eq!(s, 200);
+        let content = || {
+            app.store
+                .read(|d| d.configs[&id].current().unwrap().content.clone())
+        };
+        assert_eq!(content(), "a = 1\n");
+        let reject = ["configs", id.as_str(), "reject"];
+        assert_eq!(call(&reject, "", "ada", Role::Admin).0, 200);
+        assert_eq!(content(), "a = 1\n");
+        assert_eq!(call(&approve, "", "ada", Role::Admin).0, 409);
+        // A rejected new set goes away; its proposer may withdraw it.
+        let new2 = r#"{"plugin": "meter", "file": "other.toml", "content": "b = 1\n"}"#;
+        let (_, v) = call(&["configs"], new2, "olga", Role::Operator);
+        let id2 = v["id"].as_str().unwrap().to_string();
+        let (s, v) = call(
+            &["configs", id2.as_str(), "reject"],
+            "",
+            "olga",
+            Role::Operator,
+        );
+        assert_eq!((s, v["deleted"].as_str()), (200, Some(id2.as_str())));
+        assert!(app.store.read(|d| !d.configs.contains_key(&id2)));
+        let msgs: Vec<String> = app.store.read(|d| {
+            d.events
+                .iter()
+                .filter(|e| e.kind.starts_with("config."))
+                .map(|e| e.message.clone())
+                .collect()
+        });
+        assert!(msgs.iter().any(|m| m.contains("approved")), "{msgs:?}");
+        assert!(msgs.iter().any(|m| m.contains("withdrawn")), "{msgs:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

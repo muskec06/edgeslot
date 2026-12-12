@@ -690,6 +690,16 @@ error) or `waiting` (the plugin is not installed yet). Files are text, at
 most 64 KiB; the last 50 revisions are kept. A deleted set's file stays
 on the devices.
 
+With `serve --require-approval` (faz-27/03) a new set, a new revision and
+a rollback are proposals too: the revision waits in `pending`, devices
+keep the one in effect (a new set is in effect nowhere), and only an
+admin other than its proposer approves it; the proposer may withdraw it
+and any admin may reject it (a rejected new set is removed). One proposal
+per set at a time (409 `pending`). Delete needs no approval: devices keep
+their file. Events `config.approve`, `config.reject`. The rules are shared
+with rollouts (`approval.rs`). Actions (restart, reboot, ...) stay without
+approval: each names one device, there is no bulk path to guard.
+
 | Method and path | Answer |
 | --- | --- |
 | `GET /api/v1/configs` | sets with their revision and counts per device state |
@@ -698,6 +708,7 @@ on the devices.
 | `POST /api/v1/configs/<id>/revisions` `{"content","note"}` | the set with the new revision; 409 unchanged content |
 | `POST /api/v1/configs/<id>/rollback` `{"rev"}` | a new revision with that revision's content |
 | `DELETE /api/v1/configs/<id>` | removes the set |
+| `POST /api/v1/configs/<id>/approve\|reject` `{"note"}` | the pending revision (`serve --require-approval`); same rules as rollouts; 409 when none waits; reject of a new set answers `{"deleted"}` |
 
 Events: `config.create`, `config.update`, `config.rollback`, `config.delete`.
 

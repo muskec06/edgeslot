@@ -599,16 +599,8 @@ impl App {
     /// or the proposer (who withdraws it). A note in the body goes to the
     /// event and the rollout's reason.
     fn decide(&self, id: &str, action: &str, req: &Request, caller: &Caller) -> Response {
-        use crate::users::Role;
         let who = caller.name().to_string();
-        let note: String = serde_json::from_slice::<Value>(&req.body)
-            .ok()
-            .and_then(|v| {
-                v["note"]
-                    .as_str()
-                    .map(|n| n.trim().chars().take(200).collect())
-            })
-            .unwrap_or_default();
+        let note = crate::approval::note(req);
         let now = self.now();
         let r = self.store.update(|tx| {
             let Some(mut r) = tx.data.rollouts.get(id).cloned() else {
@@ -621,33 +613,8 @@ impl App {
                     &format!("cannot {action} a {:?} rollout", r.state),
                 ));
             }
-            let own = r.created_by == who;
-            if action == "approve" && caller.role < Role::Admin {
-                return Err(Response::error(
-                    403,
-                    "forbidden",
-                    "only an admin may approve",
-                ));
-            }
-            if action == "approve" && own {
-                return Err(Response::error(
-                    403,
-                    "own_proposal",
-                    "another admin must approve a rollout you proposed",
-                ));
-            }
-            if action == "reject" && caller.role < Role::Admin && !own {
-                return Err(Response::error(
-                    403,
-                    "forbidden",
-                    "only an admin or the proposer may reject",
-                ));
-            }
-            let with = if note.is_empty() {
-                String::new()
-            } else {
-                format!(": {note}")
-            };
+            let own = crate::approval::may(action, caller, &r.created_by, "a rollout")?;
+            let with = crate::approval::with(&note);
             if action == "approve" {
                 r.state = State::Running;
                 r.approved_by = who.clone();

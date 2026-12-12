@@ -1761,7 +1761,7 @@ function configsView() {
               const n = c.counts;
               return `<tr class="link" data-href="#/configs/${h(c.id)}"><td><a class="ro-name" href="#/configs/${h(c.id)}">${h(c.name)}</a><div class="did">${cfTitle(c)}</div></td>
                 <td class="ro-prog">${cfBar(c)}<div class="k">${n.applied || 0} applied${n.pending ? ` · ${n.pending} pending` : ""}${n.failed ? ` · <span class="bad-ink">${n.failed} failed</span>` : ""}</div></td>
-                <td class="right num">${c.rev}</td><td>${selText(c.selector)}</td><td class="muted">${ago(c.updated)}</td></tr>`;
+                <td class="right num">${c.rev ?? "—"}${c.pending ? ` <span class="pill warn" title="Revision ${c.pending.rev} waits for approval">proposed</span>` : ""}</td><td>${selText(c.selector)}</td><td class="muted">${ago(c.updated)}</td></tr>`;
             })
             .join("")
         : `<tr><td colspan="5"><div class="empty">No configuration yet. <a href="#/configs/new">Add a file</a> for a plugin on some devices.</div></td></tr>`;
@@ -1811,7 +1811,7 @@ function newConfigView() {
             content: $("#c-content").value,
             note: $("#c-note").value,
           });
-          toast(`Config ${c.id} created: revision 1`);
+          toast(c.pending ? `Config ${c.id} proposed: another admin approves revision 1` : `Config ${c.id} created: revision 1`);
           location.hash = `#/configs/${c.id}`;
         } catch (err) {
           toast(err.message);
@@ -1887,11 +1887,43 @@ function configView(id) {
       const first = !cfg;
       const newRev = cfg && cfg.rev !== c.rev;
       cfg = c;
-      const cur = c.revisions[0];
+      // A first revision awaiting approval (faz-27/03) is the only one.
+      const cur = c.revisions[0] || { rev: 0, content: c.pending ? c.pending.content : "", note: "", created_by: c.created_by };
+      const next = Math.max(c.rev || 0, c.pending ? c.pending.rev : 0) + 1;
+      const p = c.pending;
+      const me = S.info && S.info.operator;
+      const pacts = [];
+      if (p) {
+        if (role() === "admin" && me !== p.created_by) pacts.push(["approve", "Approve", "primary"]);
+        if (role() === "admin" || me === p.created_by) pacts.push(["reject", me === p.created_by ? "Withdraw" : "Reject", "danger"]);
+      }
       $("#cf-head").innerHTML = `
         <div class="hero"><div><h1>${h(c.name)}</h1>
-          <p>${cfTitle(c)} · ${selText(c.selector)} · revision ${c.rev} · updated ${ago(c.updated)}</p></div>
-          <button class="btn danger" id="cf-del">${icon("trash")}Delete</button></div>`;
+          <p>${cfTitle(c)} · ${selText(c.selector)} · ${c.rev ? `revision ${c.rev}` : "no revision in effect"} · updated ${ago(c.updated)}</p></div>
+          <button class="btn danger" id="cf-del">${icon("trash")}Delete</button></div>
+        ${p ? `<div class="ro-reason">${icon("shield")}<div><b>Revision ${p.rev} awaits approval</b><div>Proposed by ${h(p.created_by)} ${ago(p.created)}${p.note ? ` · ${h(p.note)}` : ""}. No device gets it until an admin other than ${h(p.created_by)} approves it.</div>
+          <div class="ro-acts mt">${pacts.map(([a, l, k]) => `<button class="btn ${k}" data-pact="${a}">${icon(a === "approve" ? "check" : "x")}${l}</button>`).join("")}</div></div></div>` : ""}`;
+      $$("#cf-head [data-pact]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          const a = b.dataset.pact;
+          const note = prompt(a === "approve" ? "Approve: a note for the record (optional)" : "Reject: why? (optional)", "");
+          if (note === null) return;
+          try {
+            const r = await api("POST", `/configs/${encodeURIComponent(id)}/${a}`, { note });
+            if (r.deleted) {
+              toast("Proposal withdrawn: the config is gone");
+              location.hash = "#/configs";
+              return;
+            }
+            toast(a === "approve" ? `Revision ${r.rev} approved: devices get it with their next heartbeat` : "Proposal rejected");
+            cmp = null;
+            cfg = null;
+            this.update();
+          } catch (err) {
+            toast(err.message);
+          }
+        }),
+      );
       $("#cf-del").addEventListener("click", async () => {
         if (!confirm("Delete this config? Devices keep the file they have.")) return;
         try {
@@ -1905,7 +1937,7 @@ function configView(id) {
       const n = c.counts;
       const total = c.devices.filter((d) => d.state !== "overridden").length;
       const tiles = `
-        <section class="card tile"><div class="tile-label">${icon("sliders")}Revision</div><div class="tile-value num">${c.rev}</div><div class="tile-foot">${h(cur.note || "no note")} · ${h(cur.created_by)}</div></section>
+        <section class="card tile"><div class="tile-label">${icon("sliders")}Revision</div><div class="tile-value num">${c.rev ?? "—"}</div><div class="tile-foot">${h(cur.note || "no note")} · ${h(cur.created_by)}</div></section>
         <section class="card tile"><div class="tile-label">${icon("check")}Applied</div><div class="tile-value num">${n.applied || 0}<small>/ ${total}</small></div><div class="tile-foot ${n.applied === total && total ? "good" : ""}">${pct(n.applied || 0, total)}% on revision ${c.rev}</div></section>
         <section class="card tile"><div class="tile-label">${icon("clock")}Pending</div><div class="tile-value num">${(n.pending || 0) + (n.waiting_window || 0)}</div><div class="tile-foot">${n.waiting_window ? `${n.waiting_window} waiting for a maintenance window · ` : ""}offline, or plugin not installed</div></section>
         <section class="card tile"><div class="tile-label">${icon("alert")}Failed</div><div class="tile-value num">${n.failed || 0}</div><div class="tile-foot ${n.failed ? "bad" : ""}">refused or not written</div></section>`;
@@ -1925,7 +1957,7 @@ function configView(id) {
               <form class="card-b" id="cf-form">
                 <textarea class="input mono editor" id="cf-text" rows="16" spellcheck="false"></textarea>
                 <div class="form-row mt cf-save"><div class="field"><label for="cf-note">Note</label><input class="input" id="cf-note" placeholder="What and why"></div>
-                  <div><button class="btn primary" type="submit" id="cf-go" disabled>${icon("check")}Save as revision ${c.rev + 1}</button></div></div>
+                  <div><button class="btn primary" type="submit" id="cf-go" disabled>${icon("check")}Save as revision ${next}</button></div></div>
               </form></section>
             <section class="card"><div class="card-h"><h2>Revisions</h2></div><div class="card-b"><ol class="revs" id="cf-revs"></ol></div></section>
           </div>
@@ -1933,7 +1965,7 @@ function configView(id) {
           <section class="card mt table-wrap"><table><thead><tr><th>Device</th><th>State</th><th class="right">Revision</th><th>Error</th><th>Last seen</th></tr></thead><tbody id="cf-devs"></tbody></table></section>`;
         $("#cf-text").value = cur.content;
         $("#cf-text").addEventListener("input", () => {
-          const dirty = $("#cf-text").value !== cfg.revisions[0].content;
+          const dirty = $("#cf-text").value !== (cfg.revisions[0] ? cfg.revisions[0].content : "");
           $("#cf-go").disabled = !dirty;
           $("#cf-dirty").textContent = dirty ? "unsaved changes" : "";
           this.drawDiff();
@@ -1943,7 +1975,7 @@ function configView(id) {
           $("#cf-go").disabled = true;
           try {
             const r = await api("POST", `/configs/${encodeURIComponent(id)}/revisions`, { content: $("#cf-text").value, note: $("#cf-note").value });
-            toast(`Revision ${r.rev} saved: devices get it with their next heartbeat`);
+            toast(r.pending && r.pending.rev > (r.rev || 0) ? `Revision ${r.pending.rev} proposed: another admin approves it` : `Revision ${r.rev} saved: devices get it with their next heartbeat`);
             $("#cf-note").value = "";
             cmp = null;
             cfg = null;
@@ -1957,7 +1989,9 @@ function configView(id) {
         $("#cf-text").value = cur.content;
       }
       $("#cf-tiles").innerHTML = tiles;
-      $("#cf-go").innerHTML = `${icon("check")}Save as revision ${c.rev + 1}`;
+      $("#cf-go").innerHTML = `${icon("check")}${S.info && S.info.require_approval ? "Propose" : "Save as"} revision ${next}`;
+      // One proposal at a time: the server answers 409 to a second.
+      if (p) $("#cf-go").disabled = true;
       $("#cf-revs").innerHTML = c.revisions
         .map(
           (r, i) => `<li class="rev ${r.rev === cmp ? "on" : ""}"><div class="rev-n num">${r.rev}</div>
@@ -1977,10 +2011,10 @@ function configView(id) {
       $$("#cf-revs [data-back]").forEach((b) =>
         b.addEventListener("click", async () => {
           const rev = Number(b.dataset.back);
-          if (!confirm(`Send revision ${rev}'s content to the devices again (as revision ${cfg.rev + 1})?`)) return;
+          if (!confirm(`Send revision ${rev}'s content to the devices again (as revision ${next})?`)) return;
           try {
             const r = await api("POST", `/configs/${encodeURIComponent(id)}/rollback`, { rev });
-            toast(`Rolled back: revision ${r.rev} has revision ${rev}'s content`);
+            toast(r.pending && r.pending.rev > (r.rev || 0) ? `Rollback proposed as revision ${r.pending.rev}: another admin approves it` : `Rolled back: revision ${r.rev} has revision ${rev}'s content`);
             cmp = null;
             cfg = null;
             this.update();
