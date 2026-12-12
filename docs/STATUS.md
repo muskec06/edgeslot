@@ -51,7 +51,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kapsamli-gecmis](steps/faz-30/01-kapsamli-gecmis.md) | tamam | (bu commit) |
+| [01-kapsamli-gecmis](steps/faz-30/01-kapsamli-gecmis.md) | tamam | (30438e6) |
 | [02-toplu-etiket](steps/faz-30/02-toplu-etiket.md) | bekliyor |  |
 | [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | bekliyor |  |
 | [04-oidc-giris](steps/faz-30/04-oidc-giris.md) | bekliyor |  |
@@ -86,7 +86,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-198 (kapı geçti, devam)
 - Açık: kart ölçülmedi (D-049)
 
-### faz-30/01-kapsamli-gecmis — tamam (bu commit)
+### faz-30/01-kapsamli-gecmis — tamam (30438e6)
 - Ne var: store.rs `Sample.groups`/`GroupCount`; devices.rs `group_counts`, `shared`, `GROUPS`, `history_in` (`?group=`); `App.history_by`, `serve --history-by`; history.rs biçim 2; scope.rs `/history` kolu; panel `ownHistory()`; examples/history_groups.rs
 - Sonraki adımın kullanacağı: scope.rs `POST devices/bulk` kolu (`new_work`), devices.rs `labels`, `valid_label`
 - Çalıştır: `cargo run -p edgeslot-fleet --release --example history_groups`
