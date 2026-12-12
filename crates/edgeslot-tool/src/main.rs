@@ -391,7 +391,7 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             // One agent per cache (faz-25/01): a second one (a manual
             // `--once` next to the service) would install into the same
-            // slots at the same time. The lock goes with exec (CLOEXEC).
+            // slots at the same time. A record lock: no child has it (faz-29/02).
             std::fs::create_dir_all(&o.cache).map_err(|e| format!("{}: {e}", o.cache.display()))?;
             let lock_path = o.cache.join("agent.lock");
             let _lock = edgeslotd::lockfile::try_lock(&lock_path)

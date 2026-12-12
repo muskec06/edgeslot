@@ -24,6 +24,14 @@
 - Karar: D-190
 - Açık: bildirim yalnız webhook (e-posta kapsam dışı)
 
+### faz-28/04-denetim-gorunumu — tamam (4f0900d)
+- Ne var: fleet anchor.rs `Anchors::view`, `anchor_delivered` (yerleşik uyarı `builtin-audit-anchor`, tür `audit.anchor_failed`); alerts.rs `deliver_due` sabitleme gönderimini bildiriyor, kural tikinde yerleşik uyarı kapanmıyor; `/info audit_anchor`; metrikler `audit_anchor_last_time_seconds`, `audit_anchor_failed`; panel Etkinlik "Audit trail" kutusu + "Audit" süzgeci
+- Sonraki adımın kullanacağı: gate_faz27.py (`check_anchor`, `check_config_approval`), actions.rs `bulk_api`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib an_anchor_given_up`
+- Ölçüm: yok (panel elle, kapalı port hedefiyle, x86)
+- Karar: D-191
+- Açık: yok
+
 ## Faz 28 tablosu
 
 **Ölçek ve onay akışı: geçmiş anlık görüntüsünün akışla yazılması, onaylı toplu eylem, bekleyen onay bildirimi, denetim izinin panelde görünmesi (kapı kararı: devam, D-187). Kart yok (D-049). Lisans tescilli (D-101).**

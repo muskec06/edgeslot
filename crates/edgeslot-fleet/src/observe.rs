@@ -4,7 +4,6 @@
 //! scraped. Protocol: docs/FLEET.md, "Monitoring the server".
 
 use std::fmt::Write as _;
-use std::fs::File;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -129,7 +128,7 @@ pub fn rss_bytes() -> u64 {
 /// The data folder's lock `serve` holds (`serve.lock`, taken with
 /// `edgeslotd::lockfile`): a second server on the folder is refused.
 pub struct Lock {
-    _file: File,
+    _held: edgeslotd::lockfile::Held,
     ino: u64,
 }
 
@@ -140,13 +139,13 @@ impl Lock {
     pub fn take(dir: &Path) -> Result<Option<Lock>, String> {
         use std::os::unix::fs::MetadataExt;
         let path = dir.join(LOCK_FILE);
-        let Some(file) =
+        let Some(held) =
             edgeslotd::lockfile::try_lock(&path).map_err(|e| format!("{}: {e}", path.display()))?
         else {
             return Ok(None);
         };
-        let ino = file.metadata().map_err(|e| e.to_string())?.ino();
-        Ok(Some(Lock { _file: file, ino }))
+        let ino = held.file().metadata().map_err(|e| e.to_string())?.ino();
+        Ok(Some(Lock { _held: held, ino }))
     }
 
     /// Whether the lock file is still the one locked (not removed or

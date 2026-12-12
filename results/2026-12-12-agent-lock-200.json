@@ -1,0 +1,16 @@
+{
+  "machine": "x86_64 container, 4 CPUs (x86; board: not measured)",
+  "what": "the whole tests/fleet.rs binary (12 tests, in parallel threads that start processes), 200 runs, 4 at a time, no retries",
+  "runs": 200,
+  "passed": 200,
+  "cause": "flock lock belongs to the open file; a child forked by another thread shares it until exec",
+  "probe_before": {
+    "flock_busy_after_release": [
+      806,
+      2428
+    ],
+    "of": 6000,
+    "setup": "4 threads running `true` in a loop; lock, release, lock again"
+  },
+  "after": "fcntl F_SETLK record lock: unit test a_released_lock_is_free_while_other_threads_start_processes, 0 busy in 1 s (fails with flock)"
+}

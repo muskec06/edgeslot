@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-29/02-kilit-kok-nedeni
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-29/03-kapsamli-rol
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-12-faz-28-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86)
 
@@ -51,7 +51,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-yedek-akisi](steps/faz-29/01-yedek-akisi.md) | tamam | (409c040) |
-| [02-kilit-kok-nedeni](steps/faz-29/02-kilit-kok-nedeni.md) | bekliyor |  |
+| [02-kilit-kok-nedeni](steps/faz-29/02-kilit-kok-nedeni.md) | tamam | (bu commit) |
 | [03-kapsamli-rol](steps/faz-29/03-kapsamli-rol.md) | bekliyor |  |
 | [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | bekliyor |  |
 | [05-faz29-kapisi](steps/faz-29/05-faz29-kapisi.md) | bekliyor |  |
@@ -68,14 +68,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-28/04-denetim-gorunumu — tamam (4f0900d)
-- Ne var: fleet anchor.rs `Anchors::view`, `anchor_delivered` (yerleşik uyarı `builtin-audit-anchor`, tür `audit.anchor_failed`); alerts.rs `deliver_due` sabitleme gönderimini bildiriyor, kural tikinde yerleşik uyarı kapanmıyor; `/info audit_anchor`; metrikler `audit_anchor_last_time_seconds`, `audit_anchor_failed`; panel Etkinlik "Audit trail" kutusu + "Audit" süzgeci
-- Sonraki adımın kullanacağı: gate_faz27.py (`check_anchor`, `check_config_approval`), actions.rs `bulk_api`
-- Çalıştır: `cargo test -p edgeslot-fleet --lib an_anchor_given_up`
-- Ölçüm: yok (panel elle, kapalı port hedefiyle, x86)
-- Karar: D-191
-- Açık: yok
-
 ### faz-28/05-faz28-kapisi — tamam (ea679fb)
 - Ne var: scripts/gate_faz28.py (`check_rss`, `check_bulk`, `check_approval_notify`, `check_audit_visibility`, `--only`); results/2026-12-12-gate-faz28.json 14/14; faz raporu; docs/steps/faz-29/01–05
 - Sonraki adımın kullanacağı: history.rs `write_snapshot`, metrics.rs `encode_to`, backup.rs
@@ -91,3 +83,12 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86, 10k + 10k, 30 s'de bir 310 MB yedek): RSS tepesi 562 / 551 MB (+12 MB; önce 1,32 GB, +772 MB); p99 3,1 / 2,3 ms; en uzun yanıt 141 ms (önce 123)
 - Karar: D-193
 - Açık: kayıtlar kilit altında ara dosyaya yazılıyor (~100 MB, en uzun yanıt 141 ms); `admin backup --data` geçmişi belleğe okuyor
+
+### faz-29/02-kilit-kok-nedeni — tamam (bu commit)
+- Ne var: edgeslotd lockfile.rs `try_lock` → `Held` (POSIX kayıt kilidi `fcntl_lock`, aynı süreç için yol tablosu `HELD`); fleet observe.rs `Lock` `Held` tutar; tool testinden yeniden deneme kalktı
+- Neden: flock açık dosyaya bağlı; başka iş parçacığının fork'ladığı çocuk exec'e kadar kilidi paylaşıyordu
+- Sonraki adımın kullanacağı: users.rs `Caller`, `required`; devices.rs, rollouts.rs, configs.rs, actions.rs seçicileri
+- Çalıştır: `cargo test -p edgeslotd --lib lockfile`
+- Ölçüm (x86): önce bırakılan kilit 6000 denemede 806–2428 kez meşgul; şimdi 0; tests/fleet.rs 200/200 yeniden denemesiz (`results/2026-12-12-agent-lock-200.json`)
+- Karar: D-194 (D-176'nın kilit türü)
+- Açık: kilit dosyası süreç içinde başka yerde açılıp kapanırsa kilit düşer (belgelendi; açan yok)
