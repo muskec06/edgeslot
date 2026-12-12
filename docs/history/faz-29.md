@@ -36,4 +36,4 @@
 | [03a-kapsamli-rol-sunucu](steps/faz-29/03a-kapsamli-rol-sunucu.md) | tamam | (1fcd1e4) |
 | [03b-kapsamli-rol-panel](steps/faz-29/03b-kapsamli-rol-panel.md) | tamam | (dad24df) |
 | [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | tamam | (7a1c5a3) |
-| [05-faz29-kapisi](steps/faz-29/05-faz29-kapisi.md) | tamam | (bu commit) |
+| [05-faz29-kapisi](steps/faz-29/05-faz29-kapisi.md) | tamam | (635ff4a) |

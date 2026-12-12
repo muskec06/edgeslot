@@ -86,7 +86,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-197
 - Açık: yapılandırmada `config.rollback` önerisi de çift sayılır (doğru); rapor tüm kaydı okur (dışa aktarım gibi, en çok 40 MiB)
 
-### faz-29/05-faz29-kapisi — tamam (bu commit)
+### faz-29/05-faz29-kapisi — tamam (635ff4a)
 - Ne var: scripts/gate_faz29.py (`check_backup`, `check_lock`, `check_scoped`, `check_report` + önceki kapıların kontrolleri, `--only`); Faz 30 adım dosyaları
 - Sonraki adımın kullanacağı: devices.rs `GET history` ve örnekleme, scope.rs `scope_gate`, web/app.js Overview `#hist`
 - Çalıştır: `python3 scripts/gate_faz29.py --quick`
