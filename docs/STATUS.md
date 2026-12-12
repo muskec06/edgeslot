@@ -52,7 +52,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-yedek-akisi](steps/faz-29/01-yedek-akisi.md) | tamam | (409c040) |
 | [02-kilit-kok-nedeni](steps/faz-29/02-kilit-kok-nedeni.md) | tamam | (22af077) |
-| [03a-kapsamli-rol-sunucu](steps/faz-29/03a-kapsamli-rol-sunucu.md) | tamam | (bu commit) |
+| [03a-kapsamli-rol-sunucu](steps/faz-29/03a-kapsamli-rol-sunucu.md) | tamam | (1fcd1e4) |
 | [03b-kapsamli-rol-panel](steps/faz-29/03b-kapsamli-rol-panel.md) | bekliyor |  |
 | [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | bekliyor |  |
 | [05-faz29-kapisi](steps/faz-29/05-faz29-kapisi.md) | bekliyor |  |
@@ -86,7 +86,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-194 (D-176'nın kilit türü)
 - Açık: kilit dosyası süreç içinde başka yerde açılıp kapanırsa kilit düşer (belgelendi; açan yok)
 
-### faz-29/03a-kapsamli-rol-sunucu — tamam (bu commit)
+### faz-29/03a-kapsamli-rol-sunucu — tamam (1fcd1e4)
 - Ne var: fleet scope.rs (`Scope`, `covers`, `App::scope_gate`, `scope_filter`); `Token.scope`, `User.scope`, `Caller.scope`; devices.rs `list_in`, `summary_in`; API `scope` (tokens, users POST/PATCH), CLI `--scope`; `/info` `scope`
 - Sonraki adımın kullanacağı: `scope_gate` (kapalı yolları burada açmak), `covers`, web/app.js
 - Çalıştır: `cargo test -p edgeslot-fleet --lib scope::`
