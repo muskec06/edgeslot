@@ -212,6 +212,7 @@ const NAV = [
   ["#/releases", "Releases", "box"],
   ["#/rollouts", "Rollouts", "rocket"],
   ["#/configs", "Configuration", "sliders"],
+  ["#/actions", "Actions", "restart"],
   ["#/enroll", "Enrollment", "key"],
   ["#/alerts", "Alerts", "bell"],
   ["#/activity", "Activity", "pulse"],
@@ -308,6 +309,8 @@ function route() {
   else if (parts[0] === "configs" && parts[1] === "new") view = newConfigView();
   else if (parts[0] === "configs" && parts[1]) view = configView(decodeURIComponent(parts[1]));
   else if (parts[0] === "configs") view = configsView();
+  else if (parts[0] === "actions" && parts[1]) view = bulkView(decodeURIComponent(parts[1]));
+  else if (parts[0] === "actions") view = bulksView();
   else if (parts[0] === "activity") view = activityView();
   else if (parts[0] === "alerts") view = alertsView();
   else if (parts[0] === "users" && role() === "admin") view = usersView();
@@ -751,7 +754,8 @@ function devicesView() {
       setNav("#/devices", "<b>Devices</b>");
       el.innerHTML = `
         <div class="hero"><div><h1>Devices</h1><p>Every board running the Edgeslot agent and reporting to this server.</p></div>
-          <a class="btn primary" href="#/enroll">${icon("plus")}Add devices</a></div>
+          <div class="hero-acts"><button class="btn" id="bulk-go" type="button" title="Restart a plugin on every device the label filter picks">${icon("restart")}Bulk action</button>
+          <a class="btn primary" href="#/enroll">${icon("plus")}Add devices</a></div></div>
         <div class="toolbar">
           <label class="search">${icon("search")}<input id="q" placeholder="Name, id or label (site=izmir)" value="${h(S.filter.q)}"></label>
           <div class="seg-ctl" id="states"></div>
@@ -759,6 +763,9 @@ function devicesView() {
         <section class="card table-wrap"><table>
           <thead><tr><th>Status</th><th>Device</th><th>Runtime</th><th>Channel</th><th>Plugins</th><th class="right">Memory</th><th class="right">Uptime</th><th>Labels</th><th class="right">Last seen</th></tr></thead>
           <tbody id="rows"></tbody></table></section>`;
+      // Bulk action (faz-28/02): the label part of the search is the selector.
+      $("#bulk-go").hidden = role() === "viewer";
+      $("#bulk-go").addEventListener("click", () => bulkStart(parseLabels(S.filter.q)));
       let timer;
       $("#q").addEventListener("input", (e) => {
         S.filter.q = e.target.value;
@@ -1741,6 +1748,125 @@ function diffHtml(d) {
   });
   if (folded) html += `<div class="dl fold">⋯ ${folded} unchanged line${folded === 1 ? "" : "s"}</div>`;
   return `<div class="diff">${html}</div>`;
+}
+
+// ---------- bulk actions (faz-28/02) ----------
+async function bulkStart(selector) {
+  const sel = Object.entries(selector).map(([k, v]) => `${k}=${v}`).join(",") || "all devices";
+  const plugin = prompt(`Restart which plugin on ${sel}? (filter the list by label, e.g. site=izmir, to narrow it)`, "");
+  if (!plugin) return;
+  const note = prompt("A note for the record (optional)", "");
+  if (note === null) return;
+  try {
+    const b = await api("POST", "/actions", { action: "restart-plugin", plugin: plugin.trim(), selector, note });
+    toast(b.state === "proposed" ? `Bulk action proposed for ${b.targets} devices: another admin approves it` : `Restart of ${plugin} sent to ${b.targets} devices`);
+    location.hash = `#/actions/${b.id}`;
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+const BK = [
+  ["done", "Done", "good"],
+  ["queued", "Queued", "neutral"],
+  ["sent", "Sent", "neutral"],
+  ["failed", "Failed", "bad"],
+  ["expired", "Expired", "warn"],
+];
+function bkBar(b) {
+  const total = BK.reduce((a, [k]) => a + (b.counts[k] || 0), 0) || 1;
+  return `<div class="seg ro-seg">${BK.filter(([k]) => b.counts[k])
+    .map(([k, l, cl]) => `<span class="${cl}" data-w="${(b.counts[k] / total) * 100}" title="${l}: ${b.counts[k]}"></span>`)
+    .join("")}</div>`;
+}
+const bkState = (b) =>
+  b.state === "proposed" ? '<span class="pill warn">proposed</span>' : b.state === "rejected" ? '<span class="pill">rejected</span>' : '<span class="pill good">sent</span>';
+
+function bulksView() {
+  return {
+    mount(el) {
+      setNav("#/actions", "<b>Actions</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Bulk actions</h1><p>One plugin restart for every device a label selector picks. Start one from Devices: filter by label, then "Bulk action".</p></div>
+          <a class="btn" href="#/devices">${icon("chip")}Devices</a></div>
+        <section class="card table-wrap"><table><thead><tr><th>Action</th><th>Devices</th><th>State</th><th>Targets</th><th>By</th><th>Made</th></tr></thead>
+          <tbody id="bk-rows"></tbody></table></section>`;
+    },
+    async update() {
+      const list = (await api("GET", "/actions")).bulk;
+      $("#bk-rows").innerHTML = list.length
+        ? list
+            .map(
+              (b) => `<tr class="link" data-href="#/actions/${h(b.id)}"><td><a class="ro-name" href="#/actions/${h(b.id)}">${h(b.action)} <span class="mono">${h(b.plugin)}</span></a><div class="did">${h(b.id)}</div></td>
+                <td class="ro-prog">${bkBar(b)}<div class="k">${b.counts.done || 0} done of ${b.targets}${b.skipped ? ` · ${b.skipped} skipped` : ""}${b.counts.failed ? ` · <span class="bad-ink">${b.counts.failed} failed</span>` : ""}</div></td>
+                <td>${bkState(b)}</td><td>${selText(b.selector)}</td><td>${h(b.created_by)}</td><td class="muted">${ago(b.created)}</td></tr>`,
+            )
+            .join("")
+        : `<tr><td colspan="6"><div class="empty">No bulk action yet.</div></td></tr>`;
+      $$("#bk-rows tr.link").forEach((tr) =>
+        tr.addEventListener("click", (e) => {
+          if (!e.target.closest("a")) location.hash = tr.dataset.href;
+        }),
+      );
+      applyWidths($("#bk-rows"));
+    },
+  };
+}
+
+function bulkView(id) {
+  return {
+    mount(el) {
+      setNav("#/actions", `<a href="#/actions">Actions</a><span class="faint">/</span><b class="mono">${h(id)}</b>`);
+      el.innerHTML = `<div id="bk-head"></div><section class="card mt table-wrap"><table><thead><tr><th>Device</th><th>State</th><th>Result</th><th>Finished</th></tr></thead><tbody id="bk-devs"></tbody></table></section>`;
+    },
+    async update() {
+      let b;
+      try {
+        b = await api("GET", `/actions/${encodeURIComponent(id)}`);
+      } catch (e) {
+        $("#bk-head").innerHTML = `<section class="card"><div class="card-b empty">${h(e.message)}</div></section>`;
+        return;
+      }
+      const me = S.info && S.info.operator;
+      const acts = [];
+      // Four eyes: another admin approves; any admin or the proposer rejects.
+      if (b.state === "proposed") {
+        if (role() === "admin" && me !== b.created_by) acts.push(["approve", "Approve", "primary"]);
+        if (role() === "admin" || me === b.created_by) acts.push(["reject", me === b.created_by ? "Withdraw" : "Reject", "danger"]);
+      }
+      $("#bk-head").innerHTML = `
+        <div class="hero"><div><h1>${h(b.action)} <span class="mono">${h(b.plugin)}</span></h1>
+          <p>${bkState(b)} · ${selText(b.selector)} · ${b.targets} devices · by ${h(b.created_by)} ${ago(b.created)}${b.note ? ` · ${h(b.note)}` : ""}${b.decided_by ? ` · ${b.state === "rejected" ? "rejected" : "approved"} by ${h(b.decided_by)}` : ""}</p></div>
+          <div class="ro-acts">${acts.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}">${icon(a === "approve" ? "check" : "x")}${l}</button>`).join("")}</div></div>
+        ${b.state === "proposed" ? `<div class="ro-reason">${icon("shield")}<div><b>Awaiting approval</b><div>No device is asked until an admin other than ${h(b.created_by)} approves it.</div></div></div>` : ""}
+        ${b.skipped ? `<div class="hint">${b.skipped} of ${b.targets} skipped: gone, revoked, plugin removed or a restart already on its way.</div>` : ""}`;
+      $$("#bk-head [data-act]").forEach((btn) =>
+        btn.addEventListener("click", async () => {
+          const a = btn.dataset.act;
+          const note = prompt(a === "approve" ? "Approve: a note for the record (optional)" : "Reject: why? (optional)", "");
+          if (note === null) return;
+          try {
+            await api("POST", `/actions/${encodeURIComponent(id)}/${a}`, { note });
+            toast(a === "approve" ? "Bulk action approved: devices get it with their next heartbeat" : "Bulk action rejected");
+            this.update();
+          } catch (e) {
+            toast(e.message);
+          }
+        }),
+      );
+      const rows = b.rows || [];
+      $("#bk-devs").innerHTML = rows.length
+        ? rows
+            .map(
+              (r) => `<tr class="link" data-href="#/devices/${h(r.device)}"><td><span class="mono">${h(r.name || r.device)}</span></td>
+          <td><span class="pill ${r.state === "done" ? "good" : r.state === "failed" ? "bad" : r.state === "expired" ? "warn" : ""}">${h(r.state)}</span></td>
+          <td class="muted">${h(r.result)}</td><td class="muted">${r.finished ? ago(r.finished) : "—"}</td></tr>`,
+            )
+            .join("")
+        : `<tr><td colspan="4"><div class="empty">${b.state === "proposed" ? "Devices are asked once it is approved." : "No device action."}</div></td></tr>`;
+      $$("#bk-devs tr.link").forEach((tr) => tr.addEventListener("click", () => (location.hash = tr.dataset.href)));
+    },
+  };
 }
 
 function configsView() {

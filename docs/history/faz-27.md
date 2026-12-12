@@ -35,3 +35,11 @@
 - Ölçüm: yok
 - Karar: D-185
 - Açık: eylemler (restart, reboot) onaysız: tek cihazlık, toplu yol yok
+
+### faz-27/04-zincir-sabitleme — tamam (25ed92a)
+- Ne var: fleet anchor.rs (`App::anchor_tick`, `Anchors`), store.rs `event_head()` (satır sayısı bellekte, dönüşümde düşülür); `serve --audit-anchor-every <s> --audit-anchor-url <webhook>`; edgeslot-tool audit.rs `check_anchor` → `Anchored::{Found, RotatedOut}`; `verify-events --anchor <dosya>...`
+- Sonraki adımın kullanacağı: stdout'taki `{"anchor":...}` satırı; kapı için gerçek HTTP dışa aktarım + yeniden yazım
+- Çalıştır: `edgeslot verify-events export.jsonl --server-key <hex> --anchor a.json`
+- Ölçüm: yok (uçtan uca elle: stdout + yerel webhook özeti aldı, x86)
+- Karar: D-186
+- Açık: dönüşümle düşen satırlar denetlenmez; zamanları kaydıran yeniden yazım en yeni başla yakalanır

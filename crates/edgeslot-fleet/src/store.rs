@@ -166,6 +166,7 @@ pub struct Data {
     pub alert_rules: BTreeMap<String, crate::alerts::AlertRule>,
     pub alerts: BTreeMap<String, crate::alerts::Alert>,
     pub actions: BTreeMap<String, crate::actions::Action>,
+    pub bulks: BTreeMap<String, crate::actions::Bulk>,
     pub windows: BTreeMap<String, crate::windows::Window>,
     pub live: BTreeMap<String, Live>,
     /// Device request signatures seen recently (replay guard) → time.
@@ -359,6 +360,7 @@ impl Store {
         load::<crate::alerts::Alert>(dir, &mut d)?;
         load::<crate::actions::Action>(dir, &mut d)?;
         load::<crate::windows::Window>(dir, &mut d)?;
+        load::<crate::actions::Bulk>(dir, &mut d)?;
         d.event_lines = event_files(dir).iter().map(|f| lines_in(f)).sum();
         // The chain goes on from the last line written, in whichever file.
         if let Some(f) = event_files(dir).last() {
@@ -488,7 +490,7 @@ impl Store {
 }
 
 /// The record kinds, as folder names.
-pub const KINDS: [&str; 10] = [
+pub const KINDS: [&str; 11] = [
     "tokens",
     "users",
     "enroll",
@@ -499,6 +501,7 @@ pub const KINDS: [&str; 10] = [
     "alerts",
     "actions",
     "windows",
+    "bulk-actions",
 ];
 
 fn table_json<T: Record>(
@@ -531,6 +534,7 @@ impl Store {
         table_json::<crate::alerts::Alert>(d, &mut out)?;
         table_json::<crate::actions::Action>(d, &mut out)?;
         table_json::<crate::windows::Window>(d, &mut out)?;
+        table_json::<crate::actions::Bulk>(d, &mut out)?;
         // The event logs: appended and rotated under this lock.
         for p in event_files(&self.dir) {
             let name = p

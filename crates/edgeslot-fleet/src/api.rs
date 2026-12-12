@@ -521,6 +521,7 @@ impl App {
                 .or_else(|| self.rollout_api(m, rest, req, caller))
                 .or_else(|| self.config_api(m, rest, req, caller))
                 .or_else(|| self.window_api(m, rest, req, caller))
+                .or_else(|| self.bulk_api(m, rest, req, caller))
                 .unwrap_or_else(|| Response::error(404, "not_found", "no such endpoint")),
         }
     }

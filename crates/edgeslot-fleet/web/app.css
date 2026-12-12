@@ -124,6 +124,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* Headline */
 .hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+.hero-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .hero h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; font-weight: 650; }
 .hero p { margin: 4px 0 0; color: var(--text-secondary); }
 

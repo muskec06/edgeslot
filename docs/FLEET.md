@@ -548,6 +548,25 @@ and never restarts twice. Events: `action.request`, `action.done`,
 `action.failed`. Only the plugin's process restarts; nothing is written to
 field devices.
 
+Bulk actions (faz-28/02): `POST /api/v1/actions`
+`{"action":"restart-plugin","plugin","selector":{label: value},"note"}`
+(operator) picks the devices the selector names (none: all) that are not
+revoked and have the plugin, at most 20 000: 201 the bulk action (`id`
+`b...`, `targets`); 404 `no_device` when none. It makes one action a
+device at once (state `sent`), skipping one with a restart of that plugin
+already on its way (`skipped`); the actions carry `bulk`. With `serve
+--require-approval` it is `proposed` and asks no device until an admin
+other than its proposer approves (`POST /api/v1/actions/<id>/approve|reject`
+`{"note"}`, the rules of rollouts and configs; reject by the proposer is a
+withdrawal, state `rejected`). Devices are picked when it is made and
+checked again when it goes out. `GET /api/v1/actions` lists the last 50
+with counts per state; `GET /api/v1/actions/<id>` adds a row a device.
+Maintenance windows do not hold restarts back, bulk or not (a restart is
+not an update). Events `bulk.request`, `bulk.approve`, `bulk.reject`; the
+last 200 are kept (`<data>/bulk-actions/`), and open device actions are
+never pruned. Panel: Devices → "Bulk action" (the label part of the search
+is the selector), Actions page with Approve / Reject / Withdraw.
+
 ### Live logs
 
 `POST /api/v1/devices/<id>/logs` `{"plugin","after"?}` (operator) opens a
