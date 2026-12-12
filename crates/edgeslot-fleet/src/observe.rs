@@ -200,7 +200,7 @@ impl App {
             self.parker.len(),
         );
         let now = self.now();
-        let (devices, rollouts, alerts_open) = self.store.read(|d| {
+        let (devices, rollouts, alerts_open, pending) = self.store.read(|d| {
             let (mut online, mut offline, mut revoked, mut problem) = (0u64, 0u64, 0u64, 0u64);
             for dev in d.devices.values() {
                 if dev.revoked {
@@ -227,7 +227,14 @@ impl App {
                 }] += 1;
             }
             let open = d.alerts.values().filter(|a| a.closed == 0).count();
-            ([online, offline, revoked, problem], rollouts, open)
+            let mut pending = [0usize; 3];
+            for p in crate::approval::pending(d) {
+                pending[["rollout", "config", "bulk"]
+                    .iter()
+                    .position(|k| *k == p.kind)
+                    .unwrap_or(2)] += 1;
+            }
+            ([online, offline, revoked, problem], rollouts, open, pending)
         });
         head(&mut o, "devices", "gauge", "Enrolled devices by state.");
         for (s, n) in ["online", "offline", "revoked"].iter().zip(devices) {
@@ -252,6 +259,15 @@ impl App {
             let _ = writeln!(o, "edgeslot_fleet_rollouts{{state=\"{s}\"}} {n}");
         }
         gauge(&mut o, "alerts_open", "Alerts open now.", alerts_open);
+        head(
+            &mut o,
+            "pending_approvals",
+            "gauge",
+            "Proposals waiting for an admin's approval, by kind.",
+        );
+        for (k, n) in ["rollout", "config", "bulk"].iter().zip(pending) {
+            let _ = writeln!(o, "edgeslot_fleet_pending_approvals{{kind=\"{k}\"}} {n}");
+        }
         let queued = self.alerts.queue.lock().map_or(0, |q| q.len());
         gauge(
             &mut o,

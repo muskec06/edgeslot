@@ -245,6 +245,7 @@ function renderShell() {
       <div class="main">
         <header class="top">
           <div class="crumbs" id="crumbs"></div>
+          <a class="alert-badge appr" id="appr-badge" href="#/approvals" hidden>${icon("shield")}<span id="appr-n"></span></a>
           <a class="alert-badge" id="alert-badge" href="#/alerts" hidden>${icon("bell")}<span id="alert-n"></span></a>
           <div class="live" id="live"><span class="live-dot"></span><span id="live-text">Live</span></div>
         </header>
@@ -292,6 +293,14 @@ function showAlertCount(n) {
   }
 }
 
+// Proposals waiting for an admin (faz-28/03).
+function showApprovalCount(n) {
+  const b = $("#appr-badge");
+  if (!b) return;
+  b.hidden = !n;
+  $("#appr-n").textContent = `${n} awaiting approval`;
+}
+
 // ---------- router ----------
 let current = null;
 function route() {
@@ -311,6 +320,7 @@ function route() {
   else if (parts[0] === "configs") view = configsView();
   else if (parts[0] === "actions" && parts[1]) view = bulkView(decodeURIComponent(parts[1]));
   else if (parts[0] === "actions") view = bulksView();
+  else if (parts[0] === "approvals") view = approvalsView();
   else if (parts[0] === "activity") view = activityView();
   else if (parts[0] === "alerts") view = alertsView();
   else if (parts[0] === "users" && role() === "admin") view = usersView();
@@ -343,6 +353,7 @@ async function refresh() {
     const c = $('[data-count="#/devices"]');
     if (c) c.textContent = summary.devices;
     showAlertCount(summary.alerts_open || 0);
+    showApprovalCount(summary.approvals_pending || 0);
     const dt = $("#demo-text");
     if (dt) dt.innerHTML = demoText();
   } catch (e) {
@@ -1750,6 +1761,39 @@ function diffHtml(d) {
   return `<div class="diff">${html}</div>`;
 }
 
+// ---------- approvals (faz-28/03) ----------
+const APPR_KIND = { rollout: ["Rollout", "rocket"], config: ["Configuration", "sliders"], bulk: ["Bulk action", "restart"] };
+function approvalsView() {
+  return {
+    mount(el) {
+      setNav("#/approvals", "<b>Awaiting approval</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Awaiting approval</h1><p>Proposals that take effect only once an admin other than their proposer approves them (<span class="mono">serve --require-approval</span>). An alert rule "Waiting for approval" pages when one waits too long.</p></div></div>
+        <section class="card table-wrap"><table><thead><tr><th>What</th><th>Kind</th><th>Targets</th><th>Proposed by</th><th>Waiting</th></tr></thead>
+          <tbody id="ap-rows"></tbody></table></section>`;
+    },
+    async update() {
+      const list = (await api("GET", "/approvals")).approvals;
+      const me = S.info && S.info.operator;
+      $("#ap-rows").innerHTML = list.length
+        ? list
+            .map((p) => {
+              const [k, ic] = APPR_KIND[p.kind] || [p.kind, "shield"];
+              const yours = p.by === me ? ' <span class="pill">yours: another admin decides</span>' : "";
+              return `<tr class="link" data-href="${h(p.page)}"><td><a class="ro-name" href="${h(p.page)}">${h(p.subject)}</a>${yours}<div class="did">${h(p.id)}</div></td>
+                <td><div class="dname">${icon(ic)} ${h(k)}</div></td><td>${selText(p.selector)}</td><td>${h(p.by)}</td><td class="muted">${ago(p.since)}</td></tr>`;
+            })
+            .join("")
+        : `<tr><td colspan="5"><div class="empty">Nothing waits for approval.</div></td></tr>`;
+      $$("#ap-rows tr.link").forEach((tr) =>
+        tr.addEventListener("click", (e) => {
+          if (!e.target.closest("a")) location.hash = tr.dataset.href;
+        }),
+      );
+    },
+  };
+}
+
 // ---------- bulk actions (faz-28/02) ----------
 async function bulkStart(selector) {
   const sel = Object.entries(selector).map(([k, v]) => `${k}=${v}`).join(",") || "all devices";
@@ -2456,6 +2500,7 @@ const ALERT_KIND = {
   "plugin.problem": ["Plugin not running", "alert"],
   "rollout.halted": ["Rollout halted", "back"],
   "config.failed": ["Configuration refused", "sliders"],
+  "approval.pending": ["Waiting for approval", "shield"],
 };
 function ruleWhen(r) {
   const m = r.minutes;
@@ -2463,6 +2508,7 @@ function ruleWhen(r) {
   if (r.kind === "device.offline") return `no heartbeat${after || " at all"}`;
   if (r.kind === "plugin.problem") return `a plugin failed or restarting${after}`;
   if (r.kind === "rollout.halted") return "health checks halt a rollout";
+  if (r.kind === "approval.pending") return `a proposal waits for a second admin${after}`;
   return `a device refuses a configuration${after}`;
 }
 const scopeHtml = (sel) => {

@@ -884,6 +884,7 @@ impl App {
                 "arches": arches,
                 "enroll_tokens": d.enroll.len(),
                 "alerts_open": d.alerts.values().filter(|a| a.closed == 0).count(),
+                "approvals_pending": crate::approval::pending(d).len(),
                 "time": now,
             })
         })

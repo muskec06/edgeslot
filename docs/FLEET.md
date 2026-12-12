@@ -362,6 +362,7 @@ Metrics, all prefixed `edgeslot_fleet_`:
 | `problem_devices` | devices with a failing plugin |
 | `rollouts{state}` | `running`, `paused`, `done`, `rolled_back`, `aborted` |
 | `alerts_open`, `webhooks_queued` | open alerts; notifications waiting to be sent |
+| `pending_approvals{kind="rollout"\|"config"\|"bulk"}` | proposals waiting for an admin (faz-28/03) |
 | `resident_memory_bytes` | the server's RSS |
 | `last_backup_time_seconds` | the last `admin backup --url` (Unix time, 0: none on record) |
 | `start_time_seconds`, `info{version}` | when it started; its version |
@@ -433,7 +434,8 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (kept in `history.bin`) |
 | `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
-| `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, degraded (online with a failing plugin), plugins, plugins_online, top_labels (the 10 most used `{key, value, devices}`), versions (runtime), agents (agent versions, `""` from agents before faz-23/01), arches, alerts_open, `last_24h` (rollouts, completed, rolled_back, config_changes, config_rollbacks, alerts) |
+| `GET /api/v1/approvals` | proposals waiting for an admin, oldest first: `{kind, id, subject, by, since, selector, page}` (faz-28/03; the panel's "awaiting approval" badge and page) |
+| `GET /api/v1/summary` | devices, online, offline, revoked, problem_devices, degraded (online with a failing plugin), plugins, plugins_online, top_labels (the 10 most used `{key, value, devices}`), versions (runtime), agents (agent versions, `""` from agents before faz-23/01), arches, alerts_open, approvals_pending, `last_24h` (rollouts, completed, rolled_back, config_changes, config_rollbacks, alerts) |
 | `GET /api/v1/devices?q=&state=&label=k=v&selector=&runtime=&agent=&sort=&offset=&limit=&counts=1` | `{devices, total, counts?}`. `runtime`, `agent`: that version exactly. `q`: name or id contains it, or `key=value` matches a label (case-insensitive). `selector`: `k=v,k2=v2`, every label exactly. `state`: `online`, `offline`, `revoked`, `problem` (a failing plugin), `healthy`, `degraded` (online with a failing plugin), `attention` (degraded or offline), `active` (not revoked); none: all. `sort`: `status` (degraded, offline, healthy, revoked, then name) or `name`; none: by id. Then `offset`/`limit` (default: all); `total` counts the matches. `counts=1` adds `{active, healthy, degraded, offline, revoked}` for the same `q`/`selector`/`label` before `state` |
 | `GET /api/v1/device-names` | `{names: {id: name}}` for pickers (about 40 bytes a device) |
 | `GET /api/v1/devices/<id>` | one device with its last heartbeat (`status`); lists also carry `mem_trend` (memory of the last hour, one value a minute) |
@@ -491,9 +493,10 @@ opens an alert once the condition has held for `minutes`:
 | `plugin.problem` | a plugin `failed` or in `backoff` on an online device |
 | `rollout.halted` | health checks halted and rolled back a rollout (24 h, or until a newer rollout of the package) |
 | `config.failed` | a device refused the current revision of a configuration |
+| `approval.pending` | a proposal (rollout, configuration revision, bulk action) waits for a second admin (`serve --require-approval`; the selector must be among the proposal's own; resolves as soon as it is decided; faz-28/03) |
 
 An alert resolves after its condition has been gone for 2 minutes (one
-page for a flapping device). Opening and resolving each POST to the
+page for a flapping device; `approval.pending` at once). Opening and resolving each POST to the
 rule's webhooks. A target may name its format with a prefix
 (`slack:https://…`, `teams:https://…`, `generic:https://…`); without one,
 `hooks.slack.com` is Slack, `outlook.office.com`, `*.webhook.office.com`,

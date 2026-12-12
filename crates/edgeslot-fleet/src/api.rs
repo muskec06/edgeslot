@@ -410,6 +410,16 @@ impl App {
                 Response::json(200, &v)
             }
             ("GET", ["events"]) => self.events_api(req),
+            // Proposals waiting for an admin (faz-28/03).
+            ("GET", ["approvals"]) => {
+                let list: Vec<Value> = self.store.read(|d| {
+                    crate::approval::pending(d)
+                        .iter()
+                        .map(|p| p.view())
+                        .collect()
+                });
+                Response::json(200, &json!({ "approvals": list }))
+            }
             ("GET", ["events", "export"]) => self.events_export(caller),
             ("POST", ["devices", id, "logs"]) => self.logs_watch(req, id, caller),
             (m @ ("GET" | "POST"), ["devices", id, "actions"]) => {

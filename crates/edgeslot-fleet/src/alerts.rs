@@ -15,15 +15,25 @@ use crate::rollouts::State;
 use crate::store::{self, Data, Record};
 use crate::users::Role;
 
-pub const KINDS: [&str; 4] = [
+pub const KINDS: [&str; 5] = [
     "device.offline",
     "plugin.problem",
     "rollout.halted",
     "config.failed",
+    "approval.pending",
 ];
 /// An alert resolves once its condition has been gone this long, so a
 /// device that flaps does not page twice.
 pub const RESOLVE_AFTER: u64 = 120;
+/// How long a condition stays gone before its alert resolves: a decided
+/// proposal does not come back, so at once.
+fn resolve_after(kind: &str) -> u64 {
+    if kind == "approval.pending" {
+        0
+    } else {
+        RESOLVE_AFTER
+    }
+}
 /// A halted rollout alerts for this long (or until a newer rollout of
 /// the package starts).
 pub const ROLLOUT_WINDOW: u64 = 24 * 3600;
@@ -328,6 +338,13 @@ impl App {
         let page = match a.kind.as_str() {
             "rollout.halted" => format!("#/rollouts/{}", a.key),
             "config.failed" => format!("#/configs/{}", a.key.split(':').next().unwrap_or("")),
+            // `<kind>:<id>` (faz-28/03).
+            "approval.pending" => match a.key.split_once(':') {
+                Some(("rollout", id)) => format!("#/rollouts/{id}"),
+                Some(("config", id)) => format!("#/configs/{id}"),
+                Some((_, id)) => format!("#/actions/{id}"),
+                None => "#/approvals".to_string(),
+            },
             _ if !a.device.is_empty() => format!("#/devices/{}", a.device),
             _ => "#/alerts".to_string(),
         };
@@ -425,6 +442,24 @@ impl App {
                 }
                 v
             }
+            // A proposal waiting `minutes` for a second admin (faz-28/03);
+            // the selector must be among the proposal's own labels.
+            "approval.pending" => crate::approval::pending(d)
+                .into_iter()
+                .filter(|p| label_match(&p.selector, &rule.selector))
+                .map(|p| Hit {
+                    key: format!("{}:{}", p.kind, p.id),
+                    device: String::new(),
+                    subject: p.subject.clone(),
+                    message: format!(
+                        "{} by {} waits for an admin's approval ({} so far)",
+                        p.subject,
+                        p.by,
+                        ago(now.saturating_sub(p.since))
+                    ),
+                    since: Some(p.since),
+                })
+                .collect(),
             _ => vec![],
         }
     }
@@ -503,7 +538,7 @@ impl App {
                     if a.clear_since == 0 {
                         a.clear_since = now;
                         let _ = tx.put(a);
-                    } else if now.saturating_sub(a.clear_since) >= RESOLVE_AFTER {
+                    } else if now.saturating_sub(a.clear_since) >= resolve_after(&rule.kind) {
                         a.closed = now;
                         tx.event(
                             "alert.resolved",
@@ -1313,6 +1348,80 @@ mod tests {
         assert_eq!(failed, 1);
         assert!(app.alerts.queue.lock().unwrap().is_empty());
         assert_eq!(app.store.read(|d| d.alerts[&a.id].acked_by.clone()), "ops");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A proposal waiting for a second admin pages after the rule's
+    /// minutes and resolves as soon as it is decided (faz-28/03).
+    #[test]
+    fn a_proposal_left_waiting_pages_and_resolves_once_decided() {
+        let (app, dir) = app("approval");
+        let (url, got) = receiver(200);
+        app.require_approval.store(true, Ordering::Relaxed);
+        let r = call(
+            &app,
+            "POST",
+            "/alert-rules",
+            json!({"name": "Waiting", "kind": "approval.pending", "minutes": 5,
+                   "selector": {"site": "izmir"}, "targets": [url]}),
+        );
+        assert_eq!(r.status, 201);
+        let bulk = |path: &[&str], body: Value, name: &str, role: Role| {
+            let caller = Caller {
+                role,
+                ..Caller::test(name)
+            };
+            let req = Request {
+                method: "POST".into(),
+                body: body.to_string().into_bytes(),
+                ..Default::default()
+            };
+            let r = app.bulk_api("POST", path, &req, &caller).unwrap();
+            serde_json::from_slice::<Value>(&r.body).unwrap()
+        };
+        let b = bulk(
+            &["actions"],
+            json!({"action": "restart-plugin", "plugin": "meter", "selector": {"site": "izmir"}}),
+            "olga",
+            Role::Operator,
+        );
+        assert_eq!(b["state"], "proposed", "{b}");
+        // Another, outside the rule's selector: never pages.
+        bulk(
+            &["actions"],
+            json!({"action": "restart-plugin", "plugin": "meter", "selector": {"site": "bursa"}}),
+            "olga",
+            Role::Operator,
+        );
+        assert_eq!(app.summary()["approvals_pending"], 2);
+        at(&app, 10_060);
+        assert!(app.store.read(|d| d.alerts.is_empty()));
+        at(&app, 10_300);
+        let a = app
+            .store
+            .read(|d| d.alerts.values().next().cloned())
+            .unwrap();
+        assert_eq!(a.key, format!("bulk:{}", b["id"].as_str().unwrap()));
+        assert!(
+            a.message.contains("by olga waits for an admin's approval"),
+            "{}",
+            a.message
+        );
+        let id = b["id"].as_str().unwrap().to_string();
+        let d = bulk(
+            &["actions", id.as_str(), "approve"],
+            json!({}),
+            "ada",
+            Role::Admin,
+        );
+        assert_eq!(d["state"], "sent", "{d}");
+        at(&app, 10_301);
+        at(&app, 10_302);
+        assert!(app.store.read(|d| d.alerts[&a.id].closed) > 0);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let got = got.lock().unwrap();
+        let states: Vec<&str> = got.iter().filter_map(|m| m["state"].as_str()).collect();
+        assert_eq!(states, vec!["open", "resolved"], "{got:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

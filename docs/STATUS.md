@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-28/03-onay-bildirimi
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-28/04-denetim-gorunumu
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-12-faz-27-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86)
 
@@ -51,7 +51,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-anlik-goruntu-akisi](steps/faz-28/01-anlik-goruntu-akisi.md) | tamam | (cc2d87a) |
 | [02-toplu-eylem](steps/faz-28/02-toplu-eylem.md) | tamam | (988c836) |
-| [03-onay-bildirimi](steps/faz-28/03-onay-bildirimi.md) | bekliyor |  |
+| [03-onay-bildirimi](steps/faz-28/03-onay-bildirimi.md) | tamam | (bu commit) |
 | [04-denetim-gorunumu](steps/faz-28/04-denetim-gorunumu.md) | bekliyor |  |
 | [05-faz28-kapisi](steps/faz-28/05-faz28-kapisi.md) | bekliyor |  |
 
@@ -66,14 +66,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-27/05-faz27-kapisi — tamam (77c615e)
-- Ne var: scripts/gate_faz27.py (yük ≤2× sessiz; `/tmp` temizliği; gerçek HTTP'de yapılandırma onayı; sabitleme: stdout + webhook, `--anchor` ile diskte yeniden yazım yakalanır; Faz 26/24 kontrolleri; birim; boyut); results/2026-12-12-gate-faz27.json; Faz 28 adım dosyaları
-- Sonraki adımın kullanacağı: scripts/history_load.py, examples/history_size.rs, history.rs `snapshot`/`seal`
-- Çalıştır: `python3 scripts/gate_faz27.py --quick`
-- Ölçüm (x86): 11/11; nabız p99 sessiz 1,80 / yazarken 1,92 ms; kilit ≤1 ms
-- Karar: D-187
-- Açık: toplu eylem yolu yok (faz-28/02)
 
 ### faz-28/01-anlik-goruntu-akisi — tamam (cc2d87a)
 - Ne var: fleet history.rs `write_snapshot` (geçici dosyaya akışla, sağlama yolda, uzunluk sonda başlığa); metrics.rs `encode_to(.., spill_at, out)` + `SPILL` (1 MiB); sayılar baştaki listeden, giden cihaz boş yazılır; history_load.py `rss_write_extra_kb`
@@ -90,3 +82,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (panel elle: öneri → başka admin onayı, Playwright, x86)
 - Karar: D-189
 - Açık: seçim kutuları yerine seçici (arama kutusunun etiket kısmı); demo cihazlar eylemi yürütmez (queued kalır)
+
+### faz-28/03-onay-bildirimi — tamam (bu commit)
+- Ne var: fleet approval.rs `Pending`, `pending(&Data)` (yayın/yapılandırma/toplu); alerts.rs tür `approval.pending` (kararla hemen kapanır); `GET /api/v1/approvals`; özet `approvals_pending`; metrik `edgeslot_fleet_pending_approvals{kind}`; panel: üst çubuk rozeti + "Awaiting approval" sayfası
+- Sonraki adımın kullanacağı: anchor.rs `Anchors`, observe.rs metrikleri, `info()`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib a_proposal_left_waiting`
+- Ölçüm: yok (panel elle, Playwright, x86)
+- Karar: D-190
+- Açık: bildirim yalnız webhook (e-posta kapsam dışı)
