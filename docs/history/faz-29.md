@@ -16,3 +16,24 @@
 - Ölçüm (x86): önce bırakılan kilit 6000 denemede 806–2428 kez meşgul; şimdi 0; tests/fleet.rs 200/200 yeniden denemesiz (`results/2026-12-12-agent-lock-200.json`)
 - Karar: D-194 (D-176'nın kilit türü)
 - Açık: kilit dosyası süreç içinde başka yerde açılıp kapanırsa kilit düşer (belgelendi; açan yok)
+
+### faz-29/03a-kapsamli-rol-sunucu — tamam (1fcd1e4)
+- Ne var: fleet scope.rs (`Scope`, `covers`, `App::scope_gate`, `scope_filter`); `Token.scope`, `User.scope`, `Caller.scope`; devices.rs `list_in`, `summary_in`; API `scope` (tokens, users POST/PATCH), CLI `--scope`; `/info` `scope`
+- Sonraki adımın kullanacağı: `scope_gate` (kapalı yolları burada açmak), `covers`, web/app.js
+- Çalıştır: `cargo test -p edgeslot-fleet --lib scope::`
+- Ölçüm: yok (gerçek HTTP elle, demo 6: kapsamlı operatör 2/6 cihaz, başka saha 404, tüm filoya yayın 403; x86)
+- Karar: D-195; adım 03a/03b diye bölündü
+- Açık: olaylar, uyarılar, gruplar, geçmiş, bakım pencereleri ve panel kapsamlı kullanıcıya kapalı (403) → 03b
+
+## Faz 29
+
+**Kurumsal işletme: yedeğin akışla alınması, agent kilidi kararsızlığının kök nedeni, etiket kapsamlı roller (saha ekibi yalnız kendi cihazları), denetim raporu (kapı kararı: devam, D-192). Kart yok (D-049). Lisans tescilli (D-101).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-yedek-akisi](steps/faz-29/01-yedek-akisi.md) | tamam | (409c040) |
+| [02-kilit-kok-nedeni](steps/faz-29/02-kilit-kok-nedeni.md) | tamam | (22af077) |
+| [03a-kapsamli-rol-sunucu](steps/faz-29/03a-kapsamli-rol-sunucu.md) | tamam | (1fcd1e4) |
+| [03b-kapsamli-rol-panel](steps/faz-29/03b-kapsamli-rol-panel.md) | tamam | (dad24df) |
+| [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | tamam | (7a1c5a3) |
+| [05-faz29-kapisi](steps/faz-29/05-faz29-kapisi.md) | tamam | (bu commit) |
