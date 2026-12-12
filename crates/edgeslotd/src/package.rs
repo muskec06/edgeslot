@@ -196,6 +196,34 @@ impl<W: Write> TarWriter<W> {
         self.w.write_all(&[0u8; BLOCK][..pad])
     }
 
+    /// Copies `len` bytes of `r` into the archive; returns their SHA-256.
+    fn add_reader(
+        &mut self,
+        name: &str,
+        len: u64,
+        mode: u32,
+        r: &mut dyn Read,
+    ) -> io::Result<[u8; 32]> {
+        check_path(name).map_err(io::Error::other)?;
+        self.w.write_all(&header(name, len, mode))?;
+        let mut m = MemberReader {
+            r,
+            left: len,
+            h: Sha256::default(),
+        };
+        let mut buf = vec![0u8; 1 << 16];
+        loop {
+            let n = m.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            self.w.write_all(&buf[..n])?;
+        }
+        let pad = ((BLOCK as u64 - len % BLOCK as u64) % BLOCK as u64) as usize;
+        self.w.write_all(&[0u8; BLOCK][..pad])?;
+        Ok(m.h.finish())
+    }
+
     fn finish(mut self) -> io::Result<W> {
         self.w.write_all(&[0u8; 2 * BLOCK])?;
         self.w.flush()?;
@@ -204,13 +232,13 @@ impl<W: Write> TarWriter<W> {
 }
 
 /// One member's bytes, hashed as they are read.
-struct MemberReader<'a, R> {
+struct MemberReader<'a, R: ?Sized> {
     r: &'a mut R,
     left: u64,
     h: Sha256,
 }
 
-impl<R: Read> Read for MemberReader<'_, R> {
+impl<R: Read + ?Sized> Read for MemberReader<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let k = buf.len().min(self.left.min(usize::MAX as u64) as usize);
         if k == 0 {
@@ -321,11 +349,35 @@ fn read_all<R: Read>(
 /// [`SUMS`] over them. The package format without a manifest; the fleet
 /// server's backups use it (faz-22/05).
 pub fn write_archive(w: impl Write, members: &[(String, Vec<u8>, u32)]) -> io::Result<()> {
+    write_archive_with(w, members, Vec::new())
+}
+
+/// A member read from `r` as it is written: `len` bytes, no more and no
+/// fewer (a large file that should not be held in memory).
+pub struct Streamed<'a> {
+    pub name: String,
+    pub len: u64,
+    pub mode: u32,
+    pub r: &'a mut dyn Read,
+}
+
+/// [`write_archive`], with more members streamed after `members`, in
+/// order (faz-29/01: a fleet backup's records and history, ~300 MB at
+/// 20 000 devices); their hashes are taken on the way.
+pub fn write_archive_with(
+    w: impl Write,
+    members: &[(String, Vec<u8>, u32)],
+    streamed: Vec<Streamed<'_>>,
+) -> io::Result<()> {
     let mut t = TarWriter { w };
     let mut sums = String::new();
     for (name, data, mode) in members {
         t.add(name, data, *mode)?;
         sums.push_str(&format!("{}  {name}\n", sha256::hex(&sha256::digest(data))));
+    }
+    for m in streamed {
+        let digest = t.add_reader(&m.name, m.len, m.mode, m.r)?;
+        sums.push_str(&format!("{}  {}\n", sha256::hex(&digest), m.name));
     }
     t.add(SUMS, sums.as_bytes(), 0o644)?;
     t.finish()?;

@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-29/01-yedek-akisi
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-29/02-kilit-kok-nedeni
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-12-faz-28-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86)
 
@@ -50,7 +50,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-yedek-akisi](steps/faz-29/01-yedek-akisi.md) | bekliyor |  |
+| [01-yedek-akisi](steps/faz-29/01-yedek-akisi.md) | tamam | (bu commit) |
 | [02-kilit-kok-nedeni](steps/faz-29/02-kilit-kok-nedeni.md) | bekliyor |  |
 | [03-kapsamli-rol](steps/faz-29/03-kapsamli-rol.md) | bekliyor |  |
 | [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | bekliyor |  |
@@ -68,14 +68,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-28/03-onay-bildirimi — tamam (fdd84b0)
-- Ne var: fleet approval.rs `Pending`, `pending(&Data)` (yayın/yapılandırma/toplu); alerts.rs tür `approval.pending` (kararla hemen kapanır); `GET /api/v1/approvals`; özet `approvals_pending`; metrik `edgeslot_fleet_pending_approvals{kind}`; panel: üst çubuk rozeti + "Awaiting approval" sayfası
-- Sonraki adımın kullanacağı: anchor.rs `Anchors`, observe.rs metrikleri, `info()`
-- Çalıştır: `cargo test -p edgeslot-fleet --lib a_proposal_left_waiting`
-- Ölçüm: yok (panel elle, Playwright, x86)
-- Karar: D-190
-- Açık: bildirim yalnız webhook (e-posta kapsam dışı)
-
 ### faz-28/04-denetim-gorunumu — tamam (4f0900d)
 - Ne var: fleet anchor.rs `Anchors::view`, `anchor_delivered` (yerleşik uyarı `builtin-audit-anchor`, tür `audit.anchor_failed`); alerts.rs `deliver_due` sabitleme gönderimini bildiriyor, kural tikinde yerleşik uyarı kapanmıyor; `/info audit_anchor`; metrikler `audit_anchor_last_time_seconds`, `audit_anchor_failed`; panel Etkinlik "Audit trail" kutusu + "Audit" süzgeci
 - Sonraki adımın kullanacağı: gate_faz27.py (`check_anchor`, `check_config_approval`), actions.rs `bulk_api`
@@ -91,3 +83,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86, 10k + 10k): RSS yazarken +14 MB; p99 2,02 / 2,30 ms; toplu eylem 4/4 cihazda 5 s; bildirim 2 s / 3 s; sabitleme uyarısı 45 s
 - Karar: D-192 (devam)
 - Açık: demo bazen bir cihazı düşürür, toplu eylemi kuyrukta kalır (kapı bunu kabul ediyor)
+
+### faz-29/01-yedek-akisi — tamam (bu commit)
+- Ne var: fleet store.rs `backup_spool` (`Spooled`), backup.rs `create` (ara dosya, `history: Option<(&mut dyn Read, u64)>`), history.rs `history_file`/`encode_snapshot`, http.rs `Response::file`/`body_bytes` (`park` kutulandı); edgeslotd package.rs `write_archive_with`, `Streamed`; history_load.py `--runs quiet,backup`, `--server`
+- Sonraki adımın kullanacağı: edgeslotd lockfile.rs, tool `agent` kolu
+- Çalıştır: `python3 scripts/history_load.py --runs quiet,backup`
+- Ölçüm (x86, 10k + 10k, 30 s'de bir 310 MB yedek): RSS tepesi 562 / 551 MB (+12 MB; önce 1,32 GB, +772 MB); p99 3,1 / 2,3 ms; en uzun yanıt 141 ms (önce 123)
+- Karar: D-193
+- Açık: kayıtlar kilit altında ara dosyaya yazılıyor (~100 MB, en uzun yanıt 141 ms); `admin backup --data` geçmişi belleğe okuyor

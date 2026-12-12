@@ -71,7 +71,10 @@ pub struct Response {
     /// Instead of answering now, hand the connection to a [`Parker`]: it
     /// is answered when its key is woken or its deadline passes (this
     /// response then). The worker thread goes back to the pool.
-    pub park: Option<Park>,
+    pub park: Option<Box<Park>>,
+    /// A body too large for memory (faz-29/01: a backup), sent from this
+    /// file instead of `body`: its whole length, read by offset.
+    pub file: Option<Arc<std::fs::File>>,
 }
 
 /// A connection waiting in a [`Parker`].
@@ -245,7 +248,36 @@ impl Response {
             headers: vec![("Content-Type".into(), content_type.into())],
             body: body.into(),
             park: None,
+            file: None,
         }
+    }
+
+    /// A response whose body is the whole of `file` (usually one already
+    /// unlinked, so it goes away with the last handle).
+    pub fn file(status: u16, content_type: &str, file: std::fs::File) -> Response {
+        Response {
+            file: Some(Arc::new(file)),
+            ..Response::new(status, content_type, Vec::new())
+        }
+    }
+
+    /// The body as bytes, read from the file when there is one (tests).
+    pub fn body_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        match &self.file {
+            Some(f) => {
+                let _ = copy_file(f, &mut out);
+            }
+            None => out.extend_from_slice(&self.body),
+        }
+        out
+    }
+
+    /// The body's length.
+    pub fn body_len(&self) -> u64 {
+        self.file.as_ref().map_or(self.body.len() as u64, |f| {
+            f.metadata().map_or(0, |m| m.len())
+        })
     }
 
     pub fn json(status: u16, v: &serde_json::Value) -> Response {
@@ -431,18 +463,39 @@ pub fn write_response<W: Write>(
     for (k, v) in &resp.headers {
         out.push_str(&format!("{k}: {v}\r\n"));
     }
-    out.push_str(&format!("Content-Length: {}\r\n", resp.body.len()));
+    out.push_str(&format!("Content-Length: {}\r\n", resp.body_len()));
     out.push_str(if keep_alive {
         "Connection: keep-alive\r\n\r\n"
     } else {
         "Connection: close\r\n\r\n"
     });
     let mut buf = out.into_bytes();
-    if !head_only {
+    if !head_only && resp.file.is_none() {
         buf.extend_from_slice(&resp.body);
     }
     w.write_all(&buf)?;
+    if let (Some(f), false) = (&resp.file, head_only) {
+        copy_file(f, w)?;
+    }
     w.flush()
+}
+
+/// Copies all of `f` to `w` by offset (a cloned response may share the
+/// file: no shared position).
+fn copy_file<W: Write + ?Sized>(f: &std::fs::File, w: &mut W) -> io::Result<()> {
+    use std::os::unix::fs::FileExt;
+    let len = f.metadata()?.len();
+    let mut buf = vec![0u8; 1 << 16];
+    let mut at = 0u64;
+    while at < len {
+        let n = f.read_at(&mut buf, at)?;
+        if n == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        w.write_all(&buf[..n])?;
+        at += n as u64;
+    }
+    Ok(())
 }
 
 pub type Handler = dyn Fn(&Request) -> Response + Send + Sync;
@@ -812,7 +865,7 @@ mod tests {
             match seg[..] {
                 ["wait", key] => {
                     let mut resp = Response::new(200, "text/plain", "timeout");
-                    resp.park = Some(Park {
+                    resp.park = Some(Box::new(Park {
                         parker: p.clone(),
                         key: key.into(),
                         generation: r
@@ -821,7 +874,7 @@ mod tests {
                             .unwrap_or_else(|| p.generation(key)),
                         deadline: Instant::now() + Duration::from_secs(2),
                         woken: Box::new(Response::new(200, "text/plain", "woken")),
-                    });
+                    }));
                     resp
                 }
                 ["wake", key] => {

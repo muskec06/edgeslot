@@ -155,7 +155,6 @@ impl App {
         path: &Path,
         spill_at: usize,
     ) -> Result<(usize, std::time::Duration), String> {
-        use std::io::{Seek, SeekFrom, Write};
         use std::os::unix::fs::OpenOptionsExt;
         let tmp = path.with_extension("tmp");
         let r = (|| {
@@ -166,6 +165,28 @@ impl App {
                 .mode(0o600)
                 .open(&tmp)
                 .map_err(|e| e.to_string())?;
+            let (len, hold) = self.encode_snapshot(&mut f, spill_at)?;
+            if trial() != "nosync" {
+                f.sync_all().map_err(|e| e.to_string())?;
+            }
+            std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
+            Ok((len as usize, hold))
+        })();
+        if r.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        r.map_err(|e: String| format!("{}: {e}", path.display()))
+    }
+
+    /// Encodes a snapshot into `f` (at its start); returns the file's
+    /// length and the longest lock hold.
+    fn encode_snapshot(
+        &self,
+        f: &mut std::fs::File,
+        spill_at: usize,
+    ) -> Result<(u64, std::time::Duration), String> {
+        use std::io::{Seek, SeekFrom, Write};
+        {
             let mut head = Vec::with_capacity(20);
             head.extend_from_slice(MAGIC);
             head.extend_from_slice(&FORMAT.to_le_bytes());
@@ -193,16 +214,31 @@ impl App {
             f.seek(SeekFrom::Start(12))
                 .and_then(|_| f.write_all(&len.to_le_bytes()))
                 .map_err(|e| e.to_string())?;
-            if trial() != "nosync" {
-                f.sync_all().map_err(|e| e.to_string())?;
-            }
-            std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
-            Ok((len as usize + 52, hold))
-        })();
-        if r.is_err() {
-            let _ = std::fs::remove_file(&tmp);
+            Ok((len + 52, hold))
         }
-        r.map_err(|e: String| format!("{}: {e}", path.display()))
+    }
+
+    /// A snapshot in a file of its own, already unlinked (faz-29/01: a
+    /// backup streams it instead of holding it in memory), with its
+    /// length. It is written in the data folder: the same disk the
+    /// snapshot itself needs.
+    pub fn history_file(&self) -> Result<(std::fs::File, u64), String> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let path = self.store.dir().join(format!(
+            ".history-{}.tmp",
+            crate::store::hex(&crate::store::random(6))
+        ));
+        let mut f = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let _ = std::fs::remove_file(&path);
+        let (len, _) = self.encode_snapshot(&mut f, SPILL)?;
+        std::io::Seek::rewind(&mut f).map_err(|e| e.to_string())?;
+        Ok((f, len))
     }
 
     /// A snapshot's size and longest lock hold with `chunk` devices a

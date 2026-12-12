@@ -16,6 +16,14 @@
 - Karar: D-189
 - Açık: seçim kutuları yerine seçici (arama kutusunun etiket kısmı); demo cihazlar eylemi yürütmez (queued kalır)
 
+### faz-28/03-onay-bildirimi — tamam (fdd84b0)
+- Ne var: fleet approval.rs `Pending`, `pending(&Data)` (yayın/yapılandırma/toplu); alerts.rs tür `approval.pending` (kararla hemen kapanır); `GET /api/v1/approvals`; özet `approvals_pending`; metrik `edgeslot_fleet_pending_approvals{kind}`; panel: üst çubuk rozeti + "Awaiting approval" sayfası
+- Sonraki adımın kullanacağı: anchor.rs `Anchors`, observe.rs metrikleri, `info()`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib a_proposal_left_waiting`
+- Ölçüm: yok (panel elle, Playwright, x86)
+- Karar: D-190
+- Açık: bildirim yalnız webhook (e-posta kapsam dışı)
+
 ## Faz 28 tablosu
 
 **Ölçek ve onay akışı: geçmiş anlık görüntüsünün akışla yazılması, onaylı toplu eylem, bekleyen onay bildirimi, denetim izinin panelde görünmesi (kapı kararı: devam, D-187). Kart yok (D-049). Lisans tescilli (D-101).**

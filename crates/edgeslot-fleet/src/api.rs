@@ -429,10 +429,42 @@ impl App {
             ("GET", ["backup"]) => {
                 // A consistent copy of the state (faz-22/05); it holds the
                 // server key and token hashes: keep it like the data folder.
-                let mut bytes = Vec::new();
-                let history = (req.query("history") != Some("0")).then(|| self.history_bytes());
-                match crate::backup::create(&self.store, history, None, &mut bytes) {
-                    Ok(info) => {
+                // Written to an unlinked file and sent from there, the
+                // history streamed into it (faz-29/01): ~a chunk in memory.
+                use std::os::unix::fs::OpenOptionsExt;
+                let r = (|| -> Result<(std::fs::File, Value), String> {
+                    let mut history = match req.query("history") {
+                        Some("0") => None,
+                        _ => Some(self.history_file()?),
+                    };
+                    let path = self
+                        .store
+                        .dir()
+                        .join(format!(".backup-{}.tmp", store::hex(&store::random(6))));
+                    let f = std::fs::OpenOptions::new()
+                        .read(true)
+                        .write(true)
+                        .create_new(true)
+                        .mode(0o600)
+                        .open(&path)
+                        .map_err(|e| format!("{}: {e}", path.display()))?;
+                    let _ = std::fs::remove_file(&path);
+                    let mut w = std::io::BufWriter::with_capacity(1 << 16, &f);
+                    let info = crate::backup::create(
+                        &self.store,
+                        history
+                            .as_mut()
+                            .map(|(h, len)| (h as &mut dyn std::io::Read, *len)),
+                        None,
+                        &mut w,
+                    )?;
+                    std::io::Write::flush(&mut w).map_err(|e| e.to_string())?;
+                    drop(w);
+                    Ok((f, info))
+                })();
+                match r {
+                    Ok((f, info)) => {
+                        let len = f.metadata().map_or(0, |m| m.len());
                         self.last_backup
                             .fetch_max(self.now(), std::sync::atomic::Ordering::Relaxed);
                         let r = self.store.update(|tx| {
@@ -440,7 +472,7 @@ impl App {
                                 "backup.create",
                                 "",
                                 caller.name(),
-                                format!("backup of {} bytes", bytes.len()),
+                                format!("backup of {len} bytes"),
                             );
                             Ok::<_, String>(())
                         });
@@ -451,7 +483,7 @@ impl App {
                             "edgeslot-fleet-backup-{}.tar",
                             info["created"].as_u64().unwrap_or(0)
                         );
-                        Response::new(200, "application/x-tar", bytes).with_header(
+                        Response::file(200, "application/x-tar", f).with_header(
                             "Content-Disposition",
                             &format!("attachment; filename=\"{name}\""),
                         )

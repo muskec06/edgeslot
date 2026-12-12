@@ -592,13 +592,13 @@ impl App {
             return woken;
         }
         let mut r = Response::json(200, &json!({"wake": false}));
-        r.park = Some(crate::http::Park {
+        r.park = Some(Box::new(crate::http::Park {
             parker: self.parker.clone(),
             key: id.to_string(),
             generation,
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(secs),
             woken: Box::new(woken),
-        });
+        }));
         r
     }
 

@@ -504,37 +504,72 @@ pub const KINDS: [&str; 11] = [
     "bulk-actions",
 ];
 
+/// One member of a backup written to a spool file (faz-29/01): its name,
+/// length and mode, and for a kind's records their count.
+pub struct Spooled {
+    pub name: String,
+    pub len: u64,
+    pub mode: u32,
+    pub count: Option<usize>,
+}
+
+/// Counts what goes through to `w`.
+struct Counted<'a> {
+    w: &'a mut dyn Write,
+    n: u64,
+}
+
+impl Write for Counted<'_> {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        let k = self.w.write(b)?;
+        self.n += k as u64;
+        Ok(k)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.w.flush()
+    }
+}
+
 fn table_json<T: Record>(
     d: &mut Data,
-    out: &mut Vec<(String, Vec<u8>, u32)>,
+    w: &mut dyn Write,
+    out: &mut Vec<Spooled>,
 ) -> Result<(), String> {
-    let mut bytes = serde_json::to_vec(&*T::table(d)).map_err(|e| e.to_string())?;
-    bytes.push(b'\n');
-    out.push((format!("records/{}.json", T::KIND), bytes, 0o600));
+    let mut c = Counted { w, n: 0 };
+    serde_json::to_writer(&mut c, &*T::table(d)).map_err(|e| e.to_string())?;
+    c.write_all(b"\n").map_err(|e| e.to_string())?;
+    out.push(Spooled {
+        name: format!("records/{}.json", T::KIND),
+        len: c.n,
+        mode: 0o600,
+        count: Some(T::table(d).len()),
+    });
     Ok(())
 }
 
 impl Store {
     /// A consistent copy of the state (faz-22/05), taken under the lock:
     /// each kind's records from memory as one `records/<kind>.json` (an
-    /// object by id), the event logs and the server key. Devices appear
-    /// with their latest heartbeat even when its record was not written
-    /// yet (D-151).
-    pub fn backup_members(&self) -> Result<Vec<(String, Vec<u8>, u32)>, String> {
+    /// object by id), the event logs and the server key, written one
+    /// after another to `w` (faz-29/01: a spool file, not memory; some
+    /// 100 MB at 20 000 devices). Devices appear with their latest
+    /// heartbeat even when its record was not written yet (D-151).
+    pub fn backup_spool(&self, w: &mut dyn Write) -> Result<Vec<Spooled>, String> {
         let mut out = Vec::new();
         let mut g = self.data.lock().unwrap_or_else(|p| p.into_inner());
         let d = &mut *g;
-        table_json::<Token>(d, &mut out)?;
-        table_json::<crate::users::User>(d, &mut out)?;
-        table_json::<EnrollToken>(d, &mut out)?;
-        table_json::<Device>(d, &mut out)?;
-        table_json::<crate::rollouts::Rollout>(d, &mut out)?;
-        table_json::<crate::configs::ConfigSet>(d, &mut out)?;
-        table_json::<crate::alerts::AlertRule>(d, &mut out)?;
-        table_json::<crate::alerts::Alert>(d, &mut out)?;
-        table_json::<crate::actions::Action>(d, &mut out)?;
-        table_json::<crate::windows::Window>(d, &mut out)?;
-        table_json::<crate::actions::Bulk>(d, &mut out)?;
+        table_json::<Token>(d, w, &mut out)?;
+        table_json::<crate::users::User>(d, w, &mut out)?;
+        table_json::<EnrollToken>(d, w, &mut out)?;
+        table_json::<Device>(d, w, &mut out)?;
+        table_json::<crate::rollouts::Rollout>(d, w, &mut out)?;
+        table_json::<crate::configs::ConfigSet>(d, w, &mut out)?;
+        table_json::<crate::alerts::AlertRule>(d, w, &mut out)?;
+        table_json::<crate::alerts::Alert>(d, w, &mut out)?;
+        table_json::<crate::actions::Action>(d, w, &mut out)?;
+        table_json::<crate::windows::Window>(d, w, &mut out)?;
+        table_json::<crate::actions::Bulk>(d, w, &mut out)?;
         // The event logs: appended and rotated under this lock.
         for p in event_files(&self.dir) {
             let name = p
@@ -542,13 +577,27 @@ impl Store {
                 .and_then(|n| n.to_str())
                 .unwrap_or("")
                 .to_string();
-            let bytes = fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-            out.push((name, bytes, 0o600));
+            let mut f = File::open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            let len = std::io::copy(&mut f, w).map_err(|e| format!("{}: {e}", p.display()))?;
+            out.push(Spooled {
+                name,
+                len,
+                mode: 0o600,
+                count: None,
+            });
         }
         drop(g);
         for (name, mode) in [("server.key", 0o600), ("server.pub", 0o644)] {
             match fs::read(self.dir.join(name)) {
-                Ok(b) => out.push((name.to_string(), b, mode)),
+                Ok(b) => {
+                    w.write_all(&b).map_err(|e| format!("{name}: {e}"))?;
+                    out.push(Spooled {
+                        name: name.to_string(),
+                        len: b.len() as u64,
+                        mode,
+                        count: None,
+                    });
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(format!("{name}: {e}")),
             }

@@ -20,44 +20,95 @@ pub const FORMAT: u64 = 1;
 pub const INFO: &str = "BACKUP.json";
 
 /// Writes a backup of `store` to `w`, with `history` (a `history.bin`'s
-/// bytes, faz-23/05) when given; returns its `BACKUP.json`.
-/// `journal` is a stopped server's `history.log`, if it has one.
+/// bytes, faz-23/05, and their length) when given; returns its
+/// `BACKUP.json`. `journal` is a stopped server's `history.log`, if it
+/// has one. Nothing large is held in memory (faz-29/01): the records go
+/// to an unlinked spool file in the data folder under the lock, then are
+/// streamed into the archive with the history.
 pub fn create(
     store: &Store,
-    history: Option<Vec<u8>>,
+    history: Option<(&mut dyn std::io::Read, u64)>,
     journal: Option<Vec<u8>>,
     w: impl Write,
 ) -> Result<Value, String> {
-    let mut members = store.backup_members()?;
-    let has_history = history.is_some();
-    if let Some(h) = history {
-        members.push((crate::history::FILE.to_string(), h, 0o600));
-    }
-    if let Some(j) = journal {
-        members.push((crate::history::JOURNAL.to_string(), j, 0o600));
-    }
+    let path = store.dir().join(format!(
+        ".backup-spool-{}.tmp",
+        crate::store::hex(&crate::store::random(6))
+    ));
+    let spool = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let _ = fs::remove_file(&path);
+    let mut list = {
+        let mut bw = std::io::BufWriter::with_capacity(1 << 16, &spool);
+        let mut list = store.backup_spool(&mut bw)?;
+        if let Some(j) = journal {
+            bw.write_all(&j).map_err(|e| e.to_string())?;
+            list.push(crate::store::Spooled {
+                name: crate::history::JOURNAL.to_string(),
+                len: j.len() as u64,
+                mode: 0o600,
+                count: None,
+            });
+        }
+        bw.flush().map_err(|e| e.to_string())?;
+        list
+    };
     let mut counts = Map::new();
-    for (name, bytes, _) in &members {
-        if let Some(kind) = name
-            .strip_prefix("records/")
-            .and_then(|n| n.strip_suffix(".json"))
-        {
-            let n = serde_json::from_slice::<Map<String, Value>>(bytes).map_or(0, |m| m.len());
+    for m in &list {
+        if let (Some(kind), Some(n)) = (
+            m.name
+                .strip_prefix("records/")
+                .and_then(|n| n.strip_suffix(".json")),
+            m.count,
+        ) {
             counts.insert(kind.to_string(), json!(n));
         }
     }
+    let has_history = history.is_some();
     let info = json!({
         "format": FORMAT,
         "version": crate::api::VERSION,
         "created": crate::store::now(),
         "records": counts,
-        "server_key": members.iter().any(|(n, ..)| n == "server.key"),
+        "server_key": list.iter().any(|m| m.name == "server.key"),
         "history": has_history,
     });
     let mut text = serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?;
     text.push(b'\n');
-    members.insert(0, (INFO.to_string(), text, 0o644));
-    edgeslotd::package::write_archive(w, &members).map_err(|e| e.to_string())?;
+    // Read back in the order written: each member takes its length from
+    // where the last one stopped.
+    std::io::Seek::rewind(&mut &spool).map_err(|e| e.to_string())?;
+    let mut parts: Vec<(crate::store::Spooled, std::io::Take<&fs::File>)> = list
+        .drain(..)
+        .map(|m| {
+            let t = std::io::Read::take(&spool, m.len);
+            (m, t)
+        })
+        .collect();
+    let mut streamed: Vec<edgeslotd::package::Streamed<'_>> = parts
+        .iter_mut()
+        .map(|(m, t)| edgeslotd::package::Streamed {
+            name: m.name.clone(),
+            len: m.len,
+            mode: m.mode,
+            r: t,
+        })
+        .collect();
+    if let Some((r, len)) = history {
+        streamed.push(edgeslotd::package::Streamed {
+            name: crate::history::FILE.to_string(),
+            len,
+            mode: 0o600,
+            r,
+        });
+    }
+    edgeslotd::package::write_archive_with(w, &[(INFO.to_string(), text, 0o644)], streamed)
+        .map_err(|e| e.to_string())?;
     Ok(info)
 }
 
@@ -241,14 +292,23 @@ mod tests {
         // With the field data history (faz-23/05): restored as it was.
         let app = crate::api::App::new(Store::open(&d.join("h")).unwrap());
         let history = app.history_bytes();
+        // Streamed from its own file (faz-29/01): the same bytes.
+        let (mut hf, len) = app.history_file().unwrap();
+        assert_eq!(len, history.len() as u64);
         let file = d.join("h.tar");
         let info = create(
             &app.store,
-            Some(history.clone()),
+            Some((&mut hf, len)),
             Some(b"journal".to_vec()),
             fs::File::create(&file).unwrap(),
         );
         assert_eq!(info.unwrap()["history"], true);
+        let left: Vec<_> = fs::read_dir(d.join("h"))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
         restore(&file, &d.join("hb")).unwrap();
         assert_eq!(
             fs::read(d.join("hb").join(crate::history::FILE)).unwrap(),

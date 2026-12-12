@@ -328,8 +328,18 @@ keeps only enrolled devices). Same file as before, byte for byte. Same
 run, 10 000 devices: the server's peak while writing 569 MB = its memory
 after, 19 MB over the run without writes (before: 1.13 GB, the whole file
 and its sealed copy); the 294 MB snapshot takes 3.0 s instead of 2.4 s
-(`results/2026-12-12-fleet-history-load-4.json`, x86). A backup still
-builds the snapshot in memory.
+(`results/2026-12-12-fleet-history-load-4.json`, x86).
+
+A backup is written the same way (faz-29/01): under the lock, the
+records and event logs go to an unlinked spool file in the data folder;
+then the snapshot to another; both are streamed into the archive (sums
+taken on the way), itself an unlinked file the answer is sent from. Same
+run, 10 000 devices sending and 10 000 with history, a 310 MB backup
+every 30 s: the server's peak 562 MB, 12 MB over the run without backups
+(`results/2026-12-12-fleet-backup-rss.json`, x86). The data folder needs
+room for about two backups while one is taken. Spooling the records
+holds the lock (some 100 MB at 20 000 devices): the longest heartbeat
+answer was 141 ms against 38 ms without backups; p99 3.1 / 2.3 ms.
 
 A heartbeat alone rewrites its device's file at most every 5 minutes (a
 new version, a plugin problem or coming back online writes at once), so

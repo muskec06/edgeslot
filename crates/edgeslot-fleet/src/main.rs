@@ -504,7 +504,10 @@ fn backup(args: &[String]) -> Result<(), String> {
                     std::fs::read(a.data.join(edgeslot_fleet::history::JOURNAL)).ok()
                 });
                 Store::open(&a.data).and_then(|s| {
-                    edgeslot_fleet::backup::create(&s, history, journal, &mut f).map(|_| ())
+                    let len = history.as_ref().map_or(0, |h| h.len() as u64);
+                    let mut h = history.as_deref();
+                    let h = h.as_mut().map(|b| (b as &mut dyn std::io::Read, len));
+                    edgeslot_fleet::backup::create(&s, h, journal, &mut f).map(|_| ())
                 })
             }
         }

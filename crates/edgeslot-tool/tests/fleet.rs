@@ -776,7 +776,7 @@ fn an_agent_reports_to_a_server_restored_from_a_backup() {
     });
     assert_eq!(r.status, 200);
     let file = e.d.join("backup.tar");
-    fs::write(&file, &r.body).unwrap();
+    fs::write(&file, r.body_bytes()).unwrap();
     let info = edgeslot_fleet::backup::restore(&file, &e.d.join("fleet2")).unwrap();
     assert_eq!(info["records"]["devices"], 1);
 
