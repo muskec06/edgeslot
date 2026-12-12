@@ -18,8 +18,9 @@ const USAGE: &str = "usage:
                        [--allow-local-webhooks] [--require-2fa] [--require-approval]
                        [--audit-anchor-every <s> [--audit-anchor-url <webhook>]...] [--metrics-listen 127.0.0.1:9640]
                        [--history-every 300 (0: only when stopping)]
-  edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer]
-  edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer] [--reset-2fa]
+  edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer] [--scope label=value,...]
+  edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer] [--scope label=value,...] [--reset-2fa]
+                       (--scope: only devices with these labels; not for admins; an empty one: all)
                        (reads the password from stdin; sets it again if the user exists,
                         keeping its two-factor sign-in unless --reset-2fa)
   edgeslot-fleet admin backup -o FILE (--url URL | --data DIR) [--no-history]
@@ -44,6 +45,8 @@ struct Args {
     trust: PathBuf,
     repo_every: u64,
     role: edgeslot_fleet::users::Role,
+    /// `--scope site=izmir` (faz-29/03); `--scope ""`: the whole fleet.
+    scope: Option<edgeslot_fleet::scope::Scope>,
     dist: Option<PathBuf>,
     dist_repo: Option<String>,
     dist_channel: String,
@@ -74,6 +77,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         trust: PathBuf::from(edgeslotd::sign::DEFAULT_TRUST_DIR),
         repo_every: 30,
         role: edgeslot_fleet::users::Role::Admin,
+        scope: None,
         dist: None,
         dist_repo: None,
         dist_channel: "stable".into(),
@@ -126,6 +130,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 a.role = edgeslot_fleet::users::Role::parse(&val()?)
                     .ok_or("--role: admin, operator or viewer")?;
             }
+            "--scope" => a.scope = Some(edgeslot_fleet::scope::parse_text(&val()?)?),
             "--repo" => a.repo = Some(val()?),
             "--trust" => a.trust = PathBuf::from(val()?),
             "--repo-every" => {
@@ -357,16 +362,28 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         Some("admin") if args.get(1).map(String::as_str) == Some("token") => {
             let a = parse(&args[2..])?;
+            let scope = a.scope.clone().unwrap_or_default();
+            if a.role == edgeslot_fleet::users::Role::Admin && !scope.is_empty() {
+                return Err(
+                    "--scope: not for an admin token (use --role operator or viewer)".into(),
+                );
+            }
             let store = Store::open(&a.data)?;
-            let (t, secret) = api::new_token(&a.name, a.role);
+            let (mut t, secret) = api::new_token(&a.name, a.role);
+            t.scope = scope.clone();
             let id = t.id.clone();
+            let within = if scope.is_empty() {
+                String::new()
+            } else {
+                format!(", scope {}", edgeslot_fleet::scope::text(&scope))
+            };
             store.update(|tx| {
                 tx.put(t)?;
                 tx.event(
                     "token.create",
                     "",
                     "cli",
-                    format!("token {id} ({})", a.name),
+                    format!("token {id} ({}{within})", a.name),
                 );
                 Ok::<_, String>(())
             })?;
@@ -408,6 +425,14 @@ fn run(args: &[String]) -> Result<(), String> {
                 )
             });
             u.role = a.role;
+            if let Some(s) = &a.scope {
+                u.scope = s.clone();
+            }
+            if u.role == edgeslot_fleet::users::Role::Admin && !u.scope.is_empty() {
+                return Err(
+                    "--scope: an admin cannot have a scope (--scope \"\" clears it)".into(),
+                );
+            }
             u.password = edgeslot_fleet::users::hash_password(password);
             if a.reset_2fa {
                 u.totp = None;

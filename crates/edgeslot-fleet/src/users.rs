@@ -84,6 +84,9 @@ pub struct User {
     /// SHA-256 (hex) of the unused recovery codes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recovery: Vec<String>,
+    /// Devices this user reaches (faz-29/03); empty: the whole fleet.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub scope: crate::scope::Scope,
 }
 
 impl User {
@@ -98,6 +101,7 @@ impl User {
             totp_pending: None,
             totp_step: 0,
             recovery: Vec::new(),
+            scope: Default::default(),
         }
     }
 
@@ -354,9 +358,18 @@ pub fn client_ip(req: &Request) -> IpAddr {
     peer
 }
 
+/// A scope for the event log: `all` when empty.
+fn or_all(s: &crate::scope::Scope) -> String {
+    if s.is_empty() {
+        "all".into()
+    } else {
+        crate::scope::text(s)
+    }
+}
+
 fn user_json(u: &User) -> Value {
     json!({"name": u.id, "role": u.role, "created": u.created, "last_login": u.last_login,
-           "totp": u.totp.is_some(), "recovery_left": u.recovery.len()})
+           "totp": u.totp.is_some(), "recovery_left": u.recovery.len(), "scope": u.scope})
 }
 
 impl App {
@@ -588,6 +601,7 @@ impl App {
             token: String::new(),
             name: u.id,
             role: u.role,
+            scope: u.scope,
         })
     }
 
@@ -675,7 +689,20 @@ impl App {
                 if let Err(r) = check_password(password) {
                     return Some(r);
                 }
-                let u = User::new(name, role, password, self.now());
+                let scope = match crate::scope::from_body(&b) {
+                    Ok(s) => s.unwrap_or_default(),
+                    Err(r) => return Some(r),
+                };
+                if role == Role::Admin && !scope.is_empty() {
+                    return Some(crate::scope::admin_refused());
+                }
+                let mut u = User::new(name, role, password, self.now());
+                u.scope = scope;
+                let within = if u.scope.is_empty() {
+                    String::new()
+                } else {
+                    format!(", scope {}", crate::scope::text(&u.scope))
+                };
                 let v = user_json(&u);
                 let r = self.store.update(|tx| {
                     if tx.data.users.contains_key(name) {
@@ -690,7 +717,7 @@ impl App {
                         "user.create",
                         "",
                         caller.name(),
-                        format!("user {name} ({})", role.as_str()),
+                        format!("user {name} ({}{within})", role.as_str()),
                     );
                     Ok(())
                 });
@@ -757,6 +784,10 @@ impl App {
                         ))
                     }
                 };
+                let scope = match crate::scope::from_body(&b) {
+                    Ok(s) => s,
+                    Err(r) => return Some(r),
+                };
                 let password = b.get("password").map(|p| p.as_str().unwrap_or(""));
                 if let Some(p) = password {
                     if let Err(r) = check_password(p) {
@@ -779,6 +810,13 @@ impl App {
                         }
                         what.push(format!("role {} → {}", u.role.as_str(), r.as_str()));
                         u.role = r;
+                    }
+                    if let Some(s) = scope.filter(|s| *s != u.scope) {
+                        what.push(format!("scope {} → {}", or_all(&u.scope), or_all(&s)));
+                        u.scope = s;
+                    }
+                    if u.role == Role::Admin && !u.scope.is_empty() {
+                        return Err(crate::scope::admin_refused());
                     }
                     if let Some(h) = hashed {
                         u.password = h;

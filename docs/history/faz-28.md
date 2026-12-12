@@ -32,6 +32,14 @@
 - Karar: D-191
 - Açık: yok
 
+### faz-28/05-faz28-kapisi — tamam (ea679fb)
+- Ne var: scripts/gate_faz28.py (`check_rss`, `check_bulk`, `check_approval_notify`, `check_audit_visibility`, `--only`); results/2026-12-12-gate-faz28.json 14/14; faz raporu; docs/steps/faz-29/01–05
+- Sonraki adımın kullanacağı: history.rs `write_snapshot`, metrics.rs `encode_to`, backup.rs
+- Çalıştır: `python3 scripts/gate_faz28.py --quick`
+- Ölçüm (x86, 10k + 10k): RSS yazarken +14 MB; p99 2,02 / 2,30 ms; toplu eylem 4/4 cihazda 5 s; bildirim 2 s / 3 s; sabitleme uyarısı 45 s
+- Karar: D-192 (devam)
+- Açık: demo bazen bir cihazı düşürür, toplu eylemi kuyrukta kalır (kapı bunu kabul ediyor)
+
 ## Faz 28 tablosu
 
 **Ölçek ve onay akışı: geçmiş anlık görüntüsünün akışla yazılması, onaylı toplu eylem, bekleyen onay bildirimi, denetim izinin panelde görünmesi (kapı kararı: devam, D-187). Kart yok (D-049). Lisans tescilli (D-101).**

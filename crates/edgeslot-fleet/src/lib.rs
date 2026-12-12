@@ -20,6 +20,7 @@ pub mod metrics;
 pub mod observe;
 pub mod releases;
 pub mod rollouts;
+pub mod scope;
 pub mod store;
 pub mod totp;
 pub mod users;

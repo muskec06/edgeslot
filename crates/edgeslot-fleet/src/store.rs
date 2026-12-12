@@ -65,6 +65,9 @@ pub struct Token {
     /// Tokens made before roles existed are admin tokens.
     #[serde(default)]
     pub role: crate::users::Role,
+    /// Devices it reaches (faz-29/03); empty: the whole fleet.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub scope: crate::scope::Scope,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -707,6 +710,7 @@ mod tests {
             created: 1,
             last_used: 0,
             role: Default::default(),
+            scope: Default::default(),
         };
         s.update(|tx| {
             tx.put(t.clone()).unwrap();
@@ -746,6 +750,7 @@ mod tests {
             created: 1,
             last_used: 0,
             role: Default::default(),
+            scope: Default::default(),
         };
         other.update(|tx| tx.put(t.clone())).unwrap();
         assert_eq!(s.reload::<Token>(), Ok(true));
@@ -788,6 +793,7 @@ mod tests {
                 created: 0,
                 last_used: 0,
                 role: Default::default(),
+                scope: Default::default(),
             })
         });
         assert!(r.is_err());

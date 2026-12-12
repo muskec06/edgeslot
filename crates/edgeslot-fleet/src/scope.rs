@@ -1,0 +1,414 @@
+//! Label scopes (faz-29/03): a user or API token limited to the devices
+//! whose labels hold every pair of its scope (`site=izmir`), as a site
+//! team that runs only its own gateways. An empty scope is the whole
+//! fleet. Admins are never scoped: they manage users and tokens.
+//!
+//! A scoped caller reaches only the routes [`App::scope_gate`] knows:
+//! devices in its scope (others are not found), the fleet summary of
+//! those, and rollouts, configuration sets and bulk actions whose
+//! selector holds its scope (a new one must). Everything else is
+//! refused, so a route added later is closed to it until it is made
+//! scope-aware.
+
+use std::collections::BTreeMap;
+
+use serde_json::{json, Value};
+
+use crate::api::{App, Caller};
+use crate::http::{Request, Response};
+
+pub type Scope = BTreeMap<String, String>;
+
+/// Whether `labels` (a device's labels or a selector) hold every pair of
+/// `scope`.
+pub fn covers(scope: &Scope, labels: &BTreeMap<String, String>) -> bool {
+    scope.iter().all(|(k, v)| labels.get(k) == Some(v))
+}
+
+/// `site=izmir,ring=canary`; empty: the whole fleet.
+pub fn text(scope: &Scope) -> String {
+    scope
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// `k=v,k2=v2` (the command line's form); labels checked.
+pub fn parse_text(s: &str) -> Result<Scope, String> {
+    let mut out = Scope::new();
+    for kv in s.split(',').map(str::trim).filter(|kv| !kv.is_empty()) {
+        let (k, v) = kv
+            .split_once('=')
+            .ok_or_else(|| format!("scope {kv:?}: label=value"))?;
+        let (k, v) = (k.trim(), v.trim());
+        if !crate::devices::valid_label(k) || !crate::devices::valid_label(v) {
+            return Err(format!("scope {k}={v}: 1-63 of a-z A-Z 0-9 . _ - /"));
+        }
+        out.insert(k.to_string(), v.to_string());
+    }
+    Ok(out)
+}
+
+/// A request body's `scope` (an object of labels), absent: `None`.
+pub fn from_body(b: &Value) -> Result<Option<Scope>, Response> {
+    match b.get("scope") {
+        None => Ok(None),
+        Some(v) => crate::devices::labels(v).map(Some),
+    }
+}
+
+pub fn admin_refused() -> Response {
+    Response::error(
+        400,
+        "scoped_admin",
+        "an admin cannot have a scope (admins manage users and tokens of the whole fleet)",
+    )
+}
+
+/// Which records a list route returns, and the selector of each.
+const LISTS: [(&str, &str); 3] = [
+    ("rollouts", "rollouts"),
+    ("configs", "configs"),
+    ("actions", "bulk"),
+];
+
+impl App {
+    /// For a scoped caller, before the route runs: `Some` answers now
+    /// (refused, not found, or the scoped form of the route).
+    pub(crate) fn scope_gate(
+        &self,
+        m: &str,
+        rest: &[&str],
+        req: &Request,
+        caller: &Caller,
+    ) -> Option<Response> {
+        let scope = &caller.scope;
+        if scope.is_empty() {
+            return None;
+        }
+        let not_found = |what: &str| {
+            Some(Response::error(
+                404,
+                "not_found",
+                &format!("no such {what}"),
+            ))
+        };
+        match (m, rest) {
+            ("GET", ["info"]) | (_, ["users", "me", ..]) | ("GET", ["releases"]) => None,
+            ("GET", ["summary"]) => Some(Response::json(200, &self.summary_in(scope))),
+            ("GET", ["devices"]) => Some(self.list_in(req, scope)),
+            ("GET", ["device-names"]) => {
+                let names: BTreeMap<String, String> = self.store.read(|d| {
+                    d.devices
+                        .values()
+                        .filter(|dev| covers(scope, &dev.labels))
+                        .map(|dev| (dev.id.clone(), dev.name.clone()))
+                        .collect()
+                });
+                Some(Response::json(200, &json!({ "names": names })))
+            }
+            (_, ["devices", id, ..]) => {
+                let ok = self.store.read(|d| {
+                    d.devices
+                        .get(*id)
+                        .is_some_and(|dev| covers(scope, &dev.labels))
+                });
+                if ok {
+                    None
+                } else {
+                    not_found("device")
+                }
+            }
+            // New work, and a rollout's preview: its selector must hold the scope.
+            (
+                "POST",
+                [kind @ ("rollouts" | "configs" | "actions")] | [kind @ "rollouts", "preview"],
+            ) => {
+                let b = serde_json::from_slice::<Value>(&req.body).unwrap_or(Value::Null);
+                let selector = crate::devices::labels(b.get("selector").unwrap_or(&Value::Null))
+                    .unwrap_or_default();
+                if covers(scope, &selector) {
+                    None
+                } else {
+                    Some(self.out_of_scope(caller, &format!("new {kind} outside {}", text(scope))))
+                }
+            }
+            // Lists: filtered after the route ran (`scope_filter`).
+            ("GET", ["rollouts" | "configs" | "actions"]) => None,
+            (_, [kind @ ("rollouts" | "configs" | "actions"), id, ..]) => {
+                let selector = self.store.read(|d| match *kind {
+                    "rollouts" => d.rollouts.get(*id).map(|r| r.selector.clone()),
+                    "configs" => d.configs.get(*id).map(|c| c.selector.clone()),
+                    _ => d.bulks.get(*id).map(|b| b.selector.clone()),
+                });
+                match selector {
+                    Some(s) if covers(scope, &s) => None,
+                    _ => not_found(kind.trim_end_matches('s')),
+                }
+            }
+            _ => Some(self.out_of_scope(
+                caller,
+                &format!("{m} /api/v1/{} with scope {}", rest.join("/"), text(scope)),
+            )),
+        }
+    }
+
+    /// For a scoped caller, after a list route ran: only the records whose
+    /// selector holds its scope.
+    pub(crate) fn scope_filter(
+        &self,
+        m: &str,
+        rest: &[&str],
+        r: Response,
+        caller: &Caller,
+    ) -> Response {
+        if caller.scope.is_empty() || m != "GET" || r.status != 200 {
+            return r;
+        }
+        let [kind] = rest else { return r };
+        let Some((_, field)) = LISTS.iter().find(|(k, _)| k == kind) else {
+            return r;
+        };
+        let Ok(mut v) = serde_json::from_slice::<Value>(&r.body) else {
+            return r;
+        };
+        if let Some(list) = v[*field].as_array_mut() {
+            list.retain(|x| {
+                let s: BTreeMap<String, String> =
+                    serde_json::from_value(x["selector"].clone()).unwrap_or_default();
+                covers(&caller.scope, &s)
+            });
+        }
+        let mut out = Response::json(200, &v);
+        out.headers = r.headers;
+        out
+    }
+
+    fn out_of_scope(&self, caller: &Caller, what: &str) -> Response {
+        let what = what.to_string();
+        self.store
+            .update(|tx| tx.event("access.denied", "", caller.name(), what));
+        Response::error(
+            403,
+            "out_of_scope",
+            &format!("outside your scope ({})", text(&caller.scope)),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{Device, Store};
+    use crate::users::Role;
+
+    /// A token for `role` limited to `scope`, put in the store.
+    fn token(app: &App, name: &str, role: Role, scope: &str) -> String {
+        let (mut t, secret) = crate::api::new_token(name, role);
+        t.scope = parse_text(scope).unwrap();
+        app.store.update(|tx| tx.put(t)).unwrap();
+        secret
+    }
+
+    fn call(app: &App, m: &str, path: &str, tok: &str, body: Value) -> (u16, Value) {
+        let r = app.handle(&Request {
+            method: m.into(),
+            path: path.into(),
+            headers: vec![("authorization".into(), format!("Bearer {tok}"))],
+            body: if body.is_null() {
+                Vec::new()
+            } else {
+                body.to_string().into_bytes()
+            },
+            ..Default::default()
+        });
+        (
+            r.status,
+            serde_json::from_slice(&r.body).unwrap_or(Value::Null),
+        )
+    }
+
+    #[test]
+    fn a_scoped_operator_reaches_only_the_devices_of_its_scope() {
+        let dir = std::env::temp_dir().join(format!("es-fleet-scope-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::new(Store::open(&dir).unwrap());
+        app.store.update(|tx| {
+            for i in 0..5 {
+                let mut d: Device = serde_json::from_value(json!({
+                    "id": format!("d{i}"), "name": format!("gw-{i}"), "public_key": "", "enrolled": 0,
+                    "labels": {"site": if i < 3 { "izmir" } else { "bursa" }},
+                }))
+                .unwrap();
+                d.status = json!({"plugins": [{"name": "meter", "state": "running"}]});
+                tx.put(d).unwrap();
+            }
+        });
+        let ada = token(&app, "ada", Role::Admin, "");
+        let ida = token(&app, "ida", Role::Operator, "site=izmir");
+
+        // Devices: only hers; another site's is not found.
+        let (s, v) = call(&app, "GET", "/api/v1/devices", &ida, Value::Null);
+        assert_eq!((s, v["total"].as_u64()), (200, Some(3)), "{v}");
+        assert_eq!(
+            call(&app, "GET", "/api/v1/devices", &ada, Value::Null).1["total"],
+            5
+        );
+        assert_eq!(
+            call(&app, "GET", "/api/v1/devices/d0", &ida, Value::Null).0,
+            200
+        );
+        assert_eq!(
+            call(&app, "GET", "/api/v1/devices/d4", &ida, Value::Null).0,
+            404
+        );
+        let restart = json!({"action": "restart-plugin", "plugin": "meter"});
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                "/api/v1/devices/d4/actions",
+                &ida,
+                restart.clone()
+            )
+            .0,
+            404
+        );
+        assert_eq!(
+            call(&app, "POST", "/api/v1/devices/d1/actions", &ida, restart).0,
+            201
+        );
+        let (_, v) = call(&app, "GET", "/api/v1/summary", &ida, Value::Null);
+        assert_eq!(
+            (v["devices"].as_u64(), v["enroll_tokens"].as_u64()),
+            (Some(3), Some(0)),
+            "{v}"
+        );
+        let (_, v) = call(&app, "GET", "/api/v1/device-names", &ida, Value::Null);
+        assert_eq!(v["names"].as_object().map(|m| m.len()), Some(3));
+
+        // New work must stay inside; the whole fleet or another site is refused.
+        let cfg = |site: Option<&str>| {
+            let mut b = json!({"plugin": "meter", "file": "m.toml", "content": "a = 1\n"});
+            if let Some(s) = site {
+                b["selector"] = json!({"site": s});
+            }
+            b
+        };
+        for b in [cfg(None), cfg(Some("bursa"))] {
+            let (s, v) = call(&app, "POST", "/api/v1/configs", &ida, b);
+            assert_eq!(
+                (s, v["error"]["code"].as_str()),
+                (403, Some("out_of_scope")),
+                "{v}"
+            );
+        }
+        let (s, mine) = call(&app, "POST", "/api/v1/configs", &ida, cfg(Some("izmir")));
+        assert_eq!(s, 201, "{mine}");
+        let preview =
+            json!({"package": "meter", "version": "1.0.0", "selector": {"site": "bursa"}});
+        assert_eq!(
+            call(&app, "POST", "/api/v1/rollouts/preview", &ida, preview).0,
+            403
+        );
+        let preview =
+            json!({"package": "meter", "version": "1.0.0", "selector": {"site": "izmir"}});
+        assert_ne!(
+            call(&app, "POST", "/api/v1/rollouts/preview", &ida, preview).0,
+            404
+        );
+        let bulk =
+            json!({"action": "restart-plugin", "plugin": "meter", "selector": {"site": "bursa"}});
+        assert_eq!(call(&app, "POST", "/api/v1/actions", &ida, bulk).0, 403);
+        let (s, theirs) = call(&app, "POST", "/api/v1/configs", &ada, cfg(Some("bursa")));
+        assert_eq!(s, 201, "{theirs}");
+        // Lists hide what is not hers; the record itself is not found.
+        let (_, v) = call(&app, "GET", "/api/v1/configs", &ida, Value::Null);
+        let ids: Vec<&str> = v["configs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["id"].as_str())
+            .collect();
+        assert_eq!(ids, vec![mine["id"].as_str().unwrap()]);
+        assert_eq!(
+            call(&app, "GET", "/api/v1/configs", &ada, Value::Null).1["configs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        let path = format!("/api/v1/configs/{}", theirs["id"].as_str().unwrap());
+        assert_eq!(call(&app, "GET", &path, &ida, Value::Null).0, 404);
+
+        // Routes not made scope-aware are closed to her; logged.
+        for path in [
+            "/api/v1/events",
+            "/api/v1/alerts",
+            "/api/v1/groups",
+            "/api/v1/history",
+        ] {
+            let (s, v) = call(&app, "GET", path, &ida, Value::Null);
+            assert_eq!(
+                (s, v["error"]["code"].as_str()),
+                (403, Some("out_of_scope")),
+                "{path}"
+            );
+        }
+        let (_, v) = call(&app, "GET", "/api/v1/info", &ida, Value::Null);
+        assert_eq!(v["scope"], json!({"site": "izmir"}));
+        let denied = app.store.read(|d| {
+            d.events
+                .iter()
+                .filter(|e| e.kind == "access.denied" && e.actor == "ida")
+                .count()
+        });
+        assert!(denied >= 8, "{denied}");
+
+        // An admin is never scoped.
+        let t = json!({"name": "x", "role": "admin", "scope": {"site": "izmir"}});
+        assert_eq!(
+            call(&app, "POST", "/api/v1/tokens", &ada, t).1["error"]["code"],
+            "scoped_admin"
+        );
+        let u = json!({"name": "uma", "role": "admin", "password": "long enough pass 1", "scope": {"site": "izmir"}});
+        assert_eq!(call(&app, "POST", "/api/v1/users", &ada, u).0, 400);
+        let u = json!({"name": "uma", "role": "operator", "password": "long enough pass 1", "scope": {"site": "izmir"}});
+        let (s, v) = call(&app, "POST", "/api/v1/users", &ada, u);
+        assert_eq!((s, &v["scope"]), (201, &json!({"site": "izmir"})), "{v}");
+        let (s, v) = call(
+            &app,
+            "PATCH",
+            "/api/v1/users/uma",
+            &ada,
+            json!({"role": "admin"}),
+        );
+        assert_eq!(
+            (s, v["error"]["code"].as_str()),
+            (400, Some("scoped_admin"))
+        );
+        let (s, v) = call(
+            &app,
+            "PATCH",
+            "/api/v1/users/uma",
+            &ada,
+            json!({"scope": {}}),
+        );
+        assert_eq!((s, &v["scope"]), (200, &json!({})), "{v}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_scope_covers_labels_holding_each_pair() {
+        let s = parse_text("site=izmir").unwrap();
+        let l = |t: &str| parse_text(t).unwrap();
+        assert!(covers(&s, &l("site=izmir,ring=canary")));
+        assert!(!covers(&s, &l("site=bursa")));
+        assert!(!covers(&s, &l("ring=canary")));
+        assert!(covers(&Scope::new(), &l("site=bursa")));
+        assert_eq!(text(&l("b=2,a=1")), "a=1,b=2");
+        assert!(parse_text("site").is_err());
+        assert!(parse_text("site=a b").is_err());
+    }
+}

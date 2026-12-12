@@ -685,6 +685,11 @@ impl App {
     /// - `counts=1`: also the number of devices per panel state for the
     ///   same `q`/`selector`/`label`, before `state`
     fn list(&self, req: &Request) -> Response {
+        self.list_in(req, &Default::default())
+    }
+
+    /// [`Self::list`] of the devices in `scope` (faz-29/03).
+    pub(crate) fn list_in(&self, req: &Request, scope: &crate::scope::Scope) -> Response {
         let q = req.query("q").unwrap_or("").trim().to_ascii_lowercase();
         let q_label = q
             .split_once('=')
@@ -716,19 +721,23 @@ impl App {
             let mut counts = [0usize; 4]; // healthy, degraded, offline, revoked
             let mut keep: Vec<(u8, &Device)> = Vec::new();
             for dev in d.devices.values() {
-                let matches = (match &q_label {
-                    _ if q.is_empty() => true,
-                    Some((k, v)) => dev
-                        .labels
-                        .iter()
-                        .any(|(a, b)| a.eq_ignore_ascii_case(k) && b.eq_ignore_ascii_case(v)),
-                    None => dev.name.to_ascii_lowercase().contains(&q) || dev.id.contains(&q),
-                }) && label.map_or(true, |(k, v)| {
-                    dev.labels.get(k).map(String::as_str) == Some(v)
-                }) && selector.as_ref().map_or(true, |sel| {
-                    sel.iter()
-                        .all(|(k, v)| dev.labels.get(k).map(String::as_str) == Some(v.as_str()))
-                }) && runtime.map_or(true, |v| dev.version == v)
+                let matches = crate::scope::covers(scope, &dev.labels)
+                    && (match &q_label {
+                        _ if q.is_empty() => true,
+                        Some((k, v)) => dev
+                            .labels
+                            .iter()
+                            .any(|(a, b)| a.eq_ignore_ascii_case(k) && b.eq_ignore_ascii_case(v)),
+                        None => dev.name.to_ascii_lowercase().contains(&q) || dev.id.contains(&q),
+                    })
+                    && label.map_or(true, |(k, v)| {
+                        dev.labels.get(k).map(String::as_str) == Some(v)
+                    })
+                    && selector.as_ref().map_or(true, |sel| {
+                        sel.iter()
+                            .all(|(k, v)| dev.labels.get(k).map(String::as_str) == Some(v.as_str()))
+                    })
+                    && runtime.map_or(true, |v| dev.version == v)
                     && agent.map_or(true, |v| dev.status["agent"].as_str().unwrap_or("") == v);
                 if !matches {
                     continue;
@@ -810,8 +819,18 @@ impl App {
 
     /// Counts for the panel's dashboard.
     pub fn summary(&self) -> Value {
+        self.summary_in(&Default::default())
+    }
+
+    /// [`Self::summary`] of the devices in `scope` (faz-29/03): rollouts,
+    /// configurations and proposals whose selector holds it, alerts about
+    /// its devices; no enrollment tokens.
+    pub fn summary_in(&self, scope: &crate::scope::Scope) -> Value {
+        use crate::scope::covers;
         let now = self.now();
         self.store.read(|d| {
+            let dev_in = |id: &str| d.devices.get(id).is_some_and(|x| covers(scope, &x.labels));
+            let mut total = 0;
             let (mut online, mut revoked, mut problem_devices) = (0, 0, 0);
             let (mut degraded, mut plugins_online) = (0, 0);
             let mut labels: BTreeMap<(&str, &str), u64> = BTreeMap::new();
@@ -820,6 +839,10 @@ impl App {
             let mut arches: BTreeMap<String, u64> = BTreeMap::new();
             let mut plugins = 0;
             for dev in d.devices.values() {
+                if !covers(scope, &dev.labels) {
+                    continue;
+                }
+                total += 1;
                 if dev.revoked {
                     revoked += 1;
                     continue;
@@ -841,7 +864,7 @@ impl App {
                 count(&mut agents, dev.status["agent"].as_str().unwrap_or(""));
                 count(&mut arches, &dev.arch);
             }
-            let active = d.devices.len() - revoked;
+            let active = total - revoked;
             // The most used labels, for selector hints.
             let mut top: Vec<((&str, &str), u64)> = labels.into_iter().collect();
             top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -851,22 +874,32 @@ impl App {
                 .map(|((k, v), n)| json!({"key": k, "value": v, "devices": n}))
                 .collect();
             let since = now.saturating_sub(86_400);
-            let rollouts = d.rollouts.values().filter(|r| r.created >= since);
+            let rollouts = d
+                .rollouts
+                .values()
+                .filter(|r| r.created >= since && covers(scope, &r.selector));
+            let configs = || d.configs.values().filter(|c| covers(scope, &c.selector));
+            // Alerts about a device or a `<config>:<device>`; others (a
+            // rollout's) only for the whole fleet.
+            let alert_in = |a: &&crate::alerts::Alert| {
+                scope.is_empty() || (!a.device.is_empty() && dev_in(&a.device))
+            };
             let last_24h = json!({
                 "rollouts": rollouts.clone().count(),
                 "completed": rollouts.clone().filter(|r| r.state == crate::rollouts::State::Done).count(),
                 "rolled_back": d.rollouts.values()
-                    .filter(|r| r.updated >= since && r.state == crate::rollouts::State::RolledBack)
+                    .filter(|r| r.updated >= since && r.state == crate::rollouts::State::RolledBack
+                        && covers(scope, &r.selector))
                     .count(),
-                "config_changes": d.configs.values()
+                "config_changes": configs()
                     .flat_map(|c| &c.revisions)
                     .filter(|r| r.created >= since)
                     .count(),
-                "config_rollbacks": d.configs.values()
+                "config_rollbacks": configs()
                     .flat_map(|c| &c.revisions)
                     .filter(|r| r.created >= since && r.note.starts_with("rollback to rev"))
                     .count(),
-                "alerts": d.alerts.values().filter(|a| a.opened >= since).count(),
+                "alerts": d.alerts.values().filter(alert_in).filter(|a| a.opened >= since).count(),
             });
             json!({
                 "last_24h": last_24h,
@@ -882,9 +915,12 @@ impl App {
                 "versions": versions,
                 "agents": agents,
                 "arches": arches,
-                "enroll_tokens": d.enroll.len(),
-                "alerts_open": d.alerts.values().filter(|a| a.closed == 0).count(),
-                "approvals_pending": crate::approval::pending(d).len(),
+                "enroll_tokens": if scope.is_empty() { d.enroll.len() } else { 0 },
+                "alerts_open": d.alerts.values().filter(alert_in).filter(|a| a.closed == 0).count(),
+                "approvals_pending": crate::approval::pending(d)
+                    .iter()
+                    .filter(|p| covers(scope, &p.selector))
+                    .count(),
                 "time": now,
             })
         })

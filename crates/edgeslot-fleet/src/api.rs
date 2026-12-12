@@ -103,6 +103,8 @@ pub struct Caller {
     pub token: String,
     pub name: String,
     pub role: Role,
+    /// Labels every device it reaches has (faz-29/03); empty: all.
+    pub scope: crate::scope::Scope,
 }
 
 impl Caller {
@@ -116,6 +118,7 @@ impl Caller {
             token: "t".into(),
             name: name.into(),
             role: Role::Admin,
+            scope: Default::default(),
         }
     }
 }
@@ -136,6 +139,7 @@ pub fn new_token(name: &str, role: Role) -> (Token, String) {
         created: store::now(),
         last_used: 0,
         role,
+        scope: Default::default(),
     };
     (t, secret)
 }
@@ -241,6 +245,7 @@ impl App {
             token: t.id,
             name: t.name,
             role: t.role,
+            scope: t.scope,
         })
     }
 
@@ -373,7 +378,11 @@ impl App {
                         &format!("this needs the {} role", need.as_str()),
                     );
                 }
-                self.operator_api(m, rest, req, &caller)
+                if let Some(r) = self.scope_gate(m, rest, req, &caller) {
+                    return r;
+                }
+                let r = self.operator_api(m, rest, req, &caller);
+                self.scope_filter(m, rest, r, &caller)
             }
             (_, ["api", ..]) => Response::error(404, "not_found", "unknown API version"),
             ("GET", _) => crate::web::page(&req.path),
@@ -401,6 +410,7 @@ impl App {
                 let mut v = self.info();
                 v["operator"] = json!(caller.name());
                 v["role"] = json!(caller.role);
+                v["scope"] = json!(caller.scope);
                 v["user"] = json!(caller.token.is_empty());
                 let own = self.store.read(|d| d.users.get(caller.name()).cloned());
                 v["totp"] = json!(own.as_ref().is_some_and(|u| u.totp.is_some()));
@@ -495,7 +505,7 @@ impl App {
                 let list: Vec<Value> = self.store.read(|d| {
                     d.tokens
                         .values()
-                        .map(|t| json!({"id": t.id, "name": t.name, "role": t.role, "created": t.created, "last_used": t.last_used}))
+                        .map(|t| json!({"id": t.id, "name": t.name, "role": t.role, "scope": t.scope, "created": t.created, "last_used": t.last_used}))
                         .collect()
                 });
                 Response::json(200, &json!({ "tokens": list }))
@@ -516,22 +526,35 @@ impl App {
                         return Response::error(400, "bad_role", "role: viewer, operator or admin")
                     }
                 };
-                let (t, secret) = new_token(name, role);
+                let scope = match crate::scope::from_body(&body) {
+                    Ok(s) => s.unwrap_or_default(),
+                    Err(r) => return r,
+                };
+                if role == Role::Admin && !scope.is_empty() {
+                    return crate::scope::admin_refused();
+                }
+                let (mut t, secret) = new_token(name, role);
+                t.scope = scope.clone();
                 let id = t.id.clone();
+                let within = if scope.is_empty() {
+                    String::new()
+                } else {
+                    format!(", scope {}", crate::scope::text(&scope))
+                };
                 let r = self.store.update(|tx| {
                     tx.put(t)?;
                     tx.event(
                         "token.create",
                         "",
                         caller.name(),
-                        format!("token {id} ({name}, {})", role.as_str()),
+                        format!("token {id} ({name}, {}{within})", role.as_str()),
                     );
                     Ok::<_, String>(())
                 });
                 match r {
                     Ok(()) => Response::json(
                         201,
-                        &json!({"id": id, "name": name, "role": role, "token": secret}),
+                        &json!({"id": id, "name": name, "role": role, "scope": scope, "token": secret}),
                     ),
                     Err(e) => Response::error(500, "store", &e),
                 }

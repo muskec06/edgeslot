@@ -1138,6 +1138,7 @@ mod tests {
             token: "t".into(),
             name: "ops".into(),
             role: crate::users::Role::Operator,
+            scope: Default::default(),
         };
         let body = json!({"name": "x", "kind": "device.offline", "minutes": 5,
                           "targets": ["http://169.254.169.254/latest"]});

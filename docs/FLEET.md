@@ -438,13 +438,13 @@ status. API answers carry `Cache-Control: no-store`.
 | `POST /api/v1/devices/bulk` `{"selector","labels","remove_labels","channel"}` | changes every device the selector picks (`{}`: all); an event per device plus `device.bulk` |
 | `GET /api/v1/backup` | admin: the state as a backup archive (see Backup and restore); `?history=0` leaves `history.bin` out |
 | `GET /api/v1/tokens` | id, name, role, created, last_used (never the token) |
-| `POST /api/v1/tokens` `{"name","role"}` | 201 `{"id","name","role","token"}`: the token is shown once; role defaults to admin |
+| `POST /api/v1/tokens` `{"name","role","scope"?}` | 201 `{"id","name","role","scope","token"}`: the token is shown once; role defaults to admin; `scope` (labels) only for operator and viewer tokens (400 `scoped_admin`) |
 | `DELETE /api/v1/tokens/<id>` | 204; a token cannot delete itself (409) |
 | `POST /api/v1/session` `{"token"}` or `{"user","password","code"?}` | the panel's login: sets the `esf_session` cookie (HttpOnly, SameSite=Strict, 12 h; Secure behind HTTPS via `X-Forwarded-Proto`); a user with two-factor sign-in gets 403 `totp_required` without `code`, 401 `wrong_code` with a wrong or used one; 429 after 10 failed logins a minute from an address, 10 wrong passwords a minute for a user name from one address, 100 for a user name from all addresses, or 10 wrong two-factor codes a minute for a user name |
 | `DELETE /api/v1/session` | clears the cookie and ends a user session |
 | `GET /api/v1/users` | name, role, created, last_login, totp, recovery_left (admin) |
-| `POST /api/v1/users` `{"name","role","password"}` | 201 (admin); name `[a-z0-9_-]{1,32}`, password 10-256 characters |
-| `PATCH /api/v1/users/<name>` `{"role"?,"password"?}` | 200 (admin); signs the user out; the last admin keeps the role (409) |
+| `POST /api/v1/users` `{"name","role","password","scope"?}` | 201 (admin); name `[a-z0-9_-]{1,32}`, password 10-256 characters; `scope` not for admins |
+| `PATCH /api/v1/users/<name>` `{"role"?,"password"?,"scope"?}` | 200 (admin); signs the user out; the last admin keeps the role (409); `{}` scope: the whole fleet |
 | `DELETE /api/v1/users/<name>` | 204 (admin); not yourself, not the last admin (409) |
 | `POST /api/v1/users/me/password` `{"old","new"}` | 204 for any signed-in user; signs out everywhere |
 | `POST /api/v1/users/me/2fa` `{"password"}` | 200 `{secret, uri}`: a new TOTP secret (base32) and its `otpauth://` link, not on until confirmed; 409 already on |
@@ -498,6 +498,19 @@ refused) and ten recovery codes, kept as SHA-256, sign in once each.
 setup; API tokens are not affected. An admin turns it off for a user in
 "Users & access"; with no admin left, `admin user NAME --reset-2fa` on
 the server (a password set there otherwise keeps it). Events: `user.2fa`.
+
+Scopes (faz-29/03): an operator or viewer, user or API token, can be
+limited to the devices whose labels hold every pair of a scope, as a site
+team that runs only its own gateways (`admin user NAME --role operator
+--scope site=izmir`, `admin token --scope ...`, or `scope` in the users
+and tokens API). Admins are never scoped. A scoped caller sees only those
+devices (list, names, summary; another one answers 404), and only the
+rollouts, configuration sets and bulk actions whose selector holds its
+scope; a new one, or a rollout preview, must (403 `out_of_scope`
+otherwise). Every other route is closed to it (403 `out_of_scope`) until
+it is made scope-aware: events, alerts, groups, history, maintenance
+windows and the panel come in faz-29/03b. `GET /info` shows the caller's
+`scope`; scope changes are logged in `user.update`.
 
 A refused request answers 403 `forbidden` and logs `access.denied`;
 failed logins log `session.failed`. Behind a reverse proxy on the same

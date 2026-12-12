@@ -566,6 +566,7 @@ fn operate(app: &App, method: &str, rest: &[&str], body: Value) -> Result<Value,
         token: String::new(),
         name: "demo".into(),
         role: crate::users::Role::Operator,
+        scope: Default::default(),
     };
     let r = app
         .rollout_api(method, rest, &req, &who)
