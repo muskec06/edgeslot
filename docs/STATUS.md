@@ -84,7 +84,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-191
 - Açık: yok
 
-### faz-28/05-faz28-kapisi — tamam (bu commit)
+### faz-28/05-faz28-kapisi — tamam (ea679fb)
 - Ne var: scripts/gate_faz28.py (`check_rss`, `check_bulk`, `check_approval_notify`, `check_audit_visibility`, `--only`); results/2026-12-12-gate-faz28.json 14/14; faz raporu; docs/steps/faz-29/01–05
 - Sonraki adımın kullanacağı: history.rs `write_snapshot`, metrics.rs `encode_to`, backup.rs
 - Çalıştır: `python3 scripts/gate_faz28.py --quick`

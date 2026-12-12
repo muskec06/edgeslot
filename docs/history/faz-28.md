@@ -26,4 +26,4 @@
 | [02-toplu-eylem](steps/faz-28/02-toplu-eylem.md) | tamam | (988c836) |
 | [03-onay-bildirimi](steps/faz-28/03-onay-bildirimi.md) | tamam | (fdd84b0) |
 | [04-denetim-gorunumu](steps/faz-28/04-denetim-gorunumu.md) | tamam | (4f0900d) |
-| [05-faz28-kapisi](steps/faz-28/05-faz28-kapisi.md) | tamam | (bu commit) |
+| [05-faz28-kapisi](steps/faz-28/05-faz28-kapisi.md) | tamam | (ea679fb) |
