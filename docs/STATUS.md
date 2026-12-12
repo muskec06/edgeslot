@@ -51,7 +51,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kilit-parcalari](steps/faz-27/01-kilit-parcalari.md) | tamam | (f395593) |
 | [02-test-gecici-klasorleri](steps/faz-27/02-test-gecici-klasorleri.md) | tamam | (1676371) |
 | [03-onay-kapsami](steps/faz-27/03-onay-kapsami.md) | tamam | (336bfc8) |
-| [04-zincir-sabitleme](steps/faz-27/04-zincir-sabitleme.md) | tamam | (bu commit) |
+| [04-zincir-sabitleme](steps/faz-27/04-zincir-sabitleme.md) | tamam | (25ed92a) |
 | [05-faz27-kapisi](steps/faz-27/05-faz27-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -82,7 +82,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-185
 - Açık: eylemler (restart, reboot) onaysız: tek cihazlık, toplu yol yok
 
-### faz-27/04-zincir-sabitleme — tamam (bu commit)
+### faz-27/04-zincir-sabitleme — tamam (25ed92a)
 - Ne var: fleet anchor.rs (`App::anchor_tick`, `Anchors`), store.rs `event_head()` (satır sayısı bellekte, dönüşümde düşülür); `serve --audit-anchor-every <s> --audit-anchor-url <webhook>`; edgeslot-tool audit.rs `check_anchor` → `Anchored::{Found, RotatedOut}`; `verify-events --anchor <dosya>...`
 - Sonraki adımın kullanacağı: stdout'taki `{"anchor":...}` satırı; kapı için gerçek HTTP dışa aktarım + yeniden yazım
 - Çalıştır: `edgeslot verify-events export.jsonl --server-key <hex> --anchor a.json`
