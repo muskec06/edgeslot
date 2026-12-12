@@ -51,7 +51,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-anlik-goruntu-akisi](steps/faz-28/01-anlik-goruntu-akisi.md) | tamam | (cc2d87a) |
 | [02-toplu-eylem](steps/faz-28/02-toplu-eylem.md) | tamam | (988c836) |
-| [03-onay-bildirimi](steps/faz-28/03-onay-bildirimi.md) | tamam | (bu commit) |
+| [03-onay-bildirimi](steps/faz-28/03-onay-bildirimi.md) | tamam | (fdd84b0) |
 | [04-denetim-gorunumu](steps/faz-28/04-denetim-gorunumu.md) | bekliyor |  |
 | [05-faz28-kapisi](steps/faz-28/05-faz28-kapisi.md) | bekliyor |  |
 
@@ -83,7 +83,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-189
 - Açık: seçim kutuları yerine seçici (arama kutusunun etiket kısmı); demo cihazlar eylemi yürütmez (queued kalır)
 
-### faz-28/03-onay-bildirimi — tamam (bu commit)
+### faz-28/03-onay-bildirimi — tamam (fdd84b0)
 - Ne var: fleet approval.rs `Pending`, `pending(&Data)` (yayın/yapılandırma/toplu); alerts.rs tür `approval.pending` (kararla hemen kapanır); `GET /api/v1/approvals`; özet `approvals_pending`; metrik `edgeslot_fleet_pending_approvals{kind}`; panel: üst çubuk rozeti + "Awaiting approval" sayfası
 - Sonraki adımın kullanacağı: anchor.rs `Anchors`, observe.rs metrikleri, `info()`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib a_proposal_left_waiting`
