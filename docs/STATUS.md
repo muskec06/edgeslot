@@ -53,7 +53,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-yedek-akisi](steps/faz-29/01-yedek-akisi.md) | tamam | (409c040) |
 | [02-kilit-kok-nedeni](steps/faz-29/02-kilit-kok-nedeni.md) | tamam | (22af077) |
 | [03a-kapsamli-rol-sunucu](steps/faz-29/03a-kapsamli-rol-sunucu.md) | tamam | (1fcd1e4) |
-| [03b-kapsamli-rol-panel](steps/faz-29/03b-kapsamli-rol-panel.md) | tamam | (bu commit) |
+| [03b-kapsamli-rol-panel](steps/faz-29/03b-kapsamli-rol-panel.md) | tamam | (dad24df) |
 | [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | bekliyor |  |
 | [05-faz29-kapisi](steps/faz-29/05-faz29-kapisi.md) | bekliyor |  |
 
@@ -86,7 +86,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-195; adım 03a/03b diye bölündü
 - Açık: olaylar, uyarılar, gruplar, geçmiş, bakım pencereleri ve panel kapsamlı kullanıcıya kapalı (403) → 03b
 
-### faz-29/03b-kapsamli-rol-panel — tamam (bu commit)
+### faz-29/03b-kapsamli-rol-panel — tamam (dad24df)
 - Ne var: fleet scope.rs `Keep`, `LISTS` (süzme), `scope_gate` olay/grup/uyarı/onay/pencere/toplu eylem kolları; groups.rs `groups_in`, `events_in`; web/app.js `scoped()`, `parseScope`, kapsam rozeti, kullanıcı/anahtar formunda Scope
 - Sonraki adımın kullanacağı: store.rs olay zinciri (`events.jsonl`), groups.rs `events_in`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib scope::`
