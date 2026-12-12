@@ -83,7 +83,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-186
 - Açık: dönüşümle düşen satırlar denetlenmez; zamanları kaydıran yeniden yazım en yeni başla yakalanır
 
-### faz-27/05-faz27-kapisi — tamam (bu commit)
+### faz-27/05-faz27-kapisi — tamam (77c615e)
 - Ne var: scripts/gate_faz27.py (yük ≤2× sessiz; `/tmp` temizliği; gerçek HTTP'de yapılandırma onayı; sabitleme: stdout + webhook, `--anchor` ile diskte yeniden yazım yakalanır; Faz 26/24 kontrolleri; birim; boyut); results/2026-12-12-gate-faz27.json; Faz 28 adım dosyaları
 - Sonraki adımın kullanacağı: scripts/history_load.py, examples/history_size.rs, history.rs `snapshot`/`seal`
 - Çalıştır: `python3 scripts/gate_faz27.py --quick`

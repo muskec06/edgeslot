@@ -26,4 +26,4 @@
 | [02-test-gecici-klasorleri](steps/faz-27/02-test-gecici-klasorleri.md) | tamam | (1676371) |
 | [03-onay-kapsami](steps/faz-27/03-onay-kapsami.md) | tamam | (336bfc8) |
 | [04-zincir-sabitleme](steps/faz-27/04-zincir-sabitleme.md) | tamam | (25ed92a) |
-| [05-faz27-kapisi](steps/faz-27/05-faz27-kapisi.md) | tamam | (bu commit) |
+| [05-faz27-kapisi](steps/faz-27/05-faz27-kapisi.md) | tamam | (77c615e) |
