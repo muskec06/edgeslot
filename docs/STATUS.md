@@ -52,7 +52,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kapsamli-gecmis](steps/faz-30/01-kapsamli-gecmis.md) | tamam | (30438e6) |
-| [02-toplu-etiket](steps/faz-30/02-toplu-etiket.md) | tamam | (bu commit) |
+| [02-toplu-etiket](steps/faz-30/02-toplu-etiket.md) | tamam | (b1c56e7) |
 | [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | bekliyor |  |
 | [04-oidc-giris](steps/faz-30/04-oidc-giris.md) | bekliyor |  |
 | [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | bekliyor |  |
@@ -86,7 +86,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-199
 - Açık: biçim 2'yi eski sunucu okuyamaz (geri dönüşte geçmiş kenara bırakılır)
 
-### faz-30/02-toplu-etiket — tamam (bu commit)
+### faz-30/02-toplu-etiket — tamam (b1c56e7)
 - Ne var: groups.rs `bulk_labels` (`selector`/`devices`/`rows`, `BULK_MAX`, kapsam anahtarı koruması); scope.rs `POST devices/bulk` kolu yalnız seçicide `new_work`; panel Groups → "Import labels" (`csvRows`)
 - Sonraki adımın kullanacağı: store.rs `Token`, api.rs anahtar doğrulama (`operator`), users.rs `tokens` yolları, main.rs `admin token`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib groups::`
