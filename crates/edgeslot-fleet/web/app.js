@@ -2250,6 +2250,40 @@ function configView(id) {
 }
 
 // ---------- groups ----------
+// The rows of a label import (faz-30/02): a header `device,<label>,...`,
+// then a device id or name and its values; quotes as in RFC 4180.
+function csvRows(text) {
+  const lines = [];
+  let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); lines.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); lines.push(row); }
+  const body = lines.filter((r) => r.some((c) => c.trim()));
+  if (body.length < 2) throw new Error("A header row and at least one device are needed.");
+  const keys = body[0].slice(1).map((k) => k.trim());
+  if (!keys.length || keys.some((k) => !k)) throw new Error("The header names a label in every column after the first.");
+  if (body.length - 1 > 10000) throw new Error("At most 10 000 devices in one import.");
+  return body.slice(1).map((r) => {
+    const labels = {};
+    keys.forEach((k, i) => {
+      const v = (r[i + 1] || "").trim();
+      if (v) labels[k] = v;
+    });
+    return { device: (r[0] || "").trim(), labels };
+  }).filter((r) => r.device && Object.keys(r.labels).length);
+}
+
 function groupsView() {
   let by = null;
   return {
@@ -2269,7 +2303,44 @@ function groupsView() {
             </div>
             <div class="mt"><button class="btn primary" type="submit" id="b-go">${icon("check")}Apply</button>
               <span class="hint">Use <span class="mono">*</span> as the selector for every device.</span></div>
-          </form></section>`;
+          </form></section>
+        <section class="card mt"><div class="card-h"><h2>Import labels</h2><div class="right sub" id="i-sum"></div></div>
+          <div class="card-b">
+            <p class="muted">A CSV file: the first column a device id or name, a header row naming the labels, e.g. <span class="mono">device,site,line</span>. An empty cell leaves that label as it is.</p>
+            <div class="form-row"><div class="field"><label for="i-file">CSV file</label><input class="input" type="file" id="i-file" accept=".csv,text/csv"></div></div>
+            <div id="i-prev"></div>
+            <div class="mt"><button class="btn primary" id="i-go" disabled>${icon("check")}Apply import</button></div>
+          </div></section>`;
+      let rows = [];
+      $("#i-file").addEventListener("change", async (e) => {
+        const f = e.target.files[0];
+        rows = [];
+        $("#i-go").disabled = true;
+        if (!f) return;
+        try {
+          rows = csvRows(await f.text());
+        } catch (err) {
+          $("#i-prev").innerHTML = `<div class="empty">${h(err.message)}</div>`;
+          return;
+        }
+        const keys = [...new Set(rows.flatMap((r) => Object.keys(r.labels)))];
+        $("#i-sum").textContent = `${rows.length} row${rows.length === 1 ? "" : "s"} · ${keys.join(", ")}`;
+        $("#i-prev").innerHTML = `<table class="tbl"><thead><tr><th>Device</th><th>Labels</th></tr></thead><tbody>${rows
+          .slice(0, 8)
+          .map((r) => `<tr><td class="mono">${h(r.device)}</td><td class="mono">${h(Object.entries(r.labels).map(([k, v]) => `${k}=${v}`).join(", "))}</td></tr>`)
+          .join("")}${rows.length > 8 ? `<tr><td colspan="2" class="faint">and ${rows.length - 8} more</td></tr>` : ""}</tbody></table>`;
+        $("#i-go").disabled = !rows.length;
+      });
+      $("#i-go").addEventListener("click", async () => {
+        if (!confirm(`Apply labels to ${rows.length} device${rows.length === 1 ? "" : "s"}?`)) return;
+        try {
+          const r = await api("POST", "/devices/bulk", { rows });
+          toast(`${r.changed} device${r.changed === 1 ? "" : "s"} changed${r.unknown.length ? `, ${r.unknown.length} not found: ${r.unknown.slice(0, 5).join(", ")}` : ""}`);
+          refresh();
+        } catch (err) {
+          toast(err.message);
+        }
+      });
       const count = async () => {
         const v = $("#b-sel").value.trim();
         const sel = v === "*" ? {} : parseLabels(v);

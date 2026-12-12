@@ -45,3 +45,11 @@
 - Ölçüm: yok (Playwright, demo 6, x86: kapsamlı operatör tüm sayfalarda yalnız izmir; kayıt sayfası gizli)
 - Karar: D-196
 - Açık: kapsamlı hesap için filo geçmişi grafiği yok (cihaz geçmişi var)
+
+### faz-29/04-denetim-raporu — tamam (7a1c5a3)
+- Ne var: fleet report.rs (`pairs`, `summary`, `csv`, `App::audit_report`); `GET /api/v1/audit/report?from=&to=&format=csv` (admin); panel Activity → "Audit report"
+- Sonraki adımın kullanacağı: rapor JSON `summary`, `head.export` (`verify-events --anchor` ile), scripts/history_load.py, tests/fleet.rs
+- Çalıştır: `cargo test -p edgeslot-fleet --lib report::`
+- Ölçüm: yok (gerçek HTTP, demo 6, x86: 2 öneri → 1 onay 2 s, 1 ret; baş sonraki dışa aktarımda bulundu; `results/2026-12-12-audit-report.json`)
+- Karar: D-197
+- Açık: yapılandırmada `config.rollback` önerisi de çift sayılır (doğru); rapor tüm kaydı okur (dışa aktarım gibi, en çok 40 MiB)

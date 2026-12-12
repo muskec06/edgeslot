@@ -152,8 +152,18 @@ impl App {
                 });
                 Some(Response::json(200, &json!({ "names": names })))
             }
-            // Labels of many devices at once: its selector, like new work.
-            ("POST", ["devices", "bulk"]) => new_work("label change"),
+            // Labels of many devices at once: a selector must hold the
+            // scope, like new work; listed devices and imported rows are
+            // narrowed to it by the route, which also keeps the scope's own
+            // labels unchanged (faz-30/02).
+            ("POST", ["devices", "bulk"]) => {
+                let b = serde_json::from_slice::<Value>(&req.body).unwrap_or(Value::Null);
+                if b.get("selector").is_some() {
+                    new_work("label change")
+                } else {
+                    None
+                }
+            }
             (_, ["devices", id, ..]) => {
                 let ok = self.store.read(|d| {
                     d.devices
@@ -265,7 +275,7 @@ impl App {
         out
     }
 
-    fn out_of_scope(&self, caller: &Caller, what: &str) -> Response {
+    pub(crate) fn out_of_scope(&self, caller: &Caller, what: &str) -> Response {
         let what = what.to_string();
         self.store
             .update(|tx| tx.event("access.denied", "", caller.name(), what));

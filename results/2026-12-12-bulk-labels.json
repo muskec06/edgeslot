@@ -1,0 +1,23 @@
+{
+ "step": "faz-30/02-toplu-etiket",
+ "date": "2026-12-12",
+ "machine": "x86_64 container (x86; board: not measured)",
+ "setup": "history_size 1000 --keep; serve; one POST /devices/bulk each way",
+ "runs": [
+  {
+   "selector_ms": 341.2,
+   "list_ms": 325.5,
+   "rows_ms": 323.4,
+   "rows_again_ms": 5.4
+  },
+  {
+   "selector_ms": 416.3,
+   "list_ms": 459.9,
+   "rows_ms": 430.9,
+   "rows_again_ms": 5.5
+  }
+ ],
+ "changed": 1000,
+ "note": "süre kayıt dosyası yazımı + cihaz başına olay; değişmeyen satırlar yazılmaz (ikinci içe aktarma 0 değişiklik, 5 ms)",
+ "panel": "Groups → Import labels: 51 satırlık CSV (tırnaklı hücre), 50 değişti, 1 bulunamadı; sayfa hatası yok"
+}

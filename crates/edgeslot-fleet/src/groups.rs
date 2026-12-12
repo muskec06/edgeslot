@@ -252,116 +252,243 @@ impl App {
         req: &Request,
         caller: &Caller,
     ) -> Option<Response> {
-        let who = caller.name().to_string();
         Some(match (m, rest) {
             ("GET", ["groups"]) => self.groups_in(req, &Default::default()),
-            ("POST", ["devices", "bulk"]) => {
-                let body = serde_json::from_slice::<Value>(&req.body).unwrap_or(Value::Null);
-                let Some(sel) = body.get("selector") else {
-                    return Some(Response::error(
-                        400,
-                        "bad_selector",
-                        "selector needed ({} for every device)",
-                    ));
-                };
-                let sel = match labels(sel) {
-                    Ok(s) => s,
-                    Err(r) => return Some(r),
-                };
-                let set = match body.get("labels").map(labels).transpose() {
-                    Ok(l) => l.unwrap_or_default(),
-                    Err(r) => return Some(r),
-                };
-                let remove: Vec<String> = body["remove_labels"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|k| k.as_str().map(String::from))
-                    .collect();
-                if remove.iter().any(|k| !valid_label(k)) {
-                    return Some(Response::error(
-                        400,
-                        "bad_labels",
-                        "remove_labels: label keys",
-                    ));
-                }
-                let channel = body["channel"].as_str().map(String::from);
-                if channel.as_deref().is_some_and(|c| !valid_label(c)) {
-                    return Some(Response::error(
-                        400,
-                        "bad_channel",
-                        "channel: 1-63 of a-z A-Z 0-9 . _ - /",
-                    ));
-                }
-                if set.is_empty() && remove.is_empty() && channel.is_none() {
-                    return Some(Response::error(
-                        400,
-                        "nothing",
-                        "labels, remove_labels or channel needed",
-                    ));
-                }
-                let mut what = Vec::new();
-                if !set.is_empty() {
-                    what.push(format!(
-                        "labels +{}",
-                        set.iter()
-                            .map(|(k, v)| format!("{k}={v}"))
-                            .collect::<Vec<_>>()
-                            .join(",")
-                    ));
-                }
-                if !remove.is_empty() {
-                    what.push(format!("labels -{}", remove.join(",")));
-                }
-                if let Some(c) = &channel {
-                    what.push(format!("channel {c}"));
-                }
-                let what = what.join("; ");
-                let r = self.store.update(|tx| {
-                    let ids: Vec<String> = tx
-                        .data
-                        .devices
-                        .values()
-                        .filter(|d| {
-                            !d.revoked && sel.iter().all(|(k, v)| d.labels.get(k) == Some(v))
-                        })
-                        .map(|d| d.id.clone())
-                        .collect();
-                    for id in &ids {
-                        let mut d = tx.data.devices[id].clone();
-                        for k in &remove {
-                            d.labels.remove(k);
-                        }
-                        d.labels.extend(set.clone());
-                        if let Some(c) = &channel {
-                            d.channel = c.clone();
-                        }
-                        tx.put(d)?;
-                        tx.event("device.update", id, &who, format!("bulk: {what}"));
-                    }
-                    let s = if sel.is_empty() {
-                        "every device".to_string()
-                    } else {
-                        sel.iter()
-                            .map(|(k, v)| format!("{k}={v}"))
-                            .collect::<Vec<_>>()
-                            .join(",")
-                    };
-                    tx.event(
-                        "device.bulk",
-                        "",
-                        &who,
-                        format!("{what} on {} device(s) ({s})", ids.len()),
-                    );
-                    Ok::<_, String>(ids)
-                });
-                match r {
-                    Ok(ids) => Response::json(200, &json!({"changed": ids.len(), "devices": ids})),
-                    Err(e) => Response::error(500, "store", &e),
-                }
-            }
+            ("POST", ["devices", "bulk"]) => self.bulk_labels(req, caller),
             _ => return None,
         })
+    }
+}
+
+/// Most devices or rows one bulk change names (faz-30/02).
+pub const BULK_MAX: usize = 10_000;
+
+/// What a bulk change does to one device.
+struct Change {
+    id: String,
+    set: BTreeMap<String, String>,
+    remove: Vec<String>,
+}
+
+impl App {
+    /// `POST /api/v1/devices/bulk`: labels (and the channel) of many devices
+    /// at once (faz-21, faz-30/02). The devices: those a `selector` picks,
+    /// a list of `devices` (ids), or `rows` of `{"device": id or name,
+    /// "labels"}` each with its own labels (the panel's CSV import). A
+    /// scoped caller changes only its own devices and never a label its
+    /// scope names: a device would leave the scope, or join another's.
+    fn bulk_labels(&self, req: &Request, caller: &Caller) -> Response {
+        let who = caller.name().to_string();
+        let body = serde_json::from_slice::<Value>(&req.body).unwrap_or(Value::Null);
+        let set = match body.get("labels").map(labels).transpose() {
+            Ok(l) => l.unwrap_or_default(),
+            Err(r) => return r,
+        };
+        let remove: Vec<String> = body["remove_labels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|k| k.as_str().map(String::from))
+            .collect();
+        if remove.iter().any(|k| !valid_label(k)) {
+            return Response::error(400, "bad_labels", "remove_labels: label keys");
+        }
+        let channel = body["channel"].as_str().map(String::from);
+        if channel.as_deref().is_some_and(|c| !valid_label(c)) {
+            return Response::error(400, "bad_channel", "channel: 1-63 of a-z A-Z 0-9 . _ - /");
+        }
+        // The rows of an import: each its own labels.
+        let mut rows: Vec<(String, BTreeMap<String, String>)> = Vec::new();
+        if let Some(r) = body.get("rows") {
+            let Some(r) = r.as_array().filter(|r| r.len() <= BULK_MAX) else {
+                return Response::error(
+                    400,
+                    "bad_rows",
+                    &format!("rows: at most {BULK_MAX} of {{\"device\", \"labels\"}}"),
+                );
+            };
+            for row in r {
+                let dev = row["device"].as_str().unwrap_or("").trim().to_string();
+                let l = match labels(&row["labels"]) {
+                    Ok(l) => l,
+                    Err(r) => return r,
+                };
+                if dev.is_empty() {
+                    return Response::error(400, "bad_rows", "rows: a device id or name each");
+                }
+                rows.push((dev, l));
+            }
+        }
+        let list: Option<Vec<String>> = body.get("devices").map(|v| {
+            v.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        });
+        let sel = match body.get("selector").map(labels).transpose() {
+            Ok(s) => s,
+            Err(r) => return r,
+        };
+        let ways = usize::from(sel.is_some())
+            + usize::from(list.is_some())
+            + usize::from(!rows.is_empty());
+        if ways != 1 {
+            return Response::error(
+                400,
+                "bad_selector",
+                "one of selector ({} for every device), devices or rows",
+            );
+        }
+        if list.as_ref().is_some_and(|l| l.len() > BULK_MAX) {
+            return Response::error(400, "bad_devices", &format!("devices: at most {BULK_MAX}"));
+        }
+        if rows.is_empty() && set.is_empty() && remove.is_empty() && channel.is_none() {
+            return Response::error(400, "nothing", "labels, remove_labels or channel needed");
+        }
+        let scope = &caller.scope;
+        let touched = set
+            .keys()
+            .chain(remove.iter())
+            .chain(rows.iter().flat_map(|r| r.1.keys()));
+        if let Some(k) = touched.into_iter().find(|k| scope.contains_key(*k)) {
+            return self.out_of_scope(caller, &format!("label {k} of its scope"));
+        }
+        let mut what = Vec::new();
+        if !set.is_empty() {
+            what.push(format!(
+                "labels +{}",
+                set.iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ));
+        }
+        if !remove.is_empty() {
+            what.push(format!("labels -{}", remove.join(",")));
+        }
+        if let Some(c) = &channel {
+            what.push(format!("channel {c}"));
+        }
+        let what = if rows.is_empty() {
+            what.join("; ")
+        } else {
+            "labels from an import".to_string()
+        };
+        let r = self.store.update(|tx| {
+            let mine =
+                |d: &crate::store::Device| !d.revoked && crate::scope::covers(scope, &d.labels);
+            let mut unknown = Vec::new();
+            let changes: Vec<Change> = if let Some(sel) = &sel {
+                tx.data
+                    .devices
+                    .values()
+                    .filter(|d| mine(d) && sel.iter().all(|(k, v)| d.labels.get(k) == Some(v)))
+                    .map(|d| Change {
+                        id: d.id.clone(),
+                        set: set.clone(),
+                        remove: remove.clone(),
+                    })
+                    .collect()
+            } else {
+                // Ids, or names for the rows of an import.
+                let names: BTreeMap<&str, &str> = if rows.is_empty() {
+                    BTreeMap::new()
+                } else {
+                    tx.data
+                        .devices
+                        .values()
+                        .filter(|d| mine(d))
+                        .map(|d| (d.name.as_str(), d.id.as_str()))
+                        .collect()
+                };
+                let pick = |key: &str| -> Option<String> {
+                    match tx.data.devices.get(key) {
+                        Some(d) if mine(d) => Some(d.id.clone()),
+                        _ => names.get(key).map(|s| s.to_string()),
+                    }
+                };
+                let wanted: Vec<(String, BTreeMap<String, String>)> = match &list {
+                    Some(l) => l.iter().map(|k| (k.clone(), set.clone())).collect(),
+                    None => rows.clone(),
+                };
+                let mut out = Vec::new();
+                for (key, l) in wanted {
+                    // Another scope's device is as unknown as a missing one.
+                    match pick(&key) {
+                        Some(id) => out.push(Change {
+                            id,
+                            set: l,
+                            remove: remove.clone(),
+                        }),
+                        None => unknown.push(key),
+                    }
+                }
+                out
+            };
+            let mut changed = Vec::new();
+            for c in &changes {
+                let mut d = tx.data.devices[&c.id].clone();
+                let before = (d.labels.clone(), d.channel.clone());
+                for k in &c.remove {
+                    d.labels.remove(k);
+                }
+                d.labels.extend(c.set.clone());
+                if let Some(ch) = &channel {
+                    d.channel = ch.clone();
+                }
+                if (d.labels.clone(), d.channel.clone()) == before {
+                    continue;
+                }
+                let msg = if rows.is_empty() {
+                    format!("bulk: {what}")
+                } else {
+                    format!(
+                        "import: labels +{}",
+                        c.set
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    )
+                };
+                tx.put(d)?;
+                tx.event("device.update", &c.id, &who, msg);
+                changed.push(c.id.clone());
+            }
+            let s = match (&sel, &list) {
+                (Some(sel), _) if sel.is_empty() => "every device".to_string(),
+                (Some(sel), _) => sel
+                    .iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                (None, Some(l)) => format!("{} listed", l.len()),
+                (None, None) => format!("{} rows", rows.len()),
+            };
+            tx.event(
+                "device.bulk",
+                "",
+                &who,
+                format!(
+                    "{what} on {} device(s) ({s}{})",
+                    changed.len(),
+                    if unknown.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", {} unknown", unknown.len())
+                    }
+                ),
+            );
+            Ok::<_, String>((changed, unknown))
+        });
+        match r {
+            Ok((ids, unknown)) => Response::json(
+                200,
+                &json!({"changed": ids.len(), "devices": ids, "unknown": unknown}),
+            ),
+            Err(e) => Response::error(500, "store", &e),
+        }
     }
 }
 
@@ -487,7 +614,8 @@ mod tests {
             "devices/bulk",
             json!({"selector": {}, "remove_labels": ["line"]}),
         );
-        assert_eq!((s, v["changed"].as_u64()), (200, Some(6)));
+        // Only those that had it: an unchanged device is not written.
+        assert_eq!((s, v["changed"].as_u64()), (200, Some(3)));
         assert!(t
             .app
             .store
@@ -529,10 +657,13 @@ mod tests {
         let text = String::from_utf8(r.body).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "time,utc,kind,device,actor,message");
-        assert_eq!(lines.len(), 1 + 9 + 2);
+        assert_eq!(lines.len(), 1 + 6 + 2);
         assert!(lines[1].contains("device.bulk"), "{}", lines[1]);
+        // d01 never had the label: nothing logged for it.
+        let (_, v) = t.json("GET", "events?format=json&device=d00", Value::Null);
+        assert_eq!(v["events"].as_array().unwrap().len(), 2);
         let (_, v) = t.json("GET", "events?format=json&device=d01", Value::Null);
-        assert_eq!(v["events"].as_array().unwrap().len(), 1);
+        assert_eq!(v["events"].as_array().unwrap().len(), 0);
         assert_eq!(t.call("GET", "events?format=xml", Value::Null).status, 400);
     }
 
@@ -574,5 +705,120 @@ mod tests {
         );
         assert_eq!(utc(0), "1970-01-01T00:00:00Z");
         assert_eq!(utc(951_782_400), "2000-02-29T00:00:00Z");
+    }
+
+    #[test]
+    fn listed_devices_and_imported_rows_keep_a_scope_whole() {
+        let t = T::new("bulk-rows");
+        // Listed ids; one unknown.
+        let (s, v) = t.json(
+            "POST",
+            "devices/bulk",
+            json!({"devices": ["d00", "d03", "nope"], "labels": {"line": "a"}}),
+        );
+        assert_eq!((s, v["changed"].as_u64()), (200, Some(2)), "{v}");
+        assert_eq!(v["unknown"], json!(["nope"]));
+        // Rows of an import, by id or name, each its own labels.
+        let name = t.app.store.read(|d| d.devices["d01"].name.clone());
+        let (s, v) = t.json(
+            "POST",
+            "devices/bulk",
+            json!({"rows": [{"device": "d00", "labels": {"line": "b"}},
+                            {"device": name, "labels": {"line": "c", "room": "2"}}]}),
+        );
+        assert_eq!((s, v["changed"].as_u64()), (200, Some(2)), "{v}");
+        t.app.store.read(|d| {
+            assert_eq!(d.devices["d00"].labels["line"], "b");
+            assert_eq!(d.devices["d01"].labels["room"], "2");
+            assert_eq!(d.devices["d03"].labels["line"], "a");
+        });
+        // One way at a time.
+        assert_eq!(
+            t.call(
+                "POST",
+                "devices/bulk",
+                json!({"selector": {}, "devices": ["d00"], "labels": {"a": "b"}})
+            )
+            .status,
+            400
+        );
+
+        // A caller scoped to izmir: only izmir's devices, never `site`.
+        let mut ida = t.caller.clone();
+        ida.scope = crate::scope::parse_text("site=izmir").unwrap();
+        ida.role = crate::users::Role::Operator;
+        let call = |body: Value| {
+            let r = t.app.bulk_labels(
+                &Request {
+                    method: "POST".into(),
+                    path: "/api/v1/devices/bulk".into(),
+                    body: body.to_string().into_bytes(),
+                    ..Default::default()
+                },
+                &ida,
+            );
+            (
+                r.status,
+                serde_json::from_slice::<Value>(&r.body).unwrap_or(Value::Null),
+            )
+        };
+        let izmir: Vec<String> = t.app.store.read(|d| {
+            d.devices
+                .values()
+                .filter(|x| x.labels.get("site").map(String::as_str) == Some("izmir"))
+                .map(|x| x.id.clone())
+                .collect()
+        });
+        let bursa: String = t.app.store.read(|d| {
+            d.devices
+                .values()
+                .find(|x| x.labels.get("site").map(String::as_str) == Some("bursa"))
+                .unwrap()
+                .id
+                .clone()
+        });
+        let (s, v) = call(json!({"devices": [izmir[0], bursa], "labels": {"line": "z"}}));
+        assert_eq!((s, v["changed"].as_u64()), (200, Some(1)), "{v}");
+        assert_eq!(v["unknown"], json!([bursa]));
+        assert_ne!(
+            t.app
+                .store
+                .read(|d| d.devices[&bursa].labels.get("line").cloned()),
+            Some("z".into())
+        );
+        for body in [
+            json!({"devices": [izmir[0]], "labels": {"site": "bursa"}}),
+            json!({"devices": [izmir[0]], "remove_labels": ["site"]}),
+            json!({"rows": [{"device": izmir[0], "labels": {"site": "ankara"}}]}),
+        ] {
+            assert_eq!(call(body).0, 403);
+        }
+        assert!(t
+            .app
+            .store
+            .read(|d| izmir.iter().all(|i| d.devices[i].labels["site"] == "izmir")));
+        // Through the gate: a selector must hold the scope; a list need not.
+        let tok = {
+            let (mut tk, secret) = crate::api::new_token("ida", crate::users::Role::Operator);
+            tk.scope = ida.scope.clone();
+            t.app.store.update(|tx| tx.put(tk)).unwrap();
+            secret
+        };
+        let http = |body: Value| {
+            t.app
+                .handle(&Request {
+                    method: "POST".into(),
+                    path: "/api/v1/devices/bulk".into(),
+                    headers: vec![("authorization".into(), format!("Bearer {tok}"))],
+                    body: body.to_string().into_bytes(),
+                    ..Default::default()
+                })
+                .status
+        };
+        assert_eq!(http(json!({"selector": {}, "labels": {"x": "1"}})), 403);
+        assert_eq!(
+            http(json!({"devices": [izmir[1]], "labels": {"x": "1"}})),
+            200
+        );
     }
 }
