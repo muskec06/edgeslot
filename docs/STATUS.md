@@ -51,7 +51,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-yedek-akisi](steps/faz-29/01-yedek-akisi.md) | tamam | (409c040) |
-| [02-kilit-kok-nedeni](steps/faz-29/02-kilit-kok-nedeni.md) | tamam | (bu commit) |
+| [02-kilit-kok-nedeni](steps/faz-29/02-kilit-kok-nedeni.md) | tamam | (22af077) |
 | [03-kapsamli-rol](steps/faz-29/03-kapsamli-rol.md) | bekliyor |  |
 | [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | bekliyor |  |
 | [05-faz29-kapisi](steps/faz-29/05-faz29-kapisi.md) | bekliyor |  |
@@ -84,7 +84,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-193
 - Açık: kayıtlar kilit altında ara dosyaya yazılıyor (~100 MB, en uzun yanıt 141 ms); `admin backup --data` geçmişi belleğe okuyor
 
-### faz-29/02-kilit-kok-nedeni — tamam (bu commit)
+### faz-29/02-kilit-kok-nedeni — tamam (22af077)
 - Ne var: edgeslotd lockfile.rs `try_lock` → `Held` (POSIX kayıt kilidi `fcntl_lock`, aynı süreç için yol tablosu `HELD`); fleet observe.rs `Lock` `Held` tutar; tool testinden yeniden deneme kalktı
 - Neden: flock açık dosyaya bağlı; başka iş parçacığının fork'ladığı çocuk exec'e kadar kilidi paylaşıyordu
 - Sonraki adımın kullanacağı: users.rs `Caller`, `required`; devices.rs, rollouts.rs, configs.rs, actions.rs seçicileri
