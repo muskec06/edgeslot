@@ -8,3 +8,22 @@
 - Karar: yok
 - Açık: anlık görüntü sırasında bellek tepesi ~2 × 294 MB (örneklemede 1,13 GB, bitişte 567 MB; yeni değil, artık görülüyor); varsayılan 300 s ayrı ölçülmedi
 
+### faz-27/02-test-gecici-klasorleri — tamam (1676371)
+- Ne var: scripts/check.sh 2 saattir dokunulmamış `/tmp/es.????` (eski başarısız koşuların klasörleri) silinir, tutulanın boyutu yazılır; scripts/gate_faz23.py `cargo_tests` ayrı TMPDIR'da koşar ve siler (tüm kapılar bunu kullanır)
+- Sonraki adımın kullanacağı: yok
+- Çalıştır: `bash scripts/check.sh` (son satırlarda "info tmp: ...")
+- Ölçüm: elle `cargo test --workspace` 108 klasör / 219 MB bırakıyor; 15 başarısız check klasörü 5,3 GB'tı; kapı yolu artık 0 bırakıyor (x86)
+- Karar: D-184 (adım dosyasındaki "Drop'lu yardımcı" yerine)
+- Açık: elle `cargo test` hâlâ /tmp'ye yazar (`TMPDIR=$(mktemp -d) cargo test` önerilir)
+
+## Faz 27 tablosu
+
+**Güvenin kalıntıları: geçmiş kodlamasında daha kısa kilit, testlerin geçici klasörleri, onayın yapılandırma ve toplu eylemlere yayılması, denetim zincirini dışarıda sabitleme (kapı kararı: devam, D-183). Kart yok (D-049). Lisans tescilli (D-101).**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-kilit-parcalari](steps/faz-27/01-kilit-parcalari.md) | tamam | (f395593) |
+| [02-test-gecici-klasorleri](steps/faz-27/02-test-gecici-klasorleri.md) | tamam | (1676371) |
+| [03-onay-kapsami](steps/faz-27/03-onay-kapsami.md) | tamam | (336bfc8) |
+| [04-zincir-sabitleme](steps/faz-27/04-zincir-sabitleme.md) | tamam | (25ed92a) |
+| [05-faz27-kapisi](steps/faz-27/05-faz27-kapisi.md) | tamam | (bu commit) |

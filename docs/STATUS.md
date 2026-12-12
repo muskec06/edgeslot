@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-27/05-faz27-kapisi
+**Sıradaki adım:** faz-28/01-anlik-goruntu-akisi
 **Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-12-faz-27-ara.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86)
+**Son rapor:** docs/reports/2026-12-12-faz-27-faz-sonu.md
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86)
 
 ## Fazlar
 
@@ -40,19 +40,20 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 24 | Sahada işletme: yayın zaman aşımı, TOTP QR, geçmiş maliyeti, bakım penceresi | 5 | tamam (x86; kart ölçülmedi) |
 | 25 | Uç güvenlik denetimi 2, webhook DNS, yük altında geçmiş, pencere görünürlüğü | 5 | tamam (x86; kart ölçülmedi) |
 | 26 | Kurumsal güven: gecikme kaynağı, kurulumda sunucu anahtarı, iki kişi onayı, zincirli denetim kaydı | 5 | tamam (x86; kart ölçülmedi) |
-| 27 | Güvenin kalıntıları: kısa kilit, test klasörleri, onay kapsamı, zincir sabitleme | 5 | aktif (kapı: devam, D-183) |
+| 27 | Güvenin kalıntıları: kısa kilit, test klasörleri, onay kapsamı, zincir sabitleme | 5 | tamam (x86; kart ölçülmedi) |
+| 28 | Ölçek ve onay akışı: akışla anlık görüntü, onaylı toplu eylem, onay bildirimi, denetim görünürlüğü | 5 | aktif (kapı: devam, D-187) |
 
-## Faz 27
+## Faz 28
 
-**Güvenin kalıntıları: geçmiş kodlamasında daha kısa kilit, testlerin geçici klasörleri, onayın yapılandırma ve toplu eylemlere yayılması, denetim zincirini dışarıda sabitleme (kapı kararı: devam, D-183). Kart yok (D-049). Lisans tescilli (D-101).**
+**Ölçek ve onay akışı: geçmiş anlık görüntüsünün akışla yazılması, onaylı toplu eylem, bekleyen onay bildirimi, denetim izinin panelde görünmesi (kapı kararı: devam, D-187). Kart yok (D-049). Lisans tescilli (D-101).**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kilit-parcalari](steps/faz-27/01-kilit-parcalari.md) | tamam | (f395593) |
-| [02-test-gecici-klasorleri](steps/faz-27/02-test-gecici-klasorleri.md) | tamam | (1676371) |
-| [03-onay-kapsami](steps/faz-27/03-onay-kapsami.md) | tamam | (336bfc8) |
-| [04-zincir-sabitleme](steps/faz-27/04-zincir-sabitleme.md) | tamam | (25ed92a) |
-| [05-faz27-kapisi](steps/faz-27/05-faz27-kapisi.md) | bekliyor |  |
+| [01-anlik-goruntu-akisi](steps/faz-28/01-anlik-goruntu-akisi.md) | bekliyor |  |
+| [02-toplu-eylem](steps/faz-28/02-toplu-eylem.md) | bekliyor |  |
+| [03-onay-bildirimi](steps/faz-28/03-onay-bildirimi.md) | bekliyor |  |
+| [04-denetim-gorunumu](steps/faz-28/04-denetim-gorunumu.md) | bekliyor |  |
+| [05-faz28-kapisi](steps/faz-28/05-faz28-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -65,14 +66,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-27/02-test-gecici-klasorleri — tamam (1676371)
-- Ne var: scripts/check.sh 2 saattir dokunulmamış `/tmp/es.????` (eski başarısız koşuların klasörleri) silinir, tutulanın boyutu yazılır; scripts/gate_faz23.py `cargo_tests` ayrı TMPDIR'da koşar ve siler (tüm kapılar bunu kullanır)
-- Sonraki adımın kullanacağı: yok
-- Çalıştır: `bash scripts/check.sh` (son satırlarda "info tmp: ...")
-- Ölçüm: elle `cargo test --workspace` 108 klasör / 219 MB bırakıyor; 15 başarısız check klasörü 5,3 GB'tı; kapı yolu artık 0 bırakıyor (x86)
-- Karar: D-184 (adım dosyasındaki "Drop'lu yardımcı" yerine)
-- Açık: elle `cargo test` hâlâ /tmp'ye yazar (`TMPDIR=$(mktemp -d) cargo test` önerilir)
 
 ### faz-27/03-onay-kapsami — tamam (336bfc8)
 - Ne var: fleet approval.rs (`note`, `may`, `with`: dört göz kuralları, rollouts.rs de kullanıyor); configs.rs `ConfigSet.pending`, `decide_config` (`POST /configs/<id>/approve|reject`), `--require-approval` ile yeni küme/revizyon/geri alma öneri olur; panelde öneri bandı + Onayla/Reddet/Geri çek
@@ -89,3 +82,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (uçtan uca elle: stdout + yerel webhook özeti aldı, x86)
 - Karar: D-186
 - Açık: dönüşümle düşen satırlar denetlenmez; zamanları kaydıran yeniden yazım en yeni başla yakalanır
+
+### faz-27/05-faz27-kapisi — tamam (bu commit)
+- Ne var: scripts/gate_faz27.py (yük ≤2× sessiz; `/tmp` temizliği; gerçek HTTP'de yapılandırma onayı; sabitleme: stdout + webhook, `--anchor` ile diskte yeniden yazım yakalanır; Faz 26/24 kontrolleri; birim; boyut); results/2026-12-12-gate-faz27.json; Faz 28 adım dosyaları
+- Sonraki adımın kullanacağı: scripts/history_load.py, examples/history_size.rs, history.rs `snapshot`/`seal`
+- Çalıştır: `python3 scripts/gate_faz27.py --quick`
+- Ölçüm (x86): 11/11; nabız p99 sessiz 1,80 / yazarken 1,92 ms; kilit ≤1 ms
+- Karar: D-187
+- Açık: toplu eylem yolu yok (faz-28/02)

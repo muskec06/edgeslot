@@ -1,0 +1,236 @@
+{
+  "machine": "x86_64 container, 4 CPUs (x86; board: not measured)",
+  "tmp": {
+    "unit": {
+      "ok": true,
+      "tests": 80,
+      "s": 10.6
+    },
+    "new_in_tmp": [],
+    "check_sh_cleans_old": true
+  },
+  "config_approval": {
+    "propose": [
+      201,
+      1,
+      null
+    ],
+    "while_pending": {
+      "devices": 0,
+      "counts": {}
+    },
+    "olga_approves": 403,
+    "ada_approves": [
+      200,
+      1,
+      false
+    ],
+    "after_devices": 6,
+    "second": [
+      200,
+      2
+    ],
+    "second_again": 409,
+    "reject": 200,
+    "after_reject": {
+      "rev": 1,
+      "content": "a = 1\n",
+      "pending": false
+    },
+    "events": {
+      "config.approve": 1,
+      "config.reject": 1
+    },
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    },
+    "bulk_actions": "none exist (single-device actions, D-185)"
+  },
+  "anchor": {
+    "stdout_anchor": [
+      "count",
+      "last",
+      "server_key",
+      "signature",
+      "time"
+    ],
+    "webhook_same_head": true,
+    "good": {
+      "rc": 0,
+      "out": "/tmp/es-gate27-ks9fbsv_/anchor.json: anchored line found at line 2"
+    },
+    "forged_without_anchor": {
+      "rc": 0,
+      "out": "7-ks9fbsv_/forged0.jsonl: 6 events, chain intact, signed at 1797065814 by server key 12f79fae882185175c53922487014e6fd664b652b625b3c53b76a6e16c392d8a (as given)"
+    },
+    "forged_with_anchor": {
+      "rc": 1,
+      "out": ": /tmp/es-gate27-ks9fbsv_/forged.jsonl: anchor /tmp/es-gate27-ks9fbsv_/anchor.json: the line anchored at 1797065813 (2 events) is missing: the log was rewritten"
+    },
+    "unit": {
+      "fleet": {
+        "ok": true,
+        "tests": 1,
+        "s": 0.1
+      },
+      "tool": {
+        "ok": true,
+        "tests": 2,
+        "s": 0.1
+      }
+    }
+  },
+  "approval": {
+    "propose": [
+      201,
+      "proposed"
+    ],
+    "while_proposed": {
+      "state": "proposed",
+      "counts": {
+        "pending": 6
+      }
+    },
+    "olga_approves": 403,
+    "ada_approves": [
+      200,
+      "running",
+      "ada"
+    ],
+    "event": true,
+    "info_require_approval": true,
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    }
+  },
+  "chain": {
+    "export": 200,
+    "operator_export": 403,
+    "events": 15,
+    "good": {
+      "rc": 0,
+      "out": "15 events, chain intact, signed at 1797065816 by server key 9991174fe6717c2667e6e6128702706f173563e29f258f4292a8946cbb479736 (as given)"
+    },
+    "wrong_key": {
+      "rc": 1,
+      "out": "/tmp/es-gate27-ks9fbsv_/wrongkey.jsonl: signed end: not signed by the given server key"
+    },
+    "edited": {
+      "rc": 1,
+      "out": "/tmp/es-gate27-ks9fbsv_/edited.jsonl: line 4: the chain breaks (the line before it was changed, removed or inserted)"
+    },
+    "removed": {
+      "rc": 1,
+      "out": "/tmp/es-gate27-ks9fbsv_/removed.jsonl: line 4: the chain breaks (the line before it was changed, removed or inserted)"
+    },
+    "cut_end": {
+      "rc": 1,
+      "out": "/tmp/es-gate27-ks9fbsv_/cut.jsonl: signed end: 15 events ending in 8c2160030b32ff88749d73661e8740581fb36a529a44d11259d285d899c336a9, the file has 14 ending in a"
+    },
+    "unit": {
+      "fleet": {
+        "ok": true,
+        "tests": 1,
+        "s": 0.1
+      },
+      "tool": {
+        "ok": true,
+        "tests": 2,
+        "s": 0.1
+      }
+    }
+  },
+  "idle": {
+    "history_thread_policy": 5,
+    "sched_idle": 5
+  },
+  "lockout": {
+    "user_rc": 0,
+    "attacker": {
+      "401": 10,
+      "429": 5
+    },
+    "attacker_right_password": 429,
+    "user_other_address": 200
+  },
+  "qr": {
+    "ok": true,
+    "zbarimg": true,
+    "out": "qr: 12 symbols, 0 failures (zbarimg decoded each)"
+  },
+  "journal": {
+    "devices": 10000,
+    "keys": 8,
+    "snapshot_bytes": 198030064,
+    "snapshot_ms": 1580.0,
+    "journal_bytes": 5710072,
+    "journal_ms": 153.0,
+    "lock_hold_one_ms": 68.37633899999999,
+    "lock_hold_chunk_ms": 0.21857100000000002,
+    "journal_hold_ms": 0.4911130000000001,
+    "read_ms": 1570.0,
+    "bytes_per_day_5min": 4812981760.0,
+    "bytes_per_day_snapshots_only": 57032658432.0,
+    "same_after_reload": true
+  },
+  "load": {
+    "devices": 10000,
+    "history_devices": 10000,
+    "seconds": 180,
+    "quiet_ms": {
+      "max": 31.161,
+      "p50": 0.527,
+      "p90": 0.674,
+      "p99": 1.803
+    },
+    "writing_ms": {
+      "max": 35.952,
+      "p50": 0.559,
+      "p90": 0.691,
+      "p99": 1.922
+    },
+    "errors": {},
+    "writes": 20,
+    "max_hold_ms": 1
+  },
+  "units": {
+    "fleet": {
+      "ok": true,
+      "tests": 86,
+      "s": 26.0
+    },
+    "edgeslotd": {
+      "ok": true,
+      "tests": 111,
+      "s": 87.8
+    },
+    "tool": {
+      "ok": true,
+      "tests": 90,
+      "s": 54.9
+    }
+  },
+  "size": {
+    "edgeslot_fleet_x86_64_musl_bytes": 2450504,
+    "panel_assets_bytes": 201434
+  },
+  "checks": {
+    "tmp": true,
+    "config_approval": true,
+    "anchor": true,
+    "approval": true,
+    "chain": true,
+    "idle": true,
+    "lockout": true,
+    "qr": true,
+    "journal": true,
+    "load": true,
+    "units": true
+  },
+  "pass": 11,
+  "total": 11
+}
