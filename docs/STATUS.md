@@ -54,7 +54,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-kilit-kok-nedeni](steps/faz-29/02-kilit-kok-nedeni.md) | tamam | (22af077) |
 | [03a-kapsamli-rol-sunucu](steps/faz-29/03a-kapsamli-rol-sunucu.md) | tamam | (1fcd1e4) |
 | [03b-kapsamli-rol-panel](steps/faz-29/03b-kapsamli-rol-panel.md) | tamam | (dad24df) |
-| [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | tamam | (bu commit) |
+| [04-denetim-raporu](steps/faz-29/04-denetim-raporu.md) | tamam | (7a1c5a3) |
 | [05-faz29-kapisi](steps/faz-29/05-faz29-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -85,7 +85,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-196
 - Açık: kapsamlı hesap için filo geçmişi grafiği yok (cihaz geçmişi var)
 
-### faz-29/04-denetim-raporu — tamam (bu commit)
+### faz-29/04-denetim-raporu — tamam (7a1c5a3)
 - Ne var: fleet report.rs (`pairs`, `summary`, `csv`, `App::audit_report`); `GET /api/v1/audit/report?from=&to=&format=csv` (admin); panel Activity → "Audit report"
 - Sonraki adımın kullanacağı: rapor JSON `summary`, `head.export` (`verify-events --anchor` ile), scripts/history_load.py, tests/fleet.rs
 - Çalıştır: `cargo test -p edgeslot-fleet --lib report::`
