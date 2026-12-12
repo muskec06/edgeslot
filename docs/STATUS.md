@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-28/04-denetim-gorunumu
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-12-faz-27-faz-sonu.md
+**Sıradaki adım:** faz-28/05-faz28-kapisi
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-12-faz-28-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86)
 
 ## Fazlar
@@ -52,7 +52,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-anlik-goruntu-akisi](steps/faz-28/01-anlik-goruntu-akisi.md) | tamam | (cc2d87a) |
 | [02-toplu-eylem](steps/faz-28/02-toplu-eylem.md) | tamam | (988c836) |
 | [03-onay-bildirimi](steps/faz-28/03-onay-bildirimi.md) | tamam | (fdd84b0) |
-| [04-denetim-gorunumu](steps/faz-28/04-denetim-gorunumu.md) | bekliyor |  |
+| [04-denetim-gorunumu](steps/faz-28/04-denetim-gorunumu.md) | tamam | (bu commit) |
 | [05-faz28-kapisi](steps/faz-28/05-faz28-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -66,14 +66,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 
 ## Devir notları (son 3)
-
-### faz-28/01-anlik-goruntu-akisi — tamam (cc2d87a)
-- Ne var: fleet history.rs `write_snapshot` (geçici dosyaya akışla, sağlama yolda, uzunluk sonda başlığa); metrics.rs `encode_to(.., spill_at, out)` + `SPILL` (1 MiB); sayılar baştaki listeden, giden cihaz boş yazılır; history_load.py `rss_write_extra_kb`
-- Sonraki adımın kullanacağı: approval.rs (`may`), actions.rs
-- Çalıştır: `python3 scripts/history_load.py --devices 10000 --history 10000 --seconds 180`
-- Ölçüm (x86, 10k, aynı koşu): yazarken RSS tepesi 569 MB = bitiş (önce 1,13 GB); yazımsız koşudan +19 MB; 294 MB anlık görüntü 3,0 s (önce 2,4 s); p99 1,62 / sessiz 1,48 ms
-- Karar: D-188
-- Açık: yedek (`history_bytes`) hâlâ bellekte kuruyor; kararsız `a_second_agent_on_the_same_cache_refuses_to_start` (fork–exec arası paylaşılan flock) yeniden denemeyle düzeltildi
 
 ### faz-28/02-toplu-eylem — tamam (988c836)
 - Ne var: fleet actions.rs `Bulk` (kayıt türü `bulk-actions`), `bulk_api` (`GET/POST /actions`, `/actions/<id>`, `approve|reject`), `dispatch`; `Action.bulk`; `prune` açık eylemi silmez; panel: Cihazlar → "Bulk action", Actions sayfası
@@ -90,3 +82,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (panel elle, Playwright, x86)
 - Karar: D-190
 - Açık: bildirim yalnız webhook (e-posta kapsam dışı)
+
+### faz-28/04-denetim-gorunumu — tamam (bu commit)
+- Ne var: fleet anchor.rs `Anchors::view`, `anchor_delivered` (yerleşik uyarı `builtin-audit-anchor`, tür `audit.anchor_failed`); alerts.rs `deliver_due` sabitleme gönderimini bildiriyor, kural tikinde yerleşik uyarı kapanmıyor; `/info audit_anchor`; metrikler `audit_anchor_last_time_seconds`, `audit_anchor_failed`; panel Etkinlik "Audit trail" kutusu + "Audit" süzgeci
+- Sonraki adımın kullanacağı: gate_faz27.py (`check_anchor`, `check_config_approval`), actions.rs `bulk_api`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib an_anchor_given_up`
+- Ölçüm: yok (panel elle, kapalı port hedefiyle, x86)
+- Karar: D-191
+- Açık: yok

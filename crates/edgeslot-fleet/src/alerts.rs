@@ -559,7 +559,11 @@ impl App {
                 .data
                 .alerts
                 .values()
-                .filter(|a| a.closed == 0 && !rules.iter().any(|r| r.id == a.rule))
+                .filter(|a| {
+                    a.closed == 0
+                        && a.rule != crate::anchor::BUILTIN_RULE
+                        && !rules.iter().any(|r| r.id == a.rule)
+                })
                 .cloned()
                 .collect();
             for mut a in orphans {
@@ -625,6 +629,14 @@ impl App {
             // message goes to the address just checked.
             let r = send(&d.target, allow_local, &system_lookup, &d.body);
             let host = masked(&d.target);
+            let anchor = d.what.starts_with(crate::anchor::WHAT);
+            match &r {
+                Ok(()) if anchor => self.anchor_delivered(true, &host, ""),
+                Err(e) if anchor && d.attempt + 1 >= ATTEMPTS => {
+                    self.anchor_delivered(false, &host, e)
+                }
+                _ => {}
+            }
             match r {
                 Ok(()) => self
                     .store
@@ -1422,6 +1434,53 @@ mod tests {
         let got = got.lock().unwrap();
         let states: Vec<&str> = got.iter().filter_map(|m| m["state"].as_str()).collect();
         assert_eq!(states, vec!["open", "resolved"], "{got:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// An anchor that cannot be sent opens the built-in alert, which no
+    /// rule tick closes; one that arrives later resolves it (faz-28/04).
+    #[test]
+    fn an_anchor_given_up_opens_the_built_in_alert_until_one_arrives() {
+        let (mut app, dir) = app("anchor");
+        app.key = Some(edgeslotd::sign::Signer::from_seed([4; 32]));
+        let (bad, _) = receiver(500);
+        let (good, got) = receiver(200);
+        *app.anchors.targets.lock().unwrap() = vec![bad];
+        app.store
+            .update(|tx| tx.event("test.event", "", "", "x".to_string()));
+        assert!(app.anchor_tick().is_some());
+        for t in [10_000, 10_005, 10_015, 10_035] {
+            at(&app, t);
+        }
+        let open = |app: &App| {
+            app.store.read(|d| {
+                d.alerts
+                    .values()
+                    .filter(|a| a.rule == crate::anchor::BUILTIN_RULE && a.closed == 0)
+                    .count()
+            })
+        };
+        assert_eq!(open(&app), 1);
+        assert_eq!(app.anchors.view(true)["failed"], 1);
+        assert_eq!(app.summary()["alerts_open"], 1);
+        // Rule ticks leave it alone.
+        at(&app, 10_100);
+        assert_eq!(open(&app), 1);
+        *app.anchors.targets.lock().unwrap() = vec![good];
+        app.store
+            .update(|tx| tx.event("test.event", "", "", "y".to_string()));
+        assert!(app.anchor_tick().is_some());
+        at(&app, 10_110);
+        assert_eq!(open(&app), 0);
+        let v = app.anchors.view(true);
+        assert_eq!(
+            (v["sent"].as_u64(), v["targets"].as_u64()),
+            (Some(1), Some(1))
+        );
+        assert!(v["last_head"].as_str().is_some_and(|h| h.len() == 64));
+        assert!(app.anchors.view(false).get("last_head").is_none());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(got.lock().unwrap()[0]["anchor"]["signature"].is_string());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -259,6 +259,18 @@ impl App {
             let _ = writeln!(o, "edgeslot_fleet_rollouts{{state=\"{s}\"}} {n}");
         }
         gauge(&mut o, "alerts_open", "Alerts open now.", alerts_open);
+        gauge(
+            &mut o,
+            "audit_anchor_last_time_seconds",
+            "When the last audit anchor was taken (Unix time; 0: none since the start).",
+            self.anchors.last_time(),
+        );
+        gauge(
+            &mut o,
+            "audit_anchor_failed",
+            "Audit anchor deliveries given up after every attempt, since the start.",
+            self.anchors.failed.load(Ordering::Relaxed),
+        );
         head(
             &mut o,
             "pending_approvals",

@@ -233,6 +233,16 @@ the key and its line must still be in the export, no later than its place
 then; an anchor older than every kept line is reported rotated out, and at
 least one anchor must be checked.
 
+Seeing it work (faz-28/04): `/api/v1/info` has `audit_anchor` (`every`,
+`last_time`, `failed`; for an admin also `last_count`, `last_head`,
+`targets`, `sent`), the Activity page shows it in an "Audit trail" box
+(and an "Audit" filter), and `/metrics` has
+`edgeslot_fleet_audit_anchor_last_time_seconds` and
+`edgeslot_fleet_audit_anchor_failed`. An anchor given up after every
+attempt opens a built-in alert (`audit.anchor_failed`, no rule needed,
+shown on the Alerts page; not sent to a webhook: that is what failed); the
+next anchor that arrives resolves it.
+
 ### Backup and restore
 
 ```
@@ -363,6 +373,7 @@ Metrics, all prefixed `edgeslot_fleet_`:
 | `rollouts{state}` | `running`, `paused`, `done`, `rolled_back`, `aborted` |
 | `alerts_open`, `webhooks_queued` | open alerts; notifications waiting to be sent |
 | `pending_approvals{kind="rollout"\|"config"\|"bulk"}` | proposals waiting for an admin (faz-28/03) |
+| `audit_anchor_last_time_seconds`, `audit_anchor_failed` | the last signed head taken (0: none since the start); deliveries given up (faz-28/04) |
 | `resident_memory_bytes` | the server's RSS |
 | `last_backup_time_seconds` | the last `admin backup --url` (Unix time, 0: none on record) |
 | `start_time_seconds`, `info{version}` | when it started; its version |

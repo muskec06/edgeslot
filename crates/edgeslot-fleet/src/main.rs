@@ -215,6 +215,9 @@ fn run(args: &[String]) -> Result<(), String> {
                     .map_err(|e| format!("--audit-anchor-url: {e}"))?;
             }
             *app.anchors.targets.lock().unwrap() = a.anchor_urls.clone();
+            app.anchors
+                .every
+                .store(a.anchor_every, std::sync::atomic::Ordering::Relaxed);
             if a.demo > 0 && app.repo.is_none() {
                 app.repo = Some(edgeslot_fleet::demo::repo(&a.data)?);
             }

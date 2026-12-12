@@ -1761,6 +1761,19 @@ function diffHtml(d) {
   return `<div class="diff">${html}</div>`;
 }
 
+// The audit trail's anchoring (faz-28/04): is it on, when was the last
+// signed head taken, did one fail to leave.
+function auditBox(a) {
+  const el = $("#a-audit");
+  if (!el || !a) return;
+  const admin = role() === "admin";
+  const state = !a.every
+    ? `<span class="pill">off</span> <span class="muted">start the server with <span class="mono">--audit-anchor-every &lt;s&gt; --audit-anchor-url &lt;webhook&gt;</span> to keep signed heads outside it</span>`
+    : `<span class="pill good">every ${dur(a.every)}</span> ${a.last_time ? `last ${ago(a.last_time)}` : "none taken yet"}${admin && a.last_head ? ` · ${a.last_count} events · head <span class="mono">${h(a.last_head.slice(0, 12))}</span> · ${a.targets} webhook${a.targets === 1 ? "" : "s"} · ${a.sent} sent` : ""}`;
+  el.innerHTML = `<section class="card audit-box"><div class="card-b">${icon("shield")}<div><b>Audit trail</b><div class="k">The log is hash-chained; signed heads sent outside the server catch a rewrite (<span class="mono">edgeslot verify-events --anchor</span>). ${state}</div>
+    ${a.failed ? `<div class="bad-ink">${a.failed} anchor${a.failed === 1 ? "" : "s"} could not be sent since the start: see Alerts.</div>` : ""}</div></div></section>`;
+}
+
 // ---------- approvals (faz-28/03) ----------
 const APPR_KIND = { rollout: ["Rollout", "rocket"], config: ["Configuration", "sliders"], bulk: ["Bulk action", "restart"] };
 function approvalsView() {
@@ -2420,7 +2433,8 @@ function activityView() {
     ["rollout.", "Rollouts"],
     ["config.", "Configuration"],
     ["alert.", "Alerts"],
-    ["action.", "Actions"],
+    ["action.,bulk.", "Actions"],
+    ["audit.,events.", "Audit"],
     ["token.,session.,enroll", "Access"],
   ];
   const query = (extra) => {
@@ -2448,6 +2462,7 @@ function activityView() {
           <select class="input slim" id="a-since"><option value="">Any time</option><option value="3600">Last hour</option><option value="86400">Last 24 hours</option><option value="604800">Last 7 days</option></select>
           <span class="faint" id="a-n"></span>
         </div>
+        <div id="a-audit"></div>
         <section class="card"><div class="card-b" id="a-list"></div></section>`;
       $$("#a-f button").forEach((b) =>
         b.addEventListener("click", () => {
@@ -2474,7 +2489,8 @@ function activityView() {
       );
     },
     async update() {
-      const [ev, toks] = await Promise.all([api("GET", `/events?${query({ limit: 300 })}`), role() === "admin" ? api("GET", "/tokens") : { tokens: [] }]);
+      const [ev, toks, info] = await Promise.all([api("GET", `/events?${query({ limit: 300 })}`), role() === "admin" ? api("GET", "/tokens") : { tokens: [] }, api("GET", "/info")]);
+      auditBox(info.audit_anchor);
       const dsel = $("#a-dev");
       if (dsel.options.length === 1) {
         // Names only (about 40 bytes a device), once per visit.

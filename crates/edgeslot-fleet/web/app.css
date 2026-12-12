@@ -623,3 +623,7 @@ button.live-cell.on svg { color: var(--accent); opacity: 1; }
 .live-ch { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px; flex-wrap: wrap; }
 .live-ch .right { margin-left: auto; }
 .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+.audit-box .card-b { display: flex; gap: 12px; align-items: flex-start; }
+.audit-box .card-b > svg { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--accent-ink); }
+.audit-box .k { margin-top: 4px; line-height: 1.6; }
+.audit-box { margin-bottom: 16px; }

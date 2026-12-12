@@ -407,6 +407,7 @@ impl App {
                 v["recovery_left"] = json!(own.as_ref().map_or(0, |u| u.recovery.len()));
                 v["require_2fa"] =
                     json!(self.require_2fa.load(std::sync::atomic::Ordering::Relaxed));
+                v["audit_anchor"] = self.anchors.view(caller.role >= Role::Admin);
                 Response::json(200, &v)
             }
             ("GET", ["events"]) => self.events_api(req),
