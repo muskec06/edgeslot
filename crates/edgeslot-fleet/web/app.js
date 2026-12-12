@@ -220,6 +220,20 @@ const NAV = [
 ];
 const ROLE_LABEL = { viewer: "Viewer", operator: "Operator", admin: "Admin" };
 const role = () => (S.info && S.info.role) || "viewer";
+// Label scopes (faz-29/03): `site=izmir,ring=a` <-> {site: "izmir", ring: "a"}.
+const scopeText = (sc) => Object.entries(sc || {}).map(([k, v]) => `${k}=${v}`).join(",");
+const scoped = () => !!(S.info && S.info.scope && Object.keys(S.info.scope).length);
+function parseScope(t) {
+  const out = {};
+  for (const kv of (t || "").split(",").map((x) => x.trim()).filter(Boolean)) {
+    const [k, v] = kv.split("=").map((x) => (x || "").trim());
+    if (!k || !v) throw new Error(`Scope "${kv}": label=value`);
+    out[k] = v;
+  }
+  return out;
+}
+// Pages that need the whole fleet: not shown to a scoped account.
+const WHOLE_FLEET = new Set(["#/enroll"]);
 
 function renderShell() {
   const name = (S.info && S.info.operator) || "operator";
@@ -231,11 +245,11 @@ function renderShell() {
         <div class="brand">${LOGO}<div><div class="brand-name">Edgeslot Fleet</div><div class="brand-sub">v${h(S.info ? S.info.version : "")}</div></div></div>
         <nav class="nav" id="nav">
           <div class="nav-label">Fleet</div>
-          ${NAV.filter((n) => !n[3] || n[3] === role()).map(([href, label, ic]) => `<a href="${href}" data-route="${href}">${icon(ic)}<span>${label}</span><span class="count" data-count="${href}"></span></a>`).join("")}
+          ${NAV.filter((n) => (!n[3] || n[3] === role()) && !(scoped() && WHOLE_FLEET.has(n[0]))).map(([href, label, ic]) => `<a href="${href}" data-route="${href}">${icon(ic)}<span>${label}</span><span class="count" data-count="${href}"></span></a>`).join("")}
         </nav>
         <div class="side-foot">
           <a class="who" href="#/account" title="Your account"><div class="avatar">${h(name.slice(0, 2).toUpperCase())}</div>
-            <div><div class="who-name">${h(name)}</div><div class="faint">${ROLE_LABEL[role()]}${S.info && S.info.user === false ? " · API token" : ""}</div></div></a>
+            <div><div class="who-name">${h(name)}</div><div class="faint">${ROLE_LABEL[role()]}${S.info && S.info.user === false ? " · API token" : ""}</div>${scoped() ? `<div class="scope-chip" title="You see and change only devices with these labels">${icon("tag")}${h(scopeText(S.info.scope))}</div>` : ""}</div></a>
           <div class="side-actions">
             <button class="btn ghost" id="theme" title="Switch theme">${icon(document.documentElement.dataset.theme === "dark" ? "sun" : "moon")}<span>Theme</span></button>
             <button class="btn ghost" id="logout" title="Sign out">${icon("out")}<span>Sign out</span></button>
@@ -711,7 +725,7 @@ function overviewView() {
     async update() {
       // Only what needs attention, not the device list: a few KB with
       // 10 000 devices.
-      const [attn, hist, ev] = await Promise.all([api("GET", "/devices?state=attention&sort=status&limit=5"), api("GET", "/history"), api("GET", "/events?limit=8")]);
+      const [attn, hist, ev] = await Promise.all([api("GET", "/devices?state=attention&sort=status&limit=5"), scoped() ? { samples: [] } : api("GET", "/history"), api("GET", "/events?limit=8")]);
       const s = S.summary;
       s.problem_devices_online = s.degraded || 0;
       const onlinePct = pct(s.online, s.devices);
@@ -753,7 +767,8 @@ function overviewView() {
       $("#arches").innerHTML = meterList(s.arches, s.devices, "No devices yet.");
       $("#ov-events").innerHTML = timeline(ev.events, nameOf);
       applyWidths($("#view"));
-      lineChart($("#hist"), hist.samples);
+      if (scoped()) $("#hist").innerHTML = `<div class="empty">The fleet-wide history is not shown to an account limited to ${h(scopeText(S.info.scope))}.</div>`;
+      else lineChart($("#hist"), hist.samples);
     },
   };
 }
@@ -2452,7 +2467,7 @@ function activityView() {
       setNav("#/activity", "<b>Activity</b>");
       el.innerHTML = `
         <div class="hero"><div><h1>Activity</h1><p>Every change and every device event, newest first: the fleet's audit trail. Exports cover every log file the server keeps.</p></div>
-          <div class="ro-acts"><a class="btn" id="x-csv" download>${icon("down")}Export CSV</a><a class="btn ghost" id="x-json" download>JSON</a>${role() === "admin" ? `<a class="btn ghost" href="/api/v1/events/export" download title="The whole log as written, chained and signed by the server key: check it with edgeslot verify-events">${icon("shield")}Signed log</a>` : ""}</div></div>
+          <div class="ro-acts">${scoped() ? "" : `<a class="btn" id="x-csv" download>${icon("down")}Export CSV</a><a class="btn ghost" id="x-json" download>JSON</a>`}${role() === "admin" ? `<a class="btn ghost" href="/api/v1/events/export" download title="The whole log as written, chained and signed by the server key: check it with edgeslot verify-events">${icon("shield")}Signed log</a>` : ""}</div></div>
         <div class="toolbar"><div class="seg-ctl" id="a-f">
           ${KINDS.map(([k, l]) => `<button data-f="${k}" class="${k === f.kind ? "on" : ""}">${l}</button>`).join("")}</div></div>
         <div class="toolbar">
@@ -2504,7 +2519,7 @@ function activityView() {
       asel.insertAdjacentHTML("beforeend", [...actors].filter((a) => !have.has(a)).map((a) => `<option>${h(a)}</option>`).join(""));
       $("#a-list").innerHTML = timeline(ev.events, nameOf);
       $("#a-n").textContent = `${ev.events.length}${ev.events.length === 300 ? "+" : ""} event${ev.events.length === 1 ? "" : "s"}`;
-      $("#x-csv").href = `/api/v1/events?${query({ format: "csv" })}`;
+      if ($("#x-csv")) $("#x-csv").href = `/api/v1/events?${query({ format: "csv" })}`;
       $("#x-json").href = `/api/v1/events?${query({ format: "json" })}`;
     },
   };
@@ -2667,21 +2682,23 @@ function usersView() {
               <div class="field"><label for="u-name">User name</label><input class="input" id="u-name" placeholder="ayse" pattern="[a-z0-9_\\-]{1,32}" autocapitalize="none" required></div>
               <div class="field"><label for="u-role">Role</label>${roleSelect("u-role", "operator")}</div>
               <div class="field"><label for="u-pw">First password</label><input class="input" id="u-pw" type="password" minlength="10" autocomplete="new-password" required></div>
+              <div class="field"><label for="u-scope">Scope <span class="faint">(optional)</span></label><input class="input mono" id="u-scope" placeholder="site=izmir" autocapitalize="none" title="Only devices with these labels; empty: the whole fleet. Not for admins."></div>
             </div><div class="mt"><button class="btn primary" type="submit">${icon("plus")}Add user</button></div></form></section>
           <section class="card"><div class="card-h"><h2>New API token</h2></div>
             <form class="card-b" id="k-form"><div class="form-row">
               <div class="field"><label for="k-name">Name</label><input class="input" id="k-name" placeholder="CI pipeline" required></div>
               <div class="field"><label for="k-role">Role</label>${roleSelect("k-role", "viewer")}</div>
+              <div class="field"><label for="k-scope">Scope <span class="faint">(optional)</span></label><input class="input mono" id="k-scope" placeholder="site=izmir" autocapitalize="none" title="Only devices with these labels; empty: the whole fleet. Not for admins."></div>
             </div><div class="mt"><button class="btn primary" type="submit">${icon("key")}Create token</button></div></form></section>
         </div>
         <section class="card mt table-wrap"><div class="card-h"><h2>Users</h2><span class="right muted" id="u-n"></span></div>
-          <table><thead><tr><th>User</th><th>Role</th><th>Two-factor</th><th>Last sign-in</th><th>Created</th><th></th></tr></thead><tbody id="u-rows"></tbody></table></section>
+          <table><thead><tr><th>User</th><th>Role</th><th>Scope</th><th>Two-factor</th><th>Last sign-in</th><th>Created</th><th></th></tr></thead><tbody id="u-rows"></tbody></table></section>
         <section class="card mt table-wrap"><div class="card-h"><h2>API tokens</h2><span class="right muted">For scripts and CI; a token acts with its role.</span></div>
-          <table><thead><tr><th>Token</th><th>Role</th><th>Last used</th><th>Created</th><th></th></tr></thead><tbody id="k-rows"></tbody></table></section>`;
+          <table><thead><tr><th>Token</th><th>Role</th><th>Scope</th><th>Last used</th><th>Created</th><th></th></tr></thead><tbody id="k-rows"></tbody></table></section>`;
       $("#u-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         try {
-          await api("POST", "/users", { name: $("#u-name").value.trim(), role: $("#u-role").value, password: $("#u-pw").value });
+          await api("POST", "/users", { name: $("#u-name").value.trim(), role: $("#u-role").value, password: $("#u-pw").value, scope: parseScope($("#u-scope").value) });
           toast(`User ${$("#u-name").value.trim()} added`);
           $("#u-form").reset();
           $("#u-role").value = "operator";
@@ -2693,7 +2710,7 @@ function usersView() {
       $("#k-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         try {
-          const t = await api("POST", "/tokens", { name: $("#k-name").value.trim(), role: $("#k-role").value });
+          const t = await api("POST", "/tokens", { name: $("#k-name").value.trim(), role: $("#k-role").value, scope: parseScope($("#k-scope").value) });
           $("#reveal").innerHTML = `<div class="reveal"><h3>Token created: copy it now</h3>
             <div class="muted">It is shown only once. Send it as <span class="mono">Authorization: Bearer …</span>.</div>
             <div class="code"><pre id="cmd">${h(t.token)}</pre><button class="btn icon" id="cp" title="Copy">${icon("copy")}</button></div></div>`;
@@ -2714,16 +2731,17 @@ function usersView() {
             .map(
               (u) => `<tr><td><div class="who-row"><div class="avatar sm">${h(u.name.slice(0, 2).toUpperCase())}</div><div class="dname">${h(u.name)}${u.name === me ? ' <span class="faint">(you)</span>' : ""}</div></div></td>
               <td>${u.name === me ? rolePill(u.role) : roleSelect(`r-${u.name}`, u.role).replace("<select", `<select data-role-of="${h(u.name)}"`)}</td>
+              <td>${u.name === me ? scopeCell(u.scope) : `<button class="btn ghost scope-btn" data-scope-of="${h(u.name)}" data-scope="${h(scopeText(u.scope))}" title="Change the scope">${scopeCell(u.scope)}</button>`}</td>
               <td>${u.totp ? `<span class="pill good">On</span>` : `<span class="pill">Off</span>`}</td>
               <td class="muted">${u.last_login ? ago(u.last_login) : "never"}</td><td class="muted">${ago(u.created)}</td>
               <td class="right">${u.name === me ? "" : `${u.totp ? `<button class="btn ghost" data-reset2fa="${h(u.name)}" title="Turn off two-factor sign-in (lost phone)">${icon("shield")}</button>` : ""}<button class="btn ghost" data-reset="${h(u.name)}" title="Set a new password">${icon("key")}</button><button class="btn ghost" data-deluser="${h(u.name)}" title="Delete user">${icon("trash")}</button>`}</td></tr>`,
             )
             .join("")
-        : `<tr><td colspan="6"><div class="empty">No users yet: add the first one above. API tokens keep working.</div></td></tr>`;
+        : `<tr><td colspan="7"><div class="empty">No users yet: add the first one above. API tokens keep working.</div></td></tr>`;
       $("#k-rows").innerHTML = ks.tokens
         .sort((a, b) => b.created - a.created)
         .map(
-          (t) => `<tr><td><div class="dname">${h(t.name)}</div><div class="did">${h(t.id)}</div></td><td>${rolePill(t.role)}</td>
+          (t) => `<tr><td><div class="dname">${h(t.name)}</div><div class="did">${h(t.id)}</div></td><td>${rolePill(t.role)}</td><td>${scopeCell(t.scope)}</td>
             <td class="muted">${t.last_used ? ago(t.last_used) : "never"}</td><td class="muted">${ago(t.created)}</td>
             <td class="right"><button class="btn ghost" data-deltok="${h(t.id)}" title="Delete token">${icon("trash")}</button></td></tr>`,
         )
@@ -2733,6 +2751,19 @@ function usersView() {
           try {
             await api("PATCH", `/users/${sel.dataset.roleOf}`, { role: sel.value });
             toast(`${sel.dataset.roleOf} is now ${ROLE_LABEL[sel.value]}`);
+          } catch (err) {
+            toast(err.message);
+          }
+          this.update();
+        }),
+      );
+      $$("[data-scope-of]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          const t = prompt(`Scope of ${b.dataset.scopeOf}: labels a device must have (site=izmir), empty for the whole fleet. They are signed out.`, b.dataset.scope);
+          if (t === null) return;
+          try {
+            await api("PATCH", `/users/${b.dataset.scopeOf}`, { scope: parseScope(t) });
+            toast(t.trim() ? `${b.dataset.scopeOf} now reaches ${t.trim()}` : `${b.dataset.scopeOf} now reaches the whole fleet`);
           } catch (err) {
             toast(err.message);
           }
@@ -2769,6 +2800,11 @@ function usersView() {
       );
     },
   };
+}
+
+function scopeCell(sc) {
+  const t = scopeText(sc);
+  return t ? `<span class="pill mono">${h(t)}</span>` : `<span class="faint">All devices</span>`;
 }
 
 function accountView() {

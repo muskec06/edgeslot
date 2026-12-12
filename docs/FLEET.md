@@ -503,13 +503,17 @@ Scopes (faz-29/03): an operator or viewer, user or API token, can be
 limited to the devices whose labels hold every pair of a scope, as a site
 team that runs only its own gateways (`admin user NAME --role operator
 --scope site=izmir`, `admin token --scope ...`, or `scope` in the users
-and tokens API). Admins are never scoped. A scoped caller sees only those
-devices (list, names, summary; another one answers 404), and only the
-rollouts, configuration sets and bulk actions whose selector holds its
-scope; a new one, or a rollout preview, must (403 `out_of_scope`
-otherwise). Every other route is closed to it (403 `out_of_scope`) until
-it is made scope-aware: events, alerts, groups, history, maintenance
-windows and the panel come in faz-29/03b. `GET /info` shows the caller's
+and tokens API, or the Scope field in "Users & access"). Admins are never
+scoped. A scoped caller sees only those devices (list, names, summary,
+groups; another one answers 404), and only the rollouts, configuration
+sets, bulk actions, approvals, alert rules and maintenance windows whose
+selector holds its scope, and the alerts of its devices; a new one, a
+rollout preview or a bulk action must hold it too (403 `out_of_scope`
+otherwise). The activity log shows the events of its devices and its own
+actions; export (`format`), the fleet history and enrollment stay closed
+(403 `out_of_scope`), as does any route not made scope-aware. The panel
+hides those pages and shows the scope under the account name. `GET /info`
+shows the caller's
 `scope`; scope changes are logged in `user.update`.
 
 A refused request answers 403 `forbidden` and logs `access.denied`;

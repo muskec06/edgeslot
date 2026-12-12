@@ -117,8 +117,80 @@ impl App {
     /// `GET /api/v1/events`: the newest events in memory (`limit`, default
     /// 100), or with `format=csv|json` every matching event on disk as a
     /// download.
+    /// `GET /groups` over the devices in `scope` (faz-29/03b; empty: all).
+    pub(crate) fn groups_in(&self, req: &Request, scope: &crate::scope::Scope) -> Response {
+        let now = self.now();
+        let v = self.store.read(|data| {
+            let devs: Vec<_> = data
+                .devices
+                .values()
+                .filter(|d| !d.revoked && crate::scope::covers(scope, &d.labels))
+                .collect();
+            let mut keys: BTreeMap<&str, usize> = BTreeMap::new();
+            for d in &devs {
+                for k in d.labels.keys() {
+                    *keys.entry(k).or_default() += 1;
+                }
+            }
+            let by = req
+                .query("by")
+                .map(str::to_string)
+                .or_else(|| keys.contains_key("site").then(|| "site".into()))
+                .or_else(|| {
+                    keys.iter()
+                        .max_by_key(|(_, n)| **n)
+                        .map(|(k, _)| k.to_string())
+                })
+                .unwrap_or_default();
+            let mut groups: BTreeMap<String, Value> = BTreeMap::new();
+            let mut none = 0;
+            for d in &devs {
+                let Some(val) = d.labels.get(&by) else {
+                    none += 1;
+                    continue;
+                };
+                let g = groups.entry(val.clone()).or_insert_with(|| {
+                    json!({"value": val, "devices": 0, "online": 0, "problems": 0,
+                                   "versions": {}, "channels": {}, "plugins": 0})
+                });
+                let online = self.is_online(d, data.live.get(&d.id), now);
+                let bump = |g: &mut Value, k: &str| g[k] = json!(g[k].as_u64().unwrap_or(0) + 1);
+                bump(g, "devices");
+                if online {
+                    bump(g, "online");
+                    if !problems(&d.status).is_empty() {
+                        bump(g, "problems");
+                    }
+                }
+                let n = g["versions"][&d.version].as_u64().unwrap_or(0);
+                g["versions"][&d.version] = json!(n + 1);
+                let n = g["channels"][&d.channel].as_u64().unwrap_or(0);
+                g["channels"][&d.channel] = json!(n + 1);
+                let p = d.status["plugins"].as_array().map_or(0, Vec::len) as u64;
+                g["plugins"] = json!(g["plugins"].as_u64().unwrap_or(0) + p);
+            }
+            json!({"by": by, "keys": keys, "groups": groups.into_values().collect::<Vec<_>>(),
+                           "unlabelled": none})
+        });
+        Response::json(200, &v)
+    }
+
     pub fn events_api(&self, req: &Request) -> Response {
+        self.events_in(req, &Default::default(), "")
+    }
+
+    /// The events on screen for a caller limited to `scope` (faz-29/03b):
+    /// those about its devices and its own; no export.
+    pub(crate) fn events_in(
+        &self,
+        req: &Request,
+        scope: &crate::scope::Scope,
+        me: &str,
+    ) -> Response {
         let f = Filter::from(req);
+        if !scope.is_empty() && req.query("format").is_some() {
+            return Response::error(403, "out_of_scope", "the export is the whole fleet's");
+        }
         match req.query("format") {
             None => {
                 let limit = req
@@ -131,6 +203,13 @@ impl App {
                         .iter()
                         .rev()
                         .filter(|e| f.keep(e))
+                        .filter(|e| {
+                            scope.is_empty()
+                                || (!me.is_empty() && e.actor == me)
+                                || d.devices
+                                    .get(&e.device)
+                                    .is_some_and(|dev| crate::scope::covers(scope, &dev.labels))
+                        })
                         .take(limit)
                         .map(|e| {
                             let mut v = serde_json::to_value(e).unwrap_or(Value::Null);
@@ -175,54 +254,7 @@ impl App {
     ) -> Option<Response> {
         let who = caller.name().to_string();
         Some(match (m, rest) {
-            ("GET", ["groups"]) => {
-                let now = self.now();
-                let v = self.store.read(|data| {
-                    let devs: Vec<_> = data.devices.values().filter(|d| !d.revoked).collect();
-                    let mut keys: BTreeMap<&str, usize> = BTreeMap::new();
-                    for d in &devs {
-                        for k in d.labels.keys() {
-                            *keys.entry(k).or_default() += 1;
-                        }
-                    }
-                    let by = req
-                        .query("by")
-                        .map(str::to_string)
-                        .or_else(|| keys.contains_key("site").then(|| "site".into()))
-                        .or_else(|| keys.iter().max_by_key(|(_, n)| **n).map(|(k, _)| k.to_string()))
-                        .unwrap_or_default();
-                    let mut groups: BTreeMap<String, Value> = BTreeMap::new();
-                    let mut none = 0;
-                    for d in &devs {
-                        let Some(val) = d.labels.get(&by) else {
-                            none += 1;
-                            continue;
-                        };
-                        let g = groups.entry(val.clone()).or_insert_with(|| {
-                            json!({"value": val, "devices": 0, "online": 0, "problems": 0,
-                                   "versions": {}, "channels": {}, "plugins": 0})
-                        });
-                        let online = self.is_online(d, data.live.get(&d.id), now);
-                        let bump = |g: &mut Value, k: &str| g[k] = json!(g[k].as_u64().unwrap_or(0) + 1);
-                        bump(g, "devices");
-                        if online {
-                            bump(g, "online");
-                            if !problems(&d.status).is_empty() {
-                                bump(g, "problems");
-                            }
-                        }
-                        let n = g["versions"][&d.version].as_u64().unwrap_or(0);
-                        g["versions"][&d.version] = json!(n + 1);
-                        let n = g["channels"][&d.channel].as_u64().unwrap_or(0);
-                        g["channels"][&d.channel] = json!(n + 1);
-                        let p = d.status["plugins"].as_array().map_or(0, Vec::len) as u64;
-                        g["plugins"] = json!(g["plugins"].as_u64().unwrap_or(0) + p);
-                    }
-                    json!({"by": by, "keys": keys, "groups": groups.into_values().collect::<Vec<_>>(),
-                           "unlabelled": none})
-                });
-                Response::json(200, &v)
-            }
+            ("GET", ["groups"]) => self.groups_in(req, &Default::default()),
             ("POST", ["devices", "bulk"]) => {
                 let body = serde_json::from_slice::<Value>(&req.body).unwrap_or(Value::Null);
                 let Some(sel) = body.get("selector") else {

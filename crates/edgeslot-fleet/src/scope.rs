@@ -4,11 +4,13 @@
 //! fleet. Admins are never scoped: they manage users and tokens.
 //!
 //! A scoped caller reaches only the routes [`App::scope_gate`] knows:
-//! devices in its scope (others are not found), the fleet summary of
-//! those, and rollouts, configuration sets and bulk actions whose
-//! selector holds its scope (a new one must). Everything else is
-//! refused, so a route added later is closed to it until it is made
-//! scope-aware.
+//! devices in its scope (others are not found), the fleet summary and
+//! groups of those, the events about them or by it, their alerts, and
+//! rollouts, configuration sets, bulk actions, alert rules, maintenance
+//! windows and proposals whose selector holds its scope (a new one
+//! must). Everything else (the fleet-wide history, enrollment, the
+//! event export, ...) is refused, so a route added later is closed to it
+//! until it is made scope-aware.
 
 use std::collections::BTreeMap;
 
@@ -66,12 +68,30 @@ pub fn admin_refused() -> Response {
     )
 }
 
-/// Which records a list route returns, and the selector of each.
-const LISTS: [(&str, &str); 3] = [
-    ("rollouts", "rollouts"),
-    ("configs", "configs"),
-    ("actions", "bulk"),
+/// How a list's items are kept for a scoped caller.
+#[derive(Clone, Copy)]
+enum Keep {
+    /// Their `selector` holds the scope.
+    Selector,
+    /// Their `device` is in the scope.
+    Device,
+}
+
+/// List routes filtered after they ran: (route, field, how).
+const LISTS: [(&str, &str, Keep); 8] = [
+    ("rollouts", "rollouts", Keep::Selector),
+    ("configs", "configs", Keep::Selector),
+    ("actions", "bulk", Keep::Selector),
+    ("approvals", "approvals", Keep::Selector),
+    ("windows", "windows", Keep::Selector),
+    ("alerts", "rules", Keep::Selector),
+    ("alerts", "open", Keep::Device),
+    ("alerts", "closed", Keep::Device),
 ];
+
+/// Kinds of record a scoped caller reaches by id when its selector holds
+/// the scope; also where new ones must.
+const SELECTED: [&str; 5] = ["rollouts", "configs", "actions", "alert-rules", "windows"];
 
 impl App {
     /// For a scoped caller, before the route runs: `Some` answers now
@@ -94,10 +114,26 @@ impl App {
                 &format!("no such {what}"),
             ))
         };
+        let new_work = |what: &str| {
+            let b = serde_json::from_slice::<Value>(&req.body).unwrap_or(Value::Null);
+            let selector = crate::devices::labels(b.get("selector").unwrap_or(&Value::Null))
+                .unwrap_or_default();
+            if covers(scope, &selector) {
+                None
+            } else {
+                Some(self.out_of_scope(caller, &format!("new {what} outside {}", text(scope))))
+            }
+        };
         match (m, rest) {
             ("GET", ["info"]) | (_, ["users", "me", ..]) | ("GET", ["releases"]) => None,
             ("GET", ["summary"]) => Some(Response::json(200, &self.summary_in(scope))),
             ("GET", ["devices"]) => Some(self.list_in(req, scope)),
+            ("GET", ["groups"]) => Some(self.groups_in(req, scope)),
+            // The log on screen: what happened to its devices, and what it
+            // did itself; no export (all of the fleet's history).
+            ("GET", ["events"]) if req.query("format").is_none() => {
+                Some(self.events_in(req, scope, caller.name()))
+            }
             ("GET", ["device-names"]) => {
                 let names: BTreeMap<String, String> = self.store.read(|d| {
                     d.devices
@@ -108,6 +144,8 @@ impl App {
                 });
                 Some(Response::json(200, &json!({ "names": names })))
             }
+            // Labels of many devices at once: its selector, like new work.
+            ("POST", ["devices", "bulk"]) => new_work("label change"),
             (_, ["devices", id, ..]) => {
                 let ok = self.store.read(|d| {
                     d.devices
@@ -121,29 +159,46 @@ impl App {
                 }
             }
             // New work, and a rollout's preview: its selector must hold the scope.
-            (
-                "POST",
-                [kind @ ("rollouts" | "configs" | "actions")] | [kind @ "rollouts", "preview"],
-            ) => {
-                let b = serde_json::from_slice::<Value>(&req.body).unwrap_or(Value::Null);
-                let selector = crate::devices::labels(b.get("selector").unwrap_or(&Value::Null))
-                    .unwrap_or_default();
-                if covers(scope, &selector) {
-                    None
-                } else {
-                    Some(self.out_of_scope(caller, &format!("new {kind} outside {}", text(scope))))
-                }
+            ("POST", [kind] | [kind @ "rollouts", "preview"]) if SELECTED.contains(kind) => {
+                new_work(kind)
             }
             // Lists: filtered after the route ran (`scope_filter`).
-            ("GET", ["rollouts" | "configs" | "actions"]) => None,
-            (_, [kind @ ("rollouts" | "configs" | "actions"), id, ..]) => {
+            ("GET", ["rollouts" | "configs" | "actions" | "approvals" | "windows" | "alerts"]) => {
+                None
+            }
+            ("POST", ["alerts", id, "ack"]) => {
+                let ok = self.store.read(|d| {
+                    d.alerts.get(*id).is_some_and(|a| {
+                        d.devices
+                            .get(&a.device)
+                            .is_some_and(|dev| covers(scope, &dev.labels))
+                    })
+                });
+                if ok {
+                    None
+                } else {
+                    not_found("alert")
+                }
+            }
+            (_, [kind, id, ..]) if SELECTED.contains(kind) => {
                 let selector = self.store.read(|d| match *kind {
                     "rollouts" => d.rollouts.get(*id).map(|r| r.selector.clone()),
                     "configs" => d.configs.get(*id).map(|c| c.selector.clone()),
-                    _ => d.bulks.get(*id).map(|b| b.selector.clone()),
+                    "actions" => d.bulks.get(*id).map(|b| b.selector.clone()),
+                    "alert-rules" => d.alert_rules.get(*id).map(|r| r.selector.clone()),
+                    _ => d.windows.get(*id).map(|w| w.selector.clone()),
                 });
                 match selector {
-                    Some(s) if covers(scope, &s) => None,
+                    // A change that moves it (an alert rule's selector)
+                    // must keep it inside.
+                    Some(s) if covers(scope, &s) => {
+                        let b = serde_json::from_slice::<Value>(&req.body).unwrap_or(Value::Null);
+                        if b.get("selector").is_some() {
+                            new_work(kind)
+                        } else {
+                            None
+                        }
+                    }
                     _ => not_found(kind.trim_end_matches('s')),
                 }
             }
@@ -155,7 +210,7 @@ impl App {
     }
 
     /// For a scoped caller, after a list route ran: only the records whose
-    /// selector holds its scope.
+    /// selector holds its scope, or about one of its devices.
     pub(crate) fn scope_filter(
         &self,
         m: &str,
@@ -167,19 +222,36 @@ impl App {
             return r;
         }
         let [kind] = rest else { return r };
-        let Some((_, field)) = LISTS.iter().find(|(k, _)| k == kind) else {
+        let lists: Vec<(&str, Keep)> = LISTS
+            .iter()
+            .filter(|(k, ..)| k == kind)
+            .map(|(_, f, keep)| (*f, *keep))
+            .collect();
+        if lists.is_empty() {
             return r;
-        };
+        }
         let Ok(mut v) = serde_json::from_slice::<Value>(&r.body) else {
             return r;
         };
-        if let Some(list) = v[*field].as_array_mut() {
-            list.retain(|x| {
-                let s: BTreeMap<String, String> =
-                    serde_json::from_value(x["selector"].clone()).unwrap_or_default();
-                covers(&caller.scope, &s)
-            });
-        }
+        let scope = &caller.scope;
+        self.store.read(|d| {
+            for (field, keep) in &lists {
+                if let Some(list) = v[*field].as_array_mut() {
+                    list.retain(|x| match keep {
+                        Keep::Selector => {
+                            let s: BTreeMap<String, String> =
+                                serde_json::from_value(x["selector"].clone()).unwrap_or_default();
+                            covers(scope, &s)
+                        }
+                        Keep::Device => x["device"].as_str().is_some_and(|id| {
+                            d.devices
+                                .get(id)
+                                .is_some_and(|dev| covers(scope, &dev.labels))
+                        }),
+                    });
+                }
+            }
+        });
         let mut out = Response::json(200, &v);
         out.headers = r.headers;
         out
@@ -214,7 +286,16 @@ mod tests {
     fn call(app: &App, m: &str, path: &str, tok: &str, body: Value) -> (u16, Value) {
         let r = app.handle(&Request {
             method: m.into(),
-            path: path.into(),
+            path: path.split('?').next().unwrap_or("").into(),
+            query: path
+                .split_once('?')
+                .map(|(_, q)| {
+                    q.split('&')
+                        .filter_map(|kv| kv.split_once('='))
+                        .map(|(k, v)| (k.to_string(), v.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default(),
             headers: vec![("authorization".into(), format!("Bearer {tok}"))],
             body: if body.is_null() {
                 Vec::new()
@@ -342,12 +423,11 @@ mod tests {
         let path = format!("/api/v1/configs/{}", theirs["id"].as_str().unwrap());
         assert_eq!(call(&app, "GET", &path, &ida, Value::Null).0, 404);
 
-        // Routes not made scope-aware are closed to her; logged.
+        // The fleet's history, enrollment and the export stay closed; logged.
         for path in [
-            "/api/v1/events",
-            "/api/v1/alerts",
-            "/api/v1/groups",
             "/api/v1/history",
+            "/api/v1/enroll-tokens",
+            "/api/v1/events?format=csv",
         ] {
             let (s, v) = call(&app, "GET", path, &ida, Value::Null);
             assert_eq!(
@@ -356,6 +436,114 @@ mod tests {
                 "{path}"
             );
         }
+
+        // Groups and events: her devices only (and what she did herself).
+        let (_, v) = call(&app, "GET", "/api/v1/groups?by=site", &ida, Value::Null);
+        let groups: Vec<&str> = v["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|g| g["value"].as_str())
+            .collect();
+        assert_eq!(groups, vec!["izmir"], "{v}");
+        app.store
+            .update(|tx| {
+                tx.event("device.offline", "d4", "", "gw-4 offline");
+                tx.event("device.offline", "d1", "", "gw-1 offline");
+                Ok::<_, String>(())
+            })
+            .unwrap();
+        let (_, v) = call(&app, "GET", "/api/v1/events?limit=300", &ida, Value::Null);
+        let evs = v["events"].as_array().unwrap();
+        assert!(evs.iter().any(|e| e["device"] == "d1"));
+        assert!(evs.iter().all(|e| e["device"] != "d4"), "{v}");
+        assert!(evs
+            .iter()
+            .any(|e| e["kind"] == "config.create" && e["actor"] == "ida"));
+        assert!(evs
+            .iter()
+            .all(|e| e["actor"] != "ada" || e["device"].as_str().is_some()));
+
+        // Alert rules and maintenance windows: inside her scope, like new work.
+        let rule = |site: &str| json!({"name": "off", "kind": "device.offline", "minutes": 5, "selector": {"site": site}});
+        assert_eq!(
+            call(&app, "POST", "/api/v1/alert-rules", &ida, rule("bursa")).0,
+            403
+        );
+        let (s, r) = call(&app, "POST", "/api/v1/alert-rules", &ida, rule("izmir"));
+        assert_eq!(s, 201, "{r}");
+        let (s, theirs_rule) = call(&app, "POST", "/api/v1/alert-rules", &ada, rule("bursa"));
+        assert_eq!(s, 201, "{theirs_rule}");
+        let path = format!("/api/v1/alert-rules/{}", r["id"].as_str().unwrap());
+        assert_eq!(
+            call(
+                &app,
+                "PATCH",
+                &path,
+                &ida,
+                json!({"selector": {"site": "bursa"}})
+            )
+            .0,
+            403
+        );
+        assert_eq!(
+            call(&app, "PATCH", &path, &ida, json!({"minutes": 9})).0,
+            200
+        );
+        let path = format!(
+            "/api/v1/alert-rules/{}",
+            theirs_rule["id"].as_str().unwrap()
+        );
+        assert_eq!(call(&app, "DELETE", &path, &ida, Value::Null).0, 404);
+        let (_, v) = call(&app, "GET", "/api/v1/alerts", &ida, Value::Null);
+        assert_eq!(v["rules"].as_array().unwrap().len(), 1, "{v}");
+        let win = |site: &str| json!({"name": "night", "selector": {"site": site}, "slots": [{"days": ["mon"], "start": "02:00", "end": "04:00"}]});
+        assert_eq!(
+            call(&app, "POST", "/api/v1/windows", &ida, win("bursa")).0,
+            403
+        );
+        // Windows are an admin's to change; she sees those of her scope.
+        assert_eq!(
+            call(&app, "POST", "/api/v1/windows", &ada, win("izmir")).0,
+            201
+        );
+        assert_eq!(
+            call(&app, "POST", "/api/v1/windows", &ada, win("bursa")).0,
+            201
+        );
+        let (_, v) = call(&app, "GET", "/api/v1/windows", &ida, Value::Null);
+        assert_eq!(v["windows"].as_array().unwrap().len(), 1, "{v}");
+        // Labels of many devices: within her scope only.
+        let relabel = |sel: Value| json!({"selector": sel, "labels": {"team": "x"}});
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                "/api/v1/devices/bulk",
+                &ida,
+                relabel(json!({}))
+            )
+            .0,
+            403
+        );
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                "/api/v1/devices/bulk",
+                &ida,
+                relabel(json!({"site": "izmir"}))
+            )
+            .0,
+            200
+        );
+        // A config revision (no selector in the body) is hers to make.
+        let path = format!("/api/v1/configs/{}/revisions", mine["id"].as_str().unwrap());
+        assert_eq!(
+            call(&app, "POST", &path, &ida, json!({"content": "a = 2\n"})).0,
+            200
+        );
+
         let (_, v) = call(&app, "GET", "/api/v1/info", &ida, Value::Null);
         assert_eq!(v["scope"], json!({"site": "izmir"}));
         let denied = app.store.read(|d| {
@@ -364,7 +552,7 @@ mod tests {
                 .filter(|e| e.kind == "access.denied" && e.actor == "ida")
                 .count()
         });
-        assert!(denied >= 8, "{denied}");
+        assert!(denied >= 9, "{denied}");
 
         // An admin is never scoped.
         let t = json!({"name": "x", "role": "admin", "scope": {"site": "izmir"}});
