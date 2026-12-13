@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-31/05-faz31-kapisi — tamam (bu commit)
+### faz-31/05-faz31-kapisi — tamam (937b109)
 - Ne var: scripts/gate_faz31.py (`check_sites`, `check_config_fill` gerçek ajan, `check_sessions` sahte IdP + `--oidc-session-hours`, `check_bulk_events` + `verify-events` + 1000 cihaz; önceki kapıların kontrolleri), Faz 32 adım dosyaları
 - Sonraki adımın kullanacağı: configs.rs `configs_for`, rollouts.rs dalga mantığı, scripts/config_fill.py düzeni
 - Çalıştır: `python3 scripts/gate_faz31.py --out results/<tarih>-gate-faz31.json`

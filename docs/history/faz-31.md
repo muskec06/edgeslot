@@ -10,7 +10,7 @@
 | [02-etiket-degiskenleri](steps/faz-31/02-etiket-degiskenleri.md) | tamam | (7a03852) |
 | [03-oturum-yonetimi](steps/faz-31/03-oturum-yonetimi.md) | tamam | (ddeef2b) |
 | [04-toplu-olay-ozeti](steps/faz-31/04-toplu-olay-ozeti.md) | tamam | (7591b87) |
-| [05-faz31-kapisi](steps/faz-31/05-faz31-kapisi.md) | tamam | (bu commit) |
+| [05-faz31-kapisi](steps/faz-31/05-faz31-kapisi.md) | tamam | (937b109) |
 
 ### faz-31/01-saha-gorunumu — tamam (4ecc066)
 - Ne var: sites.rs (`App::sites`: değer başına cihaz/çevrimiçi/sorunlu, 24 sa oran, 96×15 dk eğri, en kötü 5), `GET /api/v1/sites` + scope.rs kolu (kapsamlı hesap yalnız kendi değeri); app.js `sitesView`/`siteChart`, NAV "Sites"
