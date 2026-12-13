@@ -56,7 +56,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | tamam | (8d842b8) |
 | [04a-oidc-sunucu](steps/faz-30/04a-oidc-sunucu.md) | tamam | (1b9bff5) |
 | [04b-oidc-panel](steps/faz-30/04b-oidc-panel.md) | tamam | (08b630a) |
-| [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | tamam | (bu commit) |
+| [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | tamam | (cecf3fe) |
 | [06-faz30-kapisi](steps/faz-30/06-faz30-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -91,7 +91,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: yok (D-202 geçerli)
 - Açık: giriş ekranındaki 2FA kod alanı `.field` kuralı yüzünden hep görünüyordu; genel `[hidden]` kuralıyla düzeldi
 
-### faz-30/05-yedek-kalintilari — tamam (bu commit)
+### faz-30/05-yedek-kalintilari — tamam (cecf3fe)
 - Ne var: store.rs `backup_spool` (küçük tablolar + olay dosyası uzunlukları tek kilitte, `devices_json` `BACKUP_CHUNK`=256'şar kilitte), `events_where(needles, keep)` (kilit dışında okuma, satır ön süzgeci; `all_events` bunu kullanır); report.rs `REPORT_NEEDLES`; history.rs `check_file` (parça parça); main.rs çevrimdışı yedek geçmişi dosyadan akıtır; examples/audit_scan.rs
 - Sonraki adımın kullanacağı: kapı için `scripts/history_load.py --runs quiet,backup`, `cargo run -p edgeslot-fleet --release --example audit_scan`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib backup::`
