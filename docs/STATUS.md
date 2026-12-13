@@ -55,7 +55,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-saha-gorunumu](steps/faz-31/01-saha-gorunumu.md) | tamam | (4ecc066) |
 | [02-etiket-degiskenleri](steps/faz-31/02-etiket-degiskenleri.md) | tamam | (7a03852) |
 | [03-oturum-yonetimi](steps/faz-31/03-oturum-yonetimi.md) | tamam | (ddeef2b) |
-| [04-toplu-olay-ozeti](steps/faz-31/04-toplu-olay-ozeti.md) | tamam | (bu commit) |
+| [04-toplu-olay-ozeti](steps/faz-31/04-toplu-olay-ozeti.md) | tamam | (7591b87) |
 | [05-faz31-kapisi](steps/faz-31/05-faz31-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-31/04-toplu-olay-ozeti — tamam (bu commit)
+### faz-31/04-toplu-olay-ozeti — tamam (7591b87)
 - Ne var: store.rs `Event.devices` + `Event::about`, `Tx::event_on`; groups.rs `event_visible`, `event_view` (sayı, kapsamlıya kendi sayısı), toplu değişiklikte tek `device.bulk`; cihaz olayları `about` ile; CSV'de kimlikler; panel zaman çizelgesinde "N devices"
 - Sonraki adımın kullanacağı: `scripts/bulk_events.py --old BIN`
 - Çalıştır: `python3 scripts/bulk_events.py`
