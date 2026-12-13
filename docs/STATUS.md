@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-31/02-etiket-degiskenleri
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-31/03-oturum-yonetimi
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-13-faz-30-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86), Faz 30 (2026-12-13, x86)
 
@@ -53,7 +53,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-saha-gorunumu](steps/faz-31/01-saha-gorunumu.md) | tamam | (4ecc066) |
-| [02-etiket-degiskenleri](steps/faz-31/02-etiket-degiskenleri.md) | bekliyor |  |
+| [02-etiket-degiskenleri](steps/faz-31/02-etiket-degiskenleri.md) | tamam | (bu commit) |
 | [03-oturum-yonetimi](steps/faz-31/03-oturum-yonetimi.md) | bekliyor |  |
 | [04-toplu-olay-ozeti](steps/faz-31/04-toplu-olay-ozeti.md) | bekliyor |  |
 | [05-faz31-kapisi](steps/faz-31/05-faz31-kapisi.md) | bekliyor |  |
@@ -70,6 +70,13 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Yedekte tabloları kilit altında kopyalamak (faz-30/05): kilit 28–132 ms, +236 MB; yerine cihazlar parça parça yazıldı.
 
 ## Devir notları (son 3)
+
+### faz-31/02-etiket-degiskenleri — tamam (bu commit)
+- Ne var: fill.rs (`Template::parse/fill/values`, `Fill{rev,vals,bump}`, `Cache`: şablon + cihaz başına imza), configs.rs `App::configs_for` (heartbeat), `device_state(.., keys, ..)` `missing_label`, `POST configs/<id>/preview`; store `Device.fills`; panel "What a device gets" kartı
+- Sonraki adımın kullanacağı: `App.fills`, olay türü `config.refill`
+- Çalıştır: `python3 scripts/config_fill.py` (gerçek edgeslotd + ajan, 3 kart)
+- Ölçüm (x86): iki kart kendi metnini 3,5 sn'de uyguladı; etiket değişimi 3,5 sn'de yeni metin (set rev 1, cihaz rev 2), diğer kart değişmedi; eksik etiket gelince 2,0 sn (`results/2026-12-13-config-fill.json`)
+- Karar: D-205
 
 ### faz-31/01-saha-gorunumu — tamam (4ecc066)
 - Ne var: sites.rs (`App::sites`: değer başına cihaz/çevrimiçi/sorunlu, 24 sa oran, 96×15 dk eğri, en kötü 5), `GET /api/v1/sites` + scope.rs kolu (kapsamlı hesap yalnız kendi değeri); app.js `sitesView`/`siteChart`, NAV "Sites"

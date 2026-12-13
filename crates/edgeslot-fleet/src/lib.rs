@@ -12,6 +12,7 @@ pub mod configs;
 pub mod demo;
 pub mod devices;
 pub mod dist;
+pub mod fill;
 pub mod groups;
 pub mod history;
 pub mod http;

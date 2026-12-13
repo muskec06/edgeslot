@@ -414,6 +414,7 @@ impl App {
                 channel: "stable".into(),
                 pins: BTreeMap::new(),
                 status: Value::Null,
+                fills: BTreeMap::new(),
             };
             let tid = t.id.clone();
             tx.put(t).map_err(|e| Response::error(500, "store", &e))?;
@@ -573,6 +574,14 @@ impl App {
                 || before != after
                 || now.saturating_sub(live.written) >= WRITE_EVERY;
             d.last_seen = now;
+            let open = crate::windows::allowed(&tx.data, &d, now);
+            let (configs, refills, filled) = self.configs_for(&tx.data, &mut d, open);
+            for m in &refills {
+                tx.event("config.refill", id, "", m.clone());
+            }
+            // A device's fill counts must survive a restart: its
+            // revisions never go down.
+            let write = write || filled;
             let answer = json!({
                 "device": d.id,
                 "channel": d.channel,
@@ -580,11 +589,7 @@ impl App {
                 "labels": d.labels,
                 "time": now,
                 "server_key": self.key.as_ref().map(|k| k.public_hex()),
-                "configs": crate::configs::for_heartbeat(
-                    &tx.data,
-                    &d,
-                    crate::windows::allowed(&tx.data, &d, now),
-                ),
+                "configs": configs,
                 "logs": self.logs.requests(id, now),
                 "actions": crate::actions::for_heartbeat(&tx.data, id, now),
             });

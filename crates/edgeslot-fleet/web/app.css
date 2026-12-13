@@ -529,6 +529,14 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .cf-st.pending i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-faint); }
 .cf-st.overridden { color: var(--text-secondary); }
 .cf-st.waiting_window i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--warning); }
+.cf-st.missing_label { color: #b7800b; }
+:root:not([data-theme="light"]) .cf-st.missing_label { color: var(--warning); }
+.cf-st.missing_label i { background: var(--warning); }
+#cf-fill-card .card-h select { min-width: 180px; }
+.cf-fill-hint { margin: 0 0 12px; font-size: 13px; }
+.cf-fill-k { margin-bottom: 8px; }
+.cf-fill-out { display: block; margin: 0; max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.cf-fill-err { display: flex; align-items: center; gap: 8px; }
 .dev-list { display: grid; gap: 7px; }
 .dev-list div { display: flex; align-items: center; gap: 10px; }
 .dev-list .status { min-width: 90px; }

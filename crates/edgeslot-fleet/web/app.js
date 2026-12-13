@@ -1742,6 +1742,7 @@ const CF = [
   ["pending", "Pending", "s-pend"],
   ["waiting_window", "Waiting for window", "s-wait"],
   ["failed", "Failed", "s-bad"],
+  ["missing_label", "Missing label", "s-warn"],
   ["overridden", "Overridden", "s-none"],
 ];
 function cfBar(c) {
@@ -2160,10 +2161,10 @@ function configView(id) {
       const tiles = `
         <section class="card tile"><div class="tile-label">${icon("sliders")}Revision</div><div class="tile-value num">${c.rev ?? "—"}</div><div class="tile-foot">${h(cur.note || "no note")} · ${h(cur.created_by)}</div></section>
         <section class="card tile"><div class="tile-label">${icon("check")}Applied</div><div class="tile-value num">${n.applied || 0}<small>/ ${total}</small></div><div class="tile-foot ${n.applied === total && total ? "good" : ""}">${pct(n.applied || 0, total)}% on revision ${c.rev}</div></section>
-        <section class="card tile"><div class="tile-label">${icon("clock")}Pending</div><div class="tile-value num">${(n.pending || 0) + (n.waiting_window || 0)}</div><div class="tile-foot">${n.waiting_window ? `${n.waiting_window} waiting for a maintenance window · ` : ""}offline, or plugin not installed</div></section>
+        <section class="card tile"><div class="tile-label">${icon("clock")}Pending</div><div class="tile-value num">${(n.pending || 0) + (n.waiting_window || 0) + (n.missing_label || 0)}</div><div class="tile-foot">${n.missing_label ? `<span class="warn-ink">${n.missing_label} missing a label the file uses</span> · ` : ""}${n.waiting_window ? `${n.waiting_window} waiting for a maintenance window · ` : ""}offline, or plugin not installed</div></section>
         <section class="card tile"><div class="tile-label">${icon("alert")}Failed</div><div class="tile-value num">${n.failed || 0}</div><div class="tile-foot ${n.failed ? "bad" : ""}">refused or not written</div></section>`;
       const devRows = c.devices
-        .sort((a, b) => ["failed", "pending", "waiting_window", "applied", "overridden"].indexOf(a.state) - ["failed", "pending", "waiting_window", "applied", "overridden"].indexOf(b.state) || a.name.localeCompare(b.name))
+        .sort((a, b) => ["failed", "missing_label", "pending", "waiting_window", "applied", "overridden"].indexOf(a.state) - ["failed", "missing_label", "pending", "waiting_window", "applied", "overridden"].indexOf(b.state) || a.name.localeCompare(b.name))
         .map(
           (d) => `<tr class="link" data-href="#/devices/${h(d.id)}"><td><span class="mono">${h(d.name)}</span></td>
           <td><span class="cf-st ${d.state}"><i></i>${h(CF.find(([k]) => k === d.state)?.[1] || d.state)}</span></td>
@@ -2183,6 +2184,10 @@ function configView(id) {
             <section class="card"><div class="card-h"><h2>Revisions</h2></div><div class="card-b"><ol class="revs" id="cf-revs"></ol></div></section>
           </div>
           <section class="card mt" id="cf-diff-card"><div class="card-h"><h2 id="cf-diff-h">Changes</h2></div><div class="card-b" id="cf-diff"></div></section>
+          <section class="card mt" id="cf-fill-card"><div class="card-h"><h2>What a device gets</h2>
+              <div class="right"><select class="input" id="cf-fill-dev" aria-label="Device"></select></div></div>
+            <div class="card-b"><p class="muted cf-fill-hint">Write <code>\${label:KEY}</code> in the file and each device gets the value of its own label KEY, for example <code>\${label:site}</code>; <code>$\${label:</code> writes it as it is. A device without the label gets nothing. When a label changes, the device gets the new text without a new revision.</p>
+              <div id="cf-fill"></div></div></section>
           <section class="card mt table-wrap"><table><thead><tr><th>Device</th><th>State</th><th class="right">Revision</th><th>Error</th><th>Last seen</th></tr></thead><tbody id="cf-devs"></tbody></table></section>`;
         $("#cf-text").value = cur.content;
         $("#cf-text").addEventListener("input", () => {
@@ -2190,7 +2195,15 @@ function configView(id) {
           $("#cf-go").disabled = !dirty;
           $("#cf-dirty").textContent = dirty ? "unsaved changes" : "";
           this.drawDiff();
+          clearTimeout(this.fillT);
+          this.fillT = setTimeout(() => this.drawFill(), 300);
         });
+        const picks = c.devices.filter((d) => d.state !== "overridden").sort((a, b) => a.name.localeCompare(b.name));
+        $("#cf-fill-dev").innerHTML = picks.length
+          ? picks.map((d) => `<option value="${h(d.id)}">${h(d.name)}</option>`).join("")
+          : `<option value="">No device</option>`;
+        $("#cf-fill-dev").addEventListener("change", () => this.drawFill());
+        this.drawFill();
         $("#cf-form").addEventListener("submit", async (e) => {
           e.preventDefault();
           $("#cf-go").disabled = true;
@@ -2264,6 +2277,28 @@ function configView(id) {
       }
       $("#cf-diff-h").textContent = `Revision ${old.rev} → ${cur.rev}`;
       $("#cf-diff").innerHTML = diffHtml(lineDiff(old.content, cur.content));
+    },
+    // The editor's text filled with one device's labels (faz-31/02).
+    async drawFill() {
+      const dev = $("#cf-fill-dev").value;
+      const out = $("#cf-fill");
+      if (!dev) {
+        out.innerHTML = `<div class="empty">No device matches the selector.</div>`;
+        return;
+      }
+      const seq = (this.fillSeq = (this.fillSeq || 0) + 1);
+      let r;
+      try {
+        r = await api("POST", `/configs/${encodeURIComponent(id)}/preview`, { device: dev, content: $("#cf-text").value });
+      } catch (e) {
+        if (seq === this.fillSeq) out.innerHTML = `<div class="cf-fill-err bad-ink">${icon("alert")}${h(e.message)}</div>`;
+        return;
+      }
+      if (seq !== this.fillSeq) return;
+      const used = r.keys.length ? `Uses ${r.keys.map((k) => `<span class="mono">${h(k)}</span>`).join(", ")}` : "No label variables: every device gets the same text";
+      out.innerHTML = r.missing
+        ? `<div class="cf-fill-err warn-ink">${icon("alert")}${h(r.name)} has no label <span class="mono">${h(r.missing)}</span>: it does not get this file until it has one.</div>`
+        : `<div class="sub cf-fill-k">${used}</div><pre class="code cf-fill-out">${h(r.content)}</pre>`;
     },
   };
 }

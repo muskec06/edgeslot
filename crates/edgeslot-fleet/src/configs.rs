@@ -105,47 +105,167 @@ fn reported(d: &Device, id: &str) -> Option<(u64, String, String)> {
     ))
 }
 
-/// The `configs` part of a heartbeat answer: every set in effect, with
-/// the content only when the device does not report that revision yet
-/// and `open` (its maintenance window allows it; faz-24/04): without the
-/// content the agent keeps what it has.
-pub fn for_heartbeat(data: &Data, d: &Device, open: bool) -> Vec<Value> {
-    effective(data, d)
-        .into_iter()
-        .filter_map(|s| {
-            let r = s.current()?;
-            let mut v = json!({"id": s.id, "plugin": s.plugin, "file": s.file, "rev": r.rev,
-                               "sha256": r.sha256, "signature": r.signature});
-            if open && reported(d, &s.id).map(|x| x.0) != Some(r.rev) {
-                v["content"] = json!(r.content);
-            }
-            Some(v)
-        })
-        .collect()
+/// The label keys a set's current revision uses (faz-31/02), for
+/// [`device_state`].
+pub(crate) fn label_keys(s: &ConfigSet) -> Vec<String> {
+    s.current()
+        .and_then(|r| crate::fill::Template::parse(&r.content).ok())
+        .map(|t| t.keys)
+        .unwrap_or_default()
 }
 
 /// A device's state for a set: applied, failed, pending (has not got the
-/// current revision yet) or overridden (a more specific set wins).
+/// current revision yet, or not its refill after a label change),
+/// missing_label (the error names the key; it gets nothing) or
+/// overridden (a more specific set wins). The revision is the set's, the
+/// device's refills taken off. `keys`: [`label_keys`] of the set.
 pub(crate) fn device_state(
     data: &Data,
     s: &ConfigSet,
+    keys: &[String],
     d: &Device,
 ) -> (&'static str, Option<u64>, String) {
     let wins = effective(data, d).iter().any(|x| x.id == s.id);
     let rep = reported(d, &s.id);
-    let rev = rep.as_ref().map(|r| r.0);
+    let fill = d.fills.get(&s.id);
+    let bump = fill.map_or(0, |f| f.bump);
+    let rev = rep.as_ref().map(|r| r.0.saturating_sub(bump));
     if !wins {
         return ("overridden", rev, String::new());
     }
     let cur = s.current().map_or(0, |r| r.rev);
+    if !keys.is_empty() {
+        match crate::fill::values(keys, &d.labels) {
+            Err(k) => return ("missing_label", rev, format!("the device has no label {k}")),
+            // Labels changed since its last heartbeat: a refill is due.
+            Ok(v) if fill.is_some_and(|f| f.rev == cur && f.vals != v) => {
+                return ("pending", rev, String::new())
+            }
+            Ok(_) => {}
+        }
+    }
+    let want = cur + bump;
     match rep {
-        Some((r, st, _)) if r == cur && st == "applied" => ("applied", rev, String::new()),
-        Some((r, st, e)) if r == cur && st == "failed" => ("failed", rev, e),
+        Some((r, st, _)) if r == want && st == "applied" => ("applied", rev, String::new()),
+        Some((r, st, e)) if r == want && st == "failed" => ("failed", rev, e),
         _ => ("pending", rev, String::new()),
     }
 }
 
 impl App {
+    /// The `configs` part of a heartbeat answer: every set in effect, with
+    /// the content only when the device does not report that revision yet
+    /// and `open` (its maintenance window allows it; faz-24/04): without
+    /// the content the agent keeps what it has. A set with label variables
+    /// (faz-31/02) is filled and signed for the device, under the revision
+    /// `set revision + refills`; a device missing one of its labels does
+    /// not get it. Returns the items, an event message per refill (a label
+    /// the file uses changed) and whether `d.fills` changed.
+    pub fn configs_for(
+        &self,
+        data: &Data,
+        d: &mut Device,
+        open: bool,
+    ) -> (Vec<Value>, Vec<String>, bool) {
+        let mut items = Vec::new();
+        let mut refills = Vec::new();
+        let mut changed = false;
+        let before = d.fills.len();
+        d.fills.retain(|id, _| data.configs.contains_key(id));
+        changed |= d.fills.len() != before;
+        for s in effective(data, d) {
+            let Some(r) = s.current() else { continue };
+            let t = self.fills.template(&r.sha256, &r.content);
+            let bump = d.fills.get(&s.id).map_or(0, |f| f.bump);
+            if t.plain(&r.content) && bump == 0 {
+                let mut v = json!({"id": s.id, "plugin": s.plugin, "file": s.file, "rev": r.rev,
+                                   "sha256": r.sha256, "signature": r.signature});
+                if open && reported(d, &s.id).map(|x| x.0) != Some(r.rev) {
+                    v["content"] = json!(r.content);
+                }
+                items.push(v);
+                continue;
+            }
+            let Ok(vals) = t.values(&d.labels) else {
+                continue;
+            };
+            let f = d.fills.entry(s.id.clone()).or_default();
+            if f.rev == r.rev && f.vals != vals {
+                f.bump += 1;
+                refills.push(format!(
+                    "{} {}/{} refilled for {}: {}",
+                    s.id,
+                    s.plugin,
+                    s.file,
+                    d.name,
+                    vals.trim_end().replace('\n', ", ")
+                ));
+            }
+            if f.rev != r.rev || f.vals != vals {
+                f.rev = r.rev;
+                f.vals = vals.clone();
+                changed = true;
+            }
+            let rev = r.rev + f.bump;
+            let Some(key) = self.key.as_ref() else {
+                continue;
+            };
+            let (sha256, signature) = self.fills.signed((s.id.clone(), rev, vals), || {
+                let text = t.fill(&d.labels).unwrap_or_default();
+                (
+                    edgeslotd::sha256::hex(&edgeslotd::sha256::digest(text.as_bytes())),
+                    key.sign_config(&s.id, &s.plugin, &s.file, rev, text.as_bytes()),
+                )
+            });
+            let mut v = json!({"id": s.id, "plugin": s.plugin, "file": s.file, "rev": rev,
+                               "sha256": sha256, "signature": signature});
+            if open && reported(d, &s.id).map(|x| x.0) != Some(rev) {
+                v["content"] = json!(t.fill(&d.labels).unwrap_or_default());
+            }
+            items.push(v);
+        }
+        (items, refills, changed)
+    }
+
+    /// What a device would get for a set: `content` (default the current
+    /// revision's) filled with its labels (faz-31/02).
+    fn config_preview(&self, s: &ConfigSet, b: &Value) -> Response {
+        let device = b["device"].as_str().unwrap_or("");
+        let content = match b["content"].as_str() {
+            Some(c) => c.to_string(),
+            None => match s.pending.as_ref().or(s.current()) {
+                Some(r) => r.content.clone(),
+                None => String::new(),
+            },
+        };
+        let t = match crate::fill::Template::parse(&content) {
+            Ok(t) => t,
+            Err(e) => return Response::error(400, "bad_template", &e),
+        };
+        let Some(d) = self.store.read(|data| data.devices.get(device).cloned()) else {
+            return Response::error(404, "not_found", "no such device");
+        };
+        if !matches(s, &d) {
+            return Response::error(
+                409,
+                "not_selected",
+                "the set's selector does not pick this device",
+            );
+        }
+        match t.fill(&d.labels) {
+            Ok(text) => Response::json(
+                200,
+                &json!({"device": d.id, "name": d.name, "keys": t.keys, "content": text,
+                        "missing": null}),
+            ),
+            Err(k) => Response::json(
+                200,
+                &json!({"device": d.id, "name": d.name, "keys": t.keys, "content": null,
+                        "missing": k}),
+            ),
+        }
+    }
+
     fn sign_revision(&self, s: &ConfigSet, rev: u64, content: &str) -> Result<String, Response> {
         let key = self
             .key
@@ -167,6 +287,9 @@ impl App {
                 "too_large",
                 &format!("a configuration file is at most {MAX_CONTENT} bytes"),
             ));
+        }
+        if let Err(e) = crate::fill::Template::parse(content) {
+            return Err(Response::error(400, "bad_template", &e));
         }
         let rev = s.current().map_or(1, |r| r.rev + 1);
         if s.pending.is_some() {
@@ -191,6 +314,7 @@ impl App {
     /// each matching device's state; otherwise counts.
     pub fn config_view(&self, s: &ConfigSet, full: bool) -> Value {
         let now = self.now();
+        let keys = label_keys(s);
         let (counts, devices) = self.store.read(|data| {
             let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
             let mut devices = Vec::new();
@@ -203,7 +327,7 @@ impl App {
                 if s.current().is_none() {
                     break;
                 }
-                let (mut st, rev, err) = device_state(data, s, d);
+                let (mut st, rev, err) = device_state(data, s, &keys, d);
                 // Not sent while its maintenance window is closed (faz-24/04).
                 if st == "pending" && !crate::windows::allowed(data, d, now) {
                     st = "waiting_window";
@@ -221,7 +345,7 @@ impl App {
             "id": s.id, "name": s.name, "plugin": s.plugin, "file": s.file,
             "selector": s.selector, "rev": cur.map(|r| r.rev), "sha256": cur.map(|r| &r.sha256),
             "created": s.created, "created_by": s.created_by, "updated": s.updated,
-            "counts": counts,
+            "counts": counts, "keys": keys,
         });
         if let Some(p) = &s.pending {
             v["pending"] = if full {
@@ -339,6 +463,10 @@ impl App {
             }
             ("GET", ["configs", id]) => match get(id) {
                 Some(s) => Response::json(200, &self.config_view(&s, true)),
+                None => not_found(),
+            },
+            ("POST", ["configs", id, "preview"]) => match get(id) {
+                Some(s) => self.config_preview(&s, &body()),
                 None => not_found(),
             },
             ("POST", ["configs", id, action @ ("revisions" | "rollback")]) => {
@@ -606,6 +734,178 @@ mod tests {
         });
         assert!(msgs.iter().any(|m| m.contains("approved")), "{msgs:?}");
         assert!(msgs.iter().any(|m| m.contains("withdrawn")), "{msgs:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn label_variables_fill_per_device_and_a_label_change_refills() {
+        let dir = std::env::temp_dir().join(format!("es-fleet-cfg-fill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = App::new(store::Store::open(&dir).unwrap());
+        app.key = Some(edgeslotd::sign::Signer::from_seed([5; 32]));
+        let public = app.key.as_ref().unwrap().public_hex();
+        app.store.update(|tx| {
+            for (id, labels) in [
+                ("d1", json!({"site": "izmir", "unit": "1"})),
+                ("d2", json!({"site": "bursa", "unit": "2"})),
+                ("d3", json!({"site": "ankara"})),
+            ] {
+                let d: Device = serde_json::from_value(json!({
+                    "id": id, "name": id, "public_key": "", "enrolled": 0, "labels": labels,
+                }))
+                .unwrap();
+                tx.put(d).unwrap();
+            }
+        });
+        let call = |m: &str, path: &[&str], body: Value| {
+            let req = Request {
+                method: m.into(),
+                body: serde_json::to_vec(&body).unwrap(),
+                ..Default::default()
+            };
+            let r = app.config_api(m, path, &req, &Caller::test("ada")).unwrap();
+            let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+            (r.status, v)
+        };
+        // A bad variable is refused when saved.
+        let (s, v) = call(
+            "POST",
+            &["configs"],
+            json!({"plugin": "meter", "file": "m.toml", "content": "a = 1\nb = ${label:unit"}),
+        );
+        assert_eq!(
+            (s, v["error"]["code"].as_str()),
+            (400, Some("bad_template")),
+            "{v}"
+        );
+        assert!(v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("line 2:"));
+        let content =
+            "site = \"${label:site}\"\naddress = ${label:unit}\nraw = \"$${label:site}\"\n";
+        let (s, v) = call(
+            "POST",
+            &["configs"],
+            json!({"plugin": "meter", "file": "m.toml", "content": content}),
+        );
+        assert_eq!(s, 201, "{v}");
+        let id = v["id"].as_str().unwrap().to_string();
+        // One heartbeat of a device: what it gets, as the agent checks it.
+        let beat = |dev: &str| {
+            let mut d = app.store.read(|data| data.devices[dev].clone());
+            let (items, refills, _) = app.store.read(|data| app.configs_for(data, &mut d, true));
+            app.store.update(|tx| {
+                for m in &refills {
+                    tx.event("config.refill", dev, "", m.clone());
+                }
+                tx.put(d.clone()).unwrap();
+            });
+            items.iter().find(|c| c["id"] == id.as_str()).map(|c| {
+                let rev = c["rev"].as_u64().unwrap();
+                // No content: the device reports this revision already.
+                let Some(text) = c["content"].as_str().map(str::to_string) else {
+                    return (rev, String::new());
+                };
+                assert!(edgeslotd::sign::verify_config(
+                    &public,
+                    c["signature"].as_str().unwrap(),
+                    &id,
+                    "meter",
+                    "m.toml",
+                    rev,
+                    text.as_bytes(),
+                ));
+                assert_eq!(
+                    c["sha256"],
+                    edgeslotd::sha256::hex(&edgeslotd::sha256::digest(text.as_bytes()))
+                );
+                (rev, text)
+            })
+        };
+        let applied = |dev: &str, rev: u64| {
+            app.store.update(|tx| {
+                let mut d = tx.data.devices[dev].clone();
+                d.status = json!({"configs": {id.as_str(): {"rev": rev, "state": "applied"}}});
+                tx.put(d).unwrap();
+            })
+        };
+        let state = |dev: &str| {
+            let v = call("GET", &["configs", id.as_str()], Value::Null).1;
+            v["devices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["id"] == dev)
+                .map(|x| (x["state"].as_str().unwrap().to_string(), x["rev"].clone()))
+                .unwrap()
+        };
+        let (r1, t1) = beat("d1").unwrap();
+        let (r2, t2) = beat("d2").unwrap();
+        assert_eq!((r1, r2), (1, 1));
+        assert_eq!(
+            t1,
+            "site = \"izmir\"\naddress = 1\nraw = \"${label:site}\"\n"
+        );
+        assert_eq!(
+            t2,
+            "site = \"bursa\"\naddress = 2\nraw = \"${label:site}\"\n"
+        );
+        // No unit label: nothing sent, and the panel says why.
+        assert!(beat("d3").is_none());
+        assert_eq!(state("d3").0, "missing_label");
+        applied("d1", 1);
+        assert_eq!(state("d1"), ("applied".into(), json!(1)));
+        // A label the file uses changes: due at once, then a refill under
+        // a higher revision, with no new revision of the set.
+        app.store.update(|tx| {
+            let mut d = tx.data.devices["d1"].clone();
+            d.labels.insert("unit".into(), "9".into());
+            tx.put(d).unwrap();
+        });
+        assert_eq!(state("d1").0, "pending");
+        let (r, t) = beat("d1").unwrap();
+        assert_eq!(r, 2);
+        assert!(t.contains("address = 9"));
+        applied("d1", 2);
+        assert_eq!(state("d1"), ("applied".into(), json!(1)));
+        // A label it does not use changes nothing.
+        app.store.update(|tx| {
+            let mut d = tx.data.devices["d1"].clone();
+            d.labels.insert("line".into(), "x".into());
+            tx.put(d).unwrap();
+        });
+        assert_eq!(beat("d1").unwrap().0, 2);
+        // A new revision of the set stays above the refills.
+        let (s, _) = call(
+            "POST",
+            &["configs", id.as_str(), "revisions"],
+            json!({"content": "address = ${label:unit}\n"}),
+        );
+        assert_eq!(s, 200);
+        assert_eq!(beat("d1").unwrap(), (3, "address = 9\n".to_string()));
+        assert_eq!(beat("d2").unwrap(), (2, "address = 2\n".to_string()));
+        // The editor's preview: a draft filled for one device.
+        let (s, v) = call(
+            "POST",
+            &["configs", id.as_str(), "preview"],
+            json!({"device": "d2", "content": "x = ${label:site}"}),
+        );
+        assert_eq!((s, v["content"].as_str()), (200, Some("x = bursa")), "{v}");
+        let (_, v) = call(
+            "POST",
+            &["configs", id.as_str(), "preview"],
+            json!({"device": "d3"}),
+        );
+        assert_eq!(v["missing"], "unit");
+        let events: Vec<String> = app.store.read(|d| {
+            d.events
+                .iter()
+                .filter(|e| e.kind == "config.refill")
+                .map(|e| e.message.clone())
+                .collect()
+        });
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert!(events[0].contains("unit=9"), "{events:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

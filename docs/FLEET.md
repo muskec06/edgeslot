@@ -863,6 +863,30 @@ error) or `waiting` (the plugin is not installed yet). Files are text, at
 most 64 KiB; the last 50 revisions are kept. A deleted set's file stays
 on the devices.
 
+### Label variables (faz-31/02)
+
+A file may hold `${label:KEY}`: each device gets it with the value of its
+own label KEY, so one set serves a line or a site whose devices differ by
+an address or a name. `$${label:` writes `${label:` as it is; any other
+`${...}` is left alone. Saving a revision with a broken variable (no
+closing `}`, a key that is not a label key) answers 400 `bad_template`
+with the line. The filled text is signed for each device (the same
+signature over the filled content's digest; the agent is unchanged), under
+the device revision `set revision + refills`: when a label the file uses
+changes, the device's refill count goes up by one and it gets the new
+text at its next heartbeat without a new revision of the set (event
+`config.refill`); a label the file does not use changes nothing. The count
+is kept with the device (`fills`) and never goes down, so revisions stay
+increasing for the agent. The panel and the API show the set's revision,
+the refills taken off. A device without one of the labels gets nothing
+(it keeps the file it has) and its state is `missing_label`, the error
+naming the key. Signatures are kept in memory per (set, device revision,
+label values), so a heartbeat signs nothing unless a label changed. The
+editor's "What a device gets" card fills the text being edited for a
+device the selector picks (`POST /api/v1/configs/<id>/preview`). End to
+end with real edgeslotd and agents: `python3 scripts/config_fill.py`
+(`results/2026-12-13-config-fill.json`, x86).
+
 With `serve --require-approval` (faz-27/03) a new set, a new revision and
 a rollback are proposals too: the revision waits in `pending`, devices
 keep the one in effect (a new set is in effect nowhere), and only an
@@ -877,7 +901,8 @@ approval: each names one device, there is no bulk path to guard.
 | --- | --- |
 | `GET /api/v1/configs` | sets with their revision and counts per device state |
 | `POST /api/v1/configs` `{"plugin","file","selector","content","name","note"}` | 201 the set (rev 1); 400 bad plugin/file name or selector; 413 too large |
-| `GET /api/v1/configs/<id>` | with `revisions` (newest first) and `devices` (`applied`, `pending`, `failed`, `overridden`, their revision and error) |
+| `GET /api/v1/configs/<id>` | with `revisions` (newest first), `keys` (the label variables used) and `devices` (`applied`, `pending`, `failed`, `missing_label`, `overridden`, their revision and error) |
+| `POST /api/v1/configs/<id>/preview` `{"device","content"?}` | `{device, name, keys, content, missing}`: `content` (default the newest revision) filled with the device's labels; `missing` names a label it lacks; 409 `not_selected` for a device the selector does not pick (faz-31/02) |
 | `POST /api/v1/configs/<id>/revisions` `{"content","note"}` | the set with the new revision; 409 unchanged content |
 | `POST /api/v1/configs/<id>/rollback` `{"rev"}` | a new revision with that revision's content |
 | `DELETE /api/v1/configs/<id>` | removes the set |

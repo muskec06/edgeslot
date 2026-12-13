@@ -1,0 +1,37 @@
+{
+  "machine": "x86_64 container (x86; board: not measured)",
+  "boards_up_s": 2.01,
+  "filled": {
+    "both_applied_s": 3.51,
+    "izmir": "site = \"izmir\"\naddress = 1\nraw = \"${label:site}\"\n",
+    "bursa": "site = \"bursa\"\naddress = 2\nraw = \"${label:site}\"\n",
+    "ankara": {
+      "state": [
+        "missing_label",
+        null,
+        "the device has no label unit"
+      ],
+      "file": null
+    }
+  },
+  "refill": {
+    "applied_s": 3.51,
+    "set_rev": 1,
+    "device_rev": 2,
+    "izmir": "site = \"izmir\"\naddress = 7\nraw = \"${label:site}\"\n",
+    "bursa_unchanged": true,
+    "events": [
+      "ca9d66482af meter/meter.toml refilled for gw-izmir: site=izmir, unit=7"
+    ]
+  },
+  "izmir_plugin_restarts_for_config": 2,
+  "label_arrives_s": 2.0,
+  "checks": {
+    "filled_per_device": true,
+    "missing_label": true,
+    "refill": true,
+    "plugin_restarted": true,
+    "label_arrives": true
+  },
+  "ok": true
+}

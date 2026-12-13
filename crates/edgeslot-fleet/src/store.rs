@@ -156,6 +156,10 @@ pub struct Device {
     pub pins: BTreeMap<String, String>,
     #[serde(default)]
     pub status: serde_json::Value,
+    /// Per templated config set, what the device was last given
+    /// (faz-31/02).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fills: BTreeMap<String, crate::fill::Fill>,
 }
 
 fn stable() -> String {

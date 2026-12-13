@@ -417,12 +417,13 @@ impl App {
             "config.failed" => {
                 let mut v = vec![];
                 for s in d.configs.values() {
+                    let keys = crate::configs::label_keys(s);
                     for x in d
                         .devices
                         .values()
                         .filter(|x| !x.revoked && label_match(&x.labels, &rule.selector))
                     {
-                        let (st, rev, err) = crate::configs::device_state(d, s, x);
+                        let (st, rev, err) = crate::configs::device_state(d, s, &keys, x);
                         if st == "failed" {
                             v.push(Hit {
                                 key: format!("{}:{}", s.id, x.id),

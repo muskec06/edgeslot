@@ -86,6 +86,8 @@ pub struct App {
     /// `serve --history-by KEY`: history samples also count devices per
     /// value of this label (faz-30/01).
     pub history_by: std::sync::OnceLock<String>,
+    /// Parsed config templates and per-device signatures (faz-31/02).
+    pub fills: crate::fill::Cache,
     /// Single sign-on (faz-30/04a): `None` unless configured.
     pub oidc: Option<crate::oidc::Oidc>,
     /// The last backup taken through the server (Unix time; 0: none).
@@ -207,6 +209,7 @@ impl App {
             last_backup: Default::default(),
             history_mark: Default::default(),
             history_by: Default::default(),
+            fills: Default::default(),
             oidc: None,
         }
     }
