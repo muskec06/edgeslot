@@ -43,6 +43,26 @@ and the results of the audits against it.
    in faz-22/06 and faz-25/01; the fleet side
    in faz-22/07.
 
+## Single sign-on (faz-30/04)
+
+- Threat: a forged or replayed ID token signs someone in. Checks: RS256
+  only (`alg` none/HS* refused), PKCS#1 v1.5 verification with our own
+  modular arithmetic (`rsa.rs`, 2048–8192-bit keys, checked against
+  openssl signatures), keys only from the issuer's discovery document,
+  `iss`/`aud`/`azp`/`exp`/`iat`/`nonce`; `state` is single use and lives
+  10 minutes (at most 1000 waiting); the code is bound to the browser by
+  PKCE S256.
+- Threat: a provider account takes over a local admin. An SSO user is
+  `issuer|sub`; a name held by a local user or another subject is refused.
+- Threat: a person removed from the group keeps access. Role and scope
+  are read from the token at every sign-in; a session lasts at most 12 h.
+  Removing the user in the panel ends their sessions; they come back
+  only if the provider still maps them.
+- The issuer must be https (http only to the loopback, for tests); the
+  client secret is read from a file, not the command line.
+- Not done: ES256/EdDSA tokens, SAML, SCIM provisioning, back-channel
+  logout; a real provider has not been tried (no account, D-202).
+
 ## Out of scope
 
 - Physical attacks on the board (no board in the cloud session, D-049).

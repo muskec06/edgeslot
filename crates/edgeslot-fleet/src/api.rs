@@ -360,6 +360,12 @@ impl App {
             // The panel's login: the operator token becomes a session cookie.
             ("POST", ["api", "v1", "session"]) => self.login(req),
             ("GET", ["api", "v1", "oidc", "start"]) => self.oidc_start(),
+            // Before sign-in: whether to show the single sign-on button.
+            ("GET", ["api", "v1", "sso"]) => Response::json(
+                200,
+                &json!({"enabled": self.oidc.is_some(),
+                        "label": self.oidc.as_ref().map(|o| o.label.as_str())}),
+            ),
             ("GET", ["api", "v1", "oidc", "callback"]) => self.oidc_callback(req),
             ("DELETE", ["api", "v1", "session"]) => {
                 if let Some(s) = req.cookie(COOKIE).filter(|s| s.starts_with(SESSION_PREFIX)) {

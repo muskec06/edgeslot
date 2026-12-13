@@ -179,12 +179,14 @@ function renderLogin(msg, mode) {
           <span class="hint">Lost the phone? Use one of your recovery codes.</span></div>`
         }
         <button class="btn primary" type="submit">Sign in</button>
+        <div id="sso" hidden><div class="or"><span>or</span></div><a class="btn" id="sso-go" href="/api/v1/oidc/start"></a></div>
         <div class="err" id="err">${h(msg || "")}</div>
         <button class="linkish" type="button" id="mode">${tok ? "Sign in with a user name instead" : "Use an API token instead"}</button>
       </form>
     </div>`;
   (tok ? $("#tok") : $("#usr")).focus();
   $("#mode").addEventListener("click", () => renderLogin("", tok ? "user" : "token"));
+  ssoButton();
   $("#login").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
@@ -202,6 +204,20 @@ function renderLogin(msg, mode) {
       $("#err").textContent = err instanceof AuthError ? (tok ? "That token is not valid." : codeShown ? "Wrong password or code." : "Wrong user name or password.") : err.message;
     }
   });
+}
+
+// Single sign-on (faz-30/04): a button when the server has a provider.
+async function ssoButton() {
+  if (S.sso === undefined) {
+    try {
+      S.sso = await (await fetch("/api/v1/sso", { credentials: "same-origin" })).json();
+    } catch (_) {
+      S.sso = null;
+    }
+  }
+  if (!S.sso || !S.sso.enabled || !$("#sso")) return;
+  $("#sso-go").innerHTML = `${icon("key")} Sign in with ${h(S.sso.label)}`;
+  $("#sso").hidden = false;
 }
 
 // ---------- shell ----------
@@ -2805,12 +2821,12 @@ function usersView() {
       $("#u-rows").innerHTML = us.users.length
         ? us.users
             .map(
-              (u) => `<tr><td><div class="who-row"><div class="avatar sm">${h(u.name.slice(0, 2).toUpperCase())}</div><div class="dname">${h(u.name)}${u.name === me ? ' <span class="faint">(you)</span>' : ""}</div></div></td>
+              (u) => `<tr><td><div class="who-row"><div class="avatar sm">${h(u.name.slice(0, 2).toUpperCase())}</div><div class="dname">${h(u.name)}${u.name === me ? ' <span class="faint">(you)</span>' : ""}${u.sso ? ` <span class="pill" title="Signs in through ${h((S.sso && S.sso.label) || "the identity provider")}; role and scope are set again from it at every sign-in">SSO</span>` : ""}</div></div></td>
               <td>${u.name === me ? rolePill(u.role) : roleSelect(`r-${u.name}`, u.role).replace("<select", `<select data-role-of="${h(u.name)}"`)}</td>
               <td>${u.name === me ? scopeCell(u.scope) : `<button class="btn ghost scope-btn" data-scope-of="${h(u.name)}" data-scope="${h(scopeText(u.scope))}" title="Change the scope">${scopeCell(u.scope)}</button>`}</td>
-              <td>${u.totp ? `<span class="pill good">On</span>` : `<span class="pill">Off</span>`}</td>
+              <td>${u.sso ? `<span class="muted">Provider</span>` : u.totp ? `<span class="pill good">On</span>` : `<span class="pill">Off</span>`}</td>
               <td class="muted">${u.last_login ? ago(u.last_login) : "never"}</td><td class="muted">${ago(u.created)}</td>
-              <td class="right">${u.name === me ? "" : `${u.totp ? `<button class="btn ghost" data-reset2fa="${h(u.name)}" title="Turn off two-factor sign-in (lost phone)">${icon("shield")}</button>` : ""}<button class="btn ghost" data-reset="${h(u.name)}" title="Set a new password">${icon("key")}</button><button class="btn ghost" data-deluser="${h(u.name)}" title="Delete user">${icon("trash")}</button>`}</td></tr>`,
+              <td class="right">${u.name === me ? "" : `${u.totp ? `<button class="btn ghost" data-reset2fa="${h(u.name)}" title="Turn off two-factor sign-in (lost phone)">${icon("shield")}</button>` : ""}${u.sso ? "" : `<button class="btn ghost" data-reset="${h(u.name)}" title="Set a new password">${icon("key")}</button>`}<button class="btn ghost" data-deluser="${h(u.name)}" title="Delete user">${icon("trash")}</button>`}</td></tr>`,
             )
             .join("")
         : `<tr><td colspan="7"><div class="empty">No users yet: add the first one above. API tokens keep working.</div></td></tr>`;

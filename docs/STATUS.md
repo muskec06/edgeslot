@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-30/04b-oidc-panel
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-30/05-yedek-kalintilari
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-13-faz-30-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86)
 
@@ -55,7 +55,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-toplu-etiket](steps/faz-30/02-toplu-etiket.md) | tamam | (b1c56e7) |
 | [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | tamam | (8d842b8) |
 | [04a-oidc-sunucu](steps/faz-30/04a-oidc-sunucu.md) | tamam | (1b9bff5) |
-| [04b-oidc-panel](steps/faz-30/04b-oidc-panel.md) | bekliyor |  |
+| [04b-oidc-panel](steps/faz-30/04b-oidc-panel.md) | tamam | (bu commit) |
 | [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | bekliyor |  |
 | [06-faz30-kapisi](steps/faz-30/06-faz30-kapisi.md) | bekliyor |  |
 
@@ -72,13 +72,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Devir notları (son 3)
 
 
-### faz-30/02-toplu-etiket — tamam (b1c56e7)
-- Ne var: groups.rs `bulk_labels` (`selector`/`devices`/`rows`, `BULK_MAX`, kapsam anahtarı koruması); scope.rs `POST devices/bulk` kolu yalnız seçicide `new_work`; panel Groups → "Import labels" (`csvRows`)
-- Sonraki adımın kullanacağı: store.rs `Token`, api.rs anahtar doğrulama (`operator`), users.rs `tokens` yolları, main.rs `admin token`
-- Çalıştır: `cargo test -p edgeslot-fleet --lib groups::`
-- Ölçüm (x86, 1000 cihaz, tek istek): seçici/liste/satır 320–460 ms; değişmeyen yeniden içe aktarma 5 ms (`results/2026-12-12-bulk-labels.json`)
-- Karar: D-200
-- Açık: cihaz başına olay korunuyor (1000 cihaz = 1000 satır)
 
 ### faz-30/03-anahtar-suresi — tamam (8d842b8)
 - Ne var: fleet tokens.rs (`expired`, `matches`, `Previous`, `App::rotate_token`, `tokens_tick`, `token_refusal`/`stale_token`, yerleşik kural `builtin-token-expiry`); `Token.expires/rotated/previous/expired_noted`; `POST /tokens` `expires_in_days`, `POST /tokens/<id>/rotate`; CLI `--expires-days`; panel süre sütunu, döndürme
@@ -95,3 +88,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (sahte IdP ile tam akış + 6 red testi, x86)
 - Karar: D-202
 - Açık: rol/kapsam her girişte IdP'den yeniden yazılır (admin değişikliği bir sonraki girişe kadar); gerçek IdP ile denenmedi (dış hesap gerekir)
+
+### faz-30/04b-oidc-panel — tamam (bu commit)
+- Ne var: `GET /api/v1/sso` (oturumsuz: düğme ve `--oidc-label`); oidc.rs `card`/`page` panel görünümlü sayfa (CSP'li), eşleşmesiz girişe sade mesaj; panel giriş ekranında "Sign in with …" (`ssoButton`), Users & access'te SSO rozeti, parola sıfırlama yok; scripts/mock_idp.py (sahte IdP, test anahtarı); FLEET.md ve SECURITY.md SSO bölümleri
+- Sonraki adımın kullanacağı: kapı için `python3 scripts/mock_idp.py --port N` + `serve --oidc-*`
+- Çalıştır: `python3 scripts/mock_idp.py --port 9440` ve FLEET.md "Single sign-on" komutu
+- Ölçüm: yok (Playwright x86: iris-op izmir kapsamlı operatör, 6/24 cihaz; bob reddedildi; SSO kullanıcısına parola girişi 401; `results/2026-12-13-oidc-panel.json`)
+- Karar: yok (D-202 geçerli)
+- Açık: giriş ekranındaki 2FA kod alanı `.field` kuralı yüzünden hep görünüyordu; genel `[hidden]` kuralıyla düzeldi

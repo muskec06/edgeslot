@@ -11,7 +11,8 @@ const APP_CSS: &str = include_str!("../web/app.css");
 const FAVICON: &str = include_str!("../web/favicon.svg");
 
 /// Everything from this server only; no inline scripts or styles.
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+pub(crate) const CSP: &str =
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
                    connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; \
                    frame-ancestors 'none'";
 

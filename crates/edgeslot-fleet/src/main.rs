@@ -18,7 +18,7 @@ const USAGE: &str = "usage:
                        [--allow-local-webhooks] [--require-2fa] [--require-approval]
                        [--audit-anchor-every <s> [--audit-anchor-url <webhook>]...] [--metrics-listen 127.0.0.1:9640]
                        [--history-every 300 (0: only when stopping)] [--history-by LABEL (e.g. site)]
-                       [--oidc-issuer URL --oidc-client-id ID [--oidc-secret-file F] --oidc-map F.json]
+                       [--oidc-issuer URL --oidc-client-id ID [--oidc-secret-file F] --oidc-map F.json [--oidc-label NAME]]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer] [--scope label=value,...] [--expires-days N]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer] [--scope label=value,...] [--reset-2fa]
                        (--scope: only devices with these labels; not for admins; an empty one: all)
@@ -61,6 +61,7 @@ struct Args {
     oidc_client_id: Option<String>,
     oidc_secret_file: Option<PathBuf>,
     oidc_map: Option<PathBuf>,
+    oidc_label: Option<String>,
     anchor_every: u64,
     anchor_urls: Vec<String>,
     metrics_listen: Option<String>,
@@ -98,6 +99,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         oidc_client_id: None,
         oidc_secret_file: None,
         oidc_map: None,
+        oidc_label: None,
         anchor_every: 0,
         anchor_urls: Vec::new(),
         metrics_listen: None,
@@ -126,6 +128,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--oidc-client-id" => a.oidc_client_id = Some(val()?),
             "--oidc-secret-file" => a.oidc_secret_file = Some(val()?.into()),
             "--oidc-map" => a.oidc_map = Some(val()?.into()),
+            "--oidc-label" => a.oidc_label = Some(val()?),
             "--audit-anchor-every" => {
                 a.anchor_every = val()?
                     .parse()
@@ -629,5 +632,12 @@ fn oidc_config(
     let map = std::fs::read_to_string(map)
         .map_err(|e| format!("--oidc-map {}: {e}", map.display()))
         .and_then(|t| Mapping::parse(&t))?;
-    Ok(Oidc::new(issuer, id, &secret, public, map))
+    let mut o = Oidc::new(issuer, id, &secret, public, map);
+    if let Some(l) = &a.oidc_label {
+        if l.trim().is_empty() || l.len() > 40 {
+            return Err("--oidc-label: 1–40 characters".into());
+        }
+        o.label = l.trim().to_string();
+    }
+    Ok(o)
 }

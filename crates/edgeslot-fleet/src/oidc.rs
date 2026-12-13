@@ -109,6 +109,9 @@ pub struct Oidc {
     pub issuer: String,
     pub client_id: String,
     pub client_secret: String,
+    /// The provider's name on the sign-in button (`--oidc-label`; the
+    /// issuer's host when not given).
+    pub label: String,
     /// Where the provider sends the browser back.
     pub redirect: String,
     pub map: Mapping,
@@ -129,6 +132,9 @@ impl Oidc {
             issuer: issuer.trim_end_matches('/').to_string(),
             client_id: client_id.to_string(),
             client_secret: client_secret.to_string(),
+            label: edgeslot_tool::http::Url::parse(issuer)
+                .map(|u| u.host)
+                .unwrap_or_else(|_| "single sign-on".into()),
             redirect: format!("{}/api/v1/oidc/callback", public_url.trim_end_matches('/')),
             map,
             meta: Mutex::new(None),
@@ -337,7 +343,8 @@ impl App {
                 "This sign-in has expired or was already used: start again.",
             );
         };
-        let fail = |why: String| {
+        // The log keeps the technical reason; the page says it plainly.
+        let refuse = |why: String, shown: &str| {
             self.store.update(|tx| {
                 tx.event(
                     "session.failed",
@@ -346,7 +353,11 @@ impl App {
                     format!("sso sign-in failed: {why}"),
                 )
             });
-            page(401, &format!("The sign-in could not be completed: {why}"))
+            page(401, shown)
+        };
+        let fail = |why: String| {
+            let shown = format!("The sign-in could not be completed: {why}");
+            refuse(why, &shown)
         };
         let meta = match o.meta(now) {
             Ok(m) => m,
@@ -373,10 +384,14 @@ impl App {
         };
         let sub = claims["sub"].as_str().unwrap_or("");
         let Some(rule) = o.map.pick(&claims).cloned() else {
-            return fail(format!(
-                "{} has no {} the map gives a role",
-                sub, o.map.claim
-            ));
+            let who = user_name(&claims, o.map.name_claim.as_deref()).unwrap_or(sub.to_string());
+            return refuse(
+                format!("{sub} has no {} the map gives a role", o.map.claim),
+                &format!(
+                    "Your account ({who}) is not in a group that has access to this panel. \
+                     Ask an administrator to add you to one."
+                ),
+            );
         };
         let name = user_name(&claims, o.map.name_claim.as_deref());
         let Some(name) = name else {
@@ -393,11 +408,20 @@ impl App {
                     let mut u = User::new(&name, rule.role, "", now);
                     u.password = String::new();
                     u.sso = sso.clone();
+                    u.scope = rule.scope.clone();
                     tx.event(
                         "user.create",
                         "",
                         &name,
-                        format!("user {name} ({}) by single sign-on", rule.role.as_str()),
+                        format!(
+                            "user {name} ({}{}) by single sign-on",
+                            rule.role.as_str(),
+                            if rule.scope.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" {}", crate::scope::text(&rule.scope))
+                            }
+                        ),
                     );
                     u
                 }
@@ -432,12 +456,17 @@ impl App {
         let secret = self.sessions.open(&name, now);
         // The cookie is SameSite=Strict: a page of our own moves on, so the
         // next request is not the provider's redirect.
-        Response::new(
+        card(
             200,
-            "text/html; charset=utf-8",
-            "<!doctype html><meta http-equiv=\"refresh\" content=\"0;url=/\"><title>Signed in</title><a href=\"/\">Continue</a>\n",
+            "Signed in",
+            &format!("Welcome, {}. Opening the panel…", esc(&name)),
+            "<a class=\"btn primary\" href=\"/\">Continue</a>",
+            "<meta http-equiv=\"refresh\" content=\"0;url=/\">",
         )
-        .with_header("Set-Cookie", &crate::api::session_cookie(req, &secret, crate::api::SESSION_SECS))
+        .with_header(
+            "Set-Cookie",
+            &crate::api::session_cookie(req, &secret, crate::api::SESSION_SECS),
+        )
     }
 }
 
@@ -465,17 +494,44 @@ fn user_name(c: &Value, name_claim: Option<&str>) -> Option<String> {
     crate::users::valid_name(&n).then_some(n)
 }
 
-/// A short HTML page for the browser (the panel's look comes in 04b).
+/// A page in the panel's sign-in card (its stylesheet, no script): an
+/// error with a way back, or the step after a sign-in.
 fn page(status: u16, msg: &str) -> Response {
-    let esc = msg
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
+    card(
+        status,
+        "Sign-in failed",
+        &esc(msg),
+        "<a class=\"btn primary\" href=\"/\">Back to sign-in</a>",
+        "",
+    )
+}
+
+fn card(status: u16, title: &str, body: &str, foot: &str, head: &str) -> Response {
+    let logo = LOGO;
     Response::new(
         status,
         "text/html; charset=utf-8",
-        format!("<!doctype html><title>Sign-in</title><p>{esc}</p><p><a href=\"/\">Back to the panel</a></p>\n"),
+        format!(
+            "<!DOCTYPE html>\n<html lang=\"en\" data-theme=\"dark\"><head><meta charset=\"utf-8\">\
+             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">{head}\
+             <title>{title} · Edgeslot Fleet</title><link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">\
+             <link rel=\"stylesheet\" href=\"/app.css\"></head><body><div id=\"app\"><div class=\"login\">\
+             <div class=\"card login-card\"><div class=\"brand\">{logo}\
+             <div><div class=\"brand-name\">Edgeslot Fleet</div><div class=\"brand-sub\">Device management</div></div></div>\
+             <h1>{title}</h1><p id=\"sso-msg\">{body}</p>{foot}</div></div></div></body></html>\n"
+        ),
     )
+    .with_header("Content-Security-Policy", crate::web::CSP)
+}
+
+/// The panel's mark (web/app.js `LOGO`).
+const LOGO: &str = r##"<svg class="brand-logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#1b64be"/><path d="M9 10h14M9 16h9M9 22h14" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="23" cy="16" r="2.6" fill="#6ee7a8"/></svg>"##;
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn get_json(url: &str) -> Result<Value, String> {
@@ -711,6 +767,8 @@ mod tests {
             "https://fleet.example",
             map,
         ));
+        let v: Value = serde_json::from_slice(&get(&app, "/api/v1/sso", None).body).unwrap();
+        assert_eq!(v["enabled"], true);
         // A local user that SSO must not take over.
         app.store
             .update(|tx| tx.put(User::new("ada", Role::Admin, "long enough pass", 0)))

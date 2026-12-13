@@ -557,6 +557,45 @@ A refused request answers 403 `forbidden` and logs `access.denied`;
 failed logins log `session.failed`. Behind a reverse proxy on the same
 machine the limit counts the last `X-Forwarded-For` address.
 
+### Single sign-on (OpenID Connect)
+
+The panel can sign people in through the organisation's identity
+provider (Azure AD / Entra ID, Google, Keycloak, Okta: any OpenID Connect
+provider that signs ID tokens with RS256):
+
+    edgeslot-fleet serve --public-url https://fleet.example \
+      --oidc-issuer https://login.example/tenant/v2.0 --oidc-client-id <id> \
+      --oidc-secret-file /etc/edgeslot/oidc-secret --oidc-map /etc/edgeslot/oidc-map.json \
+      [--oidc-label "Corp SSO"]
+
+Register `<public-url>/api/v1/oidc/callback` as the redirect URI. The map
+says which claim of the ID token grants what; the first rule that matches
+wins, and a person no rule matches cannot sign in:
+
+    {"claim": "groups", "rules": [
+      {"value": "fleet-admins", "role": "admin"},
+      {"value": "izmir-ops", "role": "operator", "scope": {"site": "izmir"}}],
+     "name_claim": "preferred_username"}
+
+The sign-in page shows "Sign in with <label>" next to the password form;
+local users and API tokens keep working. The flow is the authorization
+code flow with PKCE (S256), `state` and `nonce`; the server checks the ID
+token's signature against the provider's keys (`jwks_uri`, cached, fetched
+again for an unknown key id at most once a minute) and its `iss`, `aud`
+(`azp` when there are several), `exp`, `iat` (60 s of clock skew) and
+`nonce`. The user name comes from `name_claim`, else `preferred_username`,
+else the part of `email` before the @ (lower case, other characters as
+`-`). The user is kept as a local record marked SSO: it has no password
+(password sign-in and password resets are refused), the provider owns the
+second factor (`--require-2fa` does not apply), and its role and scope
+are set again from the map at every sign-in, so change them in the
+provider, not in the panel. A local user of the same name is never taken
+over. Every sign-in, refusal and role change is in the activity log
+(`session.login`, `session.failed`, `user.create`, `user.update`).
+`GET /api/v1/sso` (no sign-in) says whether the button is shown.
+For tests and demos, `python3 scripts/mock_idp.py` is a fake provider
+signed with the public test key: never point a real server at it.
+
 ### Alerts
 
 A rule watches one condition on the devices its label selector picks and

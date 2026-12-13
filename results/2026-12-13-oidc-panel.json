@@ -1,0 +1,16 @@
+{
+  "step": "faz-30/04b-oidc-panel",
+  "date": "2026-12-13",
+  "machine": "x86_64 cloud container (no board)",
+  "setup": "edgeslot-fleet serve --demo 24 --history-by site + scripts/mock_idp.py (RS256, test key), Playwright Chromium",
+  "results": {
+    "login_button": "Sign in with Mock IdP",
+    "iris_op": {"role": "operator", "scope": {"site": "izmir"}, "devices_seen": 6, "devices_total": 24},
+    "bob_no_group": "refused (401, panel-styled page, session.failed logged)",
+    "ada_admin": {"role": "admin", "users_page_sso_badges": 2, "password_reset_buttons_for_sso": 0},
+    "password_login_for_sso_user": 401,
+    "events": ["user.create x2", "session.login x2", "session.failed x2"]
+  },
+  "screenshots": ["results/panel/2026-12-13-dark-sso-login.png", "results/panel/2026-12-13-dark-sso-refused.png", "results/panel/2026-12-13-dark-sso-users.png"],
+  "not_measured": "a real identity provider (needs an outside account)"
+}
