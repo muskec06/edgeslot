@@ -101,6 +101,18 @@ pub struct Event {
     /// lines from before the chain.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub prev: String,
+    /// The devices of a change to many at once (`device.bulk`,
+    /// faz-31/04): one line for all of them, in the chain like the rest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub devices: Vec<String>,
+}
+
+impl Event {
+    /// Whether the event is about this device: its own, or one of a
+    /// bulk change's.
+    pub fn about(&self, id: &str) -> bool {
+        self.device == id || self.devices.iter().any(|d| d == id)
+    }
 }
 
 /// Lets devices join: made by an operator, only its SHA-256 is stored.
@@ -770,7 +782,20 @@ impl Tx<'_> {
     /// Appends an event to the log file and to memory. A failed append is
     /// reported on stderr only: events must never block a change.
     pub fn event(&mut self, kind: &str, device: &str, actor: &str, message: impl Into<String>) {
+        self.event_on(kind, device, actor, message, Vec::new());
+    }
+
+    /// An event about many devices at once (faz-31/04).
+    pub fn event_on(
+        &mut self,
+        kind: &str,
+        device: &str,
+        actor: &str,
+        message: impl Into<String>,
+        devices: Vec<String>,
+    ) {
         let e = Event {
+            devices,
             time: now(),
             kind: kind.into(),
             device: device.into(),

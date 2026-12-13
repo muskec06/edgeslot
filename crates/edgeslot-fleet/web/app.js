@@ -688,7 +688,11 @@ function timeline(events, devName) {
   if (!events.length) return `<div class="empty">No activity yet.</div>`;
   return `<div class="timeline">${events
     .map((e) => {
-      const dev = e.device ? `<a class="mono" href="#/devices/${h(e.device)}">${h(e.device_name || devName(e.device))}</a> · ` : "";
+      const dev = e.device
+        ? `<a class="mono" href="#/devices/${h(e.device)}">${h(e.device_name || devName(e.device))}</a> · `
+        : e.device_count
+          ? `${e.device_count} device${e.device_count === 1 ? "" : "s"} · `
+          : "";
       const who = e.actor ? ` · by ${h(e.actor)}` : "";
       return `<div class="ev"><div class="ev-ic ${evClass(e.kind)}">${icon(evIcon(e.kind))}</div>
         <div class="ev-msg"><div>${h(e.message)}</div><div class="k">${dev}${h(e.kind)}${who}</div></div>

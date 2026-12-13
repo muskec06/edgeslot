@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-31/04-toplu-olay-ozeti
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-13-faz-30-faz-sonu.md
+**Sıradaki adım:** faz-31/05-faz31-kapisi
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-13-faz-31-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86), Faz 30 (2026-12-13, x86)
 
 ## Fazlar
@@ -55,7 +55,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-saha-gorunumu](steps/faz-31/01-saha-gorunumu.md) | tamam | (4ecc066) |
 | [02-etiket-degiskenleri](steps/faz-31/02-etiket-degiskenleri.md) | tamam | (7a03852) |
 | [03-oturum-yonetimi](steps/faz-31/03-oturum-yonetimi.md) | tamam | (ddeef2b) |
-| [04-toplu-olay-ozeti](steps/faz-31/04-toplu-olay-ozeti.md) | bekliyor |  |
+| [04-toplu-olay-ozeti](steps/faz-31/04-toplu-olay-ozeti.md) | tamam | (bu commit) |
 | [05-faz31-kapisi](steps/faz-31/05-faz31-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -71,6 +71,13 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
+### faz-31/04-toplu-olay-ozeti — tamam (bu commit)
+- Ne var: store.rs `Event.devices` + `Event::about`, `Tx::event_on`; groups.rs `event_visible`, `event_view` (sayı, kapsamlıya kendi sayısı), toplu değişiklikte tek `device.bulk`; cihaz olayları `about` ile; CSV'de kimlikler; panel zaman çizelgesinde "N devices"
+- Sonraki adımın kullanacağı: `scripts/bulk_events.py --old BIN`
+- Çalıştır: `python3 scripts/bulk_events.py`
+- Ölçüm (x86, 1000 cihaz): olay 1001 satır/183 KB → 1 satır/11 KB; istek 207–343 ms (önce 234–329 ms, süreyi cihaz kaydı yazımı belirliyor) (`results/2026-12-13-bulk-events.json`)
+- Karar: D-206
+
 ### faz-31/03-oturum-yonetimi — tamam (ddeef2b)
 - Ne var: users.rs `Sessions` (`Session{id,opened,last_used,expires,addr,via,agent}`, `Origin::of`, `of_user`, `counts`, `close_id`), `GET/DELETE users/{me|ad}/sessions[/id]`, `session.close` olayı; oidc.rs `session_secs` + `--oidc-session-hours`; `/info` `sso_user`; panel: Users'ta oturum sütunu/listesi, hesapta "Your sessions", süresi biten SSO oturumu IdP'ye döner
 - Sonraki adımın kullanacağı: `App::sessions`, `Caller::token_only`
@@ -85,11 +92,4 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `python3 scripts/config_fill.py` (gerçek edgeslotd + ajan, 3 kart)
 - Ölçüm (x86): iki kart kendi metnini 3,5 sn'de uyguladı; etiket değişimi 3,5 sn'de yeni metin (set rev 1, cihaz rev 2), diğer kart değişmedi; eksik etiket gelince 2,0 sn (`results/2026-12-13-config-fill.json`)
 - Karar: D-205
-
-### faz-31/01-saha-gorunumu — tamam (4ecc066)
-- Ne var: sites.rs (`App::sites`: değer başına cihaz/çevrimiçi/sorunlu, 24 sa oran, 96×15 dk eğri, en kötü 5), `GET /api/v1/sites` + scope.rs kolu (kapsamlı hesap yalnız kendi değeri); app.js `sitesView`/`siteChart`, NAV "Sites"
-- Sonraki adımın kullanacağı: `App.history_by`, `devices::group_counts`
-- Çalıştır: `cargo test -p edgeslot-fleet --lib sites_side`
-- Ölçüm (x86): demo 24/4 saha: kocaeli 0/6 çevrimiçi %98,6, ankara 4/6 %82,2 (`results/2026-12-13-sites.json`)
-- Karar: "sorunlu" yalnız çevrimiçi ve eklentisi çökmüş cihazı sayar (çevrimdışının raporu bayat), Overview ile aynı
 

@@ -1137,9 +1137,9 @@ impl App {
                     d.events
                         .iter()
                         .rev()
-                        .filter(|e| e.device == *id)
+                        .filter(|e| e.about(id))
                         .take(200)
-                        .map(|e| serde_json::to_value(e).unwrap_or(Value::Null))
+                        .map(|e| crate::groups::event_view(e, d, &caller.scope))
                         .collect()
                 });
                 Response::json(200, &json!({ "events": events }))

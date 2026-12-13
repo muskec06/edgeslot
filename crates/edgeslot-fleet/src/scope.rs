@@ -766,4 +766,75 @@ mod tests {
         assert_eq!(get(&lea).0, 403);
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn one_bulk_line_and_a_scoped_account_counts_only_its_own() {
+        let dir = std::env::temp_dir().join(format!("es-fleet-bulkev-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::new(Store::open(&dir).unwrap());
+        let ada = token(&app, "ada", Role::Admin, "");
+        let ida = token(&app, "ida", Role::Viewer, "site=izmir");
+        app.store.update(|tx| {
+            for i in 0..9 {
+                let d: Device = serde_json::from_value(json!({
+                    "id": format!("d{i}"), "name": format!("gw-{i}"), "public_key": "", "enrolled": 0,
+                    "labels": {"site": if i < 3 { "izmir" } else { "bursa" }, "env": "prod"},
+                }))
+                .unwrap();
+                tx.put(d).unwrap();
+            }
+        });
+        let lines = |app: &App| app.store.read(|d| d.event_lines);
+        let before = lines(&app);
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/v1/devices/bulk",
+            &ada,
+            json!({"selector": {"env": "prod"}, "channel": "beta"}),
+        );
+        assert_eq!((s, v["changed"].as_u64()), (200, Some(9)), "{v}");
+        assert_eq!(lines(&app) - before, 1);
+        let full = app.store.all_events(|e| e.kind == "device.bulk");
+        assert_eq!(full[0].devices.len(), 9);
+        // The admin: the whole count. ida: her three, no selector.
+        let bulk = |tok: &str| {
+            let (_, v) = call(
+                &app,
+                "GET",
+                "/api/v1/events?kind=device.bulk",
+                tok,
+                Value::Null,
+            );
+            v["events"][0].clone()
+        };
+        let a = bulk(&ada);
+        assert_eq!(a["device_count"], 9);
+        assert!(
+            a["message"]
+                .as_str()
+                .unwrap()
+                .contains("on 9 device(s) (env=prod)"),
+            "{a}"
+        );
+        let i = bulk(&ida);
+        assert_eq!(i["device_count"], 3);
+        assert_eq!(i["message"], "channel beta on 3 of your device(s)");
+        assert!(i.get("devices").is_none());
+        // Her device page shows it too.
+        let (_, v) = call(&app, "GET", "/api/v1/devices/d1/events", &ida, Value::Null);
+        assert_eq!(
+            v["events"][0]["message"],
+            "channel beta on 3 of your device(s)"
+        );
+        // The chain holds with the new field.
+        let key = edgeslotd::sign::Signer::from_seed([6; 32]);
+        let (mut text, count, last) = app.store.event_log();
+        let end = json!({"export": {"count": count, "last": last, "time": 9,
+                                    "server_key": key.public_hex(),
+                                    "signature": key.sign_events(count, &last, 9)}});
+        text.extend_from_slice(format!("{end}\n").as_bytes());
+        let r = edgeslot_tool::audit::verify(&String::from_utf8(text).unwrap(), None).unwrap();
+        assert_eq!(r.events, count);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

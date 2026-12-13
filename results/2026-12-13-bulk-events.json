@@ -1,0 +1,45 @@
+{
+ "step": "faz-31/04-toplu-olay-ozeti",
+ "machine": "x86_64 container (x86; board: not measured)",
+ "setup": "history_size 1000 --keep; serve; POST /devices/bulk selector {} x3 (set, change, remove)",
+ "new": [
+  {
+   "changed": 1000,
+   "ms": 207.1,
+   "event_lines": 1,
+   "event_bytes": 11200
+  },
+  {
+   "changed": 1000,
+   "ms": 330.2,
+   "event_lines": 1,
+   "event_bytes": 11200
+  },
+  {
+   "changed": 1000,
+   "ms": 343.4,
+   "event_lines": 1,
+   "event_bytes": 11198
+  }
+ ],
+ "old": [
+  {
+   "changed": 1000,
+   "ms": 233.5,
+   "event_lines": 1001,
+   "event_bytes": 183188
+  },
+  {
+   "changed": 1000,
+   "ms": 328.0,
+   "event_lines": 1001,
+   "event_bytes": 183188
+  },
+  {
+   "changed": 1000,
+   "ms": 313.5,
+   "event_lines": 1001,
+   "event_bytes": 181186
+  }
+ ]
+}

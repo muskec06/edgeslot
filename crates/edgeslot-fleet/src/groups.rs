@@ -49,7 +49,7 @@ impl Filter {
 
     pub fn keep(&self, e: &Event) -> bool {
         (self.kinds.is_empty() || self.kinds.iter().any(|k| e.kind.starts_with(k.as_str())))
-            && self.device.as_ref().map_or(true, |d| &e.device == d)
+            && self.device.as_ref().map_or(true, |d| e.about(d))
             && self.actor.as_ref().map_or(true, |a| &e.actor == a)
             && e.time >= self.since
             && e.time <= self.until
@@ -84,12 +84,70 @@ pub fn csv(events: &[Event]) -> String {
             e.time,
             utc(e.time),
             csv_field(&e.kind),
-            csv_field(&e.device),
+            csv_field(&if e.devices.is_empty() {
+                e.device.clone()
+            } else {
+                e.devices.join(" ")
+            }),
             csv_field(&e.actor),
             csv_field(&e.message)
         );
     }
     out
+}
+
+/// Whether a caller limited to `scope` sees an event (faz-29/03b): its
+/// own, or one about a device of its scope (one of a bulk change's will
+/// do, faz-31/04).
+pub(crate) fn event_visible(
+    e: &Event,
+    d: &store::Data,
+    scope: &crate::scope::Scope,
+    me: &str,
+) -> bool {
+    let mine = |id: &String| {
+        d.devices
+            .get(id)
+            .is_some_and(|dev| crate::scope::covers(scope, &dev.labels))
+    };
+    scope.is_empty()
+        || (!me.is_empty() && e.actor == me)
+        || mine(&e.device)
+        || e.devices.iter().any(mine)
+}
+
+/// An event for a list on screen: the device's name; a bulk change's ids
+/// become a count (the export keeps them), and a scoped caller counts
+/// only its own devices, without the selector (faz-31/04).
+pub(crate) fn event_view(e: &Event, d: &store::Data, scope: &crate::scope::Scope) -> Value {
+    let mut v = serde_json::to_value(e).unwrap_or(Value::Null);
+    if let Some(dev) = d.devices.get(&e.device) {
+        v["device_name"] = json!(dev.name);
+    }
+    if !e.devices.is_empty() {
+        let own = if scope.is_empty() {
+            e.devices.len()
+        } else {
+            e.devices
+                .iter()
+                .filter(|id| {
+                    d.devices
+                        .get(*id)
+                        .is_some_and(|dev| crate::scope::covers(scope, &dev.labels))
+                })
+                .count()
+        };
+        if let Some(o) = v.as_object_mut() {
+            o.remove("devices");
+        }
+        v["device_count"] = json!(own);
+        if !scope.is_empty() {
+            if let Some((what, _)) = e.message.rsplit_once(" on ") {
+                v["message"] = json!(format!("{what} on {own} of your device(s)"));
+            }
+        }
+    }
+    v
 }
 
 /// RFC 3339 UTC time of a Unix time (civil-from-days).
@@ -203,22 +261,9 @@ impl App {
                         .iter()
                         .rev()
                         .filter(|e| f.keep(e))
-                        .filter(|e| {
-                            scope.is_empty()
-                                || (!me.is_empty() && e.actor == me)
-                                || d.devices
-                                    .get(&e.device)
-                                    .is_some_and(|dev| crate::scope::covers(scope, &dev.labels))
-                        })
+                        .filter(|e| event_visible(e, d, scope, me))
                         .take(limit)
-                        .map(|e| {
-                            let mut v = serde_json::to_value(e).unwrap_or(Value::Null);
-                            // The panel shows names without the device list.
-                            if let Some(dev) = d.devices.get(&e.device) {
-                                v["device_name"] = json!(dev.name);
-                            }
-                            v
-                        })
+                        .map(|e| event_view(e, d, scope))
                         .collect()
                 });
                 Response::json(200, &json!({ "events": events }))
@@ -440,20 +485,8 @@ impl App {
                 if (d.labels.clone(), d.channel.clone()) == before {
                     continue;
                 }
-                let msg = if rows.is_empty() {
-                    format!("bulk: {what}")
-                } else {
-                    format!(
-                        "import: labels +{}",
-                        c.set
-                            .iter()
-                            .map(|(k, v)| format!("{k}={v}"))
-                            .collect::<Vec<_>>()
-                            .join(",")
-                    )
-                };
+                // One `device.bulk` line below names them all (faz-31/04).
                 tx.put(d)?;
-                tx.event("device.update", &c.id, &who, msg);
                 changed.push(c.id.clone());
             }
             let s = match (&sel, &list) {
@@ -466,7 +499,7 @@ impl App {
                 (None, Some(l)) => format!("{} listed", l.len()),
                 (None, None) => format!("{} rows", rows.len()),
             };
-            tx.event(
+            tx.event_on(
                 "device.bulk",
                 "",
                 &who,
@@ -479,6 +512,7 @@ impl App {
                         format!(", {} unknown", unknown.len())
                     }
                 ),
+                changed.clone(),
             );
             Ok::<_, String>((changed, unknown))
         });
@@ -555,7 +589,10 @@ mod tests {
             if rest == ["events"] {
                 return self.app.events_api(&req);
             }
-            self.app.group_api(m, &rest, &req, &self.caller).unwrap()
+            self.app
+                .group_api(m, &rest, &req, &self.caller)
+                .or_else(|| self.app.device_api(m, &rest, &req, &self.caller))
+                .unwrap()
         }
         fn json(&self, m: &str, path: &str, body: Value) -> (u16, Value) {
             let r = self.call(m, path, body);
@@ -644,10 +681,26 @@ mod tests {
         // The trail: filters and exports.
         let (_, v) = t.json("GET", "events?kind=device.bulk", Value::Null);
         assert_eq!(v["events"].as_array().unwrap().len(), 2);
-        let (_, v) = t.json("GET", "events?kind=device.update&device=d00", Value::Null);
+        // One line per change, not one per device (faz-31/04); the list
+        // gives a count, a device's filter finds it.
+        assert_eq!(v["events"][1]["device_count"], 3, "{v}");
+        assert!(v["events"][1].get("devices").is_none());
+        let (_, v) = t.json("GET", "events?kind=device.update", Value::Null);
+        assert_eq!(v["events"].as_array().unwrap().len(), 0);
+        let (_, v) = t.json("GET", "events?kind=device.bulk&device=d00", Value::Null);
         assert_eq!(v["events"].as_array().unwrap().len(), 2);
+        let (_, v) = t.json("GET", "devices/d00/events", Value::Null);
+        assert_eq!(
+            v["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e["kind"] == "device.bulk")
+                .count(),
+            2
+        );
         let (_, v) = t.json("GET", "events?actor=ops&q=CANARY", Value::Null);
-        assert_eq!(v["events"].as_array().unwrap().len(), 4, "{v}");
+        assert_eq!(v["events"].as_array().unwrap().len(), 1, "{v}");
         let r = t.call("GET", "events?format=csv&kind=device.", Value::Null);
         assert_eq!(r.status, 200);
         assert!(r
@@ -657,8 +710,14 @@ mod tests {
         let text = String::from_utf8(r.body).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "time,utc,kind,device,actor,message");
-        assert_eq!(lines.len(), 1 + 6 + 2);
+        assert_eq!(lines.len(), 1 + 2);
         assert!(lines[1].contains("device.bulk"), "{}", lines[1]);
+        // The export names every device.
+        assert!(
+            lines[2].contains("d00 ") || lines[2].contains(" d00"),
+            "{}",
+            lines[2]
+        );
         // d01 never had the label: nothing logged for it.
         let (_, v) = t.json("GET", "events?format=json&device=d00", Value::Null);
         assert_eq!(v["events"].as_array().unwrap().len(), 2);
@@ -697,6 +756,7 @@ mod tests {
             actor: "=cmd".into(),
             message: "a, \"b\"\nc".into(),
             prev: String::new(),
+            devices: Vec::new(),
         };
         let text = csv(&[e]);
         assert!(

@@ -300,6 +300,7 @@ mod tests {
             actor: actor.into(),
             message: message.into(),
             prev: String::new(),
+            devices: Vec::new(),
         }
     }
 
