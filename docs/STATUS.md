@@ -53,7 +53,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-kademeli-yapilandirma](steps/faz-32/01-kademeli-yapilandirma.md) | tamam | (bu commit) |
+| [01-kademeli-yapilandirma](steps/faz-32/01-kademeli-yapilandirma.md) | tamam | (67b5384) |
 | [02-saha-sla-raporu](steps/faz-32/02-saha-sla-raporu.md) | bekliyor |  |
 | [03-ice-aktarma-ayrintisi](steps/faz-32/03-ice-aktarma-ayrintisi.md) | bekliyor |  |
 | [04-faz32-kapisi](steps/faz-32/04-faz32-kapisi.md) | bekliyor |  |
@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-32/01-kademeli-yapilandirma — tamam (bu commit)
+### faz-32/01-kademeli-yapilandirma — tamam (67b5384)
 - Ne var: configs.rs (`Plan::of`, `Staged{rank,floor,base,down}`, `ConfigSet::target/staged`, `stage`, `advance`, `configs_tick`, `POST configs/<id>/rollout`), alarm `config.halted`, panel dalga kartı + kaydetmede dalga/soak; edgeslotd: yapılandırma damgası backoff/failed eklentiyi de başlatır; testee `config-crash`
 - Sonraki adımın kullanacağı: `Stage`, `config.wave/staged/halted` olayları, scripts/config_waves.py
 - Çalıştır: `python3 scripts/config_waves.py --out results/<tarih>-config-waves.json`
