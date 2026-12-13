@@ -55,7 +55,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [02-toplu-etiket](steps/faz-30/02-toplu-etiket.md) | tamam | (b1c56e7) |
 | [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | tamam | (8d842b8) |
 | [04a-oidc-sunucu](steps/faz-30/04a-oidc-sunucu.md) | tamam | (1b9bff5) |
-| [04b-oidc-panel](steps/faz-30/04b-oidc-panel.md) | tamam | (bu commit) |
+| [04b-oidc-panel](steps/faz-30/04b-oidc-panel.md) | tamam | (08b630a) |
 | [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | bekliyor |  |
 | [06-faz30-kapisi](steps/faz-30/06-faz30-kapisi.md) | bekliyor |  |
 
@@ -89,7 +89,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-202
 - Açık: rol/kapsam her girişte IdP'den yeniden yazılır (admin değişikliği bir sonraki girişe kadar); gerçek IdP ile denenmedi (dış hesap gerekir)
 
-### faz-30/04b-oidc-panel — tamam (bu commit)
+### faz-30/04b-oidc-panel — tamam (08b630a)
 - Ne var: `GET /api/v1/sso` (oturumsuz: düğme ve `--oidc-label`); oidc.rs `card`/`page` panel görünümlü sayfa (CSP'li), eşleşmesiz girişe sade mesaj; panel giriş ekranında "Sign in with …" (`ssoButton`), Users & access'te SSO rozeti, parola sıfırlama yok; scripts/mock_idp.py (sahte IdP, test anahtarı); FLEET.md ve SECURITY.md SSO bölümleri
 - Sonraki adımın kullanacağı: kapı için `python3 scripts/mock_idp.py --port N` + `serve --oidc-*`
 - Çalıştır: `python3 scripts/mock_idp.py --port 9440` ve FLEET.md "Single sign-on" komutu
