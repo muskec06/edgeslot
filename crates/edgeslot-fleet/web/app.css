@@ -536,6 +536,8 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .cf-fill-hint { margin: 0 0 12px; font-size: 13px; }
 .cf-fill-k { margin-bottom: 8px; }
 .cf-fill-out { display: block; margin: 0; max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.sess-btn { padding: 4px 8px; gap: 4px; }
+#us-card .card-h .right, #ms-others { display: inline-flex; gap: 8px; }
 .cf-fill-err { display: flex; align-items: center; gap: 8px; }
 .dev-list { display: grid; gap: 7px; }
 .dev-list div { display: flex; align-items: center; gap: 10px; }

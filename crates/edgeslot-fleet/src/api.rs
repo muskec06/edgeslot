@@ -119,6 +119,11 @@ impl Caller {
         &self.name
     }
 
+    /// An API token, not a user's panel session.
+    pub fn token_only(&self) -> bool {
+        !self.token.is_empty()
+    }
+
     /// An admin token caller, for tests.
     pub fn test(name: &str) -> Caller {
         Caller {
@@ -445,6 +450,9 @@ impl App {
                 v["user"] = json!(caller.token.is_empty());
                 let own = self.store.read(|d| d.users.get(caller.name()).cloned());
                 v["totp"] = json!(own.as_ref().is_some_and(|u| u.totp.is_some()));
+                // Signs in through the provider: the panel sends it back
+                // there when its session ends (faz-31/03).
+                v["sso_user"] = json!(own.as_ref().is_some_and(|u| !u.sso.is_empty()));
                 v["recovery_left"] = json!(own.as_ref().map_or(0, |u| u.recovery.len()));
                 v["require_2fa"] =
                     json!(self.require_2fa.load(std::sync::atomic::Ordering::Relaxed));

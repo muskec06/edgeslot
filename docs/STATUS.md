@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-31/03-oturum-yonetimi
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-31/04-toplu-olay-ozeti
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-13-faz-30-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86), Faz 30 (2026-12-13, x86)
 
@@ -54,7 +54,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-saha-gorunumu](steps/faz-31/01-saha-gorunumu.md) | tamam | (4ecc066) |
 | [02-etiket-degiskenleri](steps/faz-31/02-etiket-degiskenleri.md) | tamam | (7a03852) |
-| [03-oturum-yonetimi](steps/faz-31/03-oturum-yonetimi.md) | bekliyor |  |
+| [03-oturum-yonetimi](steps/faz-31/03-oturum-yonetimi.md) | tamam | (bu commit) |
 | [04-toplu-olay-ozeti](steps/faz-31/04-toplu-olay-ozeti.md) | bekliyor |  |
 | [05-faz31-kapisi](steps/faz-31/05-faz31-kapisi.md) | bekliyor |  |
 
@@ -71,6 +71,14 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
+### faz-31/03-oturum-yonetimi — tamam (bu commit)
+- Ne var: users.rs `Sessions` (`Session{id,opened,last_used,expires,addr,via,agent}`, `Origin::of`, `of_user`, `counts`, `close_id`), `GET/DELETE users/{me|ad}/sessions[/id]`, `session.close` olayı; oidc.rs `session_secs` + `--oidc-session-hours`; `/info` `sso_user`; panel: Users'ta oturum sütunu/listesi, hesapta "Your sessions", süresi biten SSO oturumu IdP'ye döner
+- Sonraki adımın kullanacağı: `App::sessions`, `Caller::token_only`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib sessions_are`
+- Ölçüm (x86, gerçek HTTP): kapatılan oturum 401, diğeri 200; her yerden çıkış 401; SSO oturumu 1 sa, kapatılınca panel IdP'ye döndü (`results/2026-12-13-sessions.json`)
+- Karar: rol/kapsam/parola/2FA değişikliği ve silme oturumları hemen kapatır (önceden de böyleydi, test ve belgeye girdi); son kullanım 30 sn'de bir güncellenir
+- Açık/sorun: panelde sayfa değişirken gelen oturum listesi yarışı bulundu, düzeltildi
+
 ### faz-31/02-etiket-degiskenleri — tamam (7a03852)
 - Ne var: fill.rs (`Template::parse/fill/values`, `Fill{rev,vals,bump}`, `Cache`: şablon + cihaz başına imza), configs.rs `App::configs_for` (heartbeat), `device_state(.., keys, ..)` `missing_label`, `POST configs/<id>/preview`; store `Device.fills`; panel "What a device gets" kartı
 - Sonraki adımın kullanacağı: `App.fills`, olay türü `config.refill`
@@ -85,9 +93,3 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): demo 24/4 saha: kocaeli 0/6 çevrimiçi %98,6, ankara 4/6 %82,2 (`results/2026-12-13-sites.json`)
 - Karar: "sorunlu" yalnız çevrimiçi ve eklentisi çökmüş cihazı sayar (çevrimdışının raporu bayat), Overview ile aynı
 
-### faz-30/06-faz30-kapisi — tamam (d0bd3c8)
-- Ne var: scripts/gate_faz30.py (`check_history`, `check_bulk30`, `check_tokens`, `check_oidc` sahte IdP + http.client, `check_backup30` en uzun < 50 ms, `check_audit_scan`; önceki kapıların kontrolleri); tokens.rs: döndürmede geçiş 0 olsa da eski sır `previous`'ta tutulur (red `token_rotated`)
-- Sonraki adımın kullanacağı: devices.rs `history_in`/`group_counts`, `App.history_by`
-- Çalıştır: `python3 scripts/gate_faz30.py --out results/<tarih>-gate-faz30.json`
-- Ölçüm (x86): 23/23; yedekte en uzun 40,8 ms (sessiz 41,0); 1 M olay 177 ms, kilit beklemesi 0,003 ms; kilit testi 40/40 (`results/2026-12-13-gate-faz30.json`)
-- Karar: D-204

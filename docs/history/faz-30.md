@@ -61,3 +61,10 @@
 | [04b-oidc-panel](steps/faz-30/04b-oidc-panel.md) | tamam | (08b630a) |
 | [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | tamam | (cecf3fe) |
 | [06-faz30-kapisi](steps/faz-30/06-faz30-kapisi.md) | tamam | (d0bd3c8) |
+
+### faz-30/06-faz30-kapisi — tamam (d0bd3c8)
+- Ne var: scripts/gate_faz30.py (`check_history`, `check_bulk30`, `check_tokens`, `check_oidc` sahte IdP + http.client, `check_backup30` en uzun < 50 ms, `check_audit_scan`; önceki kapıların kontrolleri); tokens.rs: döndürmede geçiş 0 olsa da eski sır `previous`'ta tutulur (red `token_rotated`)
+- Sonraki adımın kullanacağı: devices.rs `history_in`/`group_counts`, `App.history_by`
+- Çalıştır: `python3 scripts/gate_faz30.py --out results/<tarih>-gate-faz30.json`
+- Ölçüm (x86): 23/23; yedekte en uzun 40,8 ms (sessiz 41,0); 1 M olay 177 ms, kilit beklemesi 0,003 ms; kilit testi 40/40 (`results/2026-12-13-gate-faz30.json`)
+- Karar: D-204

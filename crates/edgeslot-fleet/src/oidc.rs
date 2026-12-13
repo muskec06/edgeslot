@@ -115,6 +115,9 @@ pub struct Oidc {
     /// Where the provider sends the browser back.
     pub redirect: String,
     pub map: Mapping,
+    /// How long a single sign-on session lasts (`--oidc-session-hours`,
+    /// faz-31/03; default 12 h like a password one).
+    pub session_secs: u64,
     meta: Mutex<Option<(Meta, u64)>>,
     keys: Mutex<(Vec<Jwk>, u64)>,
     pending: Mutex<HashMap<String, Pending>>,
@@ -132,6 +135,7 @@ impl Oidc {
             issuer: issuer.trim_end_matches('/').to_string(),
             client_id: client_id.to_string(),
             client_secret: client_secret.to_string(),
+            session_secs: crate::api::SESSION_SECS,
             label: edgeslot_tool::http::Url::parse(issuer)
                 .map(|u| u.host)
                 .unwrap_or_else(|_| "single sign-on".into()),
@@ -453,7 +457,11 @@ impl App {
         if let Err(e) = r {
             return fail(e);
         }
-        let secret = self.sessions.open(&name, now);
+        let secret = self.sessions.open(
+            &name,
+            now,
+            crate::users::Origin::of(req, "sso", o.session_secs),
+        );
         // The cookie is SameSite=Strict: a page of our own moves on, so the
         // next request is not the provider's redirect.
         card(
@@ -465,7 +473,7 @@ impl App {
         )
         .with_header(
             "Set-Cookie",
-            &crate::api::session_cookie(req, &secret, crate::api::SESSION_SECS),
+            &crate::api::session_cookie(req, &secret, o.session_secs),
         )
     }
 }
@@ -767,6 +775,8 @@ mod tests {
             "https://fleet.example",
             map,
         ));
+        // `--oidc-session-hours 2` (faz-31/03).
+        app.oidc.as_mut().unwrap().session_secs = 2 * 3600;
         let v: Value = serde_json::from_slice(&get(&app, "/api/v1/sso", None).body).unwrap();
         assert_eq!(v["enabled"], true);
         // A local user that SSO must not take over.
@@ -840,6 +850,14 @@ mod tests {
         );
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
         let c = cookie(&r).unwrap();
+        let set = r
+            .headers
+            .iter()
+            .find(|(k, _)| k == "Set-Cookie")
+            .unwrap()
+            .1
+            .clone();
+        assert!(set.contains("Max-Age=7200"), "{set}");
         let info: Value =
             serde_json::from_slice(&get(&app, "/api/v1/info", Some(&c)).body).unwrap();
         assert_eq!(
@@ -895,6 +913,17 @@ mod tests {
             .into_iter()
             .map(|e| e.message)
             .collect();
+        // The session lists as single sign-on and ends after 2 h, not 12.
+        let list = app.sessions.of_user("iris-op", now);
+        assert!(list
+            .iter()
+            .all(|x| x.via == "sso" && x.expires == x.opened + 7200));
+        let at = |t: u64| {
+            app.clock.store(t, std::sync::atomic::Ordering::Relaxed);
+            get(&app, "/api/v1/info", Some(&c)).status
+        };
+        assert_eq!(at(now + 7199), 200);
+        assert_eq!(at(now + 7200), 401);
         for (w, expect) in why.iter().zip([
             "has no groups",
             "signature",

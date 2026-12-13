@@ -265,26 +265,128 @@ fn check_password(p: &str) -> Result<(), Response> {
 /// Panel sessions of users, in memory: a restart signs everybody out.
 /// Keyed by the SHA-256 of the cookie value.
 #[derive(Default)]
-pub struct Sessions(Mutex<HashMap<String, (String, u64)>>);
+pub struct Sessions(Mutex<HashMap<String, Session>>);
 
 pub const SESSION_PREFIX: &str = "ess_";
 
+/// One open panel session (faz-31/03).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Session {
+    pub user: String,
+    /// A short handle to show and close it by (not the cookie, nor
+    /// enough to make one).
+    pub id: String,
+    pub opened: u64,
+    pub last_used: u64,
+    pub expires: u64,
+    /// The client address it was opened from.
+    pub addr: String,
+    /// How it was opened: `password`, `password+2fa`, `recovery code`, `sso`.
+    pub via: String,
+    /// The browser's User-Agent, cut short.
+    pub agent: String,
+}
+
+/// Where a session comes from, for [`Sessions::open`].
+pub struct Origin<'a> {
+    pub addr: String,
+    pub via: &'a str,
+    pub agent: &'a str,
+    pub secs: u64,
+}
+
+impl Origin<'_> {
+    pub fn of<'a>(req: &'a Request, via: &'a str, secs: u64) -> Origin<'a> {
+        Origin {
+            addr: client_ip(req).to_string(),
+            via,
+            agent: req.header("user-agent").unwrap_or(""),
+            secs,
+        }
+    }
+}
+
+impl Session {
+    pub fn json(&self, current: Option<&str>) -> Value {
+        json!({"id": self.id, "opened": self.opened, "last_used": self.last_used,
+               "expires": self.expires, "addr": self.addr, "via": self.via,
+               "agent": self.agent, "current": current == Some(self.id.as_str())})
+    }
+}
+
+/// Last-use times are written at most this often (a busy panel polls).
+const TOUCH_EVERY: u64 = 30;
+
 impl Sessions {
-    pub fn open(&self, user: &str, now: u64) -> String {
+    pub fn open(&self, user: &str, now: u64, o: Origin) -> String {
         let secret = format!("{SESSION_PREFIX}{}", store::hex(&store::random(32)));
+        let key = crate::api::token_digest(&secret);
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        m.retain(|_, (_, exp)| *exp > now);
+        m.retain(|_, x| x.expires > now);
         m.insert(
-            crate::api::token_digest(&secret),
-            (user.to_string(), now + crate::api::SESSION_SECS),
+            key.clone(),
+            Session {
+                user: user.to_string(),
+                id: key[..16].to_string(),
+                opened: now,
+                last_used: now,
+                expires: now + o.secs,
+                addr: o.addr,
+                via: o.via.to_string(),
+                agent: o.agent.chars().take(160).collect(),
+            },
         );
         secret
     }
 
+    /// The user of a live session, marking it used.
     pub fn user(&self, secret: &str, now: u64) -> Option<String> {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let x = m.get_mut(&crate::api::token_digest(secret))?;
+        if x.expires <= now {
+            return None;
+        }
+        if now >= x.last_used + TOUCH_EVERY {
+            x.last_used = now;
+        }
+        Some(x.user.clone())
+    }
+
+    /// The handle of the session behind a cookie value.
+    pub fn id_of(secret: &str) -> String {
+        crate::api::token_digest(secret)[..16].to_string()
+    }
+
+    /// A user's live sessions, newest first.
+    pub fn of_user(&self, user: &str, now: u64) -> Vec<Session> {
         let m = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let (u, exp) = m.get(&crate::api::token_digest(secret))?;
-        (*exp > now).then(|| u.clone())
+        let mut v: Vec<Session> = m
+            .values()
+            .filter(|x| x.user == user && x.expires > now)
+            .cloned()
+            .collect();
+        v.sort_by(|a, b| b.opened.cmp(&a.opened).then(a.id.cmp(&b.id)));
+        v
+    }
+
+    /// Live sessions per user.
+    pub fn counts(&self, now: u64) -> HashMap<String, usize> {
+        let m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut c = HashMap::new();
+        for x in m.values().filter(|x| x.expires > now) {
+            *c.entry(x.user.clone()).or_default() += 1;
+        }
+        c
+    }
+
+    /// Closes one session of a user by its handle.
+    pub fn close_id(&self, user: &str, id: &str) -> Option<Session> {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let key = m
+            .iter()
+            .find(|(_, x)| x.user == user && x.id == id)
+            .map(|(k, _)| k.clone())?;
+        m.remove(&key)
     }
 
     pub fn close(&self, secret: &str) {
@@ -292,17 +394,19 @@ impl Sessions {
         m.remove(&crate::api::token_digest(secret));
     }
 
-    /// Signs a user out everywhere but this session (`None`: everywhere).
-    pub fn close_user_except(&self, user: &str, keep: Option<&str>) {
+    /// Signs a user out everywhere but this session (`None`: everywhere);
+    /// how many were closed.
+    pub fn close_user_except(&self, user: &str, keep: Option<&str>) -> usize {
         let keep = keep.map(crate::api::token_digest);
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        m.retain(|k, (u, _)| u != user || Some(k) == keep.as_ref());
+        let before = m.len();
+        m.retain(|k, x| x.user != user || Some(k) == keep.as_ref());
+        before - m.len()
     }
 
     /// Signs a user out everywhere (password change, role change, removal).
-    pub fn close_user(&self, user: &str) {
-        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        m.retain(|_, (u, _)| u != user);
+    pub fn close_user(&self, user: &str) -> usize {
+        self.close_user_except(user, None)
     }
 }
 
@@ -443,6 +547,7 @@ impl App {
             return Response::error(401, "unauthorized", "wrong user name or password");
         };
         let mut how = "panel login";
+        let mut via = "password";
         if u.totp.is_some() && self.code_limiter.blocked(&key, now) {
             return Response::error(
                 429,
@@ -460,8 +565,14 @@ impl App {
                     )
                 }
                 Some(c) => match u.second_factor(c, now) {
-                    Some(false) => how = "panel login (two-factor)",
-                    Some(true) => how = "panel login with a recovery code",
+                    Some(false) => {
+                        how = "panel login (two-factor)";
+                        via = "password+2fa";
+                    }
+                    Some(true) => {
+                        how = "panel login with a recovery code";
+                        via = "recovery code";
+                    }
                     None => {
                         fail("wrong two-factor code", true);
                         return Response::error(401, "wrong_code", "wrong or used code");
@@ -469,7 +580,9 @@ impl App {
                 },
             }
         }
-        let secret = self.sessions.open(&u.id, now);
+        let secret = self
+            .sessions
+            .open(&u.id, now, Origin::of(req, via, crate::api::SESSION_SECS));
         u.last_login = now;
         let (id, role) = (u.id.clone(), u.role);
         let _ = self.store.update(|tx| {
@@ -670,10 +783,73 @@ impl App {
                 }
             }
             ("GET", ["users"]) => {
-                let list: Vec<Value> = self
-                    .store
-                    .read(|d| d.users.values().map(user_json).collect());
+                let counts = self.sessions.counts(self.now());
+                let list: Vec<Value> = self.store.read(|d| {
+                    d.users
+                        .values()
+                        .map(|u| {
+                            let mut v = user_json(u);
+                            v["sessions"] = json!(counts.get(&u.id).copied().unwrap_or(0));
+                            v
+                        })
+                        .collect()
+                });
                 Response::json(200, &json!({ "users": list }))
+            }
+            // Open sessions (faz-31/03): one's own, or (admin) a user's.
+            ("GET", ["users", name, "sessions"]) => {
+                let me = *name == "me";
+                if me && caller.token_only() {
+                    return Some(no_sessions());
+                }
+                let user = if me { caller.name() } else { name };
+                if !me && !self.store.read(|d| d.users.contains_key(user)) {
+                    return Some(Response::error(404, "not_found", "no such user"));
+                }
+                let current = req.cookie(crate::api::COOKIE).map(Sessions::id_of);
+                let list: Vec<Value> = self
+                    .sessions
+                    .of_user(user, self.now())
+                    .iter()
+                    .map(|x| x.json(current.as_deref()))
+                    .collect();
+                Response::json(200, &json!({ "user": user, "sessions": list }))
+            }
+            // Close one session, or all (own: all but this one).
+            ("DELETE", ["users", name, "sessions", rest @ ..]) if rest.len() <= 1 => {
+                let me = *name == "me";
+                if me && caller.token_only() {
+                    return Some(no_sessions());
+                }
+                let user = if me { caller.name() } else { name };
+                let (n, what) = match rest.first() {
+                    Some(id) => match self.sessions.close_id(user, id) {
+                        Some(x) => (
+                            1,
+                            format!("session of {user} from {} ({}) closed", x.addr, x.via),
+                        ),
+                        None => return Some(Response::error(404, "not_found", "no such session")),
+                    },
+                    None => {
+                        let keep = if me {
+                            req.cookie(crate::api::COOKIE)
+                        } else {
+                            None
+                        };
+                        let n = self.sessions.close_user_except(user, keep);
+                        (
+                            n,
+                            if me {
+                                format!("{user} signed out everywhere else ({n} sessions)")
+                            } else {
+                                format!("{user} signed out everywhere ({n} sessions)")
+                            },
+                        )
+                    }
+                };
+                self.store
+                    .update(|tx| tx.event("session.close", "", caller.name(), what));
+                Response::json(200, &json!({ "closed": n }))
             }
             ("POST", ["users"]) => {
                 let b = match body() {
@@ -900,6 +1076,14 @@ impl App {
 
 /// The caller's own session secret, passed along in the body by
 /// [`App::users_api`] (`_session`).
+fn no_sessions() -> Response {
+    Response::error(
+        409,
+        "no_sessions",
+        "an API token has no panel sessions; sign in as a user",
+    )
+}
+
 fn caller_session(b: &Value) -> Option<&str> {
     b["_session"].as_str()
 }
@@ -1548,5 +1732,145 @@ mod tests {
         let users = call(&app, "GET", "/api/v1/users", &root, Value::Null);
         assert!(String::from_utf8_lossy(&users.body).contains(r#""totp":false"#));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+    #[test]
+    fn sessions_are_listed_closed_one_by_one_or_everywhere() {
+        let (app, root, d) = app("sessions");
+        for (n, r) in [("ada", "admin"), ("bo", "operator")] {
+            call(
+                &app,
+                "POST",
+                "/api/v1/users",
+                &root,
+                json!({"name": n, "role": r, "password": format!("{n} password!")}),
+            );
+        }
+        let ada = login(&app, "ada", "ada password!").unwrap();
+        let bo1 = login(&app, "bo", "bo password!").unwrap();
+        app.clock
+            .store(app.now() + 60, std::sync::atomic::Ordering::Relaxed);
+        let bo2 = login(&app, "bo", "bo password!").unwrap();
+        let json = |r: Response| serde_json::from_slice::<Value>(&r.body).unwrap();
+        let info = |s: &str| call(&app, "GET", "/api/v1/info", s, Value::Null).status;
+        // Own list: newest first, this one marked, where and how.
+        let mine = json(call(
+            &app,
+            "GET",
+            "/api/v1/users/me/sessions",
+            &bo2,
+            Value::Null,
+        ));
+        let list = mine["sessions"].as_array().unwrap();
+        assert_eq!(list.len(), 2, "{mine}");
+        assert_eq!(list[0]["current"], true);
+        assert_eq!(list[1]["current"], false);
+        assert_eq!(list[0]["addr"], "10.1.2.3");
+        assert_eq!(list[0]["via"], "password");
+        assert_eq!(list[0]["id"].as_str().unwrap().len(), 16);
+        // The admin sees counts and anybody's list; others may not.
+        let users = json(call(&app, "GET", "/api/v1/users", &ada, Value::Null));
+        let bo = users["users"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["name"] == "bo")
+            .unwrap()
+            .clone();
+        assert_eq!(bo["sessions"], 2);
+        assert_eq!(
+            call(&app, "GET", "/api/v1/users/ada/sessions", &bo1, Value::Null).status,
+            403
+        );
+        let theirs = json(call(
+            &app,
+            "GET",
+            "/api/v1/users/bo/sessions",
+            &ada,
+            Value::Null,
+        ));
+        assert!(theirs["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| x["current"] == false));
+        // Close one: that cookie is refused at once, the other stays.
+        let old = list[1]["id"].as_str().unwrap().to_string();
+        let r = call(
+            &app,
+            "DELETE",
+            &format!("/api/v1/users/bo/sessions/{old}"),
+            &ada,
+            Value::Null,
+        );
+        assert_eq!((r.status, json(r)["closed"].clone()), (200, json!(1)));
+        assert_eq!((info(&bo1), info(&bo2)), (401, 200));
+        assert_eq!(
+            call(
+                &app,
+                "DELETE",
+                &format!("/api/v1/users/bo/sessions/{old}"),
+                &ada,
+                Value::Null
+            )
+            .status,
+            404
+        );
+        // Signing out everywhere else keeps this one.
+        let bo3 = login(&app, "bo", "bo password!").unwrap();
+        let r = call(
+            &app,
+            "DELETE",
+            "/api/v1/users/me/sessions",
+            &bo3,
+            Value::Null,
+        );
+        assert_eq!(json(r)["closed"], 1);
+        assert_eq!((info(&bo2), info(&bo3)), (401, 200));
+        // An admin's "everywhere" leaves none.
+        let r = call(
+            &app,
+            "DELETE",
+            "/api/v1/users/bo/sessions",
+            &ada,
+            Value::Null,
+        );
+        assert_eq!(json(r)["closed"], 1);
+        assert_eq!(info(&bo3), 401);
+        // A token has no sessions.
+        assert_eq!(
+            call(&app, "GET", "/api/v1/users/me/sessions", &root, Value::Null).status,
+            409
+        );
+        // A role change or removal takes effect at once: sessions closed.
+        let bo4 = login(&app, "bo", "bo password!").unwrap();
+        call(
+            &app,
+            "PATCH",
+            "/api/v1/users/bo",
+            &ada,
+            json!({"role": "viewer"}),
+        );
+        assert_eq!(info(&bo4), 401);
+        let bo5 = login(&app, "bo", "bo password!").unwrap();
+        assert_eq!(
+            json(call(&app, "GET", "/api/v1/info", &bo5, Value::Null))["role"],
+            "viewer"
+        );
+        call(&app, "DELETE", "/api/v1/users/bo", &ada, Value::Null);
+        assert_eq!(info(&bo5), 401);
+        // A session ends with its time.
+        app.clock.store(
+            app.now() + crate::api::SESSION_SECS,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        assert_eq!(info(&ada), 401);
+        let closes = app.store.read(|d| {
+            d.events
+                .iter()
+                .filter(|e| e.kind == "session.close")
+                .count()
+        });
+        assert_eq!(closes, 3);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

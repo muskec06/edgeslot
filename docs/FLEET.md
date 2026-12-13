@@ -479,6 +479,8 @@ status. API answers carry `Cache-Control: no-store`.
 | `POST /api/v1/users/me/2fa/confirm` `{"code"}` | 200 `{recovery_codes}` (ten, shown once): on; the user's other sessions end; 400 wrong code |
 | `POST /api/v1/users/me/2fa/recovery` `{"code"}` | 200 `{recovery_codes}`: new ones, a current code needed |
 | `POST /api/v1/users/me/2fa/disable` `{"password","code"}` | 204 off (a recovery code counts); 409 under `--require-2fa` |
+| `GET /api/v1/users/me/sessions`, `GET /api/v1/users/<name>/sessions` (admin) | `{user, sessions: [{id, opened, last_used, expires, addr, via, agent, current}]}`, newest first; `current` marks the caller's own; 409 `no_sessions` for an API token (faz-31/03) |
+| `DELETE /api/v1/users/me/sessions[/<id>]`, `DELETE /api/v1/users/<name>/sessions[/<id>]` (admin) | `{closed}`: one session, or all of them (own: all but the caller's); 404 unknown id |
 | `DELETE /api/v1/users/<name>/2fa` | 204 (admin): off for that user (a lost phone); signs them out |
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (kept in `history.bin`) |
 | `GET /api/v1/history?group=V` | with `serve --history-by KEY`: the same counts of the devices whose label KEY is V (faz-30/01); a caller scoped to `KEY=V` alone gets this without asking |
@@ -510,6 +512,21 @@ the panel's "Users & access" page). Passwords are stored as
 PBKDF2-HMAC-SHA256 (100 000 rounds, 16-byte salt); user sessions live in
 memory, so a restart signs everybody out. API tokens stay for scripts and
 carry a role too (tokens made before roles are admin tokens).
+
+Sessions (faz-31/03): each user session records when it was opened and
+last used (to 30 s), the client address, the browser and how it was
+opened (password, password + code, recovery code, single sign-on). Your
+account page lists your own sessions with "Sign out everywhere else"; on
+"Users & access" an admin sees each user's count of open sessions, opens
+the list and closes one or all of them (`session.close` in the log). A
+closed session's cookie is refused at its next request. Changing a user's
+role or scope, resetting their second factor or password, and deleting
+them all close their sessions at once; every request also reads the
+role and scope from the user record, so nothing old is kept. A session
+lasts 12 h; single sign-on ones `--oidc-session-hours` (1–168, default
+12), and when one ends the panel goes back to the provider by itself
+(once a minute at most), so a person the provider no longer maps is out
+within that time.
 
 | Role | May |
 | --- | --- |
@@ -576,7 +593,7 @@ provider that signs ID tokens with RS256):
     edgeslot-fleet serve --public-url https://fleet.example \
       --oidc-issuer https://login.example/tenant/v2.0 --oidc-client-id <id> \
       --oidc-secret-file /etc/edgeslot/oidc-secret --oidc-map /etc/edgeslot/oidc-map.json \
-      [--oidc-label "Corp SSO"]
+      [--oidc-label "Corp SSO"] [--oidc-session-hours 2]
 
 Register `<public-url>/api/v1/oidc/callback` as the redirect URI. The map
 says which claim of the ID token grants what; the first rule that matches

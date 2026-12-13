@@ -18,7 +18,7 @@ const USAGE: &str = "usage:
                        [--allow-local-webhooks] [--require-2fa] [--require-approval]
                        [--audit-anchor-every <s> [--audit-anchor-url <webhook>]...] [--metrics-listen 127.0.0.1:9640]
                        [--history-every 300 (0: only when stopping)] [--history-by LABEL (e.g. site)]
-                       [--oidc-issuer URL --oidc-client-id ID [--oidc-secret-file F] --oidc-map F.json [--oidc-label NAME]]
+                       [--oidc-issuer URL --oidc-client-id ID [--oidc-secret-file F] --oidc-map F.json [--oidc-label NAME] [--oidc-session-hours N]]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer] [--scope label=value,...] [--expires-days N]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer] [--scope label=value,...] [--reset-2fa]
                        (--scope: only devices with these labels; not for admins; an empty one: all)
@@ -62,6 +62,7 @@ struct Args {
     oidc_secret_file: Option<PathBuf>,
     oidc_map: Option<PathBuf>,
     oidc_label: Option<String>,
+    oidc_session_hours: Option<u64>,
     anchor_every: u64,
     anchor_urls: Vec<String>,
     metrics_listen: Option<String>,
@@ -100,6 +101,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         oidc_secret_file: None,
         oidc_map: None,
         oidc_label: None,
+        oidc_session_hours: None,
         anchor_every: 0,
         anchor_urls: Vec::new(),
         metrics_listen: None,
@@ -129,6 +131,15 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--oidc-secret-file" => a.oidc_secret_file = Some(val()?.into()),
             "--oidc-map" => a.oidc_map = Some(val()?.into()),
             "--oidc-label" => a.oidc_label = Some(val()?),
+            "--oidc-session-hours" => {
+                a.oidc_session_hours = Some(
+                    val()?
+                        .parse()
+                        .ok()
+                        .filter(|h| (1..=168).contains(h))
+                        .ok_or("--oidc-session-hours: 1–168")?,
+                )
+            }
             "--audit-anchor-every" => {
                 a.anchor_every = val()?
                     .parse()
@@ -642,6 +653,9 @@ fn oidc_config(
             return Err("--oidc-label: 1–40 characters".into());
         }
         o.label = l.trim().to_string();
+    }
+    if let Some(h) = a.oidc_session_hours {
+        o.session_secs = h * 3600;
     }
     Ok(o)
 }

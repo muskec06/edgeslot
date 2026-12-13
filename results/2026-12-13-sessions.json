@@ -1,0 +1,41 @@
+{
+  "step": "faz-31/03-oturum-yonetimi",
+  "machine": "x86 (cloud container); board: not measured",
+  "setup": "serve --demo 6 + mock_idp.py, --oidc-session-hours 1; users ada (admin), bo (operator)",
+  "http": {
+    "bo_sessions": 2,
+    "close_one_status": 200,
+    "after_close_closed_vs_other": [
+      401,
+      200
+    ],
+    "everywhere_closed_then_status": [
+      1,
+      401
+    ]
+  },
+  "panel": {
+    "users_panel_rows": 2,
+    "account_rows": [
+      "Chrome on Linux This browser c3126c58f3ababa8 127.0.0.1 Password just now just now in 12 h "
+    ],
+    "page_errors": []
+  },
+  "sso": {
+    "user": "iris-op",
+    "sso_user": true,
+    "session": {
+      "via": "sso",
+      "hours": 1
+    },
+    "back_to_provider": true
+  },
+  "shots": [
+    "results/panel/2026-12-13-dark-sessions-users.png",
+    "results/panel/2026-12-13-dark-sessions-account.png"
+  ],
+  "unit_tests": [
+    "users.rs sessions_are_listed_closed_one_by_one_or_everywhere",
+    "oidc.rs single_sign_on_maps_claims_to_a_role_and_refuses_bad_tokens (2 h session)"
+  ]
+}

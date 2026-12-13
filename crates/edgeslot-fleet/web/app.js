@@ -295,6 +295,7 @@ function renderShell() {
   });
   $("#logout").addEventListener("click", async () => {
     await api("DELETE", "/session").catch(() => {});
+    localStorage.removeItem("es_sso");
     renderLogin();
   });
 }
@@ -395,7 +396,7 @@ async function refresh() {
   } catch (e) {
     // A request still running when the user signed out must not reset the form.
     if (e instanceof AuthError) {
-      if ($("#view")) renderLogin("Your session ended. Sign in again.");
+      if ($("#view") && !ssoAgain()) renderLogin("Your session ended. Sign in again.");
     } else setLive();
   }
 }
@@ -2932,6 +2933,32 @@ const roleSelect = (id, v) =>
     .join("")}</select>`;
 const rolePill = (r) => `<span class="pill role-${h(r)}">${h(ROLE_LABEL[r] || r)}</span>`;
 
+// Open panel sessions (faz-31/03): where, how, when; close one.
+const VIA = { password: "Password", "password+2fa": "Password + code", "recovery code": "Recovery code", sso: "Single sign-on" };
+function browserOf(ua) {
+  if (!ua) return "Unknown browser";
+  const b = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : /curl|python|Go-http/i.test(ua) ? "Script" : "Browser";
+  const os = /Windows/.test(ua) ? "Windows" : /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS X/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "";
+  return os ? `${b} on ${os}` : b;
+}
+function sessionRows(list, own) {
+  return list.length
+    ? list
+        .map(
+          (x) => `<tr><td><div class="dname">${h(browserOf(x.agent))}${x.current ? ' <span class="pill good">This browser</span>' : ""}</div><div class="did" title="${h(x.agent)}">${h(x.id)}</div></td>
+          <td class="mono">${h(x.addr)}</td><td>${h(VIA[x.via] || x.via)}</td>
+          <td class="muted">${ago(x.opened)}</td><td class="muted">${ago(x.last_used)}</td><td class="muted">${ends(x.expires)}</td>
+          <td class="right">${own && x.current ? "" : `<button class="btn ghost" data-close-session="${h(x.id)}" title="Sign this session out">${icon("out")}Close</button>`}</td></tr>`,
+        )
+        .join("")
+    : `<tr><td colspan="7"><div class="empty">No open sessions.</div></td></tr>`;
+}
+function ends(t) {
+  const s = Math.max(0, t - Math.floor(Date.now() / 1000));
+  return s >= 3600 ? `in ${Math.round(s / 3600)} h` : `in ${Math.max(1, Math.round(s / 60))} min`;
+}
+const SESS_HEAD = `<thead><tr><th>Browser</th><th>Address</th><th>Signed in with</th><th>Opened</th><th>Last used</th><th>Ends</th><th></th></tr></thead>`;
+
 function usersView() {
   return {
     mount(el) {
@@ -2958,7 +2985,10 @@ function usersView() {
             </div><div class="mt"><button class="btn primary" type="submit">${icon("key")}Create token</button></div></form></section>
         </div>
         <section class="card mt table-wrap"><div class="card-h"><h2>Users</h2><span class="right muted" id="u-n"></span></div>
-          <table><thead><tr><th>User</th><th>Role</th><th>Scope</th><th>Two-factor</th><th>Last sign-in</th><th>Created</th><th></th></tr></thead><tbody id="u-rows"></tbody></table></section>
+          <table><thead><tr><th>User</th><th>Role</th><th>Scope</th><th>Two-factor</th><th>Sessions</th><th>Last sign-in</th><th>Created</th><th></th></tr></thead><tbody id="u-rows"></tbody></table></section>
+        <section class="card mt table-wrap" id="us-card" hidden><div class="card-h"><h2 id="us-h"></h2>
+          <div class="right"><button class="btn danger" id="us-all">${icon("out")}Sign out everywhere</button> <button class="btn ghost" id="us-x" title="Close">${icon("x")}</button></div></div>
+          <table>${SESS_HEAD}<tbody id="us-rows"></tbody></table></section>
         <section class="card mt table-wrap"><div class="card-h"><h2>API tokens</h2><span class="right muted">For scripts and CI; a token acts with its role.</span></div>
           <table><thead><tr><th>Token</th><th>Role</th><th>Scope</th><th>Expires</th><th>Last used</th><th>Created</th><th></th></tr></thead><tbody id="k-rows"></tbody></table></section>`;
       $("#u-form").addEventListener("submit", async (e) => {
@@ -2998,11 +3028,14 @@ function usersView() {
               <td>${u.name === me ? rolePill(u.role) : roleSelect(`r-${u.name}`, u.role).replace("<select", `<select data-role-of="${h(u.name)}"`)}</td>
               <td>${u.name === me ? scopeCell(u.scope) : `<button class="btn ghost scope-btn" data-scope-of="${h(u.name)}" data-scope="${h(scopeText(u.scope))}" title="Change the scope">${scopeCell(u.scope)}</button>`}</td>
               <td>${u.sso ? `<span class="muted">Provider</span>` : u.totp ? `<span class="pill good">On</span>` : `<span class="pill">Off</span>`}</td>
+              <td>${u.sessions ? `<button class="btn ghost sess-btn" data-sessions-of="${h(u.name)}" title="See and close ${h(u.name)}'s sessions"><b class="num">${u.sessions}</b> open</button>` : `<span class="faint">none</span>`}</td>
               <td class="muted">${u.last_login ? ago(u.last_login) : "never"}</td><td class="muted">${ago(u.created)}</td>
               <td class="right">${u.name === me ? "" : `${u.totp ? `<button class="btn ghost" data-reset2fa="${h(u.name)}" title="Turn off two-factor sign-in (lost phone)">${icon("shield")}</button>` : ""}${u.sso ? "" : `<button class="btn ghost" data-reset="${h(u.name)}" title="Set a new password">${icon("key")}</button>`}<button class="btn ghost" data-deluser="${h(u.name)}" title="Delete user">${icon("trash")}</button>`}</td></tr>`,
             )
             .join("")
-        : `<tr><td colspan="7"><div class="empty">No users yet: add the first one above. API tokens keep working.</div></td></tr>`;
+        : `<tr><td colspan="8"><div class="empty">No users yet: add the first one above. API tokens keep working.</div></td></tr>`;
+      $$("[data-sessions-of]").forEach((b) => b.addEventListener("click", () => this.sessions(b.dataset.sessionsOf)));
+      if (this.open) this.sessions(this.open, true);
       $("#k-rows").innerHTML = ks.tokens
         .sort((a, b) => b.created - a.created)
         .map(
@@ -3077,6 +3110,41 @@ function usersView() {
         }),
       );
     },
+    // One user's sessions under the table (faz-31/03).
+    async sessions(name, quiet) {
+      let r;
+      try {
+        r = await api("GET", `/users/${encodeURIComponent(name)}/sessions`);
+      } catch (e) {
+        if (!quiet) toast(e.message);
+        return;
+      }
+      const card = $("#us-card");
+      // The page may have changed while the list was on its way.
+      if (!card) return;
+      this.open = name;
+      card.hidden = false;
+      $("#us-h").textContent = `Sessions of ${name}`;
+      $("#us-rows").innerHTML = sessionRows(r.sessions, false);
+      $("#us-all").disabled = !r.sessions.length;
+      $("#us-all").onclick = async () => {
+        if (!confirm(`Sign ${name} out everywhere? Every open session ends now.`)) return;
+        const x = await api("DELETE", `/users/${encodeURIComponent(name)}/sessions`).catch((e) => toast(e.message));
+        if (x) toast(`${x.closed} session${x.closed === 1 ? "" : "s"} closed`);
+        this.update();
+      };
+      $("#us-x").onclick = () => {
+        this.open = null;
+        card.hidden = true;
+      };
+      $$("#us-rows [data-close-session]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          await api("DELETE", `/users/${encodeURIComponent(name)}/sessions/${b.dataset.closeSession}`).then(() => toast("Session closed"), (e) => toast(e.message));
+          this.update();
+        }),
+      );
+      if (!quiet) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    },
   };
 }
 
@@ -3116,12 +3184,15 @@ function accountView() {
             ? `${gated() ? `<div class="demo-banner banner-2fa">${icon("alert")}<span>This server requires two-factor sign-in. Set it up below to continue.</span></div>` : ""}
           <section class="card narrow"><div class="card-h"><h2>Two-factor sign-in</h2><span class="right" id="t-state"></span></div>
           <div class="card-b" id="t-body"></div></section>
-          <section class="card narrow mt"><div class="card-h"><h2>Change password</h2></div>
+          ${i.sso_user ? "" : `<section class="card narrow mt"><div class="card-h"><h2>Change password</h2></div>
           <form class="card-b" id="p-form">
             <div class="field"><label for="p-old">Current password</label><input class="input" id="p-old" type="password" autocomplete="current-password" required></div>
             <div class="field"><label for="p-new">New password</label><input class="input" id="p-new" type="password" minlength="10" autocomplete="new-password" required></div>
             <div class="mt"><button class="btn primary" type="submit">Change password</button></div>
-            <div class="muted mt">You are signed out everywhere and sign in again.</div></form></section>`
+            <div class="muted mt">You are signed out everywhere and sign in again.</div></form></section>`}
+          <section class="card mt table-wrap"><div class="card-h"><h2>Your sessions</h2>
+            <div class="right"><button class="btn" id="ms-others">${icon("out")}Sign out everywhere else</button></div></div>
+            <table>${SESS_HEAD}<tbody id="ms-rows"><tr><td colspan="7"><div class="empty">Loading…</div></td></tr></tbody></table></section>`
             : `<section class="card narrow"><div class="card-b muted">You are signed in with an API token; it has no password.</div></section>`
         }`;
       const f = $("#p-form");
@@ -3135,7 +3206,29 @@ function accountView() {
             toast(err.message);
           }
         });
-      if (i.user) this.twoFactor();
+      if (i.user) {
+        if (!i.sso_user) this.twoFactor();
+        else $("#t-body").closest("section").remove();
+        this.mySessions();
+        $("#ms-others").addEventListener("click", async () => {
+          if (!confirm("Sign out every other session of yours? This one stays.")) return;
+          const x = await api("DELETE", "/users/me/sessions").catch((e) => toast(e.message));
+          if (x) toast(`${x.closed} other session${x.closed === 1 ? "" : "s"} closed`);
+          this.mySessions();
+        });
+      }
+    },
+    async mySessions() {
+      const r = await api("GET", "/users/me/sessions");
+      if (!$("#ms-rows")) return;
+      $("#ms-rows").innerHTML = sessionRows(r.sessions, true);
+      $("#ms-others").disabled = r.sessions.length < 2;
+      $$("#ms-rows [data-close-session]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          await api("DELETE", `/users/me/sessions/${b.dataset.closeSession}`).then(() => toast("Session closed"), (e) => toast(e.message));
+          this.mySessions();
+        }),
+      );
     },
     // Two-factor sign-in: off → setup (secret, code) → recovery codes → on.
     twoFactor(step) {
@@ -3239,14 +3332,27 @@ function accountView() {
 }
 
 // ---------- start ----------
+// A single sign-on user whose session ended goes back to the provider
+// (faz-31/03); at most once a minute, so a refusal there cannot loop.
+function ssoAgain() {
+  if (localStorage.getItem("es_sso") !== "1") return false;
+  const last = Number(sessionStorage.getItem("es_sso_at") || 0);
+  if (Date.now() - last < 60000) return false;
+  sessionStorage.setItem("es_sso_at", String(Date.now()));
+  location.href = "/api/v1/oidc/start";
+  return true;
+}
+
 async function start() {
   try {
     S.info = await api("GET", "/info");
   } catch (e) {
-    if (e instanceof AuthError) return renderLogin();
+    if (e instanceof AuthError) return ssoAgain() || renderLogin();
     $("#app").innerHTML = `<div class="login"><div class="card login-card"><h1>Server unreachable</h1><p>${h(e.message)}</p></div></div>`;
     return;
   }
+  if (S.info.sso_user) localStorage.setItem("es_sso", "1");
+  else localStorage.removeItem("es_sso");
   renderShell();
   route();
   clearInterval(S.timer);
