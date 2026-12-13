@@ -10,6 +10,7 @@ const h = (s) =>
 
 // ---------- icons (24px stroke) ----------
 const ICON = {
+  pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0114 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   grid: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
   chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
@@ -224,6 +225,7 @@ async function ssoButton() {
 const NAV = [
   ["#/", "Overview", "grid"],
   ["#/devices", "Devices", "chip"],
+  ["#/sites", "Sites", "pin"],
   ["#/groups", "Groups", "tag"],
   ["#/releases", "Releases", "box"],
   ["#/rollouts", "Rollouts", "rocket"],
@@ -264,7 +266,7 @@ function renderShell() {
         <div class="brand">${LOGO}<div><div class="brand-name">Edgeslot Fleet</div><div class="brand-sub">v${h(S.info ? S.info.version : "")}</div></div></div>
         <nav class="nav" id="nav">
           <div class="nav-label">Fleet</div>
-          ${NAV.filter((n) => (!n[3] || n[3] === role()) && !(scoped() && WHOLE_FLEET.has(n[0]))).map(([href, label, ic]) => `<a href="${href}" data-route="${href}">${icon(ic)}<span>${label}</span><span class="count" data-count="${href}"></span></a>`).join("")}
+          ${NAV.filter((n) => (!n[3] || n[3] === role()) && !(scoped() && WHOLE_FLEET.has(n[0])) && !(n[0] === "#/sites" && scoped() && !ownHistory())).map(([href, label, ic]) => `<a href="${href}" data-route="${href}">${icon(ic)}<span>${label}</span><span class="count" data-count="${href}"></span></a>`).join("")}
         </nav>
         <div class="side-foot">
           <a class="who" href="#/account" title="Your account"><div class="avatar">${h(name.slice(0, 2).toUpperCase())}</div>
@@ -343,6 +345,7 @@ function route() {
   if (parts[0] === "devices" && parts[1]) view = deviceView(decodeURIComponent(parts[1]));
   else if (parts[0] === "devices") view = devicesView();
   else if (parts[0] === "enroll") view = enrollView();
+  else if (parts[0] === "sites") view = sitesView();
   else if (parts[0] === "groups") view = groupsView();
   else if (parts[0] === "releases") view = releasesView();
   else if (parts[0] === "rollouts" && parts[1] === "new") view = newRolloutView();
@@ -2261,6 +2264,141 @@ function configView(id) {
       }
       $("#cf-diff-h").textContent = `Revision ${old.rev} → ${cur.rev}`;
       $("#cf-diff").innerHTML = diffHtml(lineDiff(old.content, cur.content));
+    },
+  };
+}
+
+// ---------- sites (faz-31/01) ----------
+// Each value of the `serve --history-by` label side by side: now, the last
+// day's online share and a chart of it on one shared 0–100 % axis, and the
+// devices that need a look.
+function siteChart(site, v) {
+  const W = 300,
+    H = 64,
+    T = 4,
+    B = 4;
+  const n = site.chart.length;
+  const x = (i) => (i / (n - 1)) * W;
+  const y = (p) => T + (1 - p / 100) * (H - T - B);
+  let marks = "";
+  let run = [];
+  const flush = () => {
+    if (run.length > 1) {
+      const line = run.map(([i, p], k) => `${k ? "L" : "M"}${x(i).toFixed(1)},${y(p).toFixed(1)}`).join("");
+      marks += `<path class="area1" d="${line}L${x(run[run.length - 1][0]).toFixed(1)},${y(0)}L${x(run[0][0]).toFixed(1)},${y(0)}Z"/><path class="line l1" d="${line}"/>`;
+    } else if (run.length === 1) marks += `<circle class="dot d1" r="2.5" cx="${x(run[0][0])}" cy="${y(run[0][1])}"/>`;
+    run = [];
+  };
+  site.chart.forEach((p, i) => (p === null ? flush() : run.push([i, p])));
+  flush();
+  const grid = [100, 50, 0].map((p) => `<line class="${p ? "gridline" : "baseline"}" x1="0" x2="${W}" y1="${y(p)}" y2="${y(p)}"/>`).join("");
+  return `<svg class="site-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"
+      aria-label="${h(site.value)}: online share over the last 24 hours, ${site.online_share_24h ?? "no data"}%" data-site="${h(site.value)}">
+      ${grid}${marks}<line class="cross" y1="${T}" y2="${H - B}" visibility="hidden"/>
+      <rect x="0" y="0" width="${W}" height="${H}" fill="transparent" class="hit"/></svg>`;
+}
+
+function sitesView() {
+  let sort = "attention";
+  let data = null;
+  return {
+    mount(el) {
+      setNav("#/sites", "<b>Sites</b>");
+      el.innerHTML = `
+        <div class="hero"><div><h1>Sites</h1><p id="s-intro">Every site side by side: where devices are offline or failing now, and how much of the last day they were online.</p></div></div>
+        <div class="toolbar"><span class="muted">Sort by</span><div class="seg-ctl" id="s-sort">
+          <button data-s="attention" class="on">Needs attention</button><button data-s="share">Online share</button><button data-s="name">Name</button></div>
+          <span class="right faint" id="s-n"></span></div>
+        <div class="sites-grid" id="s-list"></div>`;
+      $$("#s-sort button").forEach((b) =>
+        b.addEventListener("click", () => {
+          sort = b.dataset.s;
+          $$("#s-sort button").forEach((x) => x.classList.toggle("on", x === b));
+          this.render();
+        }),
+      );
+    },
+    async update() {
+      data = await api("GET", "/sites");
+      this.render();
+    },
+    render() {
+      if (!data) return;
+      const list = $("#s-list");
+      if (!data.by) {
+        $("#s-sort").parentElement.hidden = true;
+        list.className = "";
+        list.innerHTML = `<section class="card"><div class="empty">Sites are counted when the server runs with
+          <span class="mono">--history-by site</span> (or another label every device has). Start it that way and
+          this page fills from the next sample on.</div></section>`;
+        return;
+      }
+      const by = data.by;
+      $("#s-intro").innerHTML = `Every value of the <span class="mono">${h(by)}</span> label side by side: where devices are offline or failing now, and how much of the last day they were online.`;
+      const sites = [...data.sites];
+      if (sort === "name") sites.sort((a, b) => a.value.localeCompare(b.value));
+      if (sort === "share") sites.sort((a, b) => (a.online_share_24h ?? 101) - (b.online_share_24h ?? 101) || a.value.localeCompare(b.value));
+      const devices = sites.reduce((n, s) => n + s.devices, 0);
+      $("#s-n").textContent = `${sites.length} site${sites.length === 1 ? "" : "s"} · ${devices} device${devices === 1 ? "" : "s"}`;
+      if (!sites.length) {
+        list.innerHTML = `<section class="card"><div class="empty">No device has the <span class="mono">${h(by)}</span> label yet. Set it on the Groups page.</div></section>`;
+        return;
+      }
+      list.innerHTML = sites
+        .map((s) => {
+          const state = [
+            s.offline ? `<span class="pill bad">${icon("ban")}${s.offline} offline</span>` : "",
+            s.problems ? `<span class="pill warn">${icon("alert")}${s.problems} failing</span>` : "",
+            !s.offline && !s.problems ? `<span class="pill good">${icon("check")}All healthy</span>` : "",
+          ].join("");
+          const worst = s.worst.length
+            ? `<ul class="site-worst">${s.worst
+                .map(
+                  (d) => `<li><a href="#/devices/${encodeURIComponent(d.id)}">${h(d.name || d.id)}</a>
+                  <span class="${d.state === "offline" ? "bad-ink" : "warn-ink"}">${d.state === "offline" ? "offline" : "plugin failing"}</span>
+                  <span class="faint">${d.last_seen ? ago(d.last_seen) : "never"}</span></li>`,
+                )
+                .join("")}${s.offline + s.problems > s.worst.length ? `<li class="faint">and ${s.offline + s.problems - s.worst.length} more</li>` : ""}</ul>`
+            : "";
+          return `<section class="card site"><div class="card-h"><div class="pkg-ic">${icon("pin")}</div>
+              <div><h2><span class="faint mono">${h(by)}=</span>${h(s.value)}</h2><div class="sub">${s.online} of ${s.devices} online</div></div>
+              <a class="btn ghost right" href="#/devices" data-q="${h(s.value === "(other)" ? "" : `${by}=${s.value}`)}">${icon("chip")}Devices</a></div>
+            <div class="card-b">
+              <div class="site-state">${state}</div>
+              <div class="site-share"><span class="num big">${s.online_share_24h === null ? "–" : `${s.online_share_24h}<small>%</small>`}</span><span class="faint">online, last 24 h</span></div>
+              ${siteChart(s, data)}
+              <div class="site-axis faint"><span>${clock(data.time - data.window)}</span><span>now</span></div>
+              ${worst}
+            </div></section>`;
+        })
+        .join("");
+      $$("#s-list [data-q]").forEach((a) => a.addEventListener("click", () => Object.assign(S.filter, { q: a.dataset.q, state: "all", page: 0 })));
+      // Hover: the 15-minute bucket under the pointer.
+      const tip = $("#tip");
+      $$("#s-list .site-chart").forEach((svg) => {
+        const site = sites.find((s) => s.value === svg.dataset.site);
+        const cross = $(".cross", svg);
+        $(".hit", svg).addEventListener("mousemove", (ev) => {
+          const r = svg.getBoundingClientRect();
+          const n = site.chart.length;
+          const i = Math.max(0, Math.min(n - 1, Math.round(((ev.clientX - r.left) / r.width) * (n - 1))));
+          const cx = (i / (n - 1)) * 300;
+          cross.setAttribute("x1", cx);
+          cross.setAttribute("x2", cx);
+          cross.setAttribute("visibility", "visible");
+          const t = data.time - data.window + i * data.bucket;
+          const p = site.chart[i];
+          tip.innerHTML = `<div class="t-h">${clock(t)}–${clock(t + data.bucket)}</div>
+            <div class="t-r"><i class="c1"></i>Online<b>${p === null ? "no samples" : `${p}%`}</b></div>`;
+          tip.classList.add("on");
+          tip.style.left = `${Math.min(ev.clientX + 14, window.innerWidth - 220)}px`;
+          tip.style.top = `${ev.clientY + 14}px`;
+        });
+        $(".hit", svg).addEventListener("mouseleave", () => {
+          cross.setAttribute("visibility", "hidden");
+          tip.classList.remove("on");
+        });
+      });
     },
   };
 }

@@ -1045,6 +1045,7 @@ impl App {
         Some(match (m, rest) {
             ("GET", ["summary"]) => Response::json(200, &self.summary()),
             ("GET", ["history"]) => self.history_in(req, req.query("group")),
+            ("GET", ["sites"]) => self.sites(None),
             ("GET", ["devices"]) => self.list(req),
             ("GET", ["device-names"]) => {
                 // Every device's name, for pickers: about 40 bytes a device.

@@ -24,6 +24,7 @@ pub mod report;
 pub mod rollouts;
 pub mod rsa;
 pub mod scope;
+pub mod sites;
 pub mod store;
 pub mod tokens;
 pub mod totp;

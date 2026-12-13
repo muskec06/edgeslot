@@ -641,3 +641,27 @@ button.live-cell.on svg { color: var(--accent); opacity: 1; }
 .login-card .or::before, .login-card .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .login-card a.btn { display: flex; justify-content: center; align-items: center; gap: 8px; text-decoration: none; box-sizing: border-box; }
 .login-card .or + a.btn { margin-top: 12px; }
+
+/* Sites (faz-31/01) */
+.sites-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.site .site-state { display: flex; flex-wrap: wrap; gap: 6px; }
+.site .site-state .pill svg { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; }
+.site .site-share { display: flex; align-items: baseline; gap: 8px; margin: 14px 0 6px; }
+.site .site-share .big { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
+.site .site-share small { font-size: 15px; font-weight: 500; margin-left: 1px; }
+.site-chart { width: 100%; height: 64px; display: block; overflow: visible; }
+.site-chart .gridline { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.site-chart .baseline { stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.site-chart .line { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.site-chart .area1 { fill: var(--series-1); opacity: 0.10; }
+.site-chart .d1 { fill: var(--series-1); }
+.site-chart .cross { stroke: var(--text-secondary); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.site-axis { display: flex; justify-content: space-between; font-size: 11.5px; margin-top: 4px; }
+.site-worst { list-style: none; margin: 14px 0 0; padding: 10px 0 0; border-top: 1px solid var(--border); display: grid; gap: 6px; font-size: 13px; }
+.site-worst li { display: flex; gap: 8px; align-items: baseline; }
+.site-worst li a { color: var(--text-primary); text-decoration: none; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+.site-worst li a:hover { text-decoration: underline; }
+.site-worst li .faint { margin-left: auto; }
+.bad-ink { color: var(--critical-ink); }
+.warn-ink { color: #b7800b; }
+:root:not([data-theme="light"]) .warn-ink { color: var(--warning); }

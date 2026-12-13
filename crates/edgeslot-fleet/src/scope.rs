@@ -137,6 +137,13 @@ impl App {
                 }
                 _ => Some(self.out_of_scope(caller, "the fleet's history")),
             },
+            // Its own site alone, on the same terms (faz-31/01).
+            ("GET", ["sites"]) => match (self.history_by.get(), scope.iter().next()) {
+                (Some(by), Some((k, v))) if scope.len() == 1 && k == by => {
+                    Some(self.sites(Some(v)))
+                }
+                _ => Some(self.out_of_scope(caller, "the sites")),
+            },
             // The log on screen: what happened to its devices, and what it
             // did itself; no export (all of the fleet's history).
             ("GET", ["events"]) if req.query("format").is_none() => {
@@ -661,6 +668,102 @@ mod tests {
             get(&ada, "/api/v1/history?group=bursa").1["samples"][0]["devices"],
             2
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sites_side_by_side_worst_first_and_a_scoped_account_its_own() {
+        let dir = std::env::temp_dir().join(format!("es-fleet-sites-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::new(Store::open(&dir).unwrap());
+        let t0: u64 = 1_800_000_000;
+        app.clock.store(t0, std::sync::atomic::Ordering::Relaxed);
+        let ada = token(&app, "ada", Role::Admin, "");
+        let ida = token(&app, "ida", Role::Viewer, "site=izmir");
+        let lea = token(&app, "lea", Role::Viewer, "line=a");
+        let get = |tok: &str| call(&app, "GET", "/api/v1/sites", tok, Value::Null);
+        // Without --history-by: an empty answer the panel explains.
+        let (s, v) = get(&ada);
+        assert_eq!(
+            (s, &v["by"], v["sites"].as_array().unwrap().len()),
+            (200, &Value::Null, 0)
+        );
+        app.history_by.set("site".into()).unwrap();
+        // izmir: d2 offline; bursa: d4's plugin failed; ankara: fine.
+        let site = |i: usize| ["izmir", "bursa", "ankara"][i / 3];
+        let set_online = |off: &[usize], t: u64| {
+            app.store.update(|tx| {
+                for i in 0..9 {
+                    tx.data.live.insert(
+                        format!("d{i}"),
+                        crate::store::Live {
+                            last_seen: t,
+                            online: !off.contains(&i),
+                            written: t,
+                        },
+                    );
+                }
+            })
+        };
+        app.store.update(|tx| {
+            for i in 0..9 {
+                let state = if i == 4 { "failed" } else { "running" };
+                let d: Device = serde_json::from_value(json!({
+                    "id": format!("d{i}"), "name": format!("gw-{i}"), "public_key": "", "enrolled": 0,
+                    "every": 30, "last_seen": t0 - 10 * i as u64,
+                    "labels": {"site": site(i), "line": "a"},
+                    "status": {"plugins": [{"name": "p", "state": state}]},
+                }))
+                .unwrap();
+                tx.put(d).unwrap();
+            }
+        });
+        // 12 hours of samples: d2 offline in the second 6 (izmir 2/3), d8 in the first.
+        for k in 0..1440u64 {
+            let t = t0 - 86_400 + k * 30;
+            app.clock.store(t, std::sync::atomic::Ordering::Relaxed);
+            set_online(if k < 720 { &[8] } else { &[2] }, t);
+            app.sample(t);
+        }
+        app.clock.store(t0, std::sync::atomic::Ordering::Relaxed);
+        set_online(&[2], t0);
+        let (s, v) = get(&ada);
+        assert_eq!(s, 200, "{v}");
+        let sites = v["sites"].as_array().unwrap();
+        let names: Vec<&str> = sites.iter().map(|x| x["value"].as_str().unwrap()).collect();
+        // Offline first, then problems, then the rest.
+        assert_eq!(names, ["izmir", "bursa", "ankara"]);
+        let iz = &sites[0];
+        assert_eq!(
+            (
+                iz["devices"].as_u64(),
+                iz["online"].as_u64(),
+                iz["offline"].as_u64()
+            ),
+            (Some(3), Some(2), Some(1))
+        );
+        assert_eq!(iz["worst"][0]["id"], "d2");
+        assert_eq!(iz["worst"][0]["state"], "offline");
+        // Half the day at 3/3, half at 2/3: 5/6 online.
+        assert_eq!(iz["online_share_24h"], 83.3);
+        assert_eq!(sites[1]["worst"][0]["id"], "d4");
+        assert_eq!(sites[1]["worst"][0]["state"], "problem");
+        assert_eq!(sites[1]["online_share_24h"], 100.0);
+        assert_eq!(sites[2]["online_share_24h"], 83.3);
+        assert_eq!(sites[2]["worst"].as_array().unwrap().len(), 0);
+        let chart = iz["chart"].as_array().unwrap();
+        assert_eq!(chart.len(), 96);
+        // Samples cover the first 12 hours: the later buckets are empty.
+        assert_eq!(
+            (chart[0].as_f64(), chart[47].as_f64(), &chart[95]),
+            (Some(100.0), Some(66.7), &Value::Null)
+        );
+        // A viewer scoped to izmir: izmir alone; another label: refused.
+        let (s, v) = get(&ida);
+        assert_eq!(s, 200);
+        assert_eq!(v["sites"].as_array().unwrap().len(), 1);
+        assert!(!v.to_string().contains("bursa"));
+        assert_eq!(get(&lea).0, 403);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

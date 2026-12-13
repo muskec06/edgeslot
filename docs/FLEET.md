@@ -482,6 +482,7 @@ status. API answers carry `Cache-Control: no-store`.
 | `DELETE /api/v1/users/<name>/2fa` | 204 (admin): off for that user (a lost phone); signs them out |
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (kept in `history.bin`) |
 | `GET /api/v1/history?group=V` | with `serve --history-by KEY`: the same counts of the devices whose label KEY is V (faz-30/01); a caller scoped to `KEY=V` alone gets this without asking |
+| `GET /api/v1/sites` | with `serve --history-by KEY`: per value of KEY `{value, devices, online, offline, problems, online_share_24h, chart, worst}`; `chart` is 96 points of 15 min (null: no sample), `problems` counts online devices with a failed plugin, `worst` the 5 longest offline then failing; sorted by offline, problems, share; a caller scoped to `KEY=V` alone gets only V (faz-31/01) |
 | `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
 | `GET /api/v1/approvals` | proposals waiting for an admin, oldest first: `{kind, id, subject, by, since, selector, page}` (faz-28/03; the panel's "awaiting approval" badge and page) |
@@ -888,7 +889,11 @@ Events: `config.create`, `config.update`, `config.rollback`, `config.delete`.
 
 `http://<server>/` serves the panel, built into the binary (no build step,
 no CDN): overview (stat tiles, online history, fleet health, devices that
-need attention, versions and architectures), devices (search, state
+need attention, versions and architectures), sites (with
+`serve --history-by site`: each site side by side, sorted by what needs
+attention, with its online share over the last 24 h, a 15-minute chart on
+the same 0–100% axis and its worst devices; a scoped account sees only its
+own site), devices (search, state
 filter), one device (plugins, desired state: name, channel, labels,
 pinned versions; revoke, remove; activity, identity), releases,
 rollouts (list with progress and success rate; a wizard with a live

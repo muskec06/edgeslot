@@ -1,0 +1,17 @@
+{
+  "step": "faz-31/01-saha-gorunumu",
+  "machine": "x86 (cloud container); board: not measured",
+  "setup": "serve --demo 24 --story --history-by site; tokens ada (admin), ida (viewer, site=izmir)",
+  "api": {
+    "order": ["kocaeli", "ankara", "bursa", "izmir"],
+    "kocaeli": {"devices": 6, "online": 0, "problems": 0, "online_share_24h": 98.6},
+    "ankara": {"devices": 6, "online": 4, "problems": 2, "online_share_24h": 82.2},
+    "chart_points": 96, "bucket_s": 900
+  },
+  "panel": {
+    "admin_cards": 4, "scoped_cards": 1, "tooltip": "per 15-min bucket",
+    "console_errors": "only the expected 401 before sign-in",
+    "shots": ["results/panel/2026-12-13-dark-sites.png", "results/panel/2026-12-13-light-sites.png", "results/panel/2026-12-13-dark-sites-scoped.png"]
+  },
+  "unit_test": "scope.rs sites_side_by_side_worst_first_and_a_scoped_account_its_own"
+}
