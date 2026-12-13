@@ -53,7 +53,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-saha-gorunumu](steps/faz-31/01-saha-gorunumu.md) | tamam | (4ecc066) |
-| [02-etiket-degiskenleri](steps/faz-31/02-etiket-degiskenleri.md) | tamam | (bu commit) |
+| [02-etiket-degiskenleri](steps/faz-31/02-etiket-degiskenleri.md) | tamam | (7a03852) |
 | [03-oturum-yonetimi](steps/faz-31/03-oturum-yonetimi.md) | bekliyor |  |
 | [04-toplu-olay-ozeti](steps/faz-31/04-toplu-olay-ozeti.md) | bekliyor |  |
 | [05-faz31-kapisi](steps/faz-31/05-faz31-kapisi.md) | bekliyor |  |
@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-31/02-etiket-degiskenleri — tamam (bu commit)
+### faz-31/02-etiket-degiskenleri — tamam (7a03852)
 - Ne var: fill.rs (`Template::parse/fill/values`, `Fill{rev,vals,bump}`, `Cache`: şablon + cihaz başına imza), configs.rs `App::configs_for` (heartbeat), `device_state(.., keys, ..)` `missing_label`, `POST configs/<id>/preview`; store `Device.fills`; panel "What a device gets" kartı
 - Sonraki adımın kullanacağı: `App.fills`, olay türü `config.refill`
 - Çalıştır: `python3 scripts/config_fill.py` (gerçek edgeslotd + ajan, 3 kart)
