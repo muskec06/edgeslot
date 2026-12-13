@@ -54,7 +54,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-saha-gorunumu](steps/faz-31/01-saha-gorunumu.md) | tamam | (4ecc066) |
 | [02-etiket-degiskenleri](steps/faz-31/02-etiket-degiskenleri.md) | tamam | (7a03852) |
-| [03-oturum-yonetimi](steps/faz-31/03-oturum-yonetimi.md) | tamam | (bu commit) |
+| [03-oturum-yonetimi](steps/faz-31/03-oturum-yonetimi.md) | tamam | (ddeef2b) |
 | [04-toplu-olay-ozeti](steps/faz-31/04-toplu-olay-ozeti.md) | bekliyor |  |
 | [05-faz31-kapisi](steps/faz-31/05-faz31-kapisi.md) | bekliyor |  |
 
@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-31/03-oturum-yonetimi — tamam (bu commit)
+### faz-31/03-oturum-yonetimi — tamam (ddeef2b)
 - Ne var: users.rs `Sessions` (`Session{id,opened,last_used,expires,addr,via,agent}`, `Origin::of`, `of_user`, `counts`, `close_id`), `GET/DELETE users/{me|ad}/sessions[/id]`, `session.close` olayı; oidc.rs `session_secs` + `--oidc-session-hours`; `/info` `sso_user`; panel: Users'ta oturum sütunu/listesi, hesapta "Your sessions", süresi biten SSO oturumu IdP'ye döner
 - Sonraki adımın kullanacağı: `App::sessions`, `Caller::token_only`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib sessions_are`
