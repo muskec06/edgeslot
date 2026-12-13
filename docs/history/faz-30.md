@@ -60,4 +60,4 @@
 | [04a-oidc-sunucu](steps/faz-30/04a-oidc-sunucu.md) | tamam | (1b9bff5) |
 | [04b-oidc-panel](steps/faz-30/04b-oidc-panel.md) | tamam | (08b630a) |
 | [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | tamam | (cecf3fe) |
-| [06-faz30-kapisi](steps/faz-30/06-faz30-kapisi.md) | tamam | (bu commit) |
+| [06-faz30-kapisi](steps/faz-30/06-faz30-kapisi.md) | tamam | (d0bd3c8) |

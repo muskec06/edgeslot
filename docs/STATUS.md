@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-30/06-faz30-kapisi — tamam (bu commit)
+### faz-30/06-faz30-kapisi — tamam (d0bd3c8)
 - Ne var: scripts/gate_faz30.py (`check_history`, `check_bulk30`, `check_tokens`, `check_oidc` sahte IdP + http.client, `check_backup30` en uzun < 50 ms, `check_audit_scan`; önceki kapıların kontrolleri); tokens.rs: döndürmede geçiş 0 olsa da eski sır `previous`'ta tutulur (red `token_rotated`)
 - Sonraki adımın kullanacağı: devices.rs `history_in`/`group_counts`, `App.history_by`
 - Çalıştır: `python3 scripts/gate_faz30.py --out results/<tarih>-gate-faz30.json`
