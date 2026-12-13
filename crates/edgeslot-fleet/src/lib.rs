@@ -9,6 +9,7 @@ pub mod api;
 pub mod approval;
 pub mod backup;
 pub mod configs;
+pub mod daily;
 pub mod demo;
 pub mod devices;
 pub mod dist;

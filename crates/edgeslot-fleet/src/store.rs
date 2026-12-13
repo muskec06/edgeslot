@@ -213,6 +213,8 @@ pub struct Data {
     pub events_max: u64,
     /// Fleet counts sampled by the server's tick, newest last (memory only).
     pub history: VecDeque<Sample>,
+    /// Daily availability per site (faz-32/02).
+    pub daily: crate::daily::Daily,
 }
 
 /// One point of the dashboard's history.

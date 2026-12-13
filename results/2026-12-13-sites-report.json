@@ -1,0 +1,97 @@
+{
+ "nov": {
+  "status": 200,
+  "months": [
+   "2026-10",
+   "2026-11",
+   "2026-12"
+  ],
+  "fleet": {
+   "days": 30,
+   "device_hours": 21600,
+   "measured": 100,
+   "offline_device_hours": 1234,
+   "online": 94.28,
+   "outages": 1836,
+   "problems": 13.27,
+   "value": null,
+   "worst_day": {
+    "date": "2026-11-17",
+    "online": 89.56
+   }
+  },
+  "sites": [
+   [
+    "ankara",
+    96.51,
+    447,
+    "2026-11-02",
+    100
+   ],
+   [
+    "bursa",
+    85.63,
+    468,
+    "2026-11-29",
+    100
+   ],
+   [
+    "izmir",
+    97.51,
+    486,
+    "2026-11-09",
+    100
+   ],
+   [
+    "kocaeli",
+    98.27,
+    435,
+    "2026-11-17",
+    100
+   ]
+  ]
+ },
+ "dec": {
+  "month": "2026-12",
+  "fleet_measured": 98.77,
+  "sites": 4
+ },
+ "csv": {
+  "status": 200,
+  "type": "text/csv; charset=utf-8",
+  "lines": 6,
+  "head": [
+   "site,online_percent,problem_percent,outages,offline_device_hours,worst_day,worst_day_online_percent,measured_percent",
+   "ankara,96.51,17.22,447,175,2026-11-02,78.37,100",
+   "bursa,85.63,15.13,468,827,2026-11-29,68.06,100"
+  ]
+ },
+ "scoped": {
+  "sites": [
+   "izmir"
+  ],
+  "fleet": null
+ },
+ "dark_errors": [],
+ "light_errors": [],
+ "machine": "x86_64 container (x86; demo data: simulated devices, 30, --history-by site)",
+ "size": {
+  "add_sample_us": 4.3,
+  "added_bytes": 1066400,
+  "days": 400,
+  "devices": 10000,
+  "history_bytes_with": 1066468,
+  "history_bytes_without": 68,
+  "journal_bytes": 2742,
+  "journal_ms": 0.2,
+  "loaded": "history: 0 fleet samples, metrics of 0 devices, field data of 0 devices, 1 journal records",
+  "read_ms": 7.1,
+  "rows": 26000,
+  "rss_added_kb": 2316,
+  "same_after_reload": true,
+  "sites": 64,
+  "write_ms_with": 6.2,
+  "write_ms_without": 0.3
+ },
+ "unit_test": "scope::a_monthly_report_per_site_from_three_days_with_a_six_hour_outage (izmir 6 h of 48 down: 87.4-87.8 %, 2 outages, worst day 2026-11-30; month boundary; scoped; snapshot + journal reload)"
+}

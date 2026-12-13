@@ -344,6 +344,8 @@ pub fn repo(data: &Path) -> Result<crate::releases::Repo, String> {
 
 /// How much history the demo makes up at start (the panel's longest view).
 const BACKFILL: u64 = 24 * 3600;
+/// Days of daily availability made up for the monthly report.
+const DAILY_BACKFILL: u64 = 62;
 
 /// Enrolls `n` simulated devices (keys under `<data>/demo-keys`), backfills
 /// a day of history and keeps them reporting from a thread.
@@ -814,6 +816,77 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
             });
         }
     });
+    // Two months of daily availability per site (faz-32/02), from the
+    // same model on coarser steps, with now and then a site down for a
+    // few hours; up to now: the live samples go on from here.
+    if app.history_by.get().is_some() {
+        let step: u64 = if n <= 500 { 600 } else { 3600 };
+        let today = now / crate::daily::DAY;
+        let values: Vec<String> = {
+            let mut v: Vec<String> = by.iter().flatten().cloned().collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        let mut daily = crate::daily::Daily::new();
+        for day in today.saturating_sub(DAILY_BACKFILL)..=today {
+            let start = day * crate::daily::DAY;
+            // A site down (by its position) for 2–6 hours this day.
+            let site_down = |v: &str| -> Option<(u64, u64)> {
+                let k = values.iter().position(|x| x == v)?;
+                (mix(k + 1000, day) % 13 == 0).then(|| {
+                    let from = start + (mix(k, day) % 16 + 2) * 3600;
+                    (from, from + (mix(k + 7, day) % 5 + 2) * 3600)
+                })
+            };
+            let mut was = vec![true; n];
+            let rows = daily.entry(day as u32).or_default();
+            let mut t = start;
+            while t < (start + crate::daily::DAY).min(now) {
+                let mut acc: std::collections::BTreeMap<&str, [u64; 4]> =
+                    std::collections::BTreeMap::new();
+                for i in 0..n {
+                    let down = by[i]
+                        .as_deref()
+                        .and_then(site_down)
+                        .is_some_and(|(a, b)| (a..b).contains(&t));
+                    let on = !down && !offline(i, n, t);
+                    let bad = on && failing(i, sims[i].plugins.len(), t).is_some();
+                    let gone = u64::from(was[i] && !on);
+                    was[i] = on;
+                    for key in [Some(crate::daily::FLEET), by[i].as_deref()]
+                        .into_iter()
+                        .flatten()
+                    {
+                        let c = acc.entry(key).or_default();
+                        c[0] += 1;
+                        c[1] += u64::from(on);
+                        c[2] += u64::from(bad);
+                        c[3] += gone;
+                    }
+                }
+                for (v, c) in acc {
+                    let r = match rows.iter_mut().find(|r| r.value == v) {
+                        Some(r) => r,
+                        None => {
+                            rows.push(crate::daily::DayCount {
+                                value: v.to_string(),
+                                ..Default::default()
+                            });
+                            rows.last_mut().unwrap()
+                        }
+                    };
+                    r.secs += step as u32;
+                    r.devices += c[0] * step;
+                    r.online += c[1] * step;
+                    r.problems += c[2] * step;
+                    r.outages += c[3] as u32;
+                }
+                t += step;
+            }
+        }
+        app.store.update(|tx| tx.data.daily = daily);
+    }
     // And each device's metrics, a heartbeat a minute.
     for k in (1..=BACKFILL / 60).rev() {
         let t = now - k * 60;

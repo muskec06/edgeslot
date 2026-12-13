@@ -294,7 +294,15 @@ or after their `--fleet` is changed).
 Device metrics, field data history and the fleet history chart live in
 memory. A snapshot of them is `<data>/history.bin`: `ESFHIST1`, a format
 number, the payload's length, the payload (little-endian rings) and its
-SHA-256. Every 5 minutes (`serve --history-every SECS`; 0: only when
+SHA-256. Format 3 (faz-32/02) adds the daily availability counts after the
+fleet samples: per UTC day and per value of `--history-by` (and the whole
+fleet) the device-seconds counted, online and with a problem, the seconds
+measured and the devices that went offline; 400 days kept, about 1.07 MB
+for 64 sites (+6–9 ms a snapshot, a journal record carries the last two
+days, 2.7 KB; `cargo run -p edgeslot-fleet --release --example daily_size`,
+x86). A sample counts for the time since the one before, at most 60 s:
+hours the server was down are not counted as offline but lower
+`measured`. Formats 1 and 2 are still read. Every 5 minutes (`serve --history-every SECS`; 0: only when
 stopping) the server appends to `<data>/history.log` only what changed
 since its last write, a record sealed the same way (`ESFJRNL1`); it takes
 a new snapshot, which empties the journal, when the journal passes half
@@ -486,6 +494,7 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (kept in `history.bin`) |
 | `GET /api/v1/history?group=V` | with `serve --history-by KEY`: the same counts of the devices whose label KEY is V (faz-30/01); a caller scoped to `KEY=V` alone gets this without asking |
 | `GET /api/v1/sites` | with `serve --history-by KEY`: per value of KEY `{value, devices, online, offline, problems, online_share_24h, chart, worst}`; `chart` is 96 points of 15 min (null: no sample), `problems` counts online devices with a failed plugin, `worst` the 5 longest offline then failing; sorted by offline, problems, share; a caller scoped to `KEY=V` alone gets only V (faz-31/01) |
+| `GET /api/v1/sites/report?month=YYYY-MM[&format=csv]` | with `--history-by KEY`: the month's report from the daily counts (faz-32/02): `sites` `[{value, online, problems, outages, offline_device_hours, device_hours, worst_day: {date, online}, days, measured}]` (percentages), `fleet` (the same for every device; null for a scoped caller), `months` with data, `from`/`to`; default the current month (UTC); 400 `bad_month`; a caller scoped to `KEY=V` gets V alone; CSV one row per site and `(all devices)` |
 | `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
 | `GET /api/v1/approvals` | proposals waiting for an admin, oldest first: `{kind, id, subject, by, since, selector, page}` (faz-28/03; the panel's "awaiting approval" badge and page) |
@@ -962,7 +971,10 @@ need attention, versions and architectures), sites (with
 `serve --history-by site`: each site side by side, sorted by what needs
 attention, with its online share over the last 24 h, a 15-minute chart on
 the same 0–100% axis and its worst devices; a scoped account sees only its
-own site), devices (search, state
+own site; a monthly report: per site the online share of device time, the
+share with a problem, outages, offline device-hours, the worst day and the
+share of the month measured, with a month picker, CSV and a print layout),
+devices (search, state
 filter), one device (plugins, desired state: name, channel, labels,
 pinned versions; revoke, remove; activity, identity), releases,
 rollouts (list with progress and success rate; a wizard with a live

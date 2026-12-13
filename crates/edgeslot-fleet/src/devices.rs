@@ -673,10 +673,15 @@ impl App {
                         .then(|| (id.clone(), l.last_seen))
                 })
                 .collect();
+            let by = self.history_by.get();
             for (id, seen) in gone {
                 if let Some(l) = tx.data.live.get_mut(&id) {
                     l.online = false;
                 }
+                let value = by
+                    .and_then(|k| tx.data.devices.get(&id)?.labels.get(k))
+                    .map(|v| crate::daily::group_of(&tx.data, v).to_string());
+                crate::daily::add_outage(&mut tx.data.daily, now, value.as_deref());
                 if let Some(mut d) = tx.data.devices.get(&id).cloned() {
                     let name = d.name.clone();
                     d.last_seen = d.last_seen.max(seen);
@@ -732,6 +737,12 @@ impl App {
             groups,
         };
         self.store.update(|tx| {
+            let step = tx
+                .data
+                .history
+                .back()
+                .map_or(SAMPLE_EVERY, |p| now.saturating_sub(p.time));
+            crate::daily::add_sample(&mut tx.data.daily, &sample, step);
             tx.data.history.push_back(sample);
             while tx.data.history.len() > SAMPLES {
                 tx.data.history.pop_front();
@@ -1052,6 +1063,7 @@ impl App {
             ("GET", ["summary"]) => Response::json(200, &self.summary()),
             ("GET", ["history"]) => self.history_in(req, req.query("group")),
             ("GET", ["sites"]) => self.sites(None),
+            ("GET", ["sites", "report"]) => self.sites_report(req, None),
             ("GET", ["devices"]) => self.list(req),
             ("GET", ["device-names"]) => {
                 // Every device's name, for pickers: about 40 bytes a device.

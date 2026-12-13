@@ -14,6 +14,7 @@ const ICON = {
   grid: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
   chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
+  print: '<path d="M6 9V3h12v6M6 18H4v-7h16v7h-2"/><path d="M8 14h8v7H8z"/>',
   pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -346,6 +347,7 @@ function route() {
   if (parts[0] === "devices" && parts[1]) view = deviceView(decodeURIComponent(parts[1]));
   else if (parts[0] === "devices") view = devicesView();
   else if (parts[0] === "enroll") view = enrollView();
+  else if (parts[0] === "sites" && parts[1] === "report") view = siteReportView(parts[2] ? decodeURIComponent(parts[2]) : "");
   else if (parts[0] === "sites") view = sitesView();
   else if (parts[0] === "groups") view = groupsView();
   else if (parts[0] === "releases") view = releasesView();
@@ -2403,6 +2405,63 @@ function siteChart(site, v) {
       <rect x="0" y="0" width="${W}" height="${H}" fill="transparent" class="hit"/></svg>`;
 }
 
+// The monthly availability report (faz-32/02): per site, the share of
+// device time online, the worst day and the outages; printable.
+function siteReportView(month) {
+  let shown = null;
+  const share = (v) => (v == null ? "—" : `${v.toFixed(v >= 99.95 || v === 0 ? 1 : 2)}%`);
+  const tone = (v) => (v == null ? "" : v >= 99.5 ? "good" : v >= 97 ? "warn" : "bad");
+  return {
+    mount(el) {
+      setNav("#/sites", `<a href="#/sites">Sites</a><span class="faint">/</span><b>Monthly report</b>`);
+      el.innerHTML = `<div id="sr"><div class="empty">Loading…</div></div>`;
+    },
+    async update() {
+      let r;
+      try {
+        r = await api("GET", `/sites/report${month ? `?month=${encodeURIComponent(month)}` : ""}`);
+      } catch (e) {
+        $("#sr").innerHTML = `<section class="card"><div class="card-b empty">${h(e.message)}</div></section>`;
+        return;
+      }
+      const key = JSON.stringify(r);
+      if (key === shown) return;
+      shown = key;
+      const months = [...new Set([...r.months, r.month])].sort().reverse();
+      const sites = [...r.sites].sort((a, b) => (a.online ?? 101) - (b.online ?? 101) || a.value.localeCompare(b.value));
+      const f = r.fleet;
+      const rows = sites
+        .map(
+          (x) => `<tr><td><b>${h(x.value)}</b></td>
+          <td><div class="sr-share"><span class="num ${tone(x.online)}-ink">${share(x.online)}</span><span class="bar"><i class="${tone(x.online)}" data-w="${x.online ?? 0}"></i></span></div></td>
+          <td class="right num">${share(x.problems)}</td>
+          <td class="right num">${x.outages}</td>
+          <td class="right num">${x.offline_device_hours}</td>
+          <td>${x.worst_day ? `<span class="mono">${h(x.worst_day.date)}</span> <span class="num ${tone(x.worst_day.online)}-ink">${share(x.worst_day.online)}</span>` : "—"}</td>
+          <td class="right num muted">${share(x.measured)}</td></tr>`,
+        )
+        .join("");
+      $("#sr").innerHTML = `
+        <div class="hero"><div><h1>Availability · ${h(r.month)}</h1>
+          <p>Share of device time online per value of the <span class="mono">${h(r.by)}</span> label, ${h(r.from)} to ${h(r.to)} (UTC). Counted while the server runs; “measured” is the share of the month it did.</p></div>
+          <div class="ro-acts no-print"><select class="input" id="sr-month" aria-label="Month">${months.map((m) => `<option ${m === r.month ? "selected" : ""}>${h(m)}</option>`).join("")}</select>
+            <a class="btn" href="/api/v1/sites/report?month=${encodeURIComponent(r.month)}&format=csv" download>${icon("down")}CSV</a>
+            <button class="btn primary" id="sr-print">${icon("print")}Print</button></div></div>
+        ${f ? `<div class="grid g-4">
+          <section class="card tile"><div class="tile-label">${icon("pulse")}Fleet online</div><div class="tile-value num">${share(f.online)}</div><div class="tile-foot">${f.device_hours.toLocaleString()} device-hours counted</div></section>
+          <section class="card tile"><div class="tile-label">${icon("alert")}Outages</div><div class="tile-value num">${f.outages}</div><div class="tile-foot">devices that went offline</div></section>
+          <section class="card tile"><div class="tile-label">${icon("clock")}Offline</div><div class="tile-value num">${f.offline_device_hours.toLocaleString()}<small> h</small></div><div class="tile-foot">device-hours</div></section>
+          <section class="card tile"><div class="tile-label">${icon("check")}Measured</div><div class="tile-value num">${share(f.measured)}</div><div class="tile-foot">of the month so far</div></section></div>` : ""}
+        <section class="card mt table-wrap"><table class="sr-table"><thead><tr><th>${h(r.by)}</th><th>Online</th><th class="right">With a problem</th><th class="right">Outages</th><th class="right">Offline device-h</th><th>Worst day</th><th class="right">Measured</th></tr></thead>
+          <tbody>${rows || `<tr><td colspan="7"><div class="empty">No data for ${h(r.month)}: days are counted from the first sample with <span class="mono">--history-by</span>.</div></td></tr>`}</tbody></table></section>
+        <p class="faint sr-note">Edgeslot Fleet · generated ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC · sorted by online share, lowest first</p>`;
+      $$("#sr .bar i").forEach((i) => (i.style.width = `${i.dataset.w}%`));
+      $("#sr-month").addEventListener("change", (e) => (location.hash = `#/sites/report/${e.target.value}`));
+      $("#sr-print").addEventListener("click", () => window.print());
+    },
+  };
+}
+
 function sitesView() {
   let sort = "attention";
   let data = null;
@@ -2410,7 +2469,8 @@ function sitesView() {
     mount(el) {
       setNav("#/sites", "<b>Sites</b>");
       el.innerHTML = `
-        <div class="hero"><div><h1>Sites</h1><p id="s-intro">Every site side by side: where devices are offline or failing now, and how much of the last day they were online.</p></div></div>
+        <div class="hero"><div><h1>Sites</h1><p id="s-intro">Every site side by side: where devices are offline or failing now, and how much of the last day they were online.</p></div>
+          <a class="btn" href="#/sites/report">${icon("clock")}Monthly report</a></div>
         <div class="toolbar"><span class="muted">Sort by</span><div class="seg-ctl" id="s-sort">
           <button data-s="attention" class="on">Needs attention</button><button data-s="share">Online share</button><button data-s="name">Name</button></div>
           <span class="right faint" id="s-n"></span></div>

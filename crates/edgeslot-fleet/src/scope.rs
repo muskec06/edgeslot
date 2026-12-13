@@ -144,6 +144,12 @@ impl App {
                 }
                 _ => Some(self.out_of_scope(caller, "the sites")),
             },
+            ("GET", ["sites", "report"]) => match (self.history_by.get(), scope.iter().next()) {
+                (Some(by), Some((k, v))) if scope.len() == 1 && k == by => {
+                    Some(self.sites_report(req, Some(v)))
+                }
+                _ => Some(self.out_of_scope(caller, "the sites' report")),
+            },
             // The log on screen: what happened to its devices, and what it
             // did itself; no export (all of the fleet's history).
             ("GET", ["events"]) if req.query("format").is_none() => {
@@ -835,6 +841,177 @@ mod tests {
         text.extend_from_slice(format!("{end}\n").as_bytes());
         let r = edgeslot_tool::audit::verify(&String::from_utf8(text).unwrap(), None).unwrap();
         assert_eq!(r.events, count);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_monthly_report_per_site_from_three_days_with_a_six_hour_outage() {
+        let dir = std::env::temp_dir().join(format!("es-fleet-report-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::new(Store::open(&dir).unwrap());
+        app.history_by.set("site".into()).unwrap();
+        // 2026-11-29 00:00 UTC; the third day is 2026-12-01.
+        let t0: u64 = 20_786 * 86_400;
+        app.clock.store(t0, std::sync::atomic::Ordering::Relaxed);
+        let ada = token(&app, "ada", Role::Admin, "");
+        let ida = token(&app, "ida", Role::Viewer, "site=izmir");
+        let lea = token(&app, "lea", Role::Viewer, "line=a");
+        let site = |i: usize| ["izmir", "bursa"][i / 2];
+        app.store.update(|tx| {
+            for i in 0..4 {
+                let d: Device = serde_json::from_value(json!({
+                    "id": format!("d{i}"), "name": format!("gw-{i}"), "public_key": "", "enrolled": 0,
+                    "every": 30, "labels": {"site": site(i), "line": "a"},
+                }))
+                .unwrap();
+                tx.put(d).unwrap();
+            }
+        });
+        // izmir is gone 2026-11-30 06:00 to 12:00.
+        let (down, up) = (t0 + 86_400 + 6 * 3600, t0 + 86_400 + 12 * 3600);
+        for k in 0..=(3 * 86_400 / 30) {
+            let t = t0 + k * 30;
+            app.clock.store(t, std::sync::atomic::Ordering::Relaxed);
+            app.store.update(|tx| {
+                for i in 0..4 {
+                    if i < 2 && (down..up).contains(&t) {
+                        continue;
+                    }
+                    tx.data.live.insert(
+                        format!("d{i}"),
+                        crate::store::Live {
+                            last_seen: t,
+                            online: true,
+                            written: t,
+                        },
+                    );
+                }
+            });
+            app.tick();
+        }
+        let get = |tok: &str, q: &str| {
+            call(
+                &app,
+                "GET",
+                &format!("/api/v1/sites/report?{q}"),
+                tok,
+                Value::Null,
+            )
+        };
+        let (s, v) = get(&ada, "month=2026-11");
+        assert_eq!(s, 200, "{v}");
+        assert_eq!(
+            (v["from"].as_str(), v["to"].as_str()),
+            (Some("2026-11-01"), Some("2026-11-30"))
+        );
+        let sites = v["sites"].as_array().unwrap();
+        let names: Vec<&str> = sites.iter().map(|x| x["value"].as_str().unwrap()).collect();
+        assert_eq!(names, ["bursa", "izmir"]);
+        let iz = &sites[1];
+        // 6 hours of 48 offline, a heartbeat's grace (90 s) later: ~87.6 %.
+        let share = iz["online"].as_f64().unwrap();
+        assert!((87.4..87.8).contains(&share), "{iz}");
+        assert_eq!(iz["outages"], 2);
+        assert_eq!(iz["worst_day"]["date"], "2026-11-30");
+        assert!(iz["worst_day"]["online"].as_f64().unwrap() < 76.0, "{iz}");
+        assert_eq!(iz["days"], 2);
+        assert_eq!(sites[0]["online"], 100.0);
+        assert_eq!(sites[0]["outages"], 0);
+        // Two days measured of the whole month (30 days).
+        let m = iz["measured"].as_f64().unwrap();
+        assert!((6.6..6.7).contains(&m), "{iz}");
+        let fleet = &v["fleet"];
+        assert!(
+            (93.7..93.9).contains(&fleet["online"].as_f64().unwrap()),
+            "{fleet}"
+        );
+        // December: one full day and the first sample of the next, of 2 so far.
+        let (_, v) = get(&ada, "month=2026-12");
+        let iz = &v["sites"][1];
+        assert_eq!(
+            (&iz["online"], &iz["outages"], &iz["days"]),
+            (&json!(100.0), &json!(0), &json!(2))
+        );
+        assert!(
+            (50.0..50.1).contains(&iz["measured"].as_f64().unwrap()),
+            "{iz}"
+        );
+        assert_eq!(v["months"], json!(["2026-11", "2026-12"]));
+        // A month without data; a bad one.
+        assert_eq!(get(&ada, "month=2026-10").1["sites"], json!([]));
+        assert_eq!(get(&ada, "month=2026-1").0, 400);
+        // CSV.
+        let r = app.handle(&Request {
+            method: "GET".into(),
+            path: "/api/v1/sites/report".into(),
+            query: vec![
+                ("month".into(), "2026-11".into()),
+                ("format".into(), "csv".into()),
+            ],
+            headers: vec![("authorization".into(), format!("Bearer {ada}"))],
+            ..Default::default()
+        });
+        let text = String::from_utf8(r.body).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 4, "{text}");
+        assert!(
+            lines[2].starts_with("izmir,87.")
+                && lines[2].contains(",2,")
+                && lines[2].contains("2026-11-30"),
+            "{text}"
+        );
+        assert!(lines[3].starts_with("(all devices),"), "{text}");
+        // Scoped to izmir: izmir alone, no fleet row; another label: refused.
+        let (s, v) = get(&ida, "month=2026-11");
+        assert_eq!(
+            (s, v["sites"].as_array().unwrap().len(), &v["fleet"]),
+            (200, 1, &Value::Null)
+        );
+        assert_eq!(v["sites"][0]["value"], "izmir");
+        assert_eq!(get(&lea, "month=2026-11").0, 403);
+        // The days survive a restart (history.bin, format 3).
+        app.save_history().unwrap();
+        // And through the journal: ten more minutes, one izmir device gone.
+        for k in 1..=20u64 {
+            let t = t0 + 3 * 86_400 + k * 30;
+            app.clock.store(t, std::sync::atomic::Ordering::Relaxed);
+            app.store.update(|tx| {
+                for i in 1..4 {
+                    let l = tx.data.live.get_mut(&format!("d{i}")).unwrap();
+                    l.last_seen = t;
+                }
+            });
+            app.tick();
+        }
+        assert!(!app.write_history().unwrap().snapshot);
+        let dec = get(&ada, "month=2026-12").1;
+        assert_eq!(dec["sites"][1]["outages"], 1, "{dec}");
+        let before = get(&ada, "month=2026-11").1;
+        let again = App::new(Store::open(&dir).unwrap());
+        again.history_by.set("site".into()).unwrap();
+        again
+            .clock
+            .store(t0 + 3 * 86_400, std::sync::atomic::Ordering::Relaxed);
+        again.load_history().unwrap();
+        let tok = token(&again, "ada2", Role::Admin, "");
+        let after = call(
+            &again,
+            "GET",
+            "/api/v1/sites/report?month=2026-11",
+            &tok,
+            Value::Null,
+        )
+        .1;
+        assert_eq!(before["sites"], after["sites"]);
+        let dec2 = call(
+            &again,
+            "GET",
+            "/api/v1/sites/report?month=2026-12",
+            &tok,
+            Value::Null,
+        )
+        .1;
+        assert_eq!(dec["sites"], dec2["sites"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

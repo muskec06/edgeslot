@@ -46,8 +46,9 @@ pub struct Written {
     pub hold: std::time::Duration,
 }
 /// The payload layout this server writes and reads.
-pub const FORMAT: u32 = 2;
-/// The oldest layout still read: format 1 has no groups (before faz-30/01).
+pub const FORMAT: u32 = 3;
+/// The oldest layout still read: format 1 has no groups (before faz-30/01),
+/// format 2 no daily counts (before faz-32/02).
 pub const FORMAT_MIN: u32 = 1;
 
 /// Wraps a payload with the header and checksum.
@@ -166,6 +167,7 @@ impl App {
         let mut e = Enc(Vec::with_capacity(1 << 20));
         let samples: Vec<Sample> = self.store.read(|d| d.history.iter().cloned().collect());
         put_samples(&mut e, &samples);
+        self.store.read(|d| crate::daily::put(&mut e, &d.daily, 0));
         let hold = self.metrics.encode(&mut e, None, CHUNK);
         (seal(&e.0), hold)
     }
@@ -224,6 +226,7 @@ impl App {
             let samples: Vec<Sample> = self.store.read(|d| d.history.iter().cloned().collect());
             put_samples(&mut e, &samples);
             drop(samples);
+            self.store.read(|d| crate::daily::put(&mut e, &d.daily, 0));
             let hold = {
                 let mut out = |b: &[u8]| -> Result<(), String> {
                     sum.update(b);
@@ -330,6 +333,10 @@ impl App {
                 .collect()
         });
         put_samples(&mut e, &samples);
+        // The days the samples since the mark (and outages) changed.
+        let from = (mark.saturating_sub(OVERLAP) / crate::daily::DAY) as u32;
+        self.store
+            .read(|d| crate::daily::put(&mut e, &d.daily, from));
         let hold = self.metrics.encode(&mut e, Some(mark), CHUNK);
         let bytes = seal_as(JMAGIC, &e.0);
         let path = dir.join(JOURNAL);
@@ -390,14 +397,21 @@ impl App {
             let r = (|| {
                 let _since = d.u64()?;
                 let samples = read_samples(&mut d, format)?;
+                let days = if format >= 3 {
+                    crate::daily::read(&mut d)?
+                } else {
+                    Default::default()
+                };
                 self.metrics.apply(&mut d, |id| ids.contains(id))?;
                 if !d.0.is_empty() {
                     return Err("bytes after the end".to_string());
                 }
-                Ok(samples)
+                Ok((samples, days))
             })();
-            let Ok(samples) = r else { break };
+            let Ok((samples, days)) = r else { break };
             self.store.update(|tx| {
+                // A record's days are whole: they replace those before.
+                tx.data.daily.extend(days);
                 let last = tx.data.history.back().map_or(0, |s| s.time);
                 tx.data
                     .history
@@ -424,6 +438,11 @@ impl App {
         let (format, payload) = open(bytes)?;
         let mut d = Dec(payload);
         let samples: std::collections::VecDeque<Sample> = read_samples(&mut d, format)?.into();
+        let days = if format >= 3 {
+            crate::daily::read(&mut d)?
+        } else {
+            Default::default()
+        };
         let ids: std::collections::HashSet<String> =
             self.store.read(|d| d.devices.keys().cloned().collect());
         let (m, f) = self.metrics.decode(&mut d, |id| ids.contains(id))?;
@@ -436,6 +455,9 @@ impl App {
             let newer: Vec<Sample> = tx.data.history.drain(..).collect();
             let last = samples.back().map_or(0, |s| s.time);
             tx.data.history = samples;
+            // Days counted since the start (none, normally) stay newest.
+            let counted = std::mem::replace(&mut tx.data.daily, days);
+            tx.data.daily.extend(counted);
             tx.data
                 .history
                 .extend(newer.into_iter().filter(|s| s.time > last));

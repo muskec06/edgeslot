@@ -679,3 +679,19 @@ button.live-cell.on svg { color: var(--accent); opacity: 1; }
 .bad-ink { color: var(--critical-ink); }
 .warn-ink { color: #b7800b; }
 :root:not([data-theme="light"]) .warn-ink { color: var(--warning); }
+
+/* Monthly availability report (faz-32/02) */
+.sr-share { display: flex; align-items: center; gap: 10px; min-width: 180px; }
+.sr-share .num { width: 64px; }
+.sr-share .bar { flex: 1; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.sr-share .bar i { display: block; height: 100%; border-radius: 3px; background: var(--good); }
+.sr-share .bar i.warn { background: var(--warning); }
+.sr-share .bar i.bad { background: var(--critical); }
+.sr-note { margin-top: 12px; font-size: 12px; }
+@media print {
+  .side, .top, .demo-banner, .no-print { display: none !important; }
+  .shell { display: block; }
+  body, .main, .content { background: #fff !important; color: #000 !important; }
+  .card { box-shadow: none !important; border: 1px solid #ccc !important; background: #fff !important; }
+}
+#sr-month { min-width: 130px; }
