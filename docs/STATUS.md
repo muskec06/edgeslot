@@ -54,7 +54,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsamli-gecmis](steps/faz-30/01-kapsamli-gecmis.md) | tamam | (30438e6) |
 | [02-toplu-etiket](steps/faz-30/02-toplu-etiket.md) | tamam | (b1c56e7) |
 | [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | tamam | (8d842b8) |
-| [04a-oidc-sunucu](steps/faz-30/04a-oidc-sunucu.md) | tamam | (bu commit) |
+| [04a-oidc-sunucu](steps/faz-30/04a-oidc-sunucu.md) | tamam | (1b9bff5) |
 | [04b-oidc-panel](steps/faz-30/04b-oidc-panel.md) | bekliyor |  |
 | [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | bekliyor |  |
 | [06-faz30-kapisi](steps/faz-30/06-faz30-kapisi.md) | bekliyor |  |
@@ -88,7 +88,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-201
 - Açık: panel oturumu anahtarla açıldıysa çerez anahtarın kendisi: süre bitince oturum da düşer (doğru)
 
-### faz-30/04a-oidc-sunucu — tamam (bu commit)
+### faz-30/04a-oidc-sunucu — tamam (1b9bff5)
 - Ne var: fleet oidc.rs (`Oidc`, `Mapping`/`Rule`, `check_token`, `App::oidc_start`/`oidc_callback`, `b64url`, `form`); rsa.rs (`verify`, PKCS#1 v1.5 + SHA-256, Montgomery); `User.sso`; `GET /api/v1/oidc/start|callback`; `/info` `sso`; `serve --oidc-issuer/--oidc-client-id/--oidc-secret-file/--oidc-map`
 - Sonraki adımın kullanacağı: `/info` `sso` (giriş düğmesi), `/api/v1/oidc/start`, `user_json` `sso`, `oidc::page` (hata sayfası, panel görünümüne alınacak)
 - Çalıştır: `cargo test -p edgeslot-fleet --lib oidc::`
