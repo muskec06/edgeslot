@@ -55,7 +55,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kademeli-yapilandirma](steps/faz-32/01-kademeli-yapilandirma.md) | tamam | (67b5384) |
 | [02-saha-sla-raporu](steps/faz-32/02-saha-sla-raporu.md) | tamam | (8b35aec) |
-| [03-ice-aktarma-ayrintisi](steps/faz-32/03-ice-aktarma-ayrintisi.md) | tamam | (bu commit) |
+| [03-ice-aktarma-ayrintisi](steps/faz-32/03-ice-aktarma-ayrintisi.md) | tamam | (f70dcb8) |
 | [04-faz32-kapisi](steps/faz-32/04-faz32-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-32/03-ice-aktarma-ayrintisi — tamam (bu commit)
+### faz-32/03-ice-aktarma-ayrintisi — tamam (f70dcb8)
 - Ne var: store.rs `Event.changes` (`Changes`, `Tx::event_with`), groups.rs (`event_for`, `split_changes`, `EVENT_LINE_MAX` 1 MiB; içe aktarma cihaz başına [önce, sonra]), panel cihaz zaman çizelgesinde "key: önce → sonra"; DECISIONS.md 210 → 59 satır (değişmiş, Faz 0–20 ve kapı kayıtları arşivde), progress.py arşivi de sayar
 - Sonraki adımın kullanacağı: `device.bulk` `changes`, `change_count`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib import_keeps`
