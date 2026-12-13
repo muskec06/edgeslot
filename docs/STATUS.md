@@ -52,7 +52,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-saha-gorunumu](steps/faz-31/01-saha-gorunumu.md) | tamam | (bu commit) |
+| [01-saha-gorunumu](steps/faz-31/01-saha-gorunumu.md) | tamam | (4ecc066) |
 | [02-etiket-degiskenleri](steps/faz-31/02-etiket-degiskenleri.md) | bekliyor |  |
 | [03-oturum-yonetimi](steps/faz-31/03-oturum-yonetimi.md) | bekliyor |  |
 | [04-toplu-olay-ozeti](steps/faz-31/04-toplu-olay-ozeti.md) | bekliyor |  |
@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-31/01-saha-gorunumu — tamam (bu commit)
+### faz-31/01-saha-gorunumu — tamam (4ecc066)
 - Ne var: sites.rs (`App::sites`: değer başına cihaz/çevrimiçi/sorunlu, 24 sa oran, 96×15 dk eğri, en kötü 5), `GET /api/v1/sites` + scope.rs kolu (kapsamlı hesap yalnız kendi değeri); app.js `sitesView`/`siteChart`, NAV "Sites"
 - Sonraki adımın kullanacağı: `App.history_by`, `devices::group_counts`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib sites_side`
