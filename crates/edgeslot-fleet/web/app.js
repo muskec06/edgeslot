@@ -2765,12 +2765,13 @@ function usersView() {
               <div class="field"><label for="k-name">Name</label><input class="input" id="k-name" placeholder="CI pipeline" required></div>
               <div class="field"><label for="k-role">Role</label>${roleSelect("k-role", "viewer")}</div>
               <div class="field"><label for="k-scope">Scope <span class="faint">(optional)</span></label><input class="input mono" id="k-scope" placeholder="site=izmir" autocapitalize="none" title="Only devices with these labels; empty: the whole fleet. Not for admins."></div>
+              <div class="field"><label for="k-exp">Expires</label><select class="input" id="k-exp"><option value="">never</option><option value="30">in 30 days</option><option value="90" selected>in 90 days</option><option value="365">in a year</option></select></div>
             </div><div class="mt"><button class="btn primary" type="submit">${icon("key")}Create token</button></div></form></section>
         </div>
         <section class="card mt table-wrap"><div class="card-h"><h2>Users</h2><span class="right muted" id="u-n"></span></div>
           <table><thead><tr><th>User</th><th>Role</th><th>Scope</th><th>Two-factor</th><th>Last sign-in</th><th>Created</th><th></th></tr></thead><tbody id="u-rows"></tbody></table></section>
         <section class="card mt table-wrap"><div class="card-h"><h2>API tokens</h2><span class="right muted">For scripts and CI; a token acts with its role.</span></div>
-          <table><thead><tr><th>Token</th><th>Role</th><th>Scope</th><th>Last used</th><th>Created</th><th></th></tr></thead><tbody id="k-rows"></tbody></table></section>`;
+          <table><thead><tr><th>Token</th><th>Role</th><th>Scope</th><th>Expires</th><th>Last used</th><th>Created</th><th></th></tr></thead><tbody id="k-rows"></tbody></table></section>`;
       $("#u-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         try {
@@ -2786,11 +2787,10 @@ function usersView() {
       $("#k-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         try {
-          const t = await api("POST", "/tokens", { name: $("#k-name").value.trim(), role: $("#k-role").value, scope: parseScope($("#k-scope").value) });
-          $("#reveal").innerHTML = `<div class="reveal"><h3>Token created: copy it now</h3>
-            <div class="muted">It is shown only once. Send it as <span class="mono">Authorization: Bearer …</span>.</div>
-            <div class="code"><pre id="cmd">${h(t.token)}</pre><button class="btn icon" id="cp" title="Copy">${icon("copy")}</button></div></div>`;
-          $("#cp").addEventListener("click", () => copy(t.token));
+          const body = { name: $("#k-name").value.trim(), role: $("#k-role").value, scope: parseScope($("#k-scope").value) };
+          if ($("#k-exp").value) body.expires_in_days = Number($("#k-exp").value);
+          const t = await api("POST", "/tokens", body);
+          revealToken("Token created: copy it now", t.token);
           $("#k-form").reset();
           this.update();
         } catch (err) {
@@ -2818,8 +2818,8 @@ function usersView() {
         .sort((a, b) => b.created - a.created)
         .map(
           (t) => `<tr><td><div class="dname">${h(t.name)}</div><div class="did">${h(t.id)}</div></td><td>${rolePill(t.role)}</td><td>${scopeCell(t.scope)}</td>
-            <td class="muted">${t.last_used ? ago(t.last_used) : "never"}</td><td class="muted">${ago(t.created)}</td>
-            <td class="right"><button class="btn ghost" data-deltok="${h(t.id)}" title="Delete token">${icon("trash")}</button></td></tr>`,
+            <td>${expiryCell(t)}</td><td class="muted">${t.last_used ? ago(t.last_used) : "never"}</td><td class="muted">${ago(t.created)}</td>
+            <td class="right"><button class="btn ghost" data-rotate="${h(t.id)}" data-name="${h(t.name)}" title="New secret (rotate)">${icon("restart")}</button><button class="btn ghost" data-deltok="${h(t.id)}" title="Delete token">${icon("trash")}</button></td></tr>`,
         )
         .join("");
       $$("[data-role-of]").forEach((sel) =>
@@ -2867,6 +2867,19 @@ function usersView() {
           this.update();
         }),
       );
+      $$("[data-rotate]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          const g = prompt(`New secret for ${b.dataset.name}. Hours the old one keeps working (0 to 24), so scripts can switch:`, "0");
+          if (g === null) return;
+          try {
+            const t = await api("POST", `/tokens/${b.dataset.rotate}/rotate`, { grace_hours: Number(g) || 0 });
+            revealToken(`New secret for ${t.name}: copy it now`, t.token);
+            this.update();
+          } catch (err) {
+            toast(err.message);
+          }
+        }),
+      );
       $$("[data-deltok]").forEach((b) =>
         b.addEventListener("click", async () => {
           if (!confirm("Delete this API token? Scripts using it stop working.")) return;
@@ -2876,6 +2889,25 @@ function usersView() {
       );
     },
   };
+}
+
+// A token's secret, shown once (create or rotate).
+function revealToken(title, token) {
+  $("#reveal").innerHTML = `<div class="reveal"><h3>${h(title)}</h3>
+    <div class="muted">It is shown only once. Send it as <span class="mono">Authorization: Bearer …</span>.</div>
+    <div class="code"><pre id="cmd">${h(token)}</pre><button class="btn icon" id="cp" title="Copy">${icon("copy")}</button></div></div>`;
+  $("#cp").addEventListener("click", () => copy(token));
+}
+
+// When a token stops working (faz-30/03): its last week warns.
+function expiryCell(t) {
+  if (!t.expires) return `<span class="faint">never</span>`;
+  const left = t.expires - nowS();
+  const day = new Date(t.expires * 1000).toLocaleDateString();
+  if (left <= 0) return `<span class="pill bad" title="${h(day)}">expired</span>`;
+  const d = Math.ceil(left / 86400);
+  const grace = t.previous_until ? `<div class="faint">old secret until ${h(new Date(t.previous_until * 1000).toLocaleTimeString())}</div>` : "";
+  return `${d <= 7 ? `<span class="pill warn" title="${h(day)}">in ${d} day${d === 1 ? "" : "s"}</span>` : `<span class="muted" title="${h(day)}">in ${d} days</span>`}${grace}`;
 }
 
 function scopeCell(sc) {

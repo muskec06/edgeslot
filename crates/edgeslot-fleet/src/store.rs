@@ -68,6 +68,22 @@ pub struct Token {
     /// Devices it reaches (faz-29/03); empty: the whole fleet.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub scope: crate::scope::Scope,
+    /// When it stops working (faz-30/03); 0: never.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub expires: u64,
+    /// When its secret was last replaced; 0: never.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotated: u64,
+    /// The secret a rotation replaced, in its grace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<crate::tokens::Previous>,
+    /// Its expiry has been logged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub expired_noted: bool,
+}
+
+fn is_zero(v: &u64) -> bool {
+    *v == 0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -725,6 +741,10 @@ mod tests {
             last_used: 0,
             role: Default::default(),
             scope: Default::default(),
+            expires: 0,
+            rotated: 0,
+            previous: None,
+            expired_noted: false,
         };
         s.update(|tx| {
             tx.put(t.clone()).unwrap();
@@ -765,6 +785,10 @@ mod tests {
             last_used: 0,
             role: Default::default(),
             scope: Default::default(),
+            expires: 0,
+            rotated: 0,
+            previous: None,
+            expired_noted: false,
         };
         other.update(|tx| tx.put(t.clone())).unwrap();
         assert_eq!(s.reload::<Token>(), Ok(true));
@@ -808,6 +832,10 @@ mod tests {
                 last_used: 0,
                 role: Default::default(),
                 scope: Default::default(),
+                expires: 0,
+                rotated: 0,
+                previous: None,
+                expired_noted: false,
             })
         });
         assert!(r.is_err());

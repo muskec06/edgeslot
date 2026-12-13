@@ -466,6 +466,7 @@ impl App {
 
     /// Opens and resolves alerts; the server's tick calls it.
     pub fn alerts_tick(&self) {
+        self.tokens_tick();
         let now = self.now();
         let mut notify: Vec<(AlertRule, Alert, &'static str)> = vec![];
         let rules: Vec<AlertRule> = self.store.read(|d| {
@@ -562,6 +563,7 @@ impl App {
                 .filter(|a| {
                     a.closed == 0
                         && a.rule != crate::anchor::BUILTIN_RULE
+                        && a.rule != crate::tokens::EXPIRY_RULE
                         && !rules.iter().any(|r| r.id == a.rule)
                 })
                 .cloned()

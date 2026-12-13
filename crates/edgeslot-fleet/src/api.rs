@@ -143,11 +143,15 @@ pub fn new_token(name: &str, role: Role) -> (Token, String) {
         last_used: 0,
         role,
         scope: Default::default(),
+        expires: 0,
+        rotated: 0,
+        previous: None,
+        expired_noted: false,
     };
     (t, secret)
 }
 
-fn bearer(req: &Request) -> Option<&str> {
+pub(crate) fn bearer(req: &Request) -> Option<&str> {
     if let Some(h) = req.header("authorization") {
         let (scheme, v) = h.split_once(' ')?;
         return scheme.eq_ignore_ascii_case("bearer").then(|| v.trim());
@@ -231,7 +235,15 @@ impl App {
             return None;
         }
         let digest = token_digest(secret);
-        let find = |d: &store::Data| d.tokens.values().find(|t| t.sha256 == digest).cloned();
+        let at = self.now();
+        // Its secret, or the one a rotation replaced while in its grace;
+        // not once expired (faz-30/03).
+        let find = |d: &store::Data| {
+            d.tokens
+                .values()
+                .find(|t| crate::tokens::matches(t, &digest, at) && !crate::tokens::expired(t, at))
+                .cloned()
+        };
         let t = match self.store.read(find) {
             Some(t) => t,
             None => {
@@ -292,7 +304,8 @@ impl App {
             }
             None => {
                 self.limiter.failed(ip, now);
-                Response::error(401, "unauthorized", "token not valid")
+                self.stale_token(&probe)
+                    .unwrap_or_else(|| Response::error(401, "unauthorized", "token not valid"))
             }
         }
     }
@@ -352,8 +365,7 @@ impl App {
             }
             (_, ["api", "v1", rest @ ..]) => {
                 let Some(caller) = self.operator(req) else {
-                    return Response::error(401, "unauthorized", "operator token required")
-                        .with_header("WWW-Authenticate", "Bearer");
+                    return self.token_refusal(req);
                 };
                 // A cookie rides along with any request the browser makes:
                 // a change through it needs the panel's own header, which a
@@ -511,7 +523,7 @@ impl App {
                 let list: Vec<Value> = self.store.read(|d| {
                     d.tokens
                         .values()
-                        .map(|t| json!({"id": t.id, "name": t.name, "role": t.role, "scope": t.scope, "created": t.created, "last_used": t.last_used}))
+                        .map(|t| crate::tokens::view(t, self.now()))
                         .collect()
                 });
                 Response::json(200, &json!({ "tokens": list }))
@@ -539,8 +551,15 @@ impl App {
                 if role == Role::Admin && !scope.is_empty() {
                     return crate::scope::admin_refused();
                 }
+                let days = match crate::tokens::days(&body, "expires_in_days") {
+                    Ok(d) => d,
+                    Err(r) => return r,
+                };
                 let (mut t, secret) = new_token(name, role);
                 t.scope = scope.clone();
+                t.created = self.now();
+                t.expires = days.map_or(0, |d| self.now() + d * 86_400);
+                let expires = t.expires;
                 let id = t.id.clone();
                 let within = if scope.is_empty() {
                     String::new()
@@ -553,18 +572,27 @@ impl App {
                         "token.create",
                         "",
                         caller.name(),
-                        format!("token {id} ({name}, {}{within})", role.as_str()),
+                        format!(
+                            "token {id} ({name}, {}{within}{})",
+                            role.as_str(),
+                            if expires == 0 {
+                                String::new()
+                            } else {
+                                format!(", expires {}", crate::groups::utc(expires))
+                            }
+                        ),
                     );
                     Ok::<_, String>(())
                 });
                 match r {
                     Ok(()) => Response::json(
                         201,
-                        &json!({"id": id, "name": name, "role": role, "scope": scope, "token": secret}),
+                        &json!({"id": id, "name": name, "role": role, "scope": scope, "expires": expires, "token": secret}),
                     ),
                     Err(e) => Response::error(500, "store", &e),
                 }
             }
+            ("POST", ["tokens", id, "rotate"]) => self.rotate_token(id, req, caller),
             ("DELETE", ["tokens", id]) => {
                 if caller.token == *id {
                     return Response::error(409, "own_token", "a token cannot delete itself");

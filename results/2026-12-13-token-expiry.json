@@ -1,0 +1,7 @@
+{
+ "step": "faz-30/03-anahtar-suresi",
+ "date": "2026-12-13",
+ "machine": "x86_64 container (x86; board: not measured)",
+ "http": "serve --demo 6; admin token --expires-days 3 → 12 s içinde token.expiring uyarısı açık; panelde 90 günlük anahtar oluşturuldu, 2 saat geçişle döndürüldü; eski ve yeni sır /info 200",
+ "unit": "tokens::tests: süre sonu 401 token_expired, olay bir kez, döndürme sonrası eski sır geçişte 200, sonra 401 token_rotated, uyarı açılır/kapanır"
+}

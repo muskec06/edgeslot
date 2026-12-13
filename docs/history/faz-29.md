@@ -53,3 +53,11 @@
 - Ölçüm: yok (gerçek HTTP, demo 6, x86: 2 öneri → 1 onay 2 s, 1 ret; baş sonraki dışa aktarımda bulundu; `results/2026-12-12-audit-report.json`)
 - Karar: D-197
 - Açık: yapılandırmada `config.rollback` önerisi de çift sayılır (doğru); rapor tüm kaydı okur (dışa aktarım gibi, en çok 40 MiB)
+
+### faz-29/05-faz29-kapisi — tamam (635ff4a)
+- Ne var: scripts/gate_faz29.py (`check_backup`, `check_lock`, `check_scoped`, `check_report` + önceki kapıların kontrolleri, `--only`); Faz 30 adım dosyaları
+- Sonraki adımın kullanacağı: devices.rs `GET history` ve örnekleme, scope.rs `scope_gate`, web/app.js Overview `#hist`
+- Çalıştır: `python3 scripts/gate_faz29.py --quick`
+- Ölçüm (x86, 10k+10k): yedek sırasında RSS +16 MB (567 / 550 MB), p99 1,9 ms, en uzun 114 ms; kilit testi 40/40; birim 93 / 112 / 90; musl 2,64 MB, panel 217 KB (`results/2026-12-12-gate-faz29.json`)
+- Karar: D-198 (kapı geçti, devam)
+- Açık: kart ölçülmedi (D-049)

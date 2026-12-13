@@ -455,8 +455,9 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/groups?by=<label>` | devices per value of the label (default `site`): devices, online, degraded, runtime versions, channels, plugins; the label keys in use |
 | `POST /api/v1/devices/bulk` `{"selector"\|"devices"\|"rows", "labels","remove_labels","channel"}` | changes every device the selector picks (`{}`: all), the listed ids, or each of `rows` (`[{"device": id or name, "labels"}]`, at most 10 000: the Groups page's CSV import) with its own labels; 200 `{"changed","devices","unknown"}`; an unchanged device is not written; an event per changed device plus `device.bulk`. A scoped caller: only its devices (others are `unknown`), a selector must hold its scope, and no label its scope names may be set or removed (403 `out_of_scope`) (faz-30/02) |
 | `GET /api/v1/backup` | admin: the state as a backup archive (see Backup and restore); `?history=0` leaves `history.bin` out |
-| `GET /api/v1/tokens` | id, name, role, created, last_used (never the token) |
-| `POST /api/v1/tokens` `{"name","role","scope"?}` | 201 `{"id","name","role","scope","token"}`: the token is shown once; role defaults to admin; `scope` (labels) only for operator and viewer tokens (400 `scoped_admin`) |
+| `GET /api/v1/tokens` | id, name, role, scope, created, last_used, `expires` (0: never), `expired`, `rotated`, `previous_until` (never the token) |
+| `POST /api/v1/tokens` `{"name","role","scope"?,"expires_in_days"?}` | 201 `{"id","name","role","scope","expires","token"}`: the token is shown once; role defaults to admin; `scope` (labels) only for operator and viewer tokens (400 `scoped_admin`); `expires_in_days` 1–3650, none: never (faz-30/03) |
+| `POST /api/v1/tokens/<id>/rotate` `{"grace_hours"?,"expires_in_days"?}` | 200 with a new `token`, shown once; the old secret keeps working `grace_hours` (0–24, default 0); an expiring token gets its lifetime again from now unless `expires_in_days` says otherwise; event `token.rotate` |
 | `DELETE /api/v1/tokens/<id>` | 204; a token cannot delete itself (409) |
 | `POST /api/v1/session` `{"token"}` or `{"user","password","code"?}` | the panel's login: sets the `esf_session` cookie (HttpOnly, SameSite=Strict, 12 h; Secure behind HTTPS via `X-Forwarded-Proto`); a user with two-factor sign-in gets 403 `totp_required` without `code`, 401 `wrong_code` with a wrong or used one; 429 after 10 failed logins a minute from an address, 10 wrong passwords a minute for a user name from one address, 100 for a user name from all addresses, or 10 wrong two-factor codes a minute for a user name |
 | `DELETE /api/v1/session` | clears the cookie and ends a user session |
@@ -541,6 +542,16 @@ in `history.bin` (format 2; format 1 files are still read). The panel
 hides those pages and shows the scope under the account name. `GET /info`
 shows the caller's
 `scope`; scope changes are logged in `user.update`.
+
+Token lifetime (faz-30/03): a token can expire (`expires_in_days`, or
+`admin token --expires-days N`; the panel offers 30, 90 (default) or 365
+days, or never). An expired token answers 401 `token_expired`, a rotated
+secret past its grace 401 `token_rotated`; the expiry is logged once
+(`token.expired`). From its last week on a token opens a built-in alert
+(`token.expiring`, no rule needed, on the Alerts page, not sent to a
+webhook) that closes when it is rotated, extended or deleted. Rotating
+("Rotate" in "Users & access") gives a new secret and can keep the old
+one working up to 24 hours, so scripts switch without a gap.
 
 A refused request answers 403 `forbidden` and logs `access.denied`;
 failed logins log `session.failed`. Behind a reverse proxy on the same

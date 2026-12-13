@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-30/03-anahtar-suresi
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-30/04-oidc-giris
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-12-faz-29-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86)
 
@@ -53,7 +53,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsamli-gecmis](steps/faz-30/01-kapsamli-gecmis.md) | tamam | (30438e6) |
 | [02-toplu-etiket](steps/faz-30/02-toplu-etiket.md) | tamam | (b1c56e7) |
-| [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | bekliyor |  |
+| [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | tamam | (bu commit) |
 | [04-oidc-giris](steps/faz-30/04-oidc-giris.md) | bekliyor |  |
 | [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | bekliyor |  |
 | [06-faz30-kapisi](steps/faz-30/06-faz30-kapisi.md) | bekliyor |  |
@@ -70,14 +70,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-29/05-faz29-kapisi — tamam (635ff4a)
-- Ne var: scripts/gate_faz29.py (`check_backup`, `check_lock`, `check_scoped`, `check_report` + önceki kapıların kontrolleri, `--only`); Faz 30 adım dosyaları
-- Sonraki adımın kullanacağı: devices.rs `GET history` ve örnekleme, scope.rs `scope_gate`, web/app.js Overview `#hist`
-- Çalıştır: `python3 scripts/gate_faz29.py --quick`
-- Ölçüm (x86, 10k+10k): yedek sırasında RSS +16 MB (567 / 550 MB), p99 1,9 ms, en uzun 114 ms; kilit testi 40/40; birim 93 / 112 / 90; musl 2,64 MB, panel 217 KB (`results/2026-12-12-gate-faz29.json`)
-- Karar: D-198 (kapı geçti, devam)
-- Açık: kart ölçülmedi (D-049)
-
 ### faz-30/01-kapsamli-gecmis — tamam (30438e6)
 - Ne var: store.rs `Sample.groups`/`GroupCount`; devices.rs `group_counts`, `shared`, `GROUPS`, `history_in` (`?group=`); `App.history_by`, `serve --history-by`; history.rs biçim 2; scope.rs `/history` kolu; panel `ownHistory()`; examples/history_groups.rs
 - Sonraki adımın kullanacağı: scope.rs `POST devices/bulk` kolu (`new_work`), devices.rs `labels`, `valid_label`
@@ -93,3 +85,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86, 1000 cihaz, tek istek): seçici/liste/satır 320–460 ms; değişmeyen yeniden içe aktarma 5 ms (`results/2026-12-12-bulk-labels.json`)
 - Karar: D-200
 - Açık: cihaz başına olay korunuyor (1000 cihaz = 1000 satır)
+
+### faz-30/03-anahtar-suresi — tamam (bu commit)
+- Ne var: fleet tokens.rs (`expired`, `matches`, `Previous`, `App::rotate_token`, `tokens_tick`, `token_refusal`/`stale_token`, yerleşik kural `builtin-token-expiry`); `Token.expires/rotated/previous/expired_noted`; `POST /tokens` `expires_in_days`, `POST /tokens/<id>/rotate`; CLI `--expires-days`; panel süre sütunu, döndürme
+- Sonraki adımın kullanacağı: users.rs oturum (`session_caller`, `user_login`), api.rs `login`/`session_cookie`, totp.rs
+- Çalıştır: `cargo test -p edgeslot-fleet --lib tokens::`
+- Ölçüm: yok (gerçek HTTP, x86: uyarı 12 s içinde, döndürmede iki sır geçişte 200; `results/2026-12-13-token-expiry.json`)
+- Karar: D-201
+- Açık: panel oturumu anahtarla açıldıysa çerez anahtarın kendisi: süre bitince oturum da düşer (doğru)

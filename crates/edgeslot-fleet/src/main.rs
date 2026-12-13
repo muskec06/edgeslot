@@ -18,7 +18,7 @@ const USAGE: &str = "usage:
                        [--allow-local-webhooks] [--require-2fa] [--require-approval]
                        [--audit-anchor-every <s> [--audit-anchor-url <webhook>]...] [--metrics-listen 127.0.0.1:9640]
                        [--history-every 300 (0: only when stopping)] [--history-by LABEL (e.g. site)]
-  edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer] [--scope label=value,...]
+  edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer] [--scope label=value,...] [--expires-days N]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer] [--scope label=value,...] [--reset-2fa]
                        (--scope: only devices with these labels; not for admins; an empty one: all)
                        (reads the password from stdin; sets it again if the user exists,
@@ -47,6 +47,7 @@ struct Args {
     role: edgeslot_fleet::users::Role,
     /// `--scope site=izmir` (faz-29/03); `--scope ""`: the whole fleet.
     scope: Option<edgeslot_fleet::scope::Scope>,
+    expires_days: Option<u64>,
     dist: Option<PathBuf>,
     dist_repo: Option<String>,
     dist_channel: String,
@@ -79,6 +80,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         repo_every: 30,
         role: edgeslot_fleet::users::Role::Admin,
         scope: None,
+        expires_days: None,
         dist: None,
         dist_repo: None,
         dist_channel: "stable".into(),
@@ -134,6 +136,15 @@ fn parse(args: &[String]) -> Result<Args, String> {
                     .ok_or("--role: admin, operator or viewer")?;
             }
             "--scope" => a.scope = Some(edgeslot_fleet::scope::parse_text(&val()?)?),
+            "--expires-days" => {
+                a.expires_days = Some(
+                    val()?
+                        .parse()
+                        .ok()
+                        .filter(|d| (1..=edgeslot_fleet::tokens::MAX_DAYS).contains(d))
+                        .ok_or("--expires-days: 1 to 3650")?,
+                );
+            }
             "--repo" => a.repo = Some(val()?),
             "--trust" => a.trust = PathBuf::from(val()?),
             "--repo-every" => {
@@ -380,6 +391,9 @@ fn run(args: &[String]) -> Result<(), String> {
             let store = Store::open(&a.data)?;
             let (mut t, secret) = api::new_token(&a.name, a.role);
             t.scope = scope.clone();
+            t.expires = a
+                .expires_days
+                .map_or(0, |d| edgeslot_fleet::store::now() + d * 86_400);
             let id = t.id.clone();
             let within = if scope.is_empty() {
                 String::new()
