@@ -18,6 +18,7 @@ const USAGE: &str = "usage:
                        [--allow-local-webhooks] [--require-2fa] [--require-approval]
                        [--audit-anchor-every <s> [--audit-anchor-url <webhook>]...] [--metrics-listen 127.0.0.1:9640]
                        [--history-every 300 (0: only when stopping)] [--history-by LABEL (e.g. site)]
+                       [--oidc-issuer URL --oidc-client-id ID [--oidc-secret-file F] --oidc-map F.json]
   edgeslot-fleet admin token [--data DIR] [--name NAME] [--role admin|operator|viewer] [--scope label=value,...] [--expires-days N]
   edgeslot-fleet admin user NAME [--data DIR] [--role admin|operator|viewer] [--scope label=value,...] [--reset-2fa]
                        (--scope: only devices with these labels; not for admins; an empty one: all)
@@ -56,6 +57,10 @@ struct Args {
     require_2fa: bool,
     require_approval: bool,
     history_by: Option<String>,
+    oidc_issuer: Option<String>,
+    oidc_client_id: Option<String>,
+    oidc_secret_file: Option<PathBuf>,
+    oidc_map: Option<PathBuf>,
     anchor_every: u64,
     anchor_urls: Vec<String>,
     metrics_listen: Option<String>,
@@ -89,6 +94,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
         require_2fa: false,
         require_approval: false,
         history_by: None,
+        oidc_issuer: None,
+        oidc_client_id: None,
+        oidc_secret_file: None,
+        oidc_map: None,
         anchor_every: 0,
         anchor_urls: Vec::new(),
         metrics_listen: None,
@@ -113,6 +122,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--require-2fa" => a.require_2fa = true,
             "--require-approval" => a.require_approval = true,
             "--history-by" => a.history_by = Some(val()?),
+            "--oidc-issuer" => a.oidc_issuer = Some(val()?),
+            "--oidc-client-id" => a.oidc_client_id = Some(val()?),
+            "--oidc-secret-file" => a.oidc_secret_file = Some(val()?.into()),
+            "--oidc-map" => a.oidc_map = Some(val()?.into()),
             "--audit-anchor-every" => {
                 a.anchor_every = val()?
                     .parse()
@@ -218,6 +231,9 @@ fn run(args: &[String]) -> Result<(), String> {
                     return Err(format!("--history-by {k}: a label key"));
                 }
                 let _ = app.history_by.set(k.clone());
+            }
+            if let Some(issuer) = &a.oidc_issuer {
+                app.oidc = Some(oidc_config(&a, issuer, app.public_url.as_deref())?);
             }
             if a.require_approval {
                 app.require_approval
@@ -583,4 +599,35 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `--oidc-issuer` and its companions: single sign-on (faz-30/04a).
+fn oidc_config(
+    a: &Args,
+    issuer: &str,
+    public_url: Option<&str>,
+) -> Result<edgeslot_fleet::oidc::Oidc, String> {
+    use edgeslot_fleet::oidc::{Mapping, Oidc};
+    Oidc::check_issuer(issuer)?;
+    let public = public_url
+        .ok_or("--oidc-issuer needs --public-url (the provider sends the browser back there)")?;
+    let id = a
+        .oidc_client_id
+        .as_deref()
+        .ok_or("--oidc-issuer needs --oidc-client-id")?;
+    let secret = match &a.oidc_secret_file {
+        Some(p) => std::fs::read_to_string(p)
+            .map_err(|e| format!("--oidc-secret-file {}: {e}", p.display()))?
+            .trim()
+            .to_string(),
+        None => String::new(),
+    };
+    let map = a
+        .oidc_map
+        .as_ref()
+        .ok_or("--oidc-issuer needs --oidc-map")?;
+    let map = std::fs::read_to_string(map)
+        .map_err(|e| format!("--oidc-map {}: {e}", map.display()))
+        .and_then(|t| Mapping::parse(&t))?;
+    Ok(Oidc::new(issuer, id, &secret, public, map))
 }

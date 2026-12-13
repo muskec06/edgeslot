@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-30/04-oidc-giris
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-12-faz-29-faz-sonu.md
+**Sıradaki adım:** faz-30/04b-oidc-panel
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-13-faz-30-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86)
 
 ## Fazlar
@@ -43,7 +43,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 27 | Güvenin kalıntıları: kısa kilit, test klasörleri, onay kapsamı, zincir sabitleme | 5 | tamam (x86; kart ölçülmedi) |
 | 28 | Ölçek ve onay akışı: akışla anlık görüntü, onaylı toplu eylem, onay bildirimi, denetim görünürlüğü | 5 | tamam (x86; kart ölçülmedi) |
 | 29 | Kurumsal işletme: akışla yedek, kilit kök nedeni, etiket kapsamlı roller, denetim raporu | 6 | tamam (x86; kart ölçülmedi) |
-| 30 | Kurumsal kimlik ve saha yönetimi: kapsamlı geçmiş, toplu etiket, anahtar süresi, OIDC, yedek kalıntıları | 6 | aktif (kapı: devam, D-198) |
+| 30 | Kurumsal kimlik ve saha yönetimi: kapsamlı geçmiş, toplu etiket, anahtar süresi, OIDC, yedek kalıntıları | 7 | aktif (kapı: devam, D-198) |
 
 ## Faz 30
 
@@ -54,7 +54,8 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-kapsamli-gecmis](steps/faz-30/01-kapsamli-gecmis.md) | tamam | (30438e6) |
 | [02-toplu-etiket](steps/faz-30/02-toplu-etiket.md) | tamam | (b1c56e7) |
 | [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | tamam | (8d842b8) |
-| [04-oidc-giris](steps/faz-30/04-oidc-giris.md) | bekliyor |  |
+| [04a-oidc-sunucu](steps/faz-30/04a-oidc-sunucu.md) | tamam | (bu commit) |
+| [04b-oidc-panel](steps/faz-30/04b-oidc-panel.md) | bekliyor |  |
 | [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | bekliyor |  |
 | [06-faz30-kapisi](steps/faz-30/06-faz30-kapisi.md) | bekliyor |  |
 
@@ -70,13 +71,6 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-30/01-kapsamli-gecmis — tamam (30438e6)
-- Ne var: store.rs `Sample.groups`/`GroupCount`; devices.rs `group_counts`, `shared`, `GROUPS`, `history_in` (`?group=`); `App.history_by`, `serve --history-by`; history.rs biçim 2; scope.rs `/history` kolu; panel `ownHistory()`; examples/history_groups.rs
-- Sonraki adımın kullanacağı: scope.rs `POST devices/bulk` kolu (`new_work`), devices.rs `labels`, `valid_label`
-- Çalıştır: `cargo run -p edgeslot-fleet --release --example history_groups`
-- Ölçüm (x86, 10k cihaz, 64 site, 2880 örnek): örnek başına 0,28 ms; bellek +6 MB; history.bin +3,9 MB (`results/2026-12-12-history-groups.json`)
-- Karar: D-199
-- Açık: biçim 2'yi eski sunucu okuyamaz (geri dönüşte geçmiş kenara bırakılır)
 
 ### faz-30/02-toplu-etiket — tamam (b1c56e7)
 - Ne var: groups.rs `bulk_labels` (`selector`/`devices`/`rows`, `BULK_MAX`, kapsam anahtarı koruması); scope.rs `POST devices/bulk` kolu yalnız seçicide `new_work`; panel Groups → "Import labels" (`csvRows`)
@@ -93,3 +87,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (gerçek HTTP, x86: uyarı 12 s içinde, döndürmede iki sır geçişte 200; `results/2026-12-13-token-expiry.json`)
 - Karar: D-201
 - Açık: panel oturumu anahtarla açıldıysa çerez anahtarın kendisi: süre bitince oturum da düşer (doğru)
+
+### faz-30/04a-oidc-sunucu — tamam (bu commit)
+- Ne var: fleet oidc.rs (`Oidc`, `Mapping`/`Rule`, `check_token`, `App::oidc_start`/`oidc_callback`, `b64url`, `form`); rsa.rs (`verify`, PKCS#1 v1.5 + SHA-256, Montgomery); `User.sso`; `GET /api/v1/oidc/start|callback`; `/info` `sso`; `serve --oidc-issuer/--oidc-client-id/--oidc-secret-file/--oidc-map`
+- Sonraki adımın kullanacağı: `/info` `sso` (giriş düğmesi), `/api/v1/oidc/start`, `user_json` `sso`, `oidc::page` (hata sayfası, panel görünümüne alınacak)
+- Çalıştır: `cargo test -p edgeslot-fleet --lib oidc::`
+- Ölçüm: yok (sahte IdP ile tam akış + 6 red testi, x86)
+- Karar: D-202
+- Açık: rol/kapsam her girişte IdP'den yeniden yazılır (admin değişikliği bir sonraki girişe kadar); gerçek IdP ile denenmedi (dış hesap gerekir)

@@ -89,6 +89,10 @@ pub struct User {
     /// Devices this user reaches (faz-29/03); empty: the whole fleet.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub scope: crate::scope::Scope,
+    /// Signed in through the identity provider (faz-30/04a): `issuer|sub`.
+    /// Such a user has no password; the provider owns the second factor.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sso: String,
 }
 
 impl User {
@@ -104,6 +108,7 @@ impl User {
             totp_step: 0,
             recovery: Vec::new(),
             scope: Default::default(),
+            sso: String::new(),
         }
     }
 
@@ -371,7 +376,8 @@ fn or_all(s: &crate::scope::Scope) -> String {
 
 fn user_json(u: &User) -> Value {
     json!({"name": u.id, "role": u.role, "created": u.created, "last_login": u.last_login,
-           "totp": u.totp.is_some(), "recovery_left": u.recovery.len(), "scope": u.scope})
+           "totp": u.totp.is_some(), "recovery_left": u.recovery.len(), "scope": u.scope,
+           "sso": !u.sso.is_empty()})
 }
 
 impl App {
@@ -482,9 +488,11 @@ impl App {
     pub(crate) fn needs_2fa(&self, caller: &Caller) -> bool {
         self.require_2fa.load(std::sync::atomic::Ordering::Relaxed)
             && caller.token.is_empty()
-            && !self
-                .store
-                .read(|d| d.users.get(caller.name()).is_some_and(|u| u.totp.is_some()))
+            && !self.store.read(|d| {
+                d.users
+                    .get(caller.name())
+                    .is_some_and(|u| u.totp.is_some() || !u.sso.is_empty())
+            })
     }
 
     /// `/api/v1/users/me/2fa...`: the caller's own second factor.
@@ -821,6 +829,13 @@ impl App {
                         return Err(crate::scope::admin_refused());
                     }
                     if let Some(h) = hashed {
+                        if !u.sso.is_empty() {
+                            return Err(Response::error(
+                                409,
+                                "sso_user",
+                                "this user signs in through the identity provider",
+                            ));
+                        }
                         u.password = h;
                         what.push("password reset".into());
                     }

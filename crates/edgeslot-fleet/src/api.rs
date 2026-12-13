@@ -86,6 +86,8 @@ pub struct App {
     /// `serve --history-by KEY`: history samples also count devices per
     /// value of this label (faz-30/01).
     pub history_by: std::sync::OnceLock<String>,
+    /// Single sign-on (faz-30/04a): `None` unless configured.
+    pub oidc: Option<crate::oidc::Oidc>,
     /// The last backup taken through the server (Unix time; 0: none).
     pub last_backup: std::sync::atomic::AtomicU64,
 }
@@ -205,6 +207,7 @@ impl App {
             last_backup: Default::default(),
             history_mark: Default::default(),
             history_by: Default::default(),
+            oidc: None,
         }
     }
 
@@ -356,6 +359,8 @@ impl App {
             }
             // The panel's login: the operator token becomes a session cookie.
             ("POST", ["api", "v1", "session"]) => self.login(req),
+            ("GET", ["api", "v1", "oidc", "start"]) => self.oidc_start(),
+            ("GET", ["api", "v1", "oidc", "callback"]) => self.oidc_callback(req),
             ("DELETE", ["api", "v1", "session"]) => {
                 if let Some(s) = req.cookie(COOKIE).filter(|s| s.starts_with(SESSION_PREFIX)) {
                     self.sessions.close(s);
@@ -668,6 +673,7 @@ impl App {
             "public_url": self.public_url,
             "dist_repo": self.dist.as_ref().map(|d| d.repo.is_some()),
             "require_approval": self.require_approval.load(std::sync::atomic::Ordering::Relaxed),
+            "sso": self.oidc.is_some(),
         })
     }
 }
