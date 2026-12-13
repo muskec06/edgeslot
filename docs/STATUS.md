@@ -53,7 +53,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-kapsamli-gecmis](steps/faz-30/01-kapsamli-gecmis.md) | tamam | (30438e6) |
 | [02-toplu-etiket](steps/faz-30/02-toplu-etiket.md) | tamam | (b1c56e7) |
-| [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | tamam | (bu commit) |
+| [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | tamam | (8d842b8) |
 | [04-oidc-giris](steps/faz-30/04-oidc-giris.md) | bekliyor |  |
 | [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | bekliyor |  |
 | [06-faz30-kapisi](steps/faz-30/06-faz30-kapisi.md) | bekliyor |  |
@@ -86,7 +86,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Karar: D-200
 - Açık: cihaz başına olay korunuyor (1000 cihaz = 1000 satır)
 
-### faz-30/03-anahtar-suresi — tamam (bu commit)
+### faz-30/03-anahtar-suresi — tamam (8d842b8)
 - Ne var: fleet tokens.rs (`expired`, `matches`, `Previous`, `App::rotate_token`, `tokens_tick`, `token_refusal`/`stale_token`, yerleşik kural `builtin-token-expiry`); `Token.expires/rotated/previous/expired_noted`; `POST /tokens` `expires_in_days`, `POST /tokens/<id>/rotate`; CLI `--expires-days`; panel süre sütunu, döndürme
 - Sonraki adımın kullanacağı: users.rs oturum (`session_caller`, `user_login`), api.rs `login`/`session_cookie`, totp.rs
 - Çalıştır: `cargo test -p edgeslot-fleet --lib tokens::`
