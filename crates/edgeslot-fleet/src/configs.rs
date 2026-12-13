@@ -31,6 +31,158 @@ pub struct Revision {
     pub created_by: String,
     #[serde(default)]
     pub note: String,
+    /// Rolled out in waves (faz-32/01); none: every device at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<Plan>,
+}
+
+/// Most waves a staged rollout has.
+pub const MAX_WAVES: usize = 10;
+/// Longest soak of a wave.
+pub const MAX_SOAK: u64 = 7 * 24 * 3600;
+
+/// How a revision reaches the devices in waves (faz-32/01).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Plan {
+    /// Cumulative percentages of the set's devices, rising; the last is 100.
+    pub waves: Vec<u32>,
+    /// Seconds a wave must run the revision before the next one gets it.
+    pub soak: u64,
+    /// Crash restarts of the plugin allowed per device after the change.
+    #[serde(default)]
+    pub max_restarts: u64,
+}
+
+impl Plan {
+    /// The plan in a revision request (`waves`, `soak`, `max_restarts`);
+    /// none without `waves`.
+    pub fn of(b: &Value) -> Result<Option<Plan>, Response> {
+        let bad = |m: &str| Err(Response::error(400, "bad_waves", m));
+        let w = match &b["waves"] {
+            Value::Null => return Ok(None),
+            Value::Array(w) if !w.is_empty() => w,
+            _ => return bad("waves: rising percentages, e.g. [1, 10, 100]"),
+        };
+        let mut waves = Vec::new();
+        for v in w {
+            match v.as_u64() {
+                Some(p)
+                    if (1..=100).contains(&p)
+                        && waves.last().map_or(true, |&l: &u32| u64::from(l) < p) =>
+                {
+                    waves.push(p as u32)
+                }
+                _ => return bad("waves: rising percentages from 1 to 100"),
+            }
+        }
+        if waves.last() != Some(&100) {
+            waves.push(100);
+        }
+        if waves.len() > MAX_WAVES {
+            return bad(&format!("waves: at most {MAX_WAVES}"));
+        }
+        let soak = b["soak"].as_u64().unwrap_or(0);
+        if soak > MAX_SOAK {
+            return bad(&format!("soak: at most {MAX_SOAK} seconds"));
+        }
+        Ok(Some(Plan {
+            waves,
+            soak,
+            max_restarts: b["max_restarts"].as_u64().unwrap_or(0).min(100),
+        }))
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Stage {
+    Running,
+    Paused,
+    Halted,
+    Done,
+}
+
+/// The staged rollout of a set's current revision (faz-32/01). A device
+/// the waves have not reached keeps the revision before (`prev`); one that
+/// starts to match the set later waits for the end.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Staged {
+    pub rev: u64,
+    /// What a device outside the reached waves gets (none: nothing).
+    pub prev: Option<u64>,
+    pub plan: Plan,
+    /// The wave in progress (an index into `plan.waves`).
+    pub wave: usize,
+    pub state: Stage,
+    #[serde(default)]
+    pub reason: String,
+    pub started: u64,
+    pub updated: u64,
+    /// Since when every reached device online has applied it (0: not yet).
+    #[serde(default)]
+    pub ok_since: u64,
+    /// When each wave started.
+    #[serde(default)]
+    pub waves_at: Vec<u64>,
+    /// The order the matching devices get it in, fixed at the start.
+    pub rank: BTreeMap<String, u32>,
+    /// Devices an unfinished earlier rollout had reached: they stay reached.
+    #[serde(default)]
+    pub floor: u32,
+    /// Plugin restarts of each reached device when its wave started
+    /// (before it had the revision).
+    #[serde(default)]
+    pub base: BTreeMap<String, u64>,
+    /// Reached devices whose plugin was already down (failed, backoff)
+    /// then: that alone does not halt the rollout, a further crash does.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub down: std::collections::BTreeSet<String>,
+}
+
+impl Staged {
+    /// How many devices (by rank) have been reached.
+    pub fn reach(&self) -> u32 {
+        let n = self.rank.len() as u64;
+        let pct = u64::from(
+            self.plan
+                .waves
+                .get(self.wave)
+                .copied()
+                .unwrap_or(100)
+                .min(100),
+        );
+        let r = (pct * n).div_ceil(100).max(1).min(n) as u32;
+        r.max(self.floor)
+    }
+
+    pub fn reaches(&self, id: &str) -> bool {
+        self.rank.get(id).is_some_and(|&i| i < self.reach())
+    }
+
+    fn open(&self) -> bool {
+        self.state != Stage::Done
+    }
+
+    /// Notes the plugin of each newly reached device as it is now.
+    fn note(&mut self, data: &Data, plugin: &str) {
+        let new: Vec<String> = self
+            .rank
+            .keys()
+            .filter(|id| self.reaches(id) && !self.base.contains_key(*id))
+            .cloned()
+            .collect();
+        for id in new {
+            let run = data
+                .devices
+                .get(&id)
+                .and_then(|d| plugin_run(&d.status, plugin));
+            let (state, n) = run.unwrap_or_default();
+            if matches!(state.as_str(), "failed" | "backoff") {
+                self.down.insert(id.clone());
+            }
+            self.base.insert(id, n);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -48,6 +200,9 @@ pub struct ConfigSet {
     /// faz-27/03): no device gets it until it is approved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending: Option<Revision>,
+    /// The current revision's staged rollout (faz-32/01).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollout: Option<Staged>,
     pub created: u64,
     pub created_by: String,
     pub updated: u64,
@@ -57,6 +212,195 @@ impl ConfigSet {
     pub fn current(&self) -> Option<&Revision> {
         self.revisions.last()
     }
+
+    /// The rollout of the current revision, unless it is done.
+    pub fn staged(&self) -> Option<&Staged> {
+        let cur = self.current()?.rev;
+        self.rollout.as_ref().filter(|r| r.open() && r.rev == cur)
+    }
+
+    /// The revision device `id` gets (faz-32/01): the current one, unless
+    /// its staged rollout has not reached the device: then the one before
+    /// (none if there was none).
+    pub fn target(&self, id: &str) -> Option<&Revision> {
+        match self.staged() {
+            Some(r) if !r.reaches(id) => r
+                .prev
+                .and_then(|p| self.revisions.iter().find(|x| x.rev == p)),
+            _ => self.current(),
+        }
+    }
+}
+
+/// Starts (with a plan) or ends the staged rollout after a revision has
+/// become current: the devices the set picks get it in the order of a
+/// hash of set and device, after those an unfinished earlier rollout
+/// had already reached; those keep it and the earlier one's `prev`
+/// stays what the others have.
+pub(crate) fn stage(data: &Data, s: &mut ConfigSet, plan: Option<Plan>, now: u64) {
+    let old = s.rollout.take().filter(|r| r.open());
+    let (Some(plan), Some(cur)) = (plan, s.current()) else {
+        return;
+    };
+    let rev = cur.rev;
+    let prev = match &old {
+        Some(o) => o.prev,
+        None => s.revisions.iter().rev().nth(1).map(|r| r.rev),
+    };
+    let mut first: Vec<(u32, String)> = old
+        .as_ref()
+        .map(|o| {
+            o.rank
+                .iter()
+                .filter(|(id, _)| o.reaches(id))
+                .map(|(id, &i)| (i, id.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    first.sort();
+    let mut order: Vec<String> = first.into_iter().map(|(_, id)| id).collect();
+    let floor = order.len() as u32;
+    let had: std::collections::BTreeSet<String> = order.iter().cloned().collect();
+    let mut rest: Vec<(String, String)> = data
+        .devices
+        .values()
+        .filter(|d| !d.revoked && matches(s, d) && !had.contains(&d.id))
+        .map(|d| {
+            let h = edgeslotd::sha256::digest(format!("{}:{}", s.id, d.id).as_bytes());
+            (edgeslotd::sha256::hex(&h), d.id.clone())
+        })
+        .collect();
+    rest.sort();
+    order.extend(rest.into_iter().map(|(_, id)| id));
+    s.rollout = Some(Staged {
+        rev,
+        prev,
+        plan,
+        wave: 0,
+        state: Stage::Running,
+        reason: String::new(),
+        started: now,
+        updated: now,
+        ok_since: 0,
+        waves_at: vec![now],
+        rank: order
+            .into_iter()
+            .enumerate()
+            .map(|(i, id)| (id, i as u32))
+            .collect(),
+        floor,
+        base: BTreeMap::new(),
+        down: Default::default(),
+    });
+    if let Some(r) = s.rollout.as_mut() {
+        r.note(data, &s.plugin);
+    }
+}
+
+/// A plugin's state and crash restarts in a heartbeat.
+fn plugin_run(status: &Value, name: &str) -> Option<(String, u64)> {
+    status["plugins"].as_array()?.iter().find_map(|p| {
+        (p["name"] == name).then(|| {
+            (
+                p["state"].as_str().unwrap_or("").to_string(),
+                p["restarts"].as_u64().unwrap_or(0),
+            )
+        })
+    })
+}
+
+/// One step of a running staged rollout: halts it when a reached device
+/// refused the revision or its plugin crashed after it; once every
+/// reached device online has applied it and `soak` has passed, the next
+/// wave starts (or the rollout is done). Returns the events.
+pub(crate) fn advance(data: &Data, s: &mut ConfigSet, now: u64) -> Vec<(&'static str, String)> {
+    let mut ev = Vec::new();
+    let Some(mut r) = s.staged().filter(|r| r.state == Stage::Running).cloned() else {
+        return ev;
+    };
+    let keys = label_keys(s);
+    let what = format!("{} {}/{} rev {}", s.id, s.plugin, s.file, r.rev);
+    let waves = r.plan.waves.len();
+    let mut halt = None;
+    let mut blocked = false;
+    let mut applied = 0;
+    let reached: Vec<String> = r.rank.keys().filter(|id| r.reaches(id)).cloned().collect();
+    for id in &reached {
+        let Some(d) = data.devices.get(id).filter(|d| !d.revoked) else {
+            continue;
+        };
+        let online = data.live.get(id).is_some_and(|l| l.online);
+        match device_state(data, s, &keys, d) {
+            ("failed", _, err) => {
+                halt.get_or_insert(format!("{} refused it: {err}", d.name));
+            }
+            ("applied", ..) => {
+                applied += 1;
+                if let Some((state, n)) = plugin_run(&d.status, &s.plugin) {
+                    let b = *r.base.entry(id.clone()).or_insert(n);
+                    let crashed = n.saturating_sub(b);
+                    let down = matches!(state.as_str(), "failed" | "backoff");
+                    if (down && !r.down.contains(id)) || crashed > r.plan.max_restarts {
+                        halt.get_or_insert(format!(
+                            "{} on {} crashed after the change ({state}, {crashed} restart(s))",
+                            s.plugin, d.name
+                        ));
+                    }
+                }
+            }
+            // The plugin is not installed there: nothing to wait for.
+            ("pending", ..) if reported(d, &s.id).is_some_and(|x| x.1 == "waiting") => {}
+            ("pending", ..) if online => blocked = true,
+            _ => {}
+        }
+    }
+    r.updated = now;
+    if let Some(why) = halt {
+        r.state = Stage::Halted;
+        ev.push((
+            "config.halted",
+            format!("{what}: halted in wave {}/{waves}: {why}", r.wave + 1),
+        ));
+        r.reason = why;
+    } else if blocked || applied == 0 {
+        r.ok_since = 0;
+    } else {
+        if r.ok_since == 0 {
+            r.ok_since = now;
+        }
+        if now.saturating_sub(r.ok_since) >= r.plan.soak {
+            if r.wave + 1 >= waves || r.reach() as usize >= r.rank.len() {
+                r.state = Stage::Done;
+                ev.push((
+                    "config.staged",
+                    format!("{what}: every wave applied ({} device(s))", r.rank.len()),
+                ));
+            } else {
+                r.wave += 1;
+                r.ok_since = 0;
+                r.waves_at.push(now);
+                r.note(data, &s.plugin);
+                ev.push((
+                    "config.wave",
+                    format!(
+                        "{what}: wave {}/{waves}, {} of {} device(s)",
+                        r.wave + 1,
+                        r.reach(),
+                        r.rank.len()
+                    ),
+                ));
+            }
+        }
+    }
+    // Only a change of substance moves `updated`.
+    let was = s.rollout.as_ref().map(|o| Staged {
+        updated: now,
+        ..o.clone()
+    });
+    if was.as_ref() != Some(&r) {
+        s.rollout = Some(r);
+    }
+    ev
 }
 
 /// A plugin-side file name: 1–64 of `A-Z a-z 0-9 . _ -`, not starting
@@ -133,8 +477,16 @@ pub(crate) fn device_state(
     if !wins {
         return ("overridden", rev, String::new());
     }
-    let cur = s.current().map_or(0, |r| r.rev);
-    if !keys.is_empty() {
+    if s.current().is_none() {
+        return ("pending", rev, String::new());
+    }
+    // Not reached by the waves of a staged rollout (faz-32/01).
+    let Some(target) = s.target(&d.id) else {
+        return ("waiting_wave", rev, String::new());
+    };
+    let cur = target.rev;
+    let held = s.current().is_some_and(|c| c.rev != cur);
+    if !keys.is_empty() && !held {
         match crate::fill::values(keys, &d.labels) {
             Err(k) => return ("missing_label", rev, format!("the device has no label {k}")),
             // Labels changed since its last heartbeat: a refill is due.
@@ -146,6 +498,9 @@ pub(crate) fn device_state(
     }
     let want = cur + bump;
     match rep {
+        Some((r, st, _)) if r == want && st == "applied" && held => {
+            ("waiting_wave", rev, String::new())
+        }
         Some((r, st, _)) if r == want && st == "applied" => ("applied", rev, String::new()),
         Some((r, st, e)) if r == want && st == "failed" => ("failed", rev, e),
         _ => ("pending", rev, String::new()),
@@ -174,7 +529,7 @@ impl App {
         d.fills.retain(|id, _| data.configs.contains_key(id));
         changed |= d.fills.len() != before;
         for s in effective(data, d) {
-            let Some(r) = s.current() else { continue };
+            let Some(r) = s.target(&d.id) else { continue };
             let t = self.fills.template(&r.sha256, &r.content);
             let bump = d.fills.get(&s.id).map_or(0, |f| f.bump);
             if t.plain(&r.content) && bump == 0 {
@@ -307,6 +662,7 @@ impl App {
             created: self.now(),
             created_by: who.to_string(),
             note: note.chars().take(200).collect(),
+            plan: None,
         })
     }
 
@@ -353,6 +709,19 @@ impl App {
             } else {
                 json!({"rev": p.rev, "created": p.created, "created_by": p.created_by, "note": p.note})
             };
+        }
+        if let Some(r) = s
+            .rollout
+            .as_ref()
+            .filter(|r| cur.is_some_and(|c| c.rev == r.rev))
+        {
+            v["rollout"] = json!({
+                "rev": r.rev, "prev": r.prev, "waves": r.plan.waves, "soak": r.plan.soak,
+                "max_restarts": r.plan.max_restarts, "wave": r.wave, "state": r.state,
+                "reason": r.reason, "started": r.started, "updated": r.updated,
+                "ok_since": r.ok_since, "waves_at": r.waves_at, "reach": r.reach(),
+                "total": r.rank.len(),
+            });
         }
         if full {
             v["revisions"] = json!(s.revisions.iter().rev().collect::<Vec<_>>());
@@ -427,14 +796,21 @@ impl App {
                     selector,
                     revisions: Vec::new(),
                     pending: None,
+                    rollout: None,
                     created: now,
                     created_by: who.clone(),
                     updated: now,
                 };
-                let r = match self.revision(&s, content, b["note"].as_str().unwrap_or(""), &who) {
+                let plan = match Plan::of(&b) {
+                    Ok(p) => p,
+                    Err(e) => return Some(e),
+                };
+                let mut r = match self.revision(&s, content, b["note"].as_str().unwrap_or(""), &who)
+                {
                     Ok(r) => r,
                     Err(e) => return Some(e),
                 };
+                r.plan = plan;
                 let held = self
                     .require_approval
                     .load(std::sync::atomic::Ordering::Relaxed);
@@ -451,13 +827,17 @@ impl App {
                     selector_text(&s.selector),
                     if held { ", waiting for approval" } else { "" }
                 );
-                let saved = s.clone();
                 match self.store.update(|tx| {
+                    if !held {
+                        let plan = s.current().and_then(|r| r.plan.clone());
+                        stage(&tx.data, &mut s, plan, now);
+                    }
+                    let saved = s.clone();
                     tx.put(s)?;
                     tx.event("config.create", "", &who, msg);
-                    Ok::<(), String>(())
+                    Ok::<ConfigSet, String>(saved)
                 }) {
-                    Ok(()) => Response::json(201, &self.config_view(&saved, true)),
+                    Ok(saved) => Response::json(201, &self.config_view(&saved, true)),
                     Err(e) => Response::error(500, "store", &e),
                 }
             }
@@ -499,16 +879,22 @@ impl App {
                         "the content is the current revision's",
                     ));
                 }
-                let r = match self.revision(&s, &content, &note, &who) {
+                let plan = match Plan::of(&b) {
+                    Ok(p) => p,
+                    Err(e) => return Some(e),
+                };
+                let mut r = match self.revision(&s, &content, &note, &who) {
                     Ok(r) => r,
                     Err(e) => return Some(e),
                 };
+                r.plan = plan;
                 let msg = format!(
-                    "{} {}/{} rev {}{}",
+                    "{} {}/{} rev {}{}{}",
                     s.id,
                     s.plugin,
                     s.file,
                     r.rev,
+                    r.plan.as_ref().map_or(String::new(), waves_text),
                     if note.is_empty() {
                         String::new()
                     } else {
@@ -534,16 +920,22 @@ impl App {
                 } else {
                     "config.update"
                 };
-                let saved = s.clone();
+                let now = self.now();
                 match self.store.update(|tx| {
+                    if !held {
+                        let plan = s.current().and_then(|r| r.plan.clone());
+                        stage(&tx.data, &mut s, plan, now);
+                    }
+                    let saved = s.clone();
                     tx.put(s)?;
                     tx.event(kind, "", &who, msg);
-                    Ok::<(), String>(())
+                    Ok::<ConfigSet, String>(saved)
                 }) {
-                    Ok(()) => Response::json(200, &self.config_view(&saved, true)),
+                    Ok(saved) => Response::json(200, &self.config_view(&saved, true)),
                     Err(e) => Response::error(500, "store", &e),
                 }
             }
+            ("POST", ["configs", id, "rollout"]) => self.config_rollout(id, &body(), &who),
             ("POST", ["configs", id, action @ ("approve" | "reject")]) => {
                 self.decide_config(id, action, req, caller)
             }
@@ -595,10 +987,12 @@ impl App {
             let with = crate::approval::with(&note);
             let rev = p.rev;
             let gone = if action == "approve" {
+                let plan = p.plan.clone();
                 s.revisions.push(p);
                 if s.revisions.len() > MAX_REVISIONS {
                     s.revisions.remove(0);
                 }
+                stage(&tx.data, &mut s, plan, now);
                 false
             } else {
                 s.revisions.is_empty()
@@ -626,6 +1020,105 @@ impl App {
             Err(e) => e,
         }
     }
+}
+
+impl App {
+    /// Pauses or resumes a set's staged rollout (faz-32/01); resuming a
+    /// halted one counts crashes afresh.
+    fn config_rollout(&self, id: &str, b: &Value, who: &str) -> Response {
+        let action = b["action"].as_str().unwrap_or("");
+        let now = self.now();
+        let r = self.store.update(|tx| {
+            let Some(mut s) = tx.data.configs.get(id).cloned() else {
+                return Err(Response::error(404, "not_found", "no such config set"));
+            };
+            let Some(mut r) = s.staged().cloned() else {
+                return Err(Response::error(
+                    409,
+                    "state",
+                    "the set's current revision is not being rolled out in waves",
+                ));
+            };
+            let (from, to): (&[Stage], Stage) = match action {
+                "pause" => (&[Stage::Running], Stage::Paused),
+                "resume" => (&[Stage::Paused, Stage::Halted], Stage::Running),
+                _ => {
+                    return Err(Response::error(
+                        400,
+                        "bad_action",
+                        "action: pause or resume",
+                    ))
+                }
+            };
+            if !from.contains(&r.state) {
+                return Err(Response::error(
+                    409,
+                    "state",
+                    &format!("the rollout is {:?}", r.state).to_lowercase(),
+                ));
+            }
+            r.state = to;
+            r.updated = now;
+            r.ok_since = 0;
+            if to == Stage::Running {
+                r.reason.clear();
+                r.base.clear();
+                r.down.clear();
+                r.note(&tx.data, &s.plugin);
+            }
+            let msg = format!(
+                "{} {}/{} rev {}: {action}d at wave {}/{}",
+                s.id,
+                s.plugin,
+                s.file,
+                r.rev,
+                r.wave + 1,
+                r.plan.waves.len()
+            );
+            s.rollout = Some(r);
+            s.updated = now;
+            tx.put(s.clone())
+                .map_err(|e| Response::error(500, "store", &e))?;
+            tx.event(&format!("config.{action}"), "", who, msg);
+            Ok(s)
+        });
+        match r {
+            Ok(s) => Response::json(200, &self.config_view(&s, true)),
+            Err(e) => e,
+        }
+    }
+
+    /// Moves the staged rollouts of configuration sets on; the server's
+    /// tick calls it.
+    pub fn configs_tick(&self) {
+        let now = self.now();
+        self.store.update(|tx| {
+            let ids: Vec<String> = tx
+                .data
+                .configs
+                .values()
+                .filter(|s| s.staged().is_some_and(|r| r.state == Stage::Running))
+                .map(|s| s.id.clone())
+                .collect();
+            for id in ids {
+                let Some(mut s) = tx.data.configs.get(&id).cloned() else {
+                    continue;
+                };
+                let ev = advance(&tx.data, &mut s, now);
+                if tx.data.configs.get(&id) != Some(&s) {
+                    let _ = tx.put(s);
+                }
+                for (kind, msg) in ev {
+                    tx.event(kind, "", "", msg);
+                }
+            }
+        });
+    }
+}
+
+fn waves_text(p: &Plan) -> String {
+    let w: Vec<String> = p.waves.iter().map(|w| format!("{w}%")).collect();
+    format!(" in waves {} (soak {} s)", w.join("/"), p.soak)
 }
 
 fn selector_text(sel: &BTreeMap<String, String>) -> String {
@@ -906,6 +1399,194 @@ mod tests {
         });
         assert_eq!(events.len(), 1, "{events:?}");
         assert!(events[0].contains("unit=9"), "{events:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn waves_reach_the_devices_in_turn_and_a_crash_halts_the_rest() {
+        let dir = std::env::temp_dir().join(format!("es-fleet-cfg-waves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = App::new(store::Store::open(&dir).unwrap());
+        app.key = Some(edgeslotd::sign::Signer::from_seed([5; 32]));
+        let devs: Vec<String> = (0..10).map(|i| format!("d{i}")).collect();
+        app.store.update(|tx| {
+            for id in &devs {
+                let d: Device = serde_json::from_value(json!({
+                    "id": id, "name": id, "public_key": "", "enrolled": 0,
+                }))
+                .unwrap();
+                tx.put(d).unwrap();
+                tx.data.live.insert(
+                    id.clone(),
+                    store::Live {
+                        last_seen: 1,
+                        online: true,
+                        written: 1,
+                    },
+                );
+            }
+        });
+        let t0 = 1_000_000;
+        app.clock.store(t0, Ordering::Relaxed);
+        let call = |m: &str, path: &[&str], body: Value| {
+            let req = Request {
+                method: m.into(),
+                body: serde_json::to_vec(&body).unwrap(),
+                ..Default::default()
+            };
+            let r = app.config_api(m, path, &req, &Caller::test("ada")).unwrap();
+            let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+            (r.status, v)
+        };
+        let (s, v) = call(
+            "POST",
+            &["configs"],
+            json!({"plugin": "meter", "file": "m.toml", "content": "a = 1\n"}),
+        );
+        assert_eq!(s, 201, "{v}");
+        let id = v["id"].as_str().unwrap().to_string();
+        // The revision a device gets in a heartbeat.
+        let beat = |dev: &str| {
+            let mut d = app.store.read(|data| data.devices[dev].clone());
+            let (items, _, _) = app.store.read(|data| app.configs_for(data, &mut d, true));
+            items
+                .iter()
+                .find(|c| c["id"] == id.as_str())
+                .and_then(|c| c["rev"].as_u64())
+        };
+        // The device reports a revision applied and its plugin's state.
+        let report_as = |dev: &str, rev: u64, restarts: u64, state: &str| {
+            app.store.update(|tx| {
+                let mut d = tx.data.devices[dev].clone();
+                d.status = json!({
+                    "configs": {id.as_str(): {"rev": rev, "state": "applied"}},
+                    "plugins": [{"name": "meter", "state": state, "restarts": restarts}],
+                });
+                tx.put(d).unwrap();
+            })
+        };
+        let report = |dev: &str, rev: u64, restarts: u64| report_as(dev, rev, restarts, "running");
+        for d in &devs {
+            assert_eq!(beat(d), Some(1));
+            report(d, 1, 0);
+        }
+        // Bad waves are refused.
+        for w in [json!([50, 10]), json!([0]), json!("x"), json!([101])] {
+            let (s, v) = call(
+                "POST",
+                &["configs", &id, "revisions"],
+                json!({"content": "a = 2\n", "waves": w}),
+            );
+            assert_eq!((s, v["error"]["code"].as_str()), (400, Some("bad_waves")));
+        }
+        let (s, v) = call(
+            "POST",
+            &["configs", &id, "rollout"],
+            json!({"action": "pause"}),
+        );
+        assert_eq!(s, 409, "{v}");
+        // A plugin already down before the change does not halt it alone.
+        for d in &devs {
+            report_as(d, 1, 0, "backoff");
+        }
+        let (s, v) = call(
+            "POST",
+            &["configs", &id, "revisions"],
+            json!({"content": "a = 2\n", "waves": [10, 50], "soak": 60}),
+        );
+        assert_eq!(s, 200, "{v}");
+        let ro = &v["rollout"];
+        assert_eq!(ro["waves"], json!([10, 50, 100]), "{v}");
+        assert_eq!(
+            (ro["reach"].as_u64(), ro["total"].as_u64()),
+            (Some(1), Some(10))
+        );
+        assert_eq!(v["counts"]["waiting_wave"], 9, "{v}");
+        let on = |rev: u64| -> Vec<String> {
+            devs.iter()
+                .filter(|d| beat(d) == Some(rev))
+                .cloned()
+                .collect()
+        };
+        let wave1 = on(2);
+        assert_eq!(wave1.len(), 1);
+        report_as(&wave1[0], 2, 0, "backoff");
+        // The soak runs from when the whole wave has it.
+        app.configs_tick();
+        app.clock.store(t0 + 59, Ordering::Relaxed);
+        app.configs_tick();
+        assert_eq!(on(2).len(), 1);
+        app.clock.store(t0 + 60, Ordering::Relaxed);
+        app.configs_tick();
+        let wave2 = on(2);
+        assert_eq!(wave2.len(), 5);
+        assert!(wave2.contains(&wave1[0]));
+        // Pause and resume.
+        let (s, v) = call(
+            "POST",
+            &["configs", &id, "rollout"],
+            json!({"action": "pause"}),
+        );
+        assert_eq!((s, v["rollout"]["state"].as_str()), (200, Some("paused")));
+        let (s, _) = call(
+            "POST",
+            &["configs", &id, "rollout"],
+            json!({"action": "resume"}),
+        );
+        assert_eq!(s, 200);
+        for d in &wave2 {
+            report(d, 2, 0);
+        }
+        app.configs_tick();
+        // The plugin crashes on one device of the second wave: halted.
+        report(&wave2[3], 2, 1);
+        app.clock.store(t0 + 70, Ordering::Relaxed);
+        app.configs_tick();
+        let v = call("GET", &["configs", &id], Value::Null).1;
+        assert_eq!(v["rollout"]["state"], "halted", "{v}");
+        assert!(v["rollout"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("crashed after the change"));
+        // Long after the soak the third wave still has the old revision.
+        app.clock.store(t0 + 10_000, Ordering::Relaxed);
+        app.configs_tick();
+        assert_eq!(on(2).len(), 5);
+        assert_eq!(on(1).len(), 5);
+        let kinds: Vec<String> = app.store.read(|d| {
+            d.events
+                .iter()
+                .filter(|e| e.kind.starts_with("config."))
+                .map(|e| e.kind.clone())
+                .collect()
+        });
+        assert_eq!(
+            kinds.iter().filter(|k| *k == "config.wave").count(),
+            1,
+            "{kinds:?}"
+        );
+        assert_eq!(kinds.iter().filter(|k| *k == "config.halted").count(), 1);
+        // A fix in waves keeps those reached; the rest still have rev 1.
+        let (s, v) = call(
+            "POST",
+            &["configs", &id, "revisions"],
+            json!({"content": "a = 3\n", "waves": [10]}),
+        );
+        assert_eq!(s, 200, "{v}");
+        assert_eq!(
+            (
+                v["rollout"]["reach"].as_u64(),
+                v["rollout"]["prev"].as_u64()
+            ),
+            (Some(5), Some(1))
+        );
+        let fixed = on(3);
+        assert_eq!(fixed, wave2);
+        // A rollback without waves reaches every device at once.
+        let (s, v) = call("POST", &["configs", &id, "rollback"], json!({"rev": 1}));
+        assert_eq!(s, 200, "{v}");
+        assert!(v.get("rollout").is_none(), "{v}");
+        assert_eq!(on(4).len(), 10);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

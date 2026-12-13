@@ -15,11 +15,12 @@ use crate::rollouts::State;
 use crate::store::{self, Data, Record};
 use crate::users::Role;
 
-pub const KINDS: [&str; 5] = [
+pub const KINDS: [&str; 6] = [
     "device.offline",
     "plugin.problem",
     "rollout.halted",
     "config.failed",
+    "config.halted",
     "approval.pending",
 ];
 /// An alert resolves once its condition has been gone this long, so a
@@ -311,6 +312,10 @@ fn resolved_message(a: &Alert, now: u64) -> String {
             "{}: no failed configuration left (alert open {open})",
             a.subject
         ),
+        "config.halted" => format!(
+            "{}: the staged rollout runs again or was replaced (alert open {open})",
+            a.subject
+        ),
         _ => format!("{}: resolved (alert open {open})", a.subject),
     }
 }
@@ -338,6 +343,7 @@ impl App {
         let page = match a.kind.as_str() {
             "rollout.halted" => format!("#/rollouts/{}", a.key),
             "config.failed" => format!("#/configs/{}", a.key.split(':').next().unwrap_or("")),
+            "config.halted" => format!("#/configs/{}", a.key),
             // `<kind>:<id>` (faz-28/03).
             "approval.pending" => match a.key.split_once(':') {
                 Some(("rollout", id)) => format!("#/rollouts/{id}"),
@@ -443,6 +449,32 @@ impl App {
                 }
                 v
             }
+            // A staged configuration rollout halted (faz-32/01).
+            "config.halted" => d
+                .configs
+                .values()
+                .filter(|s| label_match(&s.selector, &rule.selector))
+                .filter_map(|s| {
+                    let r = s
+                        .staged()
+                        .filter(|r| r.state == crate::configs::Stage::Halted)?;
+                    Some(Hit {
+                        key: s.id.clone(),
+                        device: String::new(),
+                        subject: format!("{}/{} rev {}", s.plugin, s.file, r.rev),
+                        message: format!(
+                            "rollout of {}/{} rev {} halted in wave {}/{}: {}",
+                            s.plugin,
+                            s.file,
+                            r.rev,
+                            r.wave + 1,
+                            r.plan.waves.len(),
+                            r.reason
+                        ),
+                        since: Some(r.updated),
+                    })
+                })
+                .collect(),
             // A proposal waiting `minutes` for a second admin (faz-28/03);
             // the selector must be among the proposal's own labels.
             "approval.pending" => crate::approval::pending(d)

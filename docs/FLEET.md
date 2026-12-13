@@ -635,6 +635,7 @@ opens an alert once the condition has held for `minutes`:
 | `plugin.problem` | a plugin `failed` or in `backoff` on an online device |
 | `rollout.halted` | health checks halted and rolled back a rollout (24 h, or until a newer rollout of the package) |
 | `config.failed` | a device refused the current revision of a configuration |
+| `config.halted` | a configuration rolled out in waves halted (a device refused it or its plugin crashed) |
 | `approval.pending` | a proposal (rollout, configuration revision, bulk action) waits for a second admin (`serve --require-approval`; the selector must be among the proposal's own; resolves as soon as it is decided; faz-28/03) |
 
 An alert resolves after its condition has been gone for 2 minutes (one
@@ -905,6 +906,29 @@ device the selector picks (`POST /api/v1/configs/<id>/preview`). End to
 end with real edgeslotd and agents: `python3 scripts/config_fill.py`
 (`results/2026-12-13-config-fill.json`, x86).
 
+A revision may be rolled out in waves (faz-32/01): `waves` (rising
+cumulative percentages of the set's devices; 100 is added when missing,
+at most 10) and `soak` (seconds) with the revision. The matching devices
+are ranked when it becomes current, by a hash of set and device id; a
+device the waves have not reached keeps the revision before (state
+`waiting_wave`), one that starts to match later waits for the end. The
+server's tick moves it on: once every reached device that is online has
+applied it (offline ones and those without the plugin do not hold a wave)
+and `soak` has passed since, the next wave starts (event `config.wave`),
+after the last one it is done (`config.staged`). A reached device that
+refuses it, or whose plugin is `failed`/`backoff` or restarts more than
+`max_restarts` (default 0) times after applying it, halts the rollout
+(`config.halted`, alert kind `config.halted`): no further wave starts.
+`POST configs/<id>/rollout {"action": "pause"|"resume"}` (resume counts
+crashes afresh); the way back is a rollback to the revision before, which
+without `waves` reaches every device at once. A new revision while a
+rollout is unfinished keeps the devices it had reached on the newest one
+(`floor`) and the others on the same older revision. With label
+variables the device revision stays `target + refills`. End to end with
+real edgeslotd and agents, a plugin crashing in the second of three waves:
+`python3 scripts/config_waves.py` (`results/2026-12-13-config-waves.json`,
+x86).
+
 With `serve --require-approval` (faz-27/03) a new set, a new revision and
 a rollback are proposals too: the revision waits in `pending`, devices
 keep the one in effect (a new set is in effect nowhere), and only an
@@ -919,14 +943,16 @@ approval: each names one device, there is no bulk path to guard.
 | --- | --- |
 | `GET /api/v1/configs` | sets with their revision and counts per device state |
 | `POST /api/v1/configs` `{"plugin","file","selector","content","name","note"}` | 201 the set (rev 1); 400 bad plugin/file name or selector; 413 too large |
-| `GET /api/v1/configs/<id>` | with `revisions` (newest first), `keys` (the label variables used) and `devices` (`applied`, `pending`, `failed`, `missing_label`, `overridden`, their revision and error) |
+| `GET /api/v1/configs/<id>` | with `revisions` (newest first), `keys` (the label variables used) and `devices` (`applied`, `pending`, `failed`, `missing_label`, `waiting_wave`, `overridden`, their revision and error) |
 | `POST /api/v1/configs/<id>/preview` `{"device","content"?}` | `{device, name, keys, content, missing}`: `content` (default the newest revision) filled with the device's labels; `missing` names a label it lacks; 409 `not_selected` for a device the selector does not pick (faz-31/02) |
-| `POST /api/v1/configs/<id>/revisions` `{"content","note"}` | the set with the new revision; 409 unchanged content |
+| `POST /api/v1/configs/<id>/revisions` `{"content","note","waves"?,"soak"?,"max_restarts"?}` | the set with the new revision and, with `waves`, its `rollout` (`waves`, `wave`, `state` running/paused/halted/done, `reach`, `total`, `prev`, `reason`, `waves_at`); 409 unchanged content; 400 `bad_waves` |
+| `POST /api/v1/configs/<id>/rollout` `{"action"}` | `pause` a running rollout, `resume` a paused or halted one; 409 when there is none or it is in another state (faz-32/01) |
 | `POST /api/v1/configs/<id>/rollback` `{"rev"}` | a new revision with that revision's content |
 | `DELETE /api/v1/configs/<id>` | removes the set |
 | `POST /api/v1/configs/<id>/approve\|reject` `{"note"}` | the pending revision (`serve --require-approval`); same rules as rollouts; 409 when none waits; reject of a new set answers `{"deleted"}` |
 
-Events: `config.create`, `config.update`, `config.rollback`, `config.delete`.
+Events: `config.create`, `config.update`, `config.rollback`, `config.delete`,
+`config.wave`, `config.staged`, `config.halted`, `config.pause`, `config.resume`.
 
 ## Web panel
 

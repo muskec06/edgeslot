@@ -588,9 +588,12 @@ impl Supervisor {
                     ));
                     continue;
                 }
-                // Restart it when its configuration changed.
+                // Restart it when its configuration changed: also one
+                // waiting to be restarted or that gave up after crashes (a
+                // configuration rolled back is the fix; faz-32/01).
                 let stamp = config_stamp(&self.slots[i].loaded);
-                if stamp != self.slots[i].config_stamp && self.slots[i].pid.is_some() {
+                let down = matches!(self.slots[i].state, State::Backoff | State::Failed(_));
+                if stamp != self.slots[i].config_stamp && (self.slots[i].pid.is_some() || down) {
                     self.stop(i);
                     let s = &mut self.slots[i];
                     s.failures = 0;

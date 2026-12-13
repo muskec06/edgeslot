@@ -226,6 +226,62 @@ fn a_new_config_stamp_restarts_the_plugin_with_the_new_files() {
     let _ = fs::remove_dir_all(&d);
 }
 
+/// A configuration rolled back (faz-32/01): a plugin that gave up after
+/// crashing on its configuration starts again when the stamp changes.
+#[test]
+fn a_new_config_stamp_starts_a_plugin_that_gave_up() {
+    let d = tmp("config-failed");
+    let root = d.join("slots");
+    let src = d.join("src-meter");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("slot.toml"),
+        "name = \"meter\"\nversion = \"1.0\"\nexec = \"meter\"\nargs = [\"config-crash\", \"meter.toml\", \"0\"]\n",
+    )
+    .unwrap();
+    let pkg = d.join("meter-1.0.slot");
+    package::pack(&src, &[PathBuf::from(TESTEE)], &pkg, None).unwrap();
+    install::install(&pkg, &root, &Trust::AllowUnsigned).unwrap();
+    let cfg = root.join("meter").join(".config");
+    fs::create_dir_all(&cfg).unwrap();
+    fs::write(cfg.join("meter.toml"), "crash = true\n").unwrap();
+    fs::write(root.join("meter").join("config.stamp"), "c1 meter.toml 1\n").unwrap();
+    let log = d.join("daemon.log");
+    let mut daemon = Command::new(EDGESLOTD)
+        .args(["run", root.to_str().unwrap(), "--state-dir"])
+        .arg(d.join("state"))
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let run = root.join("meter").join("run.json");
+    let state = || {
+        fs::read_to_string(&run)
+            .unwrap_or_default()
+            .contains("\"state\": \"failed\"")
+    };
+    let end = Instant::now() + Duration::from_secs(20);
+    while !state() {
+        assert!(Instant::now() < end, "did not give up");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    fs::write(cfg.join("meter.toml"), "crash = false\n").unwrap();
+    fs::write(root.join("meter").join("config.stamp"), "c1 meter.toml 2\n").unwrap();
+    wait_for(&mut daemon, "meter", "1.0");
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(daemon.id() as i32).unwrap(),
+        rustix::process::Signal::TERM,
+    )
+    .unwrap();
+    assert!(daemon.wait().unwrap().success());
+    let text = fs::read_to_string(&log).unwrap();
+    assert!(
+        text.contains("meter: configuration changed, restarted"),
+        "{text}"
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
 /// Remote restart (faz-21/02): a new `restart.stamp` restarts that plugin
 /// only; the same stamp again does nothing.
 #[test]

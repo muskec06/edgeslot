@@ -695,6 +695,7 @@ impl App {
         });
         self.sample(now);
         self.rollouts_tick();
+        self.configs_tick();
         self.alerts_tick();
     }
 

@@ -652,6 +652,8 @@ function evClass(kind) {
   if (kind.startsWith("alert.")) return "accent";
   if (/rollout\.(halted|device_failed|rollback)/.test(kind)) return "bad";
   if (kind === "rollout.done") return "good";
+  if (kind === "config.halted") return "bad";
+  if (kind === "config.paused") return "warn";
   if (kind === "config.rollback" || kind === "config.delete") return "warn";
   if (kind.startsWith("config.")) return "accent";
   if (kind.startsWith("rollout.")) return "accent";
@@ -1746,6 +1748,7 @@ const CF = [
   ["applied", "Applied", "s-good"],
   ["pending", "Pending", "s-pend"],
   ["waiting_window", "Waiting for window", "s-wait"],
+  ["waiting_wave", "Waiting for its wave", "s-none"],
   ["failed", "Failed", "s-bad"],
   ["missing_label", "Missing label", "s-warn"],
   ["overridden", "Overridden", "s-none"],
@@ -2095,6 +2098,38 @@ function newConfigView() {
   };
 }
 
+// A staged rollout of the current revision (faz-32/01): one step per wave.
+function cfStaged(c) {
+  const r = c.rollout;
+  if (!r) return "";
+  const n = (w) => Math.min(r.total, Math.max(1, Math.ceil((w * r.total) / 100)));
+  const st = (i) => {
+    if (r.state === "done" || i < r.wave) return "done";
+    if (i > r.wave) return "waiting";
+    return { running: "active", paused: "paused", halted: "halted" }[r.state];
+  };
+  const label = { done: "applied", waiting: "waiting", active: "rolling out", paused: "paused", halted: "halted" };
+  const left = r.state === "running" && r.ok_since ? Math.max(0, r.ok_since + r.soak - Math.floor(Date.now() / 1000)) : null;
+  const acts = [];
+  if (r.state === "running") acts.push(["pause", "Pause", "", "pause"]);
+  if (r.state === "paused" || r.state === "halted") acts.push(["resume", "Resume", "primary", "rocket"]);
+  if (r.state !== "done" && r.prev) acts.push(["back", `Roll back to revision ${r.prev}`, "danger", "back"]);
+  return `<section class="card mb" id="cf-stage"><div class="card-h"><h2>Revision ${r.rev} in waves</h2>
+      <div class="right sub">${r.state === "done" ? "every wave applied" : `${r.reach} of ${r.total} device${r.total === 1 ? "" : "s"} reached`} · soak ${dur(r.soak)}${r.max_restarts ? ` · ≤ ${r.max_restarts} restarts` : ""}</div></div>
+    <div class="card-b">
+      ${r.state === "halted" ? `<div class="ro-reason bad">${icon("alert")}<div><b>Halted in wave ${r.wave + 1}</b><div>${h(r.reason)}. Devices not reached keep revision ${r.prev ?? "—"}.</div></div></div>` : ""}
+      <ol class="waves">${r.waves
+        .map(
+          (w, i) => `<li class="wave ${st(i)}"><div class="wave-dot">${icon(st(i) === "done" ? "check" : st(i) === "halted" ? "x" : st(i) === "active" ? "rocket" : st(i) === "paused" ? "pause" : "clock")}</div>
+          <div class="wave-t">Wave ${i + 1} · ${w}%</div>
+          <div class="k">${n(w)} device${n(w) === 1 ? "" : "s"} · ${label[st(i)]}</div>
+          <div class="k">${r.waves_at[i] ? `started ${ago(r.waves_at[i])}` : ""}${i === r.wave && left != null ? ` · next in ${dur(left)}` : ""}</div></li>`,
+        )
+        .join("")}</ol>
+      ${acts.length ? `<div class="ro-acts mt">${acts.map(([a, l, k, ic]) => `<button class="btn ${k}" data-wact="${a}">${icon(ic)}${l}</button>`).join("")}</div>` : ""}
+    </div></section>`;
+}
+
 function configView(id) {
   let cfg = null;
   let cmp = null; // revision compared with the current one
@@ -2129,7 +2164,29 @@ function configView(id) {
           <p>${cfTitle(c)} · ${selText(c.selector)} · ${c.rev ? `revision ${c.rev}` : "no revision in effect"} · updated ${ago(c.updated)}</p></div>
           <button class="btn danger" id="cf-del">${icon("trash")}Delete</button></div>
         ${p ? `<div class="ro-reason">${icon("shield")}<div><b>Revision ${p.rev} awaits approval</b><div>Proposed by ${h(p.created_by)} ${ago(p.created)}${p.note ? ` · ${h(p.note)}` : ""}. No device gets it until an admin other than ${h(p.created_by)} approves it.</div>
-          <div class="ro-acts mt">${pacts.map(([a, l, k]) => `<button class="btn ${k}" data-pact="${a}">${icon(a === "approve" ? "check" : "x")}${l}</button>`).join("")}</div></div></div>` : ""}`;
+          <div class="ro-acts mt">${pacts.map(([a, l, k]) => `<button class="btn ${k}" data-pact="${a}">${icon(a === "approve" ? "check" : "x")}${l}</button>`).join("")}</div></div></div>` : ""}
+        ${cfStaged(c)}`;
+      $$("#cf-head [data-wact]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          const a = b.dataset.wact;
+          try {
+            if (a === "back") {
+              const rev = c.rollout.prev;
+              if (!confirm(`Send revision ${rev}'s content to every device at once (as revision ${next})?`)) return;
+              await api("POST", `/configs/${encodeURIComponent(id)}/rollback`, { rev, note: `rollout of revision ${c.rev} undone` });
+              toast(`Rolled back to revision ${rev}'s content`);
+            } else {
+              await api("POST", `/configs/${encodeURIComponent(id)}/rollout`, { action: a });
+              toast(a === "pause" ? "Rollout paused: no further wave starts" : "Rollout resumed");
+            }
+            cmp = null;
+            cfg = null;
+            this.update();
+          } catch (err) {
+            toast(err.message);
+          }
+        }),
+      );
       $$("#cf-head [data-pact]").forEach((b) =>
         b.addEventListener("click", async () => {
           const a = b.dataset.pact;
@@ -2166,10 +2223,10 @@ function configView(id) {
       const tiles = `
         <section class="card tile"><div class="tile-label">${icon("sliders")}Revision</div><div class="tile-value num">${c.rev ?? "—"}</div><div class="tile-foot">${h(cur.note || "no note")} · ${h(cur.created_by)}</div></section>
         <section class="card tile"><div class="tile-label">${icon("check")}Applied</div><div class="tile-value num">${n.applied || 0}<small>/ ${total}</small></div><div class="tile-foot ${n.applied === total && total ? "good" : ""}">${pct(n.applied || 0, total)}% on revision ${c.rev}</div></section>
-        <section class="card tile"><div class="tile-label">${icon("clock")}Pending</div><div class="tile-value num">${(n.pending || 0) + (n.waiting_window || 0) + (n.missing_label || 0)}</div><div class="tile-foot">${n.missing_label ? `<span class="warn-ink">${n.missing_label} missing a label the file uses</span> · ` : ""}${n.waiting_window ? `${n.waiting_window} waiting for a maintenance window · ` : ""}offline, or plugin not installed</div></section>
+        <section class="card tile"><div class="tile-label">${icon("clock")}Pending</div><div class="tile-value num">${(n.pending || 0) + (n.waiting_window || 0) + (n.missing_label || 0) + (n.waiting_wave || 0)}</div><div class="tile-foot">${n.missing_label ? `<span class="warn-ink">${n.missing_label} missing a label the file uses</span> · ` : ""}${n.waiting_window ? `${n.waiting_window} waiting for a maintenance window · ` : ""}${n.waiting_wave ? `${n.waiting_wave} waiting for their wave · ` : ""}offline, or plugin not installed</div></section>
         <section class="card tile"><div class="tile-label">${icon("alert")}Failed</div><div class="tile-value num">${n.failed || 0}</div><div class="tile-foot ${n.failed ? "bad" : ""}">refused or not written</div></section>`;
       const devRows = c.devices
-        .sort((a, b) => ["failed", "missing_label", "pending", "waiting_window", "applied", "overridden"].indexOf(a.state) - ["failed", "missing_label", "pending", "waiting_window", "applied", "overridden"].indexOf(b.state) || a.name.localeCompare(b.name))
+        .sort((a, b) => ["failed", "missing_label", "pending", "waiting_window", "waiting_wave", "applied", "overridden"].indexOf(a.state) - ["failed", "missing_label", "pending", "waiting_window", "waiting_wave", "applied", "overridden"].indexOf(b.state) || a.name.localeCompare(b.name))
         .map(
           (d) => `<tr class="link" data-href="#/devices/${h(d.id)}"><td><span class="mono">${h(d.name)}</span></td>
           <td><span class="cf-st ${d.state}"><i></i>${h(CF.find(([k]) => k === d.state)?.[1] || d.state)}</span></td>
@@ -2184,6 +2241,8 @@ function configView(id) {
               <form class="card-b" id="cf-form">
                 <textarea class="input mono editor" id="cf-text" rows="16" spellcheck="false"></textarea>
                 <div class="form-row mt cf-save"><div class="field"><label for="cf-note">Note</label><input class="input" id="cf-note" placeholder="What and why"></div>
+                  <div class="field"><label for="cf-waves">Waves, % of devices</label><input class="input" id="cf-waves" placeholder="e.g. 10, 50" title="Empty: every device at once"></div>
+                  <div class="field"><label for="cf-soak">Soak per wave, min</label><input class="input num" id="cf-soak" type="number" min="0" value="10"></div>
                   <div><button class="btn primary" type="submit" id="cf-go" disabled>${icon("check")}Save as revision ${next}</button></div></div>
               </form></section>
             <section class="card"><div class="card-h"><h2>Revisions</h2></div><div class="card-b"><ol class="revs" id="cf-revs"></ol></div></section>
@@ -2213,7 +2272,13 @@ function configView(id) {
           e.preventDefault();
           $("#cf-go").disabled = true;
           try {
-            const r = await api("POST", `/configs/${encodeURIComponent(id)}/revisions`, { content: $("#cf-text").value, note: $("#cf-note").value });
+            const body = { content: $("#cf-text").value, note: $("#cf-note").value };
+            const waves = $("#cf-waves").value.split(/[\s,%]+/).filter(Boolean).map(Number);
+            if (waves.length) {
+              body.waves = waves;
+              body.soak = Math.round(Number($("#cf-soak").value || 0) * 60);
+            }
+            const r = await api("POST", `/configs/${encodeURIComponent(id)}/revisions`, body);
             toast(r.pending && r.pending.rev > (r.rev || 0) ? `Revision ${r.pending.rev} proposed: another admin approves it` : `Revision ${r.rev} saved: devices get it with their next heartbeat`);
             $("#cf-note").value = "";
             cmp = null;
@@ -2801,6 +2866,7 @@ const ALERT_KIND = {
   "plugin.problem": ["Plugin not running", "alert"],
   "rollout.halted": ["Rollout halted", "back"],
   "config.failed": ["Configuration refused", "sliders"],
+  "config.halted": ["Staged configuration halted", "back"],
   "approval.pending": ["Waiting for approval", "shield"],
 };
 function ruleWhen(r) {

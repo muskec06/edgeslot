@@ -1,0 +1,57 @@
+{
+  "machine": "x86_64 container (x86; board: not measured)",
+  "waves": [
+    25,
+    50,
+    100
+  ],
+  "soak_s": 3,
+  "boards_up_s": 2.0,
+  "rev1_all_s": 2.5,
+  "order": [
+    "gw-d",
+    "gw-a",
+    "gw-b",
+    "gw-c"
+  ],
+  "wave1": {
+    "applied_s": 1.6,
+    "others_kept_rev1": true,
+    "wave2_started_s": 6.73
+  },
+  "wave2": {
+    "halted_s": 10.65,
+    "reason": "meter on gw-a crashed after the change (running, 1 restart(s))",
+    "reach": 2,
+    "crash_board_file": "mode = 2\ncrash = true\n"
+  },
+  "wave3_files": [
+    "mode = 1\n",
+    "mode = 1\n"
+  ],
+  "events": [
+    "config.halted",
+    "config.wave",
+    "config.update",
+    "config.create"
+  ],
+  "rollback": {
+    "status": 200,
+    "rev": 3,
+    "all_rev1_content_s": 3.61,
+    "applied_everywhere": true,
+    "crash_board_running": true,
+    "rollout_gone": true
+  },
+  "checks": {
+    "alert_rule": true,
+    "saved_in_waves": true,
+    "wave1_only_first": true,
+    "wave2_after_soak": true,
+    "halted_on_crash": true,
+    "wave3_kept_rev1": true,
+    "event_and_alert": true,
+    "rollback_reaches_all": true
+  },
+  "ok": true
+}

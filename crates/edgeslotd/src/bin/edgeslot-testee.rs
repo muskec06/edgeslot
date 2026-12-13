@@ -43,6 +43,17 @@ fn main() {
             eprintln!("testee crashing");
             std::process::exit(3);
         }
+        // Crashes after the given ms when its configuration file (in the
+        // work folder's `config`) has a `crash = true` line; else sleeps.
+        "config-crash" => {
+            let text = std::fs::read_to_string(format!("config/{}", arg(1))).unwrap_or_default();
+            if text.lines().any(|l| l.trim() == "crash = true") {
+                std::thread::sleep(Duration::from_millis(arg(2).parse().unwrap_or(0)));
+                eprintln!("testee crashing: crash = true in {}", arg(1));
+                std::process::exit(3);
+            }
+            forever();
+        }
         "exit0" => {}
         "alloc" => {
             let mb: usize = arg(1).parse().unwrap();
