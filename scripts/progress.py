@@ -49,13 +49,17 @@ def field(label: str) -> str:
 
 
 def decisions() -> list[str]:
-    if not DECISIONS.exists():
-        return []
-    return [
-        line.split("|")[1].strip()
-        for line in DECISIONS.read_text(encoding="utf-8").splitlines()
-        if re.match(r"^\|\s*D-\d+", line)
-    ]
+    """Every decision, the archived ones too (docs/history/decisions-archive.md)."""
+    seen: list[str] = []
+    for f in (DECISIONS, ROOT / "docs" / "history" / "decisions-archive.md"):
+        if not f.exists():
+            continue
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if re.match(r"^\|\s*D-\d+", line):
+                n = line.split("|")[1].strip()
+                if n not in seen:
+                    seen.append(n)
+    return sorted(seen, key=lambda n: int(n[2:]))
 
 
 def last_report() -> Path | None:

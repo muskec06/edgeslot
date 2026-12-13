@@ -845,6 +845,131 @@ mod tests {
     }
 
     #[test]
+    fn an_import_keeps_each_devices_change_and_a_large_one_is_split() {
+        let dir = std::env::temp_dir().join(format!("es-fleet-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::new(Store::open(&dir).unwrap());
+        let ada = token(&app, "ada", Role::Admin, "");
+        let ida = token(&app, "ida", Role::Viewer, "site=izmir");
+        let n = 3000;
+        app.store.update(|tx| {
+            for i in 0..n {
+                let mut labels = json!({"site": if i < 3 { "izmir" } else { "bursa" }, "env": "prod"});
+                if i == 0 {
+                    labels["team"] = json!("ops");
+                }
+                let d: Device = serde_json::from_value(json!({
+                    "id": format!("d{i}"), "name": format!("gw-{i}"), "public_key": "", "enrolled": 0,
+                    "labels": labels,
+                }))
+                .unwrap();
+                tx.put(d).unwrap();
+            }
+        });
+        let lines = |app: &App| app.store.read(|d| d.event_lines);
+        let before = lines(&app);
+        // Three rows that change something, one that does not.
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/v1/devices/bulk",
+            &ada,
+            json!({"rows": [{"device": "d0", "labels": {"team": "field"}},
+                            {"device": "gw-1", "labels": {"team": "ops"}},
+                            {"device": "d2", "labels": {"env": "prod"}},
+                            {"device": "d4", "labels": {"room": "2"}}]}),
+        );
+        assert_eq!((s, v["changed"].as_u64()), (200, Some(3)), "{v}");
+        assert_eq!(lines(&app) - before, 1);
+        let full = app.store.all_events(|e| e.kind == "device.bulk");
+        let c = &full[0].changes;
+        assert_eq!(c.len(), 3);
+        assert_eq!(
+            c["d0"]["team"],
+            [Some("ops".to_string()), Some("field".to_string())]
+        );
+        assert_eq!(c["d1"]["team"], [None, Some("ops".to_string())]);
+        assert_eq!(c["d4"]["room"], [None, Some("2".to_string())]);
+        // The list: how many, not what; ida counts her own.
+        let list = |tok: &str| {
+            call(
+                &app,
+                "GET",
+                "/api/v1/events?kind=device.bulk",
+                tok,
+                Value::Null,
+            )
+            .1["events"][0]
+                .clone()
+        };
+        let a = list(&ada);
+        assert_eq!(
+            (a["change_count"].as_u64(), a.get("changes")),
+            (Some(3), None),
+            "{a}"
+        );
+        assert_eq!(list(&ida)["change_count"], 2);
+        // A device's page: its own row only.
+        let (_, v) = call(&app, "GET", "/api/v1/devices/d0/events", &ida, Value::Null);
+        assert_eq!(v["events"][0]["change"], json!({"team": ["ops", "field"]}));
+        assert!(v["events"][0].get("changes").is_none());
+        // A large import: every device, six long labels each, in parts of
+        // at most a megabyte a line.
+        let long = |i: usize, k: usize| format!("{k}-{i}-{}", "x".repeat(50));
+        let rows: Vec<Value> = (0..n)
+            .map(|i| {
+                let l: serde_json::Map<String, Value> = (0..6)
+                    .map(|k| (format!("key{k}"), json!(long(i, k))))
+                    .collect();
+                json!({"device": format!("d{i}"), "labels": l})
+            })
+            .collect();
+        let before = lines(&app);
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/v1/devices/bulk",
+            &ada,
+            json!({ "rows": rows }),
+        );
+        assert_eq!((s, v["changed"].as_u64()), (200, Some(n as u64)), "{v}");
+        let parts = (lines(&app) - before) as usize;
+        assert!(parts >= 2, "{parts}");
+        let (text, count, last) = app.store.event_log();
+        let body = String::from_utf8(text.clone()).unwrap();
+        let big: Vec<&str> = body.lines().rev().take(parts).collect();
+        assert!(
+            big.iter().all(|l| l.len() <= crate::groups::EVENT_LINE_MAX),
+            "{:?}",
+            big.iter().map(|l| l.len()).collect::<Vec<_>>()
+        );
+        let all = app.store.all_events(|e| e.kind == "device.bulk");
+        let changed: usize = all.iter().skip(1).map(|e| e.changes.len()).sum();
+        assert_eq!(changed, n);
+        assert!(all
+            .last()
+            .unwrap()
+            .message
+            .contains(&format!("part {parts} of {parts}")));
+        let d7 = all
+            .iter()
+            .skip(1)
+            .find_map(|e| e.changes.get("d7"))
+            .unwrap();
+        assert_eq!(d7["key3"], [None, Some(long(7, 3))]);
+        // The chain holds.
+        let key = edgeslotd::sign::Signer::from_seed([6; 32]);
+        let end = json!({"export": {"count": count, "last": last, "time": 9,
+                                    "server_key": key.public_hex(),
+                                    "signature": key.sign_events(count, &last, 9)}});
+        let mut text = text;
+        text.extend_from_slice(format!("{end}\n").as_bytes());
+        let r = edgeslot_tool::audit::verify(&String::from_utf8(text).unwrap(), None).unwrap();
+        assert_eq!(r.events, count);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_monthly_report_per_site_from_three_days_with_a_six_hour_outage() {
         let dir = std::env::temp_dir().join(format!("es-fleet-report-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

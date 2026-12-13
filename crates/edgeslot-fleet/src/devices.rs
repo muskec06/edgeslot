@@ -1152,7 +1152,7 @@ impl App {
                         .rev()
                         .filter(|e| e.about(id))
                         .take(200)
-                        .map(|e| crate::groups::event_view(e, d, &caller.scope))
+                        .map(|e| crate::groups::event_for(e, d, &caller.scope, id))
                         .collect()
                 });
                 Response::json(200, &json!({ "events": events }))

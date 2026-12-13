@@ -124,6 +124,23 @@ pub(crate) fn event_view(e: &Event, d: &store::Data, scope: &crate::scope::Scope
     if let Some(dev) = d.devices.get(&e.device) {
         v["device_name"] = json!(dev.name);
     }
+    if let Some(o) = v.as_object_mut() {
+        o.remove("changes");
+    }
+    if !e.changes.is_empty() {
+        // The list shows how many; a device's page its own row
+        // ([`event_for`]); the export has them all.
+        v["change_count"] = json!(e
+            .changes
+            .keys()
+            .filter(|id| {
+                scope.is_empty()
+                    || d.devices
+                        .get(*id)
+                        .is_some_and(|dev| crate::scope::covers(scope, &dev.labels))
+            })
+            .count());
+    }
     if !e.devices.is_empty() {
         let own = if scope.is_empty() {
             e.devices.len()
@@ -148,6 +165,47 @@ pub(crate) fn event_view(e: &Event, d: &store::Data, scope: &crate::scope::Scope
         }
     }
     v
+}
+
+/// [`event_view`] on device `id`'s page: with its own label changes
+/// (`change`: key → [before, after]).
+pub(crate) fn event_for(
+    e: &Event,
+    d: &store::Data,
+    scope: &crate::scope::Scope,
+    id: &str,
+) -> Value {
+    let mut v = event_view(e, d, scope);
+    if let Some(c) = e.changes.get(id) {
+        v["change"] = json!(c);
+    }
+    v
+}
+
+/// Largest event line an import writes (faz-32/03): one with more
+/// changes is split into parts.
+pub const EVENT_LINE_MAX: usize = 1 << 20;
+
+/// An import's changes in parts whose lines stay under `max` bytes
+/// (estimated from the JSON of each device's changes, with room for the
+/// rest of the line).
+pub(crate) fn split_changes(changes: store::Changes, max: usize) -> Vec<store::Changes> {
+    let room = max.saturating_sub(4096).max(1);
+    let mut parts = vec![store::Changes::new()];
+    let mut size = 0;
+    for (id, c) in changes {
+        // The id twice (devices and changes) and its changes.
+        let n = serde_json::to_string(&c).map_or(0, |s| s.len()) + 2 * id.len() + 8;
+        if size + n > room && !parts.last().is_some_and(|p| p.is_empty()) {
+            parts.push(store::Changes::new());
+            size = 0;
+        }
+        size += n;
+        if let Some(p) = parts.last_mut() {
+            p.insert(id, c);
+        }
+    }
+    parts
 }
 
 /// RFC 3339 UTC time of a Unix time (civil-from-days).
@@ -472,6 +530,7 @@ impl App {
                 out
             };
             let mut changed = Vec::new();
+            let mut diffs = store::Changes::new();
             for c in &changes {
                 let mut d = tx.data.devices[&c.id].clone();
                 let before = (d.labels.clone(), d.channel.clone());
@@ -484,6 +543,24 @@ impl App {
                 }
                 if (d.labels.clone(), d.channel.clone()) == before {
                     continue;
+                }
+                // An import keeps what changed on each (faz-32/03).
+                if !rows.is_empty() {
+                    let keys: std::collections::BTreeSet<&String> =
+                        before.0.keys().chain(d.labels.keys()).collect();
+                    let diff: BTreeMap<String, [Option<String>; 2]> = keys
+                        .into_iter()
+                        .filter(|k| before.0.get(*k) != d.labels.get(*k))
+                        .map(|k| {
+                            (
+                                (*k).clone(),
+                                [before.0.get(k).cloned(), d.labels.get(k).cloned()],
+                            )
+                        })
+                        .collect();
+                    if !diff.is_empty() {
+                        diffs.insert(c.id.clone(), diff);
+                    }
                 }
                 // One `device.bulk` line below names them all (faz-31/04).
                 tx.put(d)?;
@@ -499,21 +576,52 @@ impl App {
                 (None, Some(l)) => format!("{} listed", l.len()),
                 (None, None) => format!("{} rows", rows.len()),
             };
-            tx.event_on(
-                "device.bulk",
-                "",
-                &who,
-                format!(
-                    "{what} on {} device(s) ({s}{})",
-                    changed.len(),
-                    if unknown.is_empty() {
-                        String::new()
-                    } else {
-                        format!(", {} unknown", unknown.len())
+            let tail = if unknown.is_empty() {
+                String::new()
+            } else {
+                format!(", {} unknown", unknown.len())
+            };
+            if diffs.is_empty() {
+                tx.event_on(
+                    "device.bulk",
+                    "",
+                    &who,
+                    format!("{what} on {} device(s) ({s}{tail})", changed.len()),
+                    changed.clone(),
+                );
+            } else {
+                // An import: its changes, in parts of at most a megabyte
+                // a line; a device whose labels stayed (only a channel)
+                // goes in the first.
+                let mut parts = split_changes(diffs, EVENT_LINE_MAX);
+                let n = parts.len();
+                let first: std::collections::BTreeSet<&String> =
+                    parts.iter().flat_map(|p| p.keys()).collect();
+                let mut rest: Vec<String> = changed
+                    .iter()
+                    .filter(|id| !first.contains(id))
+                    .cloned()
+                    .collect();
+                for (i, p) in parts.drain(..).enumerate() {
+                    let mut ids: Vec<String> = p.keys().cloned().collect();
+                    if i == 0 {
+                        ids.append(&mut rest);
                     }
-                ),
-                changed.clone(),
-            );
+                    let part = if n > 1 {
+                        format!(", part {} of {n}", i + 1)
+                    } else {
+                        String::new()
+                    };
+                    tx.event_with(
+                        "device.bulk",
+                        "",
+                        &who,
+                        format!("{what} on {} device(s) ({s}{tail}{part})", ids.len()),
+                        ids,
+                        p,
+                    );
+                }
+            }
             Ok::<_, String>((changed, unknown))
         });
         match r {
@@ -757,6 +865,7 @@ mod tests {
             message: "a, \"b\"\nc".into(),
             prev: String::new(),
             devices: Vec::new(),
+            changes: Default::default(),
         };
         let text = csv(&[e]);
         assert!(

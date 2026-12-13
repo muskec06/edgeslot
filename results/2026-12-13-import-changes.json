@@ -1,0 +1,74 @@
+{
+ "machine": "x86_64 container (x86; demo data)",
+ "demo_import": {
+  "import": [
+   200,
+   {
+    "changed": 3,
+    "devices": [
+     "d0c26c4c29d9b",
+     "d0f3130457747",
+     "d1132803e45b7"
+    ],
+    "unknown": []
+   }
+  ],
+  "list": {
+   "actor": "ada",
+   "change_count": 3,
+   "device_count": 3,
+   "kind": "device.bulk",
+   "message": "labels from an import on 3 device(s) (3 rows)",
+   "prev": "b4ad41d1ff77d1a6fc218ff1a5114eddc058ea6b49f2d4f0cfbdc1de57dd828e",
+   "time": 1797196482
+  },
+  "device": {
+   "actor": "ada",
+   "change": {
+    "room": [
+     null,
+     "B2"
+    ],
+    "team": [
+     null,
+     "field-ops"
+    ]
+   },
+   "change_count": 3,
+   "device_count": 3,
+   "kind": "device.bulk",
+   "message": "labels from an import on 3 device(s) (3 rows)",
+   "prev": "b4ad41d1ff77d1a6fc218ff1a5114eddc058ea6b49f2d4f0cfbdc1de57dd828e",
+   "time": 1797196482
+  },
+  "export_changes": {
+   "d0c26c4c29d9b": {
+    "room": [
+     null,
+     "B2"
+    ],
+    "team": [
+     null,
+     "field-ops"
+    ]
+   },
+   "d0f3130457747": {
+    "team": [
+     null,
+     "field-ops"
+    ]
+   },
+   "d1132803e45b7": {
+    "site": [
+     "ankara",
+     "izmir"
+    ]
+   }
+  },
+  "row": "labels from an import on 3 device(s) (3 rows) room: unset → B2 team: unset → field-ops 3 devices · device.bulk · 3 changes recorded · by ada just now",
+  "errors": []
+ },
+ "unit_test": "scope::an_import_keeps_each_devices_change_and_a_large_one_is_split: 3 changing rows (+1 unchanged) -> 1 line, 3 changes; list change_count 3 (izmir-scoped 2); device page own row; 3000 devices x 6 labels of 56 chars -> >=2 lines, each <= 1 MiB; verify-events chain OK",
+ "event_line_max_bytes": 1048576,
+ "timing": "ölçülmedi"
+}

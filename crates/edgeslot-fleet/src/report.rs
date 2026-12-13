@@ -301,6 +301,7 @@ mod tests {
             message: message.into(),
             prev: String::new(),
             devices: Vec::new(),
+            changes: Default::default(),
         }
     }
 

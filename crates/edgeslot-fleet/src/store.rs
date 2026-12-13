@@ -105,7 +105,15 @@ pub struct Event {
     /// faz-31/04): one line for all of them, in the chain like the rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub devices: Vec<String>,
+    /// What an import changed on each device (faz-32/03): by device id,
+    /// each changed label key and its value before and after (null: not
+    /// set). In the chain like the rest.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub changes: Changes,
 }
+
+/// By device id, label key: [before, after].
+pub type Changes = BTreeMap<String, BTreeMap<String, [Option<String>; 2]>>;
 
 impl Event {
     /// Whether the event is about this device: its own, or one of a
@@ -796,8 +804,22 @@ impl Tx<'_> {
         message: impl Into<String>,
         devices: Vec<String>,
     ) {
+        self.event_with(kind, device, actor, message, devices, Changes::new())
+    }
+
+    /// [`Tx::event_on`] with each device's label changes (faz-32/03).
+    pub fn event_with(
+        &mut self,
+        kind: &str,
+        device: &str,
+        actor: &str,
+        message: impl Into<String>,
+        devices: Vec<String>,
+        changes: Changes,
+    ) {
         let e = Event {
             devices,
+            changes,
             time: now(),
             kind: kind.into(),
             device: device.into(),

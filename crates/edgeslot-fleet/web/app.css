@@ -695,3 +695,7 @@ button.live-cell.on svg { color: var(--accent); opacity: 1; }
   .card { box-shadow: none !important; border: 1px solid #ccc !important; background: #fff !important; }
 }
 #sr-month { min-width: 130px; }
+
+/* An import's change on one device (faz-32/03) */
+.ev-change { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 2px; font-size: 12.5px; color: var(--text-secondary); }
+.ev-change b { color: var(--text-primary, inherit); font-weight: 600; }

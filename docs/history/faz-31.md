@@ -40,3 +40,10 @@
 - Çalıştır: `python3 scripts/config_fill.py` (gerçek edgeslotd + ajan, 3 kart)
 - Ölçüm (x86): iki kart kendi metnini 3,5 sn'de uyguladı; etiket değişimi 3,5 sn'de yeni metin (set rev 1, cihaz rev 2), diğer kart değişmedi; eksik etiket gelince 2,0 sn (`results/2026-12-13-config-fill.json`)
 - Karar: D-205
+
+### faz-31/05-faz31-kapisi — tamam (937b109)
+- Ne var: scripts/gate_faz31.py (`check_sites`, `check_config_fill` gerçek ajan, `check_sessions` sahte IdP + `--oidc-session-hours`, `check_bulk_events` + `verify-events` + 1000 cihaz; önceki kapıların kontrolleri), Faz 32 adım dosyaları
+- Sonraki adımın kullanacağı: configs.rs `configs_for`, rollouts.rs dalga mantığı, scripts/config_fill.py düzeni
+- Çalıştır: `python3 scripts/gate_faz31.py --out results/<tarih>-gate-faz31.json`
+- Ölçüm (x86): 27/27; yedekte en uzun 44,6 ms; 1 M olay 178 ms kilitsiz; birim 108/112/90 (`results/2026-12-13-gate-faz31.json`)
+- Karar: D-207

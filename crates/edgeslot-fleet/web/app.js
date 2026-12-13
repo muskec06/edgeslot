@@ -698,8 +698,15 @@ function timeline(events, devName) {
           ? `${e.device_count} device${e.device_count === 1 ? "" : "s"} · `
           : "";
       const who = e.actor ? ` · by ${h(e.actor)}` : "";
+      const per = e.change_count ? ` · ${e.change_count} change${e.change_count === 1 ? "" : "s"} recorded` : "";
+      // An import's row for this device (faz-32/03): key: before → after.
+      const change = e.change
+        ? `<div class="ev-change">${Object.entries(e.change)
+            .map(([k, [a, b]]) => `<span class="mono"><b>${h(k)}</b>: ${a == null ? '<i class="faint">unset</i>' : h(a)} → ${b == null ? '<i class="faint">removed</i>' : h(b)}</span>`)
+            .join("")}</div>`
+        : "";
       return `<div class="ev"><div class="ev-ic ${evClass(e.kind)}">${icon(evIcon(e.kind))}</div>
-        <div class="ev-msg"><div>${h(e.message)}</div><div class="k">${dev}${h(e.kind)}${who}</div></div>
+        <div class="ev-msg"><div>${h(e.message)}</div>${change}<div class="k">${dev}${h(e.kind)}${per}${who}</div></div>
         <div class="ev-time" title="${stamp(e.time)}">${ago(e.time)}</div></div>`;
     })
     .join("")}</div>`;
