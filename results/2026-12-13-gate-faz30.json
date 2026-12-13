@@ -1,0 +1,616 @@
+{
+  "machine": "x86_64 container, 4 CPUs (x86; board: not measured)",
+  "tmp": {
+    "unit": {
+      "ok": true,
+      "tests": 97,
+      "s": 7.1
+    },
+    "new_in_tmp": [],
+    "check_sh_cleans_old": true
+  },
+  "history": {
+    "izmir": {
+      "status": 200,
+      "group": "izmir",
+      "samples": 2880,
+      "devices_in_site": 6,
+      "max_devices": 6
+    },
+    "two_labels": 403,
+    "admin_group": 200,
+    "example": {
+      "count_one_sample_ms": 0.19,
+      "devices": 10000,
+      "groups": 64,
+      "history_bin_bytes_with": 3974464,
+      "history_bin_bytes_without": 103744,
+      "history_bin_groups_bytes": 3870720,
+      "rss_groups_kb": 5980,
+      "samples": 2880,
+      "values": 64
+    },
+    "example_ms_per_sample": 0.19
+  },
+  "bulk": {
+    "admin_list": [
+      200,
+      3
+    ],
+    "admin_rows": [
+      200,
+      3
+    ],
+    "scoped_rows": [
+      200,
+      1,
+      [
+        "d1e838f029581"
+      ]
+    ],
+    "scoped_site": 403,
+    "labels": {
+      "izmir_team": "izm",
+      "izmir_site": "izmir",
+      "other_team": "ops",
+      "row_team": "t1"
+    },
+    "unit": {
+      "ok": true,
+      "tests": 5,
+      "s": 0.1
+    }
+  },
+  "tokens": {
+    "create": [
+      201,
+      true
+    ],
+    "alert_s": 1.0,
+    "rotate_grace": [
+      200,
+      200,
+      200
+    ],
+    "rotate_now": [
+      200,
+      401,
+      "token_rotated",
+      200
+    ],
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    }
+  },
+  "oidc": {
+    "sso": {
+      "enabled": true,
+      "label": "Mock IdP"
+    },
+    "iris": {
+      "start": 302,
+      "pkce": true,
+      "idp": 302,
+      "callback": 200,
+      "operator": "iris-op",
+      "role": "operator",
+      "scope": {
+        "site": "izmir"
+      },
+      "devices": [
+        "izmir",
+        "izmir"
+      ]
+    },
+    "replay": 400,
+    "bob": [
+      401,
+      false,
+      true
+    ],
+    "password": 401,
+    "users": [
+      [
+        "iris-op",
+        "operator",
+        true
+      ]
+    ],
+    "events": {
+      "session.login": 1,
+      "session.failed": 2
+    },
+    "unit": {
+      "ok": true,
+      "tests": 2,
+      "s": 3.1
+    }
+  },
+  "scoped": {
+    "devices": {
+      "fleet": 6,
+      "izmir": 2,
+      "seen": 2,
+      "only_izmir": true
+    },
+    "summary_devices": 2,
+    "groups_text": true,
+    "events_foreign": 0,
+    "events": 4,
+    "codes": {
+      "other_device": 404,
+      "other_restart": 404,
+      "rollout_all": 403,
+      "history": 403,
+      "enroll": 403,
+      "export": 403,
+      "csv": 403,
+      "own_device": 200
+    },
+    "info_scope": {
+      "site": "izmir"
+    },
+    "denied_logged": 5,
+    "unit": {
+      "ok": true,
+      "tests": 3,
+      "s": 0.1
+    }
+  },
+  "report": {
+    "self_approve": 403,
+    "approve": 200,
+    "reject": 200,
+    "viewer": 403,
+    "operator": 403,
+    "summary": {
+      "access_denied": 2,
+      "approved": 1,
+      "four_eyes_violations": 0,
+      "logins_failed": 0,
+      "pending": 1,
+      "proposals": 3,
+      "rejected": 1,
+      "wait_max": 2,
+      "wait_median": 2,
+      "withdrawn": 0
+    },
+    "pairs": [
+      [
+        "olga",
+        "approved",
+        "bea",
+        2
+      ],
+      [
+        "olga",
+        "rejected",
+        "ada",
+        0
+      ],
+      [
+        "olga",
+        "pending",
+        "",
+        null
+      ]
+    ],
+    "csv_rows": 3,
+    "verify": {
+      "rc": 0,
+      "out": [
+        "/tmp/es-gate30-6y02z5b9/report-head.json: anchored line found at line 25"
+      ]
+    },
+    "head_count": 25,
+    "head_signed": true,
+    "unit": {
+      "ok": true,
+      "tests": 2,
+      "s": 0.1
+    }
+  },
+  "bulk28": {
+    "propose": [
+      201,
+      "proposed",
+      5
+    ],
+    "while_proposed": {
+      "state": "proposed",
+      "counts": {},
+      "rows": 0
+    },
+    "olga_approves": 403,
+    "ada_approves": [
+      200,
+      "sent"
+    ],
+    "targets": 5,
+    "skipped": 0,
+    "sent_actions": 5,
+    "again": 409,
+    "after": {
+      "counts": {
+        "done": 5
+      },
+      "s": 5.0
+    },
+    "device_action_has_bulk": true,
+    "events": {
+      "bulk.request": 1,
+      "bulk.approve": 1
+    },
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    },
+    "agent": {
+      "ok": true,
+      "tests": 1,
+      "s": 8.0
+    }
+  },
+  "approval_notify": {
+    "rule": 201,
+    "propose": 201,
+    "open_after_s": 2.0,
+    "open": {
+      "kind": "approval.pending",
+      "url": null,
+      "message": "meter/gate.toml rev 1 by olga waits for an admin's approval (1 s so far)"
+    },
+    "approvals": [
+      "config"
+    ],
+    "summary_pending": 1,
+    "metric": {
+      "edgeslot_fleet_pending_approvals{kind=\"rollout\"}": 0.0,
+      "edgeslot_fleet_pending_approvals{kind=\"config\"}": 1.0,
+      "edgeslot_fleet_pending_approvals{kind=\"bulk\"}": 0.0
+    },
+    "approve": 200,
+    "resolved_after_s": 3.0,
+    "summary_after": 0,
+    "deliveries": [
+      "open",
+      "resolved"
+    ],
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.3
+    }
+  },
+  "audit_visibility": {
+    "failed_after_s": 45.1,
+    "metric": {
+      "edgeslot_fleet_audit_anchor_last_time_seconds": 1797159550.0,
+      "edgeslot_fleet_audit_anchor_failed": 1.0
+    },
+    "alert": [
+      [
+        "audit.anchor_failed",
+        "builtin-audit-anchor"
+      ]
+    ],
+    "info_admin": [
+      "every",
+      "failed",
+      "last_count",
+      "last_head",
+      "last_time",
+      "sent",
+      "targets"
+    ],
+    "info_viewer": [
+      "every",
+      "failed",
+      "last_time"
+    ],
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.2
+    }
+  },
+  "config_approval": {
+    "propose": [
+      201,
+      1,
+      null
+    ],
+    "while_pending": {
+      "devices": 0,
+      "counts": {}
+    },
+    "olga_approves": 403,
+    "ada_approves": [
+      200,
+      1,
+      false
+    ],
+    "after_devices": 6,
+    "second": [
+      200,
+      2
+    ],
+    "second_again": 409,
+    "reject": 200,
+    "after_reject": {
+      "rev": 1,
+      "content": "a = 1\n",
+      "pending": false
+    },
+    "events": {
+      "config.approve": 1,
+      "config.reject": 1
+    },
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    },
+    "bulk_actions": "none exist (single-device actions, D-185)"
+  },
+  "anchor": {
+    "stdout_anchor": [
+      "count",
+      "last",
+      "server_key",
+      "signature",
+      "time"
+    ],
+    "webhook_same_head": true,
+    "good": {
+      "rc": 0,
+      "out": "/tmp/es-gate30-6y02z5b9/anchor.json: anchored line found at line 2"
+    },
+    "forged_without_anchor": {
+      "rc": 0,
+      "out": "0-6y02z5b9/forged0.jsonl: 6 events, chain intact, signed at 1797159597 by server key a4829303f315b037caaa05ef676cbdef8e103c2f188d85ddfa43de32d263ee73 (as given)"
+    },
+    "forged_with_anchor": {
+      "rc": 1,
+      "out": ": /tmp/es-gate30-6y02z5b9/forged.jsonl: anchor /tmp/es-gate30-6y02z5b9/anchor.json: the line anchored at 1797159597 (2 events) is missing: the log was rewritten"
+    },
+    "unit": {
+      "fleet": {
+        "ok": true,
+        "tests": 1,
+        "s": 0.1
+      },
+      "tool": {
+        "ok": true,
+        "tests": 2,
+        "s": 1.3
+      }
+    }
+  },
+  "approval": {
+    "propose": [
+      201,
+      "proposed"
+    ],
+    "while_proposed": {
+      "state": "proposed",
+      "counts": {
+        "pending": 6
+      }
+    },
+    "olga_approves": 403,
+    "ada_approves": [
+      200,
+      "running",
+      "ada"
+    ],
+    "event": true,
+    "info_require_approval": true,
+    "unit": {
+      "ok": true,
+      "tests": 1,
+      "s": 0.1
+    }
+  },
+  "chain": {
+    "export": 200,
+    "operator_export": 403,
+    "events": 15,
+    "good": {
+      "rc": 0,
+      "out": "15 events, chain intact, signed at 1797159601 by server key 03085350417dfdc6cce89321f7b7608701a4ba18eadec972eb0d6513499a08f9 (as given)"
+    },
+    "wrong_key": {
+      "rc": 1,
+      "out": "/tmp/es-gate30-6y02z5b9/wrongkey.jsonl: signed end: not signed by the given server key"
+    },
+    "edited": {
+      "rc": 1,
+      "out": "/tmp/es-gate30-6y02z5b9/edited.jsonl: line 4: the chain breaks (the line before it was changed, removed or inserted)"
+    },
+    "removed": {
+      "rc": 1,
+      "out": "/tmp/es-gate30-6y02z5b9/removed.jsonl: line 4: the chain breaks (the line before it was changed, removed or inserted)"
+    },
+    "cut_end": {
+      "rc": 1,
+      "out": "/tmp/es-gate30-6y02z5b9/cut.jsonl: signed end: 15 events ending in eb6c173e25d03e3db1ac2717421102597b66d716677969316a474d6e0dc83507, the file has 14 ending in 0"
+    },
+    "unit": {
+      "fleet": {
+        "ok": true,
+        "tests": 1,
+        "s": 0.1
+      },
+      "tool": {
+        "ok": true,
+        "tests": 2,
+        "s": 0.1
+      }
+    }
+  },
+  "lockout": {
+    "user_rc": 0,
+    "attacker": {
+      "401": 10,
+      "429": 5
+    },
+    "attacker_right_password": 429,
+    "user_other_address": 200
+  },
+  "idle": {
+    "history_thread_policy": 5,
+    "sched_idle": 5
+  },
+  "qr": {
+    "ok": true,
+    "zbarimg": true,
+    "out": "qr: 12 symbols, 0 failures (zbarimg decoded each)"
+  },
+  "journal": {
+    "devices": 10000,
+    "keys": 8,
+    "snapshot_bytes": 198030064,
+    "snapshot_ms": 1148.0,
+    "journal_bytes": 5710072,
+    "journal_ms": 123.0,
+    "lock_hold_one_ms": 66.889223,
+    "lock_hold_chunk_ms": 0.224057,
+    "journal_hold_ms": 0.216488,
+    "read_ms": 1409.0,
+    "bytes_per_day_5min": 4812981760.0,
+    "bytes_per_day_snapshots_only": 57032658432.0,
+    "same_after_reload": true
+  },
+  "audit_scan": {
+    "events": 1000000,
+    "log_bytes": 186967776,
+    "matched": 20000,
+    "new": {
+      "longest_lock_wait_ms": 0.003,
+      "ms": 177,
+      "peak_rss_mb_over_start": 6
+    },
+    "old": {
+      "longest_lock_wait_ms": 358.222,
+      "ms": 358
+    },
+    "write_s": 4.6
+  },
+  "lock": {
+    "runs": 40,
+    "passed": 40,
+    "slowest_s": 31.0,
+    "failures": [],
+    "unit": {
+      "ok": true,
+      "tests": 2,
+      "s": 8.9
+    }
+  },
+  "backup": {
+    "devices": 10000,
+    "seconds": 180,
+    "quiet_ms": {
+      "max": 40.951,
+      "p50": 0.421,
+      "p90": 0.546,
+      "p99": 1.097
+    },
+    "backup_ms": {
+      "max": 40.835,
+      "p50": 0.441,
+      "p90": 0.597,
+      "p99": 1.965
+    },
+    "errors": {},
+    "rss_quiet_max_kb": 550352,
+    "rss_backup_max_kb": 563608,
+    "rss_backup_extra_kb": 13256,
+    "backups": [
+      206060032,
+      310201344,
+      310301184,
+      310362112,
+      310496256,
+      310521856,
+      310682624
+    ],
+    "backup_max_ms": 40.835
+  },
+  "rss": {
+    "devices": 10000,
+    "history_devices": 10000,
+    "seconds": 180,
+    "quiet_ms": {
+      "max": 32.377,
+      "p50": 0.433,
+      "p90": 0.572,
+      "p99": 1.459
+    },
+    "writing_ms": {
+      "max": 40.656,
+      "p50": 0.416,
+      "p90": 0.562,
+      "p99": 1.145
+    },
+    "errors": {},
+    "writes": 20,
+    "max_hold_ms": 2,
+    "rss_quiet_max_kb": 550744,
+    "rss_writing_max_kb": 567440,
+    "rss_write_extra_kb": 16696,
+    "snapshot_bytes": 198030064
+  },
+  "units": {
+    "fleet": {
+      "ok": true,
+      "tests": 103,
+      "s": 23.4
+    },
+    "edgeslotd": {
+      "ok": true,
+      "tests": 112,
+      "s": 72.5
+    },
+    "tool": {
+      "ok": true,
+      "tests": 90,
+      "s": 47.9
+    }
+  },
+  "size": {
+    "edgeslot_fleet_x86_64_musl_bytes": 2773288,
+    "panel_assets_bytes": 224164
+  },
+  "checks": {
+    "tmp": true,
+    "history": true,
+    "bulk": true,
+    "tokens": true,
+    "oidc": true,
+    "scoped": true,
+    "report": true,
+    "bulk28": true,
+    "approval_notify": true,
+    "audit_visibility": true,
+    "config_approval": true,
+    "anchor": true,
+    "approval": true,
+    "chain": true,
+    "lockout": true,
+    "idle": true,
+    "qr": true,
+    "journal": true,
+    "audit_scan": true,
+    "lock": true,
+    "backup": true,
+    "rss": true,
+    "units": true
+  },
+  "pass": 23,
+  "total": 23
+}

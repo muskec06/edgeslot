@@ -131,7 +131,9 @@ impl App {
             };
             let lifetime =
                 (t.expires != 0).then(|| t.expires.saturating_sub(t.rotated.max(t.created)));
-            t.previous = (grace > 0).then(|| Previous {
+            // Kept even without a grace (it is over at once): the old
+            // secret is then refused as rotated, not as unknown.
+            t.previous = Some(Previous {
                 sha256: t.sha256.clone(),
                 until: now + grace * 3600,
             });
@@ -400,6 +402,22 @@ mod tests {
             (401, Some("token_rotated"))
         );
         assert_eq!(call(&app, "GET", "/api/v1/info", &ci2, Value::Null).0, 200);
+        // Without a grace the old secret stops at once, refused as rotated.
+        let (s, v) = call(
+            &app,
+            "POST",
+            &format!("/api/v1/tokens/{ci_id}/rotate"),
+            &admin,
+            json!({}),
+        );
+        assert_eq!(s, 200);
+        let ci3 = v["token"].as_str().unwrap().to_string();
+        let (s, v) = call(&app, "GET", "/api/v1/info", &ci2, Value::Null);
+        assert_eq!(
+            (s, v["error"]["code"].as_str()),
+            (401, Some("token_rotated"))
+        );
+        assert_eq!(call(&app, "GET", "/api/v1/info", &ci3, Value::Null).0, 200);
         // Refusals: grace too long, unknown token, a non-admin.
         assert_eq!(
             call(
@@ -428,7 +446,7 @@ mod tests {
                 &app,
                 "POST",
                 &format!("/api/v1/tokens/{ci_id}/rotate"),
-                &ci2,
+                &ci3,
                 json!({})
             )
             .0,
