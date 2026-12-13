@@ -54,7 +54,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-kademeli-yapilandirma](steps/faz-32/01-kademeli-yapilandirma.md) | tamam | (67b5384) |
-| [02-saha-sla-raporu](steps/faz-32/02-saha-sla-raporu.md) | tamam | (bu commit) |
+| [02-saha-sla-raporu](steps/faz-32/02-saha-sla-raporu.md) | tamam | (8b35aec) |
 | [03-ice-aktarma-ayrintisi](steps/faz-32/03-ice-aktarma-ayrintisi.md) | bekliyor |  |
 | [04-faz32-kapisi](steps/faz-32/04-faz32-kapisi.md) | bekliyor |  |
 
@@ -71,7 +71,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-32/02-saha-sla-raporu — tamam (bu commit)
+### faz-32/02-saha-sla-raporu — tamam (8b35aec)
 - Ne var: daily.rs (`DayCount`, `add_sample`, `add_outage`, `month_days`, `date`, `sites_report`), history.bin biçim 3 (anlık + günlük kayıt), `GET sites/report?month=&format=csv` (kapsamlı hesap yalnız kendi sahası), panel `#/sites/report/<ay>` (ay seçimi, CSV, yazdırma düzeni), demo 62 gün
 - Sonraki adımın kullanacağı: `daily::date`, `groups::csv_field`
 - Çalıştır: `cargo run -p edgeslot-fleet --release --example daily_size`
