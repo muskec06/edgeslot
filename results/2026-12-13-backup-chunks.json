@@ -1,0 +1,87 @@
+{
+ "step": "faz-30/05-yedek-kalintilari",
+ "date": "2026-12-13",
+ "machine": "x86_64 cloud container, 4 CPUs (x86; board: not measured)",
+ "backup_load": {
+  "command": "python3 scripts/history_load.py --devices 10000 --history 10000 --seconds 180 --runs quiet,backup",
+  "quiet": {
+   "latency_ms": {
+    "max": 38.953,
+    "p50": 0.395,
+    "p90": 0.554,
+    "p99": 1.289
+   },
+   "rss_max_kb": 550060
+  },
+  "backup": {
+   "latency_ms": {
+    "max": 37.62,
+    "p50": 0.399,
+    "p90": 0.522,
+    "p99": 1.556
+   },
+   "rss_max_kb": 563840,
+   "backups": [
+    {
+     "bytes": 205745664,
+     "s": 2.03
+    },
+    {
+     "bytes": 310201344,
+     "s": 3.11
+    },
+    {
+     "bytes": 310231552,
+     "s": 3.05
+    },
+    {
+     "bytes": 310362112,
+     "s": 3.25
+    },
+    {
+     "bytes": 310489600,
+     "s": 3.03
+    },
+    {
+     "bytes": 310682112,
+     "s": 3.03
+    },
+    {
+     "bytes": 310778880,
+     "s": 3.88
+    }
+   ]
+  },
+  "rss_backup_extra_kb": 13780,
+  "before_faz30_05": {
+   "backup_max_ms": 141.243,
+   "quiet_max_ms": 38.123
+  },
+  "tried_and_dropped": "copying the tables under the lock instead of writing them: hold 28-132 ms, +236 MB RSS, max 155 ms"
+ },
+ "audit_scan": {
+  "command": "cargo run -p edgeslot-fleet --release --example audit_scan",
+  "events": 1000000,
+  "log_bytes": 186967776,
+  "matched": 20000,
+  "new": {
+   "ms": 190,
+   "longest_lock_wait_ms": 0.0,
+   "peak_rss_mb_over_start": 6
+  },
+  "old": {
+   "ms": 356,
+   "longest_lock_wait_ms": 356.371
+  },
+  "note": "default rotation keeps ~5 x 8 MB (~200k events); 1M needs a larger events_max"
+ },
+ "offline_backup": {
+  "setup": "serve --demo 200, stopped, admin backup --data, admin restore",
+  "history_bytes": 3274297,
+  "backup_exit": 0,
+  "backup_maxrss_mb": 13.9,
+  "restore_exit": 0,
+  "history_same": true,
+  "devices_restored": 200
+ }
+}

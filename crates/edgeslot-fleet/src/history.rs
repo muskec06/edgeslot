@@ -505,11 +505,71 @@ pub fn check(bytes: &[u8]) -> Result<(), String> {
     open(bytes).map(|_| ())
 }
 
+/// [`check`] for a file, read in pieces (faz-30/05: an offline backup
+/// streams the history instead of holding it); answers its length and
+/// leaves the file at its start.
+pub fn check_file(f: &mut std::fs::File) -> Result<u64, String> {
+    use std::io::{Read, Seek};
+    let size = f.metadata().map_err(|e| e.to_string())?.len();
+    let mut head = [0u8; 20];
+    if size < 20 + 32 || f.read_exact(&mut head).is_err() || &head[..8] != MAGIC {
+        return Err("not a history file".into());
+    }
+    let format = u32::from_le_bytes(head[8..12].try_into().unwrap_or_default());
+    if !(FORMAT_MIN..=FORMAT).contains(&format) {
+        return Err(format!(
+            "format {format}, this server reads {FORMAT_MIN} to {FORMAT}"
+        ));
+    }
+    let len = u64::from_le_bytes(head[12..20].try_into().unwrap_or_default());
+    if len != size - 52 {
+        return Err("length does not match".into());
+    }
+    let mut h = edgeslotd::sha256::Sha256::default();
+    let mut buf = vec![0u8; 1 << 16];
+    let mut left = len;
+    while left > 0 {
+        let n = buf.len().min(left as usize);
+        f.read_exact(&mut buf[..n]).map_err(|e| e.to_string())?;
+        h.update(&buf[..n]);
+        left -= n as u64;
+    }
+    let mut sum = [0u8; 32];
+    f.read_exact(&mut sum).map_err(|e| e.to_string())?;
+    if h.finish() != sum {
+        return Err("checksum does not match".into());
+    }
+    f.rewind().map_err(|e| e.to_string())?;
+    Ok(size)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::store::Store;
     use serde_json::json;
+
+    #[test]
+    fn a_file_is_checked_in_pieces_like_bytes() {
+        let d = std::env::temp_dir().join(format!("es-fleet-hcheck-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let payload: Vec<u8> = (0..200_000u32).map(|i| (i * 7) as u8).collect();
+        let good = seal(&payload);
+        let p = d.join("h.bin");
+        std::fs::write(&p, &good).unwrap();
+        let mut f = std::fs::File::open(&p).unwrap();
+        assert_eq!(check_file(&mut f), Ok(good.len() as u64));
+        assert_eq!(std::io::Read::bytes(f).count(), good.len());
+        let mut bad = good.clone();
+        bad[100_000] ^= 1;
+        std::fs::write(&p, &bad).unwrap();
+        let e = check_file(&mut std::fs::File::open(&p).unwrap()).unwrap_err();
+        assert_eq!(Err(e), check(&bad));
+        std::fs::write(&p, &good[..good.len() - 1]).unwrap();
+        assert!(check_file(&mut std::fs::File::open(&p).unwrap()).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn app(dir: &Path) -> App {
         App::new(Store::open(dir).unwrap())

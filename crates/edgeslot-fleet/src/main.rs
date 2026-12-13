@@ -561,19 +561,23 @@ fn backup(args: &[String]) -> Result<(), String> {
                     a.data.display()
                 ))
             } else {
-                let history = match std::fs::read(a.data.join(edgeslot_fleet::history::FILE)) {
-                    // A damaged one stays out: restore would refuse it.
-                    Ok(b) if !a.no_history && edgeslot_fleet::history::check(&b).is_ok() => Some(b),
-                    _ => None,
-                };
+                // Checked and then streamed from the file (faz-30/05); a
+                // damaged one stays out: restore would refuse it.
+                let mut history = (!a.no_history)
+                    .then(|| std::fs::File::open(a.data.join(edgeslot_fleet::history::FILE)).ok())
+                    .flatten()
+                    .and_then(|mut f| {
+                        let len = edgeslot_fleet::history::check_file(&mut f).ok()?;
+                        Some((f, len))
+                    });
                 // The journal goes with its snapshot (read leniently on start).
                 let journal = history.as_ref().and_then(|_| {
                     std::fs::read(a.data.join(edgeslot_fleet::history::JOURNAL)).ok()
                 });
                 Store::open(&a.data).and_then(|s| {
-                    let len = history.as_ref().map_or(0, |h| h.len() as u64);
-                    let mut h = history.as_deref();
-                    let h = h.as_mut().map(|b| (b as &mut dyn std::io::Read, len));
+                    let h = history
+                        .as_mut()
+                        .map(|(hf, len)| (hf as &mut dyn std::io::Read, *len));
                     edgeslot_fleet::backup::create(&s, h, journal, &mut f).map(|_| ())
                 })
             }

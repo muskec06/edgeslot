@@ -53,6 +53,15 @@ const WAITING: &str = ", waiting for approval";
 
 /// The family (`rollout`, `config`, `bulk`) and the key of a proposal or
 /// decision event: the record's id, and a configuration's revision.
+/// Text a line the report reads must contain (a superset of its filter).
+const REPORT_NEEDLES: [&str; 5] = [
+    WAITING,
+    ".approve\"",
+    ".reject\"",
+    "\"session.failed\"",
+    "\"access.denied\"",
+];
+
 fn key(e: &Event) -> Option<(String, String)> {
     let family = e.kind.split('.').next()?;
     if !matches!(family, "rollout" | "config" | "bulk") {
@@ -223,7 +232,9 @@ impl App {
             head["server_key"] = json!(key.public_hex());
             head["signature"] = json!(key.sign_events(count, &last, now));
         }
-        let events = self.store.all_events(|e| {
+        // Only lines that can match are decoded: the kinds as written in
+        // the JSON line (`"kind":"…"`) and the proposal text.
+        let events = self.store.events_where(&REPORT_NEEDLES, |e| {
             e.message.contains(WAITING)
                 || e.kind.ends_with(".approve")
                 || e.kind.ends_with(".reject")
@@ -498,6 +509,17 @@ mod tests {
             .store
             .all_events(|e| e.kind == "audit.report" && e.actor == "ada");
         assert_eq!(logged.len(), 2);
+        // The line pre-filter keeps every event the report's filter wants.
+        let want = |e: &Event| {
+            e.message.contains(WAITING)
+                || e.kind.ends_with(".approve")
+                || e.kind.ends_with(".reject")
+                || e.kind == "session.failed"
+                || e.kind == "access.denied"
+        };
+        let all = app.store.all_events(want);
+        assert!(all.len() >= 3, "{}", all.len());
+        assert_eq!(app.store.events_where(&REPORT_NEEDLES, want), all);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

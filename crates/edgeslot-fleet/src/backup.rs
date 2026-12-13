@@ -236,6 +236,47 @@ pub fn restore(file: &Path, dir: &Path) -> Result<Value, String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn devices_in_chunks_read_like_one_table() {
+        let d = tmp("chunks");
+        let store = crate::store::Store::open(&d).unwrap();
+        store
+            .update(|tx| {
+                for i in 0..(crate::store::BACKUP_CHUNK * 2 + 88) {
+                    let dev: crate::store::Device = serde_json::from_value(serde_json::json!({
+                        "id": format!("d{i:04}"), "name": format!("n{i}"), "public_key": "k",
+                        "enrolled": 1, "last_seen": 2, "version": "0.0.1", "arch": "x86_64",
+                        "every": 30, "status": {}, "labels": {"site": format!("s{}", i % 5)}
+                    }))
+                    .unwrap();
+                    tx.put(dev)?;
+                }
+                tx.event("x.y", "", "", "one");
+                Ok::<(), String>(())
+            })
+            .unwrap();
+        let mut buf = Vec::new();
+        let list = store.backup_spool(&mut buf).unwrap();
+        let mut at = 0;
+        let mut seen = 0;
+        for s in &list {
+            let part = &buf[at..at + s.len as usize];
+            at += s.len as usize;
+            if s.name == "records/devices.json" {
+                let whole = store.read(|d| serde_json::to_vec(&d.devices).unwrap());
+                assert_eq!(&part[..part.len() - 1], &whole[..]);
+                assert_eq!(s.count, Some(600));
+                seen += 1;
+            } else if s.name.starts_with("records/") {
+                let v: serde_json::Value = serde_json::from_slice(part).unwrap();
+                assert!(v.is_object(), "{}", s.name);
+            }
+        }
+        assert_eq!((seen, at), (1, buf.len()));
+        assert!(list.iter().any(|s| s.name == "events.jsonl" && s.len > 0));
+        let _ = fs::remove_dir_all(&d);
+    }
+
     fn tmp(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("es-fleet-backup-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);

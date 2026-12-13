@@ -269,10 +269,12 @@ edgeslot-fleet admin backup -o fleet.tar --url ... --no-history   # without hist
 edgeslot-fleet admin restore fleet.tar --data NEWDIR       # empty or missing
 ```
 
-A backup is taken by the running server under its lock
-(`GET /api/v1/backup`, admin only), so records, event logs and key agree;
-devices appear with their latest heartbeat even when their file was not
-rewritten yet. `--data` reads a folder directly and refuses one a server
+A backup is taken by the running server (`GET /api/v1/backup`, admin
+only): one hold of its lock writes every table but the devices and fixes
+the event logs' lengths, then the devices follow 256 a hold (faz-30/05),
+so each device is whole and as of its own chunk: one enrolled during the
+backup is in the next one. Devices appear with their latest heartbeat
+even when their file was not rewritten yet. `--data` reads a folder directly and refuses one a server
 is running on. The file (mode 0600) is a plain archive: `BACKUP.json`
 (format, server version, time, record counts), `records/<kind>.json` (each
 kind's records by id), the event logs, `server.key` and `server.pub`,
@@ -354,9 +356,16 @@ taken on the way), itself an unlinked file the answer is sent from. Same
 run, 10 000 devices sending and 10 000 with history, a 310 MB backup
 every 30 s: the server's peak 562 MB, 12 MB over the run without backups
 (`results/2026-12-12-fleet-backup-rss.json`, x86). The data folder needs
-room for about two backups while one is taken. Spooling the records
-holds the lock (some 100 MB at 20 000 devices): the longest heartbeat
-answer was 141 ms against 38 ms without backups; p99 3.1 / 2.3 ms.
+room for about two backups while one is taken. Spooling the records in
+one hold of the lock made the longest heartbeat answer 141 ms; written
+a chunk of devices a hold (faz-30/05) it is 37.6 ms against 39.0 ms
+without backups, p99 1.6 / 1.3 ms, the server 13 MB over the quiet run
+(`results/2026-12-13-backup-chunks.json`, x86). An offline backup
+(`--data`) checks and streams `history.bin` from its file. The audit
+report and other reads of the event log open the files under the lock
+and read them after it, decoding only lines that can match: 1 000 000
+events in 190 ms, +6 MB, no wait for writers, where decoding every line
+under the lock held it 356 ms (`examples/audit_scan.rs`, x86).
 
 A heartbeat alone rewrites its device's file at most every 5 minutes (a
 new version, a plugin problem or coming back online writes at once), so

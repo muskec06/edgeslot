@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-30/05-yedek-kalintilari
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-30/06-faz30-kapisi
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-13-faz-30-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86)
 
@@ -56,7 +56,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [03-anahtar-suresi](steps/faz-30/03-anahtar-suresi.md) | tamam | (8d842b8) |
 | [04a-oidc-sunucu](steps/faz-30/04a-oidc-sunucu.md) | tamam | (1b9bff5) |
 | [04b-oidc-panel](steps/faz-30/04b-oidc-panel.md) | tamam | (08b630a) |
-| [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | bekliyor |  |
+| [05-yedek-kalintilari](steps/faz-30/05-yedek-kalintilari.md) | tamam | (bu commit) |
 | [06-faz30-kapisi](steps/faz-30/06-faz30-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -68,18 +68,12 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Kart elde olursa (isteğe bağlı ek kanıt): `bash scripts/board_run.sh faz0|sandbox|soak|docker-karsilastirma`.
 
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
+- Yedekte tabloları kilit altında kopyalamak (faz-30/05): kilit 28–132 ms, +236 MB; yerine cihazlar parça parça yazıldı.
 
 ## Devir notları (son 3)
 
 
 
-### faz-30/03-anahtar-suresi — tamam (8d842b8)
-- Ne var: fleet tokens.rs (`expired`, `matches`, `Previous`, `App::rotate_token`, `tokens_tick`, `token_refusal`/`stale_token`, yerleşik kural `builtin-token-expiry`); `Token.expires/rotated/previous/expired_noted`; `POST /tokens` `expires_in_days`, `POST /tokens/<id>/rotate`; CLI `--expires-days`; panel süre sütunu, döndürme
-- Sonraki adımın kullanacağı: users.rs oturum (`session_caller`, `user_login`), api.rs `login`/`session_cookie`, totp.rs
-- Çalıştır: `cargo test -p edgeslot-fleet --lib tokens::`
-- Ölçüm: yok (gerçek HTTP, x86: uyarı 12 s içinde, döndürmede iki sır geçişte 200; `results/2026-12-13-token-expiry.json`)
-- Karar: D-201
-- Açık: panel oturumu anahtarla açıldıysa çerez anahtarın kendisi: süre bitince oturum da düşer (doğru)
 
 ### faz-30/04a-oidc-sunucu — tamam (1b9bff5)
 - Ne var: fleet oidc.rs (`Oidc`, `Mapping`/`Rule`, `check_token`, `App::oidc_start`/`oidc_callback`, `b64url`, `form`); rsa.rs (`verify`, PKCS#1 v1.5 + SHA-256, Montgomery); `User.sso`; `GET /api/v1/oidc/start|callback`; `/info` `sso`; `serve --oidc-issuer/--oidc-client-id/--oidc-secret-file/--oidc-map`
@@ -96,3 +90,11 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm: yok (Playwright x86: iris-op izmir kapsamlı operatör, 6/24 cihaz; bob reddedildi; SSO kullanıcısına parola girişi 401; `results/2026-12-13-oidc-panel.json`)
 - Karar: yok (D-202 geçerli)
 - Açık: giriş ekranındaki 2FA kod alanı `.field` kuralı yüzünden hep görünüyordu; genel `[hidden]` kuralıyla düzeldi
+
+### faz-30/05-yedek-kalintilari — tamam (bu commit)
+- Ne var: store.rs `backup_spool` (küçük tablolar + olay dosyası uzunlukları tek kilitte, `devices_json` `BACKUP_CHUNK`=256'şar kilitte), `events_where(needles, keep)` (kilit dışında okuma, satır ön süzgeci; `all_events` bunu kullanır); report.rs `REPORT_NEEDLES`; history.rs `check_file` (parça parça); main.rs çevrimdışı yedek geçmişi dosyadan akıtır; examples/audit_scan.rs
+- Sonraki adımın kullanacağı: kapı için `scripts/history_load.py --runs quiet,backup`, `cargo run -p edgeslot-fleet --release --example audit_scan`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib backup::`
+- Ölçüm (x86, 10k+10k): yedekte en uzun nabız 37,6 ms (önce 141; sessiz 39,0), RSS +13 MB; 1 M olay: rapor okuması 190 ms, +6 MB, kilit beklemesi yok (eski 356 ms kilit); çevrimdışı yedek 13,9 MB (`results/2026-12-13-backup-chunks.json`)
+- Karar: D-203
+- Açık: varsayılan döndürme ~200 bin olay tutar; 1 M ancak büyük `events_max` ile

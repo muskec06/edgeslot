@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -424,12 +424,36 @@ impl Store {
     /// Every event still on disk (rotated logs included), oldest first,
     /// that `keep` accepts.
     pub fn all_events(&self, keep: impl Fn(&Event) -> bool) -> Vec<Event> {
-        // Under the lock: a rotation cannot move a file in between.
-        let _g = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        self.events_where(&[], keep)
+    }
+
+    /// [`Store::all_events`], parsing only the lines that contain one of
+    /// `needles` as written (none: every line), so a search for a few kinds
+    /// skips the rest without decoding them (faz-30/05). The files are
+    /// opened under the lock and their lengths taken there; they are read
+    /// after it, so writers do not wait for the read (a rotation renames a
+    /// file but an open handle keeps it).
+    pub fn events_where(&self, needles: &[&str], keep: impl Fn(&Event) -> bool) -> Vec<Event> {
+        let files: Vec<(File, u64)> = {
+            let _g = self.data.lock().unwrap_or_else(|p| p.into_inner());
+            event_files(&self.dir)
+                .iter()
+                .filter_map(|p| {
+                    let f = File::open(p).ok()?;
+                    let len = f.metadata().ok()?.len();
+                    Some((f, len))
+                })
+                .collect()
+        };
         let mut out = Vec::new();
-        for f in event_files(&self.dir) {
-            let Ok(file) = File::open(&f) else { continue };
-            for line in BufReader::new(file).lines().map_while(Result::ok) {
+        for (f, len) in files {
+            for line in BufReader::with_capacity(1 << 16, f.take(len))
+                .lines()
+                .map_while(Result::ok)
+            {
+                if !needles.is_empty() && !needles.iter().any(|n| line.contains(n)) {
+                    continue;
+                }
                 if let Ok(e) = serde_json::from_str::<Event>(&line) {
                     if keep(&e) {
                         out.push(e);
@@ -590,28 +614,65 @@ impl Store {
     /// heartbeat even when its record was not written yet (D-151).
     pub fn backup_spool(&self, w: &mut dyn Write) -> Result<Vec<Spooled>, String> {
         let mut out = Vec::new();
-        let mut g = self.data.lock().unwrap_or_else(|p| p.into_inner());
-        let d = &mut *g;
-        table_json::<Token>(d, w, &mut out)?;
-        table_json::<crate::users::User>(d, w, &mut out)?;
-        table_json::<EnrollToken>(d, w, &mut out)?;
-        table_json::<Device>(d, w, &mut out)?;
-        table_json::<crate::rollouts::Rollout>(d, w, &mut out)?;
-        table_json::<crate::configs::ConfigSet>(d, w, &mut out)?;
-        table_json::<crate::alerts::AlertRule>(d, w, &mut out)?;
-        table_json::<crate::alerts::Alert>(d, w, &mut out)?;
-        table_json::<crate::actions::Action>(d, w, &mut out)?;
-        table_json::<crate::windows::Window>(d, w, &mut out)?;
-        table_json::<crate::actions::Bulk>(d, w, &mut out)?;
-        // The event logs: appended and rotated under this lock.
-        for p in event_files(&self.dir) {
-            let name = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_string();
-            let mut f = File::open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-            let len = std::io::copy(&mut f, w).map_err(|e| format!("{}: {e}", p.display()))?;
+        // faz-30/05: one hold writes the small tables, takes the device
+        // ids and opens the event files (their lengths fixed there; an
+        // open handle survives a rotation's rename). The devices, most of
+        // the bytes, follow a chunk a hold, so a heartbeat waits for one
+        // chunk at most (whole: ~100 ms at 10 000 devices, x86).
+        let mut small = Vec::new();
+        let (ids, events) = {
+            let mut g = self.data.lock().unwrap_or_else(|p| p.into_inner());
+            let d = &mut *g;
+            table_json::<Token>(d, &mut small, &mut out)?;
+            table_json::<crate::users::User>(d, &mut small, &mut out)?;
+            table_json::<EnrollToken>(d, &mut small, &mut out)?;
+            let ids: Vec<String> = d.devices.keys().cloned().collect();
+            out.push(Spooled {
+                name: format!("records/{}.json", Device::KIND),
+                len: 0,
+                mode: 0o600,
+                count: None,
+            });
+            table_json::<crate::rollouts::Rollout>(d, &mut small, &mut out)?;
+            table_json::<crate::configs::ConfigSet>(d, &mut small, &mut out)?;
+            table_json::<crate::alerts::AlertRule>(d, &mut small, &mut out)?;
+            table_json::<crate::alerts::Alert>(d, &mut small, &mut out)?;
+            table_json::<crate::actions::Action>(d, &mut small, &mut out)?;
+            table_json::<crate::windows::Window>(d, &mut small, &mut out)?;
+            table_json::<crate::actions::Bulk>(d, &mut small, &mut out)?;
+            let mut events = Vec::new();
+            for p in event_files(&self.dir) {
+                let f = File::open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+                let len = f
+                    .metadata()
+                    .map_err(|e| format!("{}: {e}", p.display()))?
+                    .len();
+                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                events.push((name.to_string(), f, len));
+            }
+            (ids, events)
+        };
+        // The tables in their order, the devices in their place: the same
+        // `{"id":{...},...}` as one `serde_json::to_writer` of the table.
+        let mut at = 0usize;
+        for s in out.iter_mut() {
+            if s.name == format!("records/{}.json", Device::KIND) {
+                let (len, count) = self.devices_json(&ids, w)?;
+                s.len = len;
+                s.count = Some(count);
+            } else {
+                let n = s.len as usize;
+                w.write_all(&small[at..at + n]).map_err(|e| e.to_string())?;
+                at += n;
+            }
+        }
+        // The event logs as they were under the lock: later lines are
+        // appended past `len` and not copied.
+        for (name, f, len) in events {
+            let got = std::io::copy(&mut (&f).take(len), w).map_err(|e| format!("{name}: {e}"))?;
+            if got != len {
+                return Err(format!("{name}: {got} of {len} bytes"));
+            }
             out.push(Spooled {
                 name,
                 len,
@@ -619,7 +680,6 @@ impl Store {
                 count: None,
             });
         }
-        drop(g);
         for (name, mode) in [("server.key", 0o600), ("server.pub", 0o644)] {
             match fs::read(self.dir.join(name)) {
                 Ok(b) => {
@@ -638,6 +698,42 @@ impl Store {
         Ok(out)
     }
 }
+
+impl Store {
+    /// The devices of `ids` still enrolled, as a JSON object by id, a
+    /// [`BACKUP_CHUNK`] a lock hold; answers its length and count.
+    fn devices_json(&self, ids: &[String], w: &mut dyn Write) -> Result<(u64, usize), String> {
+        let mut c = Counted { w, n: 0 };
+        let mut count = 0;
+        let mut buf = Vec::with_capacity(1 << 20);
+        c.write_all(b"{").map_err(|e| e.to_string())?;
+        for chunk in ids.chunks(BACKUP_CHUNK) {
+            buf.clear();
+            {
+                let g = self.data.lock().unwrap_or_else(|p| p.into_inner());
+                for id in chunk {
+                    let Some(dev) = g.devices.get(id) else {
+                        continue;
+                    };
+                    if count > 0 {
+                        buf.push(b',');
+                    }
+                    serde_json::to_writer(&mut buf, id).map_err(|e| e.to_string())?;
+                    buf.push(b':');
+                    serde_json::to_writer(&mut buf, dev).map_err(|e| e.to_string())?;
+                    count += 1;
+                }
+            }
+            c.write_all(&buf).map_err(|e| e.to_string())?;
+        }
+        c.write_all(b"}\n").map_err(|e| e.to_string())?;
+        Ok((c.n, count))
+    }
+}
+
+/// Devices a backup writes under one hold of the store lock (faz-30/05):
+/// ~2.5 ms at 256 (x86).
+pub const BACKUP_CHUNK: usize = 256;
 
 impl Tx<'_> {
     /// Writes a record to disk, then to memory.
