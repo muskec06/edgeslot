@@ -27,6 +27,96 @@ DOCS = ["README.md", "docs/MANIFEST.md", "docs/PLUGINS.md", "docs/PACKAGE.md", "
 MARK = re.compile(r"^<!-- doc-check(?: expect=(.*?))? -->$")
 LINKS = ["sdk", "examples", "scripts"]
 TIMEOUT = 120
+# References checked in every top-level doc (faz-34/04): each scripts/ path
+# exists, and each route in an API table of FLEET.md is one the server has.
+REF_DOCS = ["README.md"] + [os.path.join("docs", f) for f in sorted(os.listdir(os.path.join(ROOT, "docs")))
+                            if f.endswith(".md")]
+SCRIPT_REF = re.compile(r"\bscripts/[A-Za-z0-9_./-]*[A-Za-z0-9_]")
+API_ROW = re.compile(r"^\| `(GET|POST|PUT|PATCH|DELETE) (/[^` ]*)`")
+CODE_ROUTE = re.compile(r'\("(GET|POST|PUT|PATCH|DELETE)"(?: \| "[A-Z]+")*, \[([^\]]*)\]\)')
+
+
+def server_routes():
+    """(method, segments) of each match arm of the fleet server; a segment is
+    a set of literals, None (any one) or "..." (the rest)."""
+    out = []
+    src = os.path.join(ROOT, "crates", "edgeslot-fleet", "src")
+    for f in sorted(os.listdir(src)):
+        text = open(os.path.join(src, f), encoding="utf-8").read()
+        for m in re.finditer(r'\(((?:"[A-Z]+"(?: \| )?)+|_), \[([^\]]*)\]\)', text):
+            methods = set(re.findall(r'"([A-Z]+)"', m.group(1))) or {"*"}
+            segs = []
+            for part in [x.strip() for x in m.group(2).split(",") if x.strip()]:
+                if ".." in part:
+                    segs.append("...")
+                elif '"' in part:
+                    segs.append(set(re.findall(r'"([^"]*)"', part)))
+                else:
+                    segs.append(None)
+            out.append((methods, segs))
+    return out
+
+
+def route_known(routes, method, path):
+    parts = [p for p in path.split("?")[0].strip("/").split("/") if p]
+    if parts[:2] == ["api", "v1"]:
+        rest = parts[2:]
+    else:
+        rest = parts
+    for methods, segs in routes:
+        # Arms for any method mostly dispatch to the handlers below them;
+        # those naming three literal segments are handlers themselves.
+        if "*" in methods:
+            if sum(1 for x in segs if isinstance(x, set)) < 3:
+                continue
+        elif method not in methods:
+            continue
+        for cand in (rest, parts):
+            ok, i = True, 0
+            for i, seg in enumerate(segs):
+                if seg == "...":
+                    break
+                if i >= len(cand):
+                    ok = False
+                    break
+                word = cand[i]
+                if seg is not None and word not in seg and not (word.startswith("<") or word.startswith("{")):
+                    ok = False
+                    break
+            else:
+                ok = ok and len(cand) == len(segs)
+            if ok:
+                return True
+    return False
+
+
+def variants(path):
+    """A documented path's spellings: `[/<id>]` with and without, `a|b` each."""
+    opt = re.search(r"\[([^\]]*)\]", path)
+    if opt:
+        return variants(path[:opt.start()] + path[opt.end():]) + \
+            variants(path[:opt.start()] + opt.group(1) + path[opt.end():])
+    out = [""]
+    for seg in path.split("/"):
+        out = [o + ("/" if o or seg == "" else "") + alt for o in out for alt in seg.split("|")]
+    return [o.replace("//", "/") for o in out]
+
+
+def check_refs():
+    """Missing scripts and unknown API routes the docs name."""
+    bad = []
+    routes = server_routes()
+    for d in REF_DOCS:
+        for n, line in enumerate(open(os.path.join(ROOT, d), encoding="utf-8").read().splitlines(), 1):
+            for ref in SCRIPT_REF.findall(line):
+                if not os.path.exists(os.path.join(ROOT, ref.rstrip("."))):
+                    bad.append(f"{d}:{n}: {ref} does not exist")
+            m = API_ROW.match(line)
+            if m and d == "docs/FLEET.md":
+                for path in variants(m.group(2).replace("\\|", "|").split("?")[0]):
+                    if not route_known(routes, m.group(1), path):
+                        bad.append(f"{d}:{n}: {m.group(1)} {path} is not a server route")
+    return bad
 
 
 def blocks(path):
@@ -67,7 +157,8 @@ def main():
     if args[:1] == ["--bin-dir"]:
         bin_dir, args = os.path.abspath(args[1]), args[2:]
     else:
-        build = subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"],
+        build = subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool",
+                                "-p", "edgeslot-fleet"],
                                cwd=ROOT)
         if build.returncode != 0:
             sys.exit("doc_check: build failed")
@@ -84,8 +175,11 @@ def main():
                 print(f"  exit {rc}" + (f", output does not match {expect!r}" if rc == 0 else ""))
                 for l in out.splitlines()[-15:]:
                     print("  | " + l)
-    print(f"doc_check: {total} blocks, {failed} failed")
-    sys.exit(1 if failed or total == 0 else 0)
+    bad = check_refs()
+    for b in bad:
+        print("FAIL " + b)
+    print(f"doc_check: {total} blocks, {failed} failed; {len(bad)} broken references")
+    sys.exit(1 if failed or total == 0 or bad else 0)
 
 
 if __name__ == "__main__":

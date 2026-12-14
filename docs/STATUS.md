@@ -4,9 +4,9 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-34/04-belgeler-ve-ilk-kurulum
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-14-faz-33-faz-sonu.md
+**Sıradaki adım:** faz-34/05-faz34-kapisi
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-14-faz-34-ara.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86), Faz 30 (2026-12-13, x86), Faz 31 (2026-12-13, x86), Faz 32 (2026-12-14, x86), Faz 33 (2026-12-14, x86)
 
 ## Fazlar
@@ -58,7 +58,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-sunucu-dagitimi](steps/faz-34/01-sunucu-dagitimi.md) | tamam | (0eff14d) |
 | [02-surum-yukseltme](steps/faz-34/02-surum-yukseltme.md) | tamam | (a58c460) |
 | [03-guvenlik-gozden-gecirme](steps/faz-34/03-guvenlik-gozden-gecirme.md) | tamam | (624dca2) |
-| [04-belgeler-ve-ilk-kurulum](steps/faz-34/04-belgeler-ve-ilk-kurulum.md) | bekliyor |  |
+| [04-belgeler-ve-ilk-kurulum](steps/faz-34/04-belgeler-ve-ilk-kurulum.md) | tamam | (bu commit) |
 | [05-faz34-kapisi](steps/faz-34/05-faz34-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -73,6 +73,13 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Yedekte tabloları kilit altında kopyalamak (faz-30/05): kilit 28–132 ms, +236 MB; yerine cihazlar parça parça yazıldı.
 
 ## Devir notları (son 3)
+
+### faz-34/04-belgeler-ve-ilk-kurulum — tamam (bu commit)
+- Ne var: README "Fleet manager" (depo → sunucu → kayıt → site yapılandırması, doc-check'li blok, ekran görüntüsü), doc_check.py `check_refs` (scripts/ yolları, FLEET.md API satırları ↔ sunucu yolları), CHANGELOG.md, ara rapor
+- Sonraki adımın kullanacağı: `python3 scripts/doc_check.py` (gate_faz34), CHANGELOG 0.1.0 bölümü
+- Çalıştır: `python3 scripts/doc_check.py README.md`
+- Ölçüm (x86): 2 blok geçer; 62 betik + 74 API referansı geçerli; sahte yol yakalanır
+- Karar: D-219 (ilk yayın 0.1.0)
 
 ### faz-34/03-guvenlik-gozden-gecirme — tamam (624dca2)
 - Ne var: scripts/scope_scan.py (38 GET yolu × kapsamlı operatör/izleyici, anonim, izleyici yazmaları; yönetici kontrolü), panel_xss_check fark kartı + saha cihazları, install_fleet.sh seçenek doğrulaması, SECURITY.md "Audit faz-34/03"
@@ -89,12 +96,4 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): Faz 30 sunucusu (d0bd3c8) → bu: 24 cihaz, 1 set, 5 kural, 2880 örnek aynı; olay zinciri 56 → 58 satır, verify-events geçer; yedek geri yüklenir; biçim 99 ret, klasör değişmez (`results/2026-12-14-upgrade.json`)
 - Karar: D-218; DECISIONS'tan Faz 22–23 kararları arşive
 - Açık/sorun: Faz 34/02 öncesi ikililer işareti bilmez (belgede); upgrade_check eski commit derlediği için check.sh'ta değil, kapıda
-
-### faz-34/01-sunucu-dagitimi — tamam (0eff14d)
-- Ne var: release.sh `edgeslot-fleet-<sürüm>.slot` (imzalı, 4 mimari) + install_fleet.sh dist'te; scripts/install_fleet.sh (doğrula, kullanıcı, veri 700, dist, systemd, ilk belirteç, yükseltme, kaldırma); `--version`/`/info` commit (`api::COMMIT`)
-- Sonraki adımın kullanacağı: `sh scripts/install_fleet.sh --from <dist> --prefix <kök>`; test_install_fleet.sh (check.sh release-dry)
-- Çalıştır: `sh scripts/test_install_fleet.sh <dist>`
-- Ölçüm (x86): test 17/17, 21 s; sunucu slotu x86 3,14 MB (4 mimari ≈ 11,6 MB, sıkıştırmasız) (`results/2026-12-14-fleet-install.json`)
-- Karar: D-217
-- Açık/sorun: düz edgeslotd yalnız SHA256SUMS ile denetleniyor (install.sh ile aynı güven modeli); systemd yolu kapsayıcıda denenmedi
 
