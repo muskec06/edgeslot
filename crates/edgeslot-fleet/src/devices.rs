@@ -699,6 +699,7 @@ impl App {
             }
         });
         self.sample(now);
+        self.reports_tick();
         self.rollouts_tick();
         self.configs_tick();
         self.alerts_tick();

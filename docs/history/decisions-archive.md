@@ -157,6 +157,15 @@ DECISIONS.md 60 satırı geçince değişmiş kararlar buraya taşınır.
 | D-146 | 2026-12-09 | faz-20/05 | Yatırımcı demosu: `--demo N --story` sunucu içinde zamanlanmış 8 bölüm (~6 dk), eylemler operatör API'sinden `demo` adıyla; bölüm bilgisi `/info`'da, panel bandında; video Playwright kaydı + ffmpeg 4× hız (mp4) | Tekrarlanabilir, sunucusuz ek araç gerekmez; yalnız cihazlar sahte, gerisi gerçek yol |
 | D-147 | 2026-12-09 | faz-20/06 | Faz 20 kapısı 6/6 (roller, webhook uyarısı, gerçek edgeslotd günlüğü, temiz kapsayıcıda kurulum, demo videosu, birim): devam. Faz 21 = cihaz metrikleri, uzaktan eylemler (yalnız eklenti yeniden başlatma/güncelleme turu), bildirim bağlantıları, ölçek ölçümü, saha verisi önizlemesi. edgeslot-fleet boyutu (aarch64 1,47 → 1,70 MB; 153 KB gömülü panel) kabul: sunucu ikilisi, karta gitmez | D-137 yetkisi; yatırımcı için operasyon derinliği + ölçek kanıtı en zayıf halka |
 
+## Faz 21 kararları (geçerli; faz-33/02'de taşındı)
+
+| No | Tarih | Adım | Karar | Gerekçe |
+| --- | --- | --- | --- | --- |
+| D-149 | 2026-12-09 | faz-21/02 | Uzaktan eylem yalnız `restart-plugin`: nabız yanıtıyla gider, ajan slotta `restart.stamp` yazar, edgeslotd damga değişince yeniden başlatır (yeni soket/yetki yok), sonuç imzalı ayrı uçtan; ajan sonuçları önbellekte tutar (iki kez yeniden başlatmaz). "Şimdi güncelle" alınmadı | Yetki modeli değişmez; itme kanalı olmadan "şimdi" her nabızdaki turdan farksız |
+| D-150 | 2026-12-09 | faz-21/03 | Webhook biçimi hedefte önekle (`slack:`/`teams:`/`generic:`) ya da ana makineden tanınır; Teams'e Adaptive Card 1.4, Slack'e metin; panel bağlantısı yalnız `--public-url` verilince | Kayıt şeması değişmez; sunucu kendi dış adresini bilemez |
+| D-151 | 2026-12-09 | faz-21/04 | Tek sunucu hedefi 10 000 cihaz (30 s nabız): liste kilit altında düz satır kopyalar, `offset`/`limit`, nonce budaması saniyede bir, kayıt dosyası nabızla en çok 5 dk'da bir; ölçek ölçümü dağıtılan musl ikilisiyle | x86'da 5000'de p99 2,4 ms, 10000'de 12 ms; harici veritabanı gerekmedi |
+| D-152 | 2026-12-09 | faz-21/05 | Saha verisi önizlemesi eklentinin yazdığı JSON dosyasından (`$EDGESLOT_PREVIEW`, iş klasöründe), manifestte `[fleet] preview` ile bildirilen anahtarlar; ajan bağ izlemeden okur, nabızla gönderir; sunucu yalnız son değeri tutar; birim anahtar sonekinden | Kayıt biçimi ikili ve eklentiye özgü: çözen eklentinin kendisi; çalışma zamanı ürün bilgisi taşımaz; sahaya yazma yolu yok |
+
 ## Faz kapısı kayıtları (Faz 21+; faz-32/03'te taşındı)
 
 | No | Tarih | Adım | Karar | Gerekçe |

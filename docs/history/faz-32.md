@@ -11,6 +11,13 @@
 | [03-ice-aktarma-ayrintisi](steps/faz-32/03-ice-aktarma-ayrintisi.md) | tamam | (f70dcb8) |
 | [04-faz32-kapisi](steps/faz-32/04-faz32-kapisi.md) | tamam | (97f14ab) |
 
+### faz-32/03-ice-aktarma-ayrintisi — tamam (f70dcb8)
+- Ne var: store.rs `Event.changes` (`Changes`, `Tx::event_with`), groups.rs (`event_for`, `split_changes`, `EVENT_LINE_MAX` 1 MiB; içe aktarma cihaz başına [önce, sonra]), panel cihaz zaman çizelgesinde "key: önce → sonra"; DECISIONS.md 210 → 59 satır (değişmiş, Faz 0–20 ve kapı kayıtları arşivde), progress.py arşivi de sayar
+- Sonraki adımın kullanacağı: `device.bulk` `changes`, `change_count`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib import_keeps`
+- Ölçüm: 3000 cihaz × 6 uzun etiket ≥ 2 satıra bölündü, her biri ≤ 1 MiB, zincir doğrulandı; süre ölçülmedi (`results/2026-12-13-import-changes.json`)
+- Karar: D-210
+
 ### faz-32/02-saha-sla-raporu — tamam (8b35aec)
 - Ne var: daily.rs (`DayCount`, `add_sample`, `add_outage`, `month_days`, `date`, `sites_report`), history.bin biçim 3 (anlık + günlük kayıt), `GET sites/report?month=&format=csv` (kapsamlı hesap yalnız kendi sahası), panel `#/sites/report/<ay>` (ay seçimi, CSV, yazdırma düzeni), demo 62 gün
 - Sonraki adımın kullanacağı: `daily::date`, `groups::csv_field`

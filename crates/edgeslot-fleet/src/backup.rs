@@ -219,7 +219,7 @@ pub fn restore(file: &Path, dir: &Path) -> Result<Value, String> {
         json!({"tokens": d.tokens.len(), "users": d.users.len(), "enroll": d.enroll.len(),
                "devices": d.devices.len(), "rollouts": d.rollouts.len(), "configs": d.configs.len(),
                "alert-rules": d.alert_rules.len(), "alerts": d.alerts.len(), "actions": d.actions.len(), "windows": d.windows.len(),
-               "bulk-actions": d.bulks.len()})
+               "bulk-actions": d.bulks.len(), "reports": d.reports.len()})
     });
     for (kind, n) in info["records"].as_object().into_iter().flatten() {
         if have[kind] != *n {

@@ -692,6 +692,11 @@ button.live-cell.on svg { color: var(--accent); opacity: 1; }
 .sr-share .bar i.warn { background: var(--warning); }
 .sr-share .bar i.bad { background: var(--critical); }
 .sr-note { margin-top: 12px; font-size: 12px; }
+.sr-frozen { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-1); font-size: 13px; line-height: 1.5; }
+.sr-frozen > svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--good-ink); }
+.sr-frozen.live > svg { color: var(--text-faint); }
+.sr-frozen.bad { border-color: var(--critical); }
+.sr-frozen.bad > svg { color: var(--critical-ink); }
 @media print {
   .side, .top, .demo-banner, .no-print { display: none !important; }
   .shell { display: block; }

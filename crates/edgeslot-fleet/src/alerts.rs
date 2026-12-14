@@ -15,13 +15,14 @@ use crate::rollouts::State;
 use crate::store::{self, Data, Record};
 use crate::users::Role;
 
-pub const KINDS: [&str; 6] = [
+pub const KINDS: [&str; 7] = [
     "device.offline",
     "plugin.problem",
     "rollout.halted",
     "config.failed",
     "config.halted",
     "approval.pending",
+    "sites.report",
 ];
 /// An alert resolves once its condition has been gone this long, so a
 /// device that flaps does not page twice.
@@ -883,6 +884,22 @@ impl App {
                 .ok_or_else(|| bad("bad_minutes", "minutes: 0-10080"))?,
         };
         let selector = crate::devices::labels(&b["selector"])?;
+        // A monthly report (faz-33/02) goes out whole or for one value of
+        // the report's label: no other selector could narrow it.
+        if kind == "sites.report" {
+            let Some(by) = self.history_by.get() else {
+                return Err(bad(
+                    "no_groups",
+                    "the server was started without --history-by",
+                ));
+            };
+            if selector.keys().any(|k| k != by) {
+                return Err(bad(
+                    "bad_selector",
+                    &format!("a sites.report rule selects at most one value of {by}"),
+                ));
+            }
+        }
         let targets: Vec<String> = match b["targets"].as_array() {
             Some(a) => a
                 .iter()

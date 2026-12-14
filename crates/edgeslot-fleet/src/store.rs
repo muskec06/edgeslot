@@ -223,6 +223,8 @@ pub struct Data {
     pub history: VecDeque<Sample>,
     /// Daily availability per site (faz-32/02).
     pub daily: crate::daily::Daily,
+    /// Frozen monthly site reports by `sites-YYYY-MM` (faz-33/02).
+    pub reports: BTreeMap<String, crate::monthly::Frozen>,
 }
 
 /// One point of the dashboard's history.
@@ -420,6 +422,7 @@ impl Store {
         load::<crate::actions::Action>(dir, &mut d)?;
         load::<crate::windows::Window>(dir, &mut d)?;
         load::<crate::actions::Bulk>(dir, &mut d)?;
+        load::<crate::monthly::Frozen>(dir, &mut d)?;
         d.event_lines = event_files(dir).iter().map(|f| lines_in(f)).sum();
         // The chain goes on from the last line written, in whichever file.
         if let Some(f) = event_files(dir).last() {
@@ -573,7 +576,7 @@ impl Store {
 }
 
 /// The record kinds, as folder names.
-pub const KINDS: [&str; 11] = [
+pub const KINDS: [&str; 12] = [
     "tokens",
     "users",
     "enroll",
@@ -585,6 +588,7 @@ pub const KINDS: [&str; 11] = [
     "actions",
     "windows",
     "bulk-actions",
+    "reports",
 ];
 
 /// One member of a backup written to a spool file (faz-29/01): its name,
@@ -666,6 +670,7 @@ impl Store {
             table_json::<crate::actions::Action>(d, &mut small, &mut out)?;
             table_json::<crate::windows::Window>(d, &mut small, &mut out)?;
             table_json::<crate::actions::Bulk>(d, &mut small, &mut out)?;
+            table_json::<crate::monthly::Frozen>(d, &mut small, &mut out)?;
             let mut events = Vec::new();
             for p in event_files(&self.dir) {
                 let f = File::open(&p).map_err(|e| format!("{}: {e}", p.display()))?;

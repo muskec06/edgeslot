@@ -2472,6 +2472,15 @@ function siteChart(site, v) {
 
 // The monthly availability report (faz-32/02): per site, the share of
 // device time online, the worst day and the outages; printable.
+// A month that is over is frozen (faz-33/02): when, and whether the copy
+// still has the digests the audit trail recorded.
+function frozenBox(f) {
+  if (!f) return `<div class="sr-frozen live no-print">${icon("clock")}<div><b>Month in progress</b> · figures move until the month is over; then the server freezes them once and records their SHA-256 in the audit trail.</div></div>`;
+  const when = new Date(f.time * 1000).toISOString().slice(0, 16).replace("T", " ");
+  return f.intact
+    ? `<div class="sr-frozen">${icon("shield")}<div><b>Frozen ${h(when)} UTC</b> · these figures no longer change. SHA-256 JSON <span class="mono">${h(f.json_sha256.slice(0, 16))}…</span>, CSV <span class="mono">${h(f.csv_sha256.slice(0, 16))}…</span>, as recorded in the audit trail (event <span class="mono">sites.report</span>).</div></div>`
+    : `<div class="sr-frozen bad">${icon("alert")}<div><b>Changed after it was frozen</b> · the stored copy no longer has the SHA-256 recorded on ${h(when)} UTC. Compare with the <span class="mono">sites.report</span> event in the audit trail.</div></div>`;
+}
 function siteReportView(month) {
   let shown = null;
   const share = (v) => (v == null ? "—" : `${v.toFixed(v >= 99.95 || v === 0 ? 1 : 2)}%`);
@@ -2511,15 +2520,17 @@ function siteReportView(month) {
           <p>Share of device time online per value of the <span class="mono">${h(r.by)}</span> label, ${h(r.from)} to ${h(r.to)} (UTC). Counted while the server runs; “measured” is the share of the month it did.</p></div>
           <div class="ro-acts no-print"><select class="input" id="sr-month" aria-label="Month">${months.map((m) => `<option ${m === r.month ? "selected" : ""}>${h(m)}</option>`).join("")}</select>
             <a class="btn" href="/api/v1/sites/report?month=${encodeURIComponent(r.month)}&format=csv" download>${icon("down")}CSV</a>
+            ${r.frozen && !scoped() ? `<a class="btn" href="/api/v1/sites/report?month=${encodeURIComponent(r.month)}&format=frozen" download title="The JSON as frozen: its SHA-256 is in the audit trail">${icon("down")}JSON</a>` : ""}
             <button class="btn primary" id="sr-print">${icon("print")}Print</button></div></div>
+        ${frozenBox(r.frozen)}
         ${f ? `<div class="grid g-4">
           <section class="card tile"><div class="tile-label">${icon("pulse")}Fleet online</div><div class="tile-value num">${share(f.online)}</div><div class="tile-foot">${f.device_hours.toLocaleString()} device-hours counted</div></section>
           <section class="card tile"><div class="tile-label">${icon("alert")}Outages</div><div class="tile-value num">${f.outages}</div><div class="tile-foot">devices that went offline</div></section>
           <section class="card tile"><div class="tile-label">${icon("clock")}Offline</div><div class="tile-value num">${f.offline_device_hours.toLocaleString()}<small> h</small></div><div class="tile-foot">device-hours</div></section>
-          <section class="card tile"><div class="tile-label">${icon("check")}Measured</div><div class="tile-value num">${share(f.measured)}</div><div class="tile-foot">of the month so far</div></section></div>` : ""}
+          <section class="card tile"><div class="tile-label">${icon("check")}Measured</div><div class="tile-value num">${share(f.measured)}</div><div class="tile-foot">${r.frozen ? "of the month" : "of the month so far"}</div></section></div>` : ""}
         <section class="card mt table-wrap"><table class="sr-table"><thead><tr><th>${h(r.by)}</th><th>Online</th><th class="right">With a problem</th><th class="right">Outages</th><th class="right">Offline device-h</th><th>Worst day</th><th class="right">Measured</th></tr></thead>
           <tbody>${rows || `<tr><td colspan="7"><div class="empty">No data for ${h(r.month)}: days are counted from the first sample with <span class="mono">--history-by</span>.</div></td></tr>`}</tbody></table></section>
-        <p class="faint sr-note">Edgeslot Fleet · generated ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC · sorted by online share, lowest first</p>`;
+        <p class="faint sr-note">Edgeslot Fleet · ${r.frozen ? `frozen ${new Date(r.frozen.time * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC, SHA-256 ${h(r.frozen.json_sha256.slice(0, 16))}… (JSON) · printed` : "generated"} ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC · sorted by online share, lowest first</p>`;
       $$("#sr .bar i").forEach((i) => (i.style.width = `${i.dataset.w}%`));
       $("#sr-month").addEventListener("change", (e) => (location.hash = `#/sites/report/${e.target.value}`));
       $("#sr-print").addEventListener("click", () => window.print());
@@ -2993,6 +3004,7 @@ const ALERT_KIND = {
   "config.failed": ["Configuration refused", "sliders"],
   "config.halted": ["Staged configuration halted", "back"],
   "approval.pending": ["Waiting for approval", "shield"],
+  "sites.report": ["Monthly site report", "clock"],
 };
 function ruleWhen(r) {
   const m = r.minutes;
@@ -3001,6 +3013,7 @@ function ruleWhen(r) {
   if (r.kind === "plugin.problem") return `a plugin failed or restarting${after}`;
   if (r.kind === "rollout.halted") return "health checks halt a rollout";
   if (r.kind === "approval.pending") return `a proposal waits for a second admin${after}`;
+  if (r.kind === "sites.report") return "a month's site report is frozen (sent once a month)";
   return `a device refuses a configuration${after}`;
 }
 const scopeHtml = (sel) => {

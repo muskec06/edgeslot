@@ -1,0 +1,53 @@
+{
+ "machine": "x86_64 container (x86; demo data 62 days, --history-by site)",
+ "step": "faz-33/02",
+ "months": [
+  "2026-10",
+  "2026-11",
+  "2026-12"
+ ],
+ "current": {
+  "month": "2026-12",
+  "frozen": null
+ },
+ "frozen": {
+  "2026-10": {
+   "intact": true,
+   "sites": 4,
+   "fleet_online": 92.97,
+   "csv_matches": true,
+   "json_matches": true,
+   "json_sha256": "bf53ee1d64e4d1f84fa66d2b06e7b10a1f7b79a2df273e17e39ef604c6cffbc3"
+  },
+  "2026-11": {
+   "intact": true,
+   "sites": 4,
+   "fleet_online": 93.55,
+   "csv_matches": true,
+   "json_matches": true,
+   "json_sha256": "59973888ad10cb7b6f0fa7fee021988f2cdc08a3709bc56c4d73ad760c68976f"
+  }
+ },
+ "scoped_izmir": {
+  "sites": [
+   "izmir"
+  ],
+  "fleet": null,
+  "frozen_file": 403
+ },
+ "events": [
+  "2026-10: 4 site value(s), fleet online 92.97 %; sites-2026-10.json sha256 bf53ee1d64e4d1f84fa66d2b06e7b10a1f7b79a2df273e17e39ef604c6cffbc3, sites-2026-10.csv sha256 d14a9045fd40226777eca442e1af8d71040cd360d66f62b35c85663b24ef01f6",
+  "2026-11: 4 site value(s), fleet online 93.55 %; sites-2026-11.json sha256 59973888ad10cb7b6f0fa7fee021988f2cdc08a3709bc56c4d73ad760c68976f, sites-2026-11.csv sha256 68a98eeb423397c9242cfe01f1d343ddb109b2d0066556f4e2c15e0f6a60ceae"
+ ],
+ "event_has_digest": true,
+ "verify_events": "53 events, chain intact, signed at 1797235971 by server key f4f9c6699b5fcc4e52e3c91e2fd08f2910d323d692198042d5ea0cf088ec66f5 (named by the file: compare it with server.pub)",
+ "panel_errors": {
+  "dark": [],
+  "light": []
+ },
+ "webhook": "unit test a_month_is_frozen_once_with_its_digests_in_the_chain (two rules: whole report, izmir row only)",
+ "screenshots": [
+  "results/panel/2026-12-14-dark-sites-report-frozen.png",
+  "results/panel/2026-12-14-light-sites-report-live.png"
+ ]
+}

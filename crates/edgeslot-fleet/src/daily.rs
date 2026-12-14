@@ -13,9 +13,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
-use crate::api::App;
 use crate::devices::{OTHER, SAMPLE_EVERY};
-use crate::http::{Request, Response};
 use crate::metrics::{Dec, Enc};
 use crate::store::{Data, Sample};
 
@@ -192,115 +190,11 @@ pub fn date(day: u32) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-fn pct(part: u64, all: u64) -> Value {
+pub(crate) fn pct(part: u64, all: u64) -> Value {
     if all == 0 {
         Value::Null
     } else {
         json!(((part as f64 / all as f64) * 10_000.0).round() / 100.0)
-    }
-}
-
-impl App {
-    /// `GET /api/v1/sites/report?month=YYYY-MM[&format=csv]`: each value's
-    /// online share of the month, its worst day, outages and the share
-    /// of the month measured; `only`: a caller scoped to one value.
-    pub(crate) fn sites_report(&self, req: &Request, only: Option<&str>) -> Response {
-        let Some(by) = self.history_by.get() else {
-            return Response::error(
-                400,
-                "no_groups",
-                "the server was started without --history-by",
-            );
-        };
-        let now = self.now();
-        let month = match req.query("month") {
-            Some(m) => m.to_string(),
-            None => date((now / DAY) as u32)[..7].to_string(),
-        };
-        let Some((first, next)) = month_days(&month) else {
-            return Response::error(400, "bad_month", "month: YYYY-MM");
-        };
-        let today = (now / DAY) as u32;
-        let (rows, months) = self.store.read(|d| {
-            let mut by_value: BTreeMap<&str, Vec<(u32, &DayCount)>> = BTreeMap::new();
-            for (day, counts) in d.daily.range(first..next) {
-                for c in counts {
-                    by_value.entry(&c.value).or_default().push((*day, c));
-                }
-            }
-            let months: std::collections::BTreeSet<String> =
-                d.daily.keys().map(|k| date(*k)[..7].to_string()).collect();
-            let rows: Vec<Value> = by_value
-                .into_iter()
-                .filter(|(v, _)| match only {
-                    Some(o) => *v == o,
-                    None => true,
-                })
-                .map(|(v, days)| {
-                    let sum = |f: fn(&DayCount) -> u64| days.iter().map(|(_, c)| f(c)).sum::<u64>();
-                    let all = sum(|c| c.devices);
-                    let worst = days
-                        .iter()
-                        .filter(|(_, c)| c.devices > 0)
-                        .min_by(|a, b| {
-                            let r = |c: &DayCount| c.online as f64 / c.devices as f64;
-                            r(a.1).total_cmp(&r(b.1)).then(a.0.cmp(&b.0))
-                        })
-                        .map(|(day, c)| json!({"date": date(*day), "online": pct(c.online, c.devices)}));
-                    // The month so far: today counts, the future does not.
-                    let span = u64::from(next.min(today + 1).saturating_sub(first)) * DAY;
-                    json!({
-                        "value": if v.is_empty() { Value::Null } else { json!(v) },
-                        "online": pct(sum(|c| c.online), all),
-                        "problems": pct(sum(|c| c.problems), all),
-                        "device_hours": all / 3600,
-                        "offline_device_hours": (all - sum(|c| c.online)) / 3600,
-                        "outages": sum(|c| c.outages.into()),
-                        "days": days.len(),
-                        "measured": pct(sum(|c| c.secs.into()), span),
-                        "worst_day": worst,
-                    })
-                })
-                .collect();
-            (rows, months)
-        });
-        let (fleet, sites): (Vec<Value>, Vec<Value>) =
-            rows.into_iter().partition(|r| r["value"].is_null());
-        if req.query("format") == Some("csv") {
-            let mut out = String::from(
-                "site,online_percent,problem_percent,outages,offline_device_hours,worst_day,worst_day_online_percent,measured_percent\n",
-            );
-            let num = |v: &Value| v.as_f64().map_or(String::new(), |x| format!("{x}"));
-            for r in sites.iter().chain(fleet.iter().filter(|_| only.is_none())) {
-                let name = r["value"].as_str().unwrap_or("(all devices)");
-                out.push_str(&format!(
-                    "{},{},{},{},{},{},{},{}\n",
-                    crate::groups::csv_field(name),
-                    num(&r["online"]),
-                    num(&r["problems"]),
-                    r["outages"],
-                    r["offline_device_hours"],
-                    r["worst_day"]["date"].as_str().unwrap_or(""),
-                    num(&r["worst_day"]["online"]),
-                    num(&r["measured"]),
-                ));
-            }
-            let mut resp = Response::new(200, "text/csv; charset=utf-8", out.into_bytes());
-            resp.headers.push((
-                "Content-Disposition".into(),
-                format!("attachment; filename=\"sites-{month}.csv\""),
-            ));
-            return resp;
-        }
-        Response::json(
-            200,
-            &json!({
-                "by": by, "month": month, "from": date(first), "to": date(next - 1),
-                "sites": sites,
-                "fleet": if only.is_some() { Value::Null } else { fleet.into_iter().next().unwrap_or(Value::Null) },
-                "months": months,
-            }),
-        )
     }
 }
 

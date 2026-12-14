@@ -20,6 +20,7 @@ pub mod history;
 pub mod http;
 pub mod logs;
 pub mod metrics;
+pub mod monthly;
 pub mod observe;
 pub mod oidc;
 pub mod releases;

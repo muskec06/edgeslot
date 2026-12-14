@@ -1139,4 +1139,165 @@ mod tests {
         assert_eq!(dec["sites"], dec2["sites"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn a_month_is_frozen_once_with_its_digests_in_the_chain() {
+        use crate::daily::DayCount;
+        use crate::monthly::sha256_hex;
+        use std::sync::atomic::Ordering::Relaxed;
+        let dir = std::env::temp_dir().join(format!("es-fleet-frozen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::new(Store::open(&dir).unwrap());
+        app.history_by.set("site".into()).unwrap();
+        app.alerts.allow_local.store(true, Relaxed);
+        let ada = token(&app, "ada", Role::Admin, "");
+        let ida = token(&app, "ida", Role::Operator, "site=izmir");
+        // 2026-11-30: izmir online half of its device time, bursa all.
+        let day = 20_787u32;
+        let row = |v: &str, devices: u64, online: u64| DayCount {
+            value: v.into(),
+            secs: 3600,
+            devices: devices * 3600,
+            online: online * 3600,
+            ..Default::default()
+        };
+        app.store.update(|tx| {
+            tx.data.daily.insert(
+                day,
+                vec![row("", 4, 3), row("izmir", 2, 1), row("bursa", 2, 2)],
+            );
+        });
+        // Rules: the whole report, one site's, and a selector that cannot narrow it.
+        let rule = |sel: Value| {
+            call(
+                &app,
+                "POST",
+                "/api/v1/alert-rules",
+                &ada,
+                json!({"name": "monthly", "kind": "sites.report", "selector": sel,
+                        "targets": ["http://127.0.0.1:9/hook"]}),
+            )
+        };
+        assert_eq!(rule(json!({})).0, 201);
+        assert_eq!(rule(json!({"site": "izmir"})).0, 201);
+        let (s, v) = rule(json!({"line": "a"}));
+        assert_eq!(
+            (s, v["error"]["code"].as_str()),
+            (400, Some("bad_selector")),
+            "{v}"
+        );
+        let dec1 = u64::from(day + 1) * 86_400;
+        // Still within the grace after midnight: nothing yet.
+        app.clock.store(dec1 + 60, Relaxed);
+        assert!(app.reports_tick().is_empty());
+        app.clock.store(dec1 + 400, Relaxed);
+        assert_eq!(app.reports_tick(), ["2026-11"]);
+        assert!(app.reports_tick().is_empty(), "frozen once");
+        let get = |tok: &str, q: &str| {
+            let r = app.handle(&Request {
+                method: "GET".into(),
+                path: "/api/v1/sites/report".into(),
+                query: q
+                    .split('&')
+                    .filter_map(|kv| kv.split_once('='))
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                headers: vec![("authorization".into(), format!("Bearer {tok}"))],
+                ..Default::default()
+            });
+            (r.status, r.body)
+        };
+        let json_of = |b: &[u8]| serde_json::from_slice::<Value>(b).unwrap();
+        let (s, b) = get(&ada, "month=2026-11");
+        let v = json_of(&b);
+        assert_eq!(s, 200, "{v}");
+        let f = &v["frozen"];
+        assert_eq!(f["intact"], true, "{v}");
+        assert_eq!(v["sites"].as_array().unwrap().len(), 2);
+        assert_eq!(v["fleet"]["online"], 75.0);
+        // The files as written have the digests the chain holds.
+        let (_, csv) = get(&ada, "month=2026-11&format=csv");
+        let (_, raw) = get(&ada, "month=2026-11&format=frozen");
+        assert_eq!(sha256_hex(&csv), f["csv_sha256"].as_str().unwrap());
+        assert_eq!(sha256_hex(&raw), f["json_sha256"].as_str().unwrap());
+        let msg = app.store.read(|d| {
+            d.events
+                .iter()
+                .find(|e| e.kind == "sites.report")
+                .map(|e| e.message.clone())
+                .unwrap()
+        });
+        assert!(
+            msg.starts_with("2026-11: 2 site value(s), fleet online 75 %"),
+            "{msg}"
+        );
+        assert!(msg.contains(f["json_sha256"].as_str().unwrap()), "{msg}");
+        assert!(msg.contains(f["csv_sha256"].as_str().unwrap()), "{msg}");
+        // Counts arriving later do not move a frozen month.
+        app.store
+            .update(|tx| tx.data.daily.get_mut(&day).unwrap()[1].online = 0);
+        assert_eq!(
+            json_of(&get(&ada, "month=2026-11").1)["fleet"]["online"],
+            75.0
+        );
+        // Scoped: its own row of the frozen month; not the whole file.
+        let v = json_of(&get(&ida, "month=2026-11").1);
+        assert_eq!(v["sites"].as_array().unwrap().len(), 1, "{v}");
+        assert_eq!(
+            (&v["sites"][0]["value"], &v["fleet"]),
+            (&json!("izmir"), &Value::Null)
+        );
+        assert_eq!(get(&ida, "month=2026-11&format=frozen").0, 403);
+        let (s, b) = get(&ida, "month=2026-11&format=csv");
+        assert_eq!((s, String::from_utf8(b).unwrap().lines().count()), (200, 2));
+        // This month is not frozen yet.
+        assert_eq!(get(&ada, "month=2026-12&format=frozen").0, 404);
+        // Each rule's webhook: the whole report, or izmir's row alone.
+        let q: Vec<Value> = app
+            .alerts
+            .queue
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|d| d.body.clone())
+            .collect();
+        assert_eq!(q.len(), 2);
+        let mut n: Vec<usize> = q
+            .iter()
+            .map(|b| b["report"]["sites"].as_array().unwrap().len())
+            .collect();
+        n.sort();
+        assert_eq!(n, [1, 2]);
+        assert!(
+            q[0]["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("[edgeslot] Monthly report 2026-11:"),
+            "{}",
+            q[0]
+        );
+        // A restart keeps the frozen month and does not freeze it again.
+        drop(app);
+        let app = App::new(Store::open(&dir).unwrap());
+        app.history_by.set("site".into()).unwrap();
+        app.clock.store(dec1 + 500, Relaxed);
+        assert!(app.reports_tick().is_empty());
+        // A changed file no longer has its digest.
+        let p = dir.join("reports").join("sites-2026-11.json");
+        let text = std::fs::read_to_string(&p).unwrap();
+        std::fs::write(&p, text.replacen("75.0", "99.0", 1)).unwrap();
+        let app = App::new(Store::open(&dir).unwrap());
+        app.history_by.set("site".into()).unwrap();
+        let ada2 = token(&app, "ada2", Role::Admin, "");
+        let r = app.handle(&Request {
+            method: "GET".into(),
+            path: "/api/v1/sites/report".into(),
+            query: vec![("month".into(), "2026-11".into())],
+            headers: vec![("authorization".into(), format!("Bearer {ada2}"))],
+            ..Default::default()
+        });
+        let v: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(v["frozen"]["intact"], false, "{v}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

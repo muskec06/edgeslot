@@ -494,7 +494,28 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (kept in `history.bin`) |
 | `GET /api/v1/history?group=V` | with `serve --history-by KEY`: the same counts of the devices whose label KEY is V (faz-30/01); a caller scoped to `KEY=V` alone gets this without asking |
 | `GET /api/v1/sites` | with `serve --history-by KEY`: per value of KEY `{value, devices, online, offline, problems, online_share_24h, chart, worst}`; `chart` is 96 points of 15 min (null: no sample), `problems` counts online devices with a failed plugin, `worst` the 5 longest offline then failing; sorted by offline, problems, share; a caller scoped to `KEY=V` alone gets only V (faz-31/01) |
-| `GET /api/v1/sites/report?month=YYYY-MM[&format=csv]` | with `--history-by KEY`: the month's report from the daily counts (faz-32/02): `sites` `[{value, online, problems, outages, offline_device_hours, device_hours, worst_day: {date, online}, days, measured}]` (percentages), `fleet` (the same for every device; null for a scoped caller), `months` with data, `from`/`to`; default the current month (UTC); 400 `bad_month`; a caller scoped to `KEY=V` gets V alone; CSV one row per site and `(all devices)` |
+| `GET /api/v1/sites/report?month=YYYY-MM[&format=csv\|frozen]` | with `--history-by KEY`: the month's report from the daily counts (faz-32/02): `sites` `[{value, online, problems, outages, offline_device_hours, device_hours, worst_day: {date, online}, days, measured}]` (percentages), `fleet` (the same for every device; null for a scoped caller), `months` with data, `from`/`to`; default the current month (UTC); 400 `bad_month`; a caller scoped to `KEY=V` gets V alone; CSV one row per site and `(all devices)`; a month that is over comes from its frozen copy (faz-33/02): `frozen` `{time, json_sha256, csv_sha256, intact}` (null while the month runs), the CSV of an unscoped caller is the frozen file as written; `format=frozen` the frozen JSON as written (403 for a scoped caller, 404 `not_frozen` while the month runs) |
+
+A month is frozen once it is over (faz-33/02): five minutes into the next
+month (UTC) the server's tick writes the month's report once, JSON and
+CSV as served, as a record (`reports/sites-YYYY-MM.json` in the data
+folder, in backups) and records both SHA-256 in the audit chain, event
+`sites.report` ("2026-11: 4 site value(s), fleet online 93.55 %;
+sites-2026-11.json sha256 …, sites-2026-11.csv sha256 …"). Later counts
+do not move it; a restart does not freeze it again; frozen months stay
+after the daily counts' 400 days. `intact` says whether the stored copy
+still has the digests taken when it was frozen; the chain is the proof
+for a customer: download the file, export the signed events, and compare:
+
+    curl -s -H "Authorization: Bearer $TOKEN" -o sites-2026-11.csv \
+      "$SERVER/api/v1/sites/report?month=2026-11&format=csv"
+    sha256sum sites-2026-11.csv
+    curl -s -H "Authorization: Bearer $TOKEN" -o events.jsonl "$SERVER/api/v1/events/export"
+    edgeslot verify-events events.jsonl && grep '"sites.report"' events.jsonl
+
+Demo (`--demo --history-by site`, x86): the two backfilled months frozen
+on start, both files matching the event, the chain intact
+(`results/2026-12-14-sites-report-frozen.json`).
 | `GET /api/v1/releases` | the repository (`serve --repo`): url, index serial, fetched/checked, error; per package its versions (channels, arches, size, `running` on n devices, `rolled_back` on n) |
 | `POST /api/v1/releases/refresh` | reads the index now (409 without `--repo`) |
 | `GET /api/v1/approvals` | proposals waiting for an admin, oldest first: `{kind, id, subject, by, since, selector, page}` (faz-28/03; the panel's "awaiting approval" badge and page) |
@@ -646,6 +667,7 @@ opens an alert once the condition has held for `minutes`:
 | `config.failed` | a device refused the current revision of a configuration |
 | `config.halted` | a configuration rolled out in waves halted (a device refused it or its plugin crashed) |
 | `approval.pending` | a proposal (rollout, configuration revision, bulk action) waits for a second admin (`serve --require-approval`; the selector must be among the proposal's own; resolves as soon as it is decided; faz-28/03) |
+| `sites.report` | not an alert: each frozen monthly site report goes to the rule's webhooks once (`{text, message, url, state: "report", report, json_sha256, csv_sha256}`); a selector of one value of the `--history-by` label sends that value's row alone, any other selector is refused (400 `bad_selector`; 400 `no_groups` without `--history-by`); faz-33/02 |
 
 An alert resolves after its condition has been gone for 2 minutes (one
 page for a flapping device; `approval.pending` at once). Opening and resolving each POST to the
@@ -990,7 +1012,8 @@ attention, with its online share over the last 24 h, a 15-minute chart on
 the same 0–100% axis and its worst devices; a scoped account sees only its
 own site; a monthly report: per site the online share of device time, the
 share with a problem, outages, offline device-hours, the worst day and the
-share of the month measured, with a month picker, CSV and a print layout),
+share of the month measured, with a month picker, CSV and a print layout;
+a month that is over shows when it was frozen and its digests),
 devices (search, state
 filter), one device (plugins, desired state: name, channel, labels,
 pinned versions; revoke, remove; activity, identity), releases,

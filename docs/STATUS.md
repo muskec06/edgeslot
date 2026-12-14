@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-33/02-aylik-rapor-kaydi
-**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-33/03-cihaz-erisilebilirligi
+**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-14-faz-32-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86), Faz 30 (2026-12-13, x86), Faz 31 (2026-12-13, x86), Faz 32 (2026-12-14, x86)
 
@@ -55,7 +55,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-revizyon-farki](steps/faz-33/01-revizyon-farki.md) | tamam | (d430be2) |
-| [02-aylik-rapor-kaydi](steps/faz-33/02-aylik-rapor-kaydi.md) | bekliyor |  |
+| [02-aylik-rapor-kaydi](steps/faz-33/02-aylik-rapor-kaydi.md) | tamam | (bu commit) |
 | [03-cihaz-erisilebilirligi](steps/faz-33/03-cihaz-erisilebilirligi.md) | bekliyor |  |
 | [04-faz33-kapisi](steps/faz-33/04-faz33-kapisi.md) | bekliyor |  |
 
@@ -72,6 +72,14 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
+### faz-33/02-aylik-rapor-kaydi — tamam (bu commit)
+- Ne var: monthly.rs (`Frozen` kaydı `reports`, `compute`, `csv`, `sites_report`, `reports_tick`, `post_report`; daily.rs'den taşındı), olay `sites.report` (iki SHA-256), alarm türü `sites.report` (webhook, seçici yalnız `--history-by` değeri), `format=frozen`, panel dondurulmuş ay kutusu + JSON indirme; Faz 21 kararları arşive
+- Sonraki adımın kullanacağı: `monthly::compute(d, by, month, today, only)`, `Frozen`
+- Çalıştır: `cargo test -p edgeslot-fleet --lib frozen_once`
+- Ölçüm (x86): demo 2026-10/11 başlangıçta donduruldu; indirilen CSV/JSON özeti olaydakiyle aynı, verify-events zincir sağlam (`results/2026-12-14-sites-report-frozen.json`)
+- Karar: D-213
+- Açık/sorun: e-posta ile gönderim yok (dış hizmet, kullanıcı kararı); webhook uçtan uca değil birim testinde
+
 ### faz-33/01-revizyon-farki — tamam (d430be2)
 - Ne var: diff.rs (`lines`, `hunks`, `unified`, `view`, `MAX_CELLS`), configs.rs `config_diff` (`GET configs/<id>/diff?from=&to=&device=`), panel Changes kartı: önce onay bekleyen revizyon, +/− sayısı, etiket değişkenli sette "as <cihaz> gets it"; panel lineDiff son satır sonunu sunucu gibi sayar
 - Sonraki adımın kullanacağı: `diff::view` (rapor dosyası karşılaştırması gerekirse)
@@ -85,10 +93,3 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `python3 scripts/gate_faz32.py --out results/<tarih>-gate-faz32.json`
 - Ölçüm (x86): 30/30; yedekte en uzun nabız 38,4 ms; birim 112/113/90; musl 3,05 MB, panel 254 KB
 - Karar: D-211 (devam; arşivde, kapı kayıtları)
-
-### faz-32/03-ice-aktarma-ayrintisi — tamam (f70dcb8)
-- Ne var: store.rs `Event.changes` (`Changes`, `Tx::event_with`), groups.rs (`event_for`, `split_changes`, `EVENT_LINE_MAX` 1 MiB; içe aktarma cihaz başına [önce, sonra]), panel cihaz zaman çizelgesinde "key: önce → sonra"; DECISIONS.md 210 → 59 satır (değişmiş, Faz 0–20 ve kapı kayıtları arşivde), progress.py arşivi de sayar
-- Sonraki adımın kullanacağı: `device.bulk` `changes`, `change_count`
-- Çalıştır: `cargo test -p edgeslot-fleet --lib import_keeps`
-- Ölçüm: 3000 cihaz × 6 uzun etiket ≥ 2 satıra bölündü, her biri ≤ 1 MiB, zincir doğrulandı; süre ölçülmedi (`results/2026-12-13-import-changes.json`)
-- Karar: D-210
