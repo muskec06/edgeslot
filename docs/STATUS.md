@@ -4,10 +4,10 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-33/04-faz33-kapisi
-**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
-**Son rapor:** docs/reports/2026-12-14-faz-32-faz-sonu.md
-**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86), Faz 30 (2026-12-13, x86), Faz 31 (2026-12-13, x86), Faz 32 (2026-12-14, x86)
+**Sıradaki adım:** faz-34/01-sunucu-dagitimi
+**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Son rapor:** docs/reports/2026-12-14-faz-33-faz-sonu.md
+**Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86), Faz 30 (2026-12-13, x86), Faz 31 (2026-12-13, x86), Faz 32 (2026-12-14, x86), Faz 33 (2026-12-14, x86)
 
 ## Fazlar
 
@@ -46,18 +46,20 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | 30 | Kurumsal kimlik ve saha yönetimi: kapsamlı geçmiş, toplu etiket, anahtar süresi, OIDC, yedek kalıntıları | 7 | tamam (x86; kart ölçülmedi) |
 | 31 | Saha ölçeğinde işletme: sahalar görünümü, etiket değişkenleri, oturum yönetimi, toplu olay özeti | 5 | tamam (x86; kart ölçülmedi) |
 | 32 | Sahada güven: kademeli yapılandırma, aylık saha raporu, içe aktarma ayrıntısı | 4 | tamam (x86; kart ölçülmedi) |
-| 33 | Değişikliğin kanıtı: revizyon farkı, dondurulmuş aylık rapor, en kötü cihazlar | 4 | aktif (kapı: devam, D-211) |
+| 33 | Değişikliğin kanıtı: revizyon farkı, dondurulmuş aylık rapor, en kötü cihazlar | 4 | tamam (x86; kart ölçülmedi) |
+| 34 | Yayına hazırlık: sunucu dağıtımı, yükseltme, güvenlik, belgeler | 5 | aktif (kapı: devam, D-216) |
 
-## Faz 33
+## Faz 34
 
-**Değişikliğin kanıtı: yapılandırma revizyon farkı, aylık saha raporunun dondurulup denetim zincirine bağlanması, sahada en kötü cihazlar (kapı kararı: devam, D-211). Kart yok (D-049): ölçümler x86.**
+**Yayına hazırlık: filo sunucusunun imzalı dağıtımı ve kurulumu, sürüm yükseltme ve geri dönüş, yayın öncesi güvenlik gözden geçirmesi, belgeler ve ilk kurulum; kapıda yayın kararı (D-215, D-216). Kart yok (D-049): ölçümler x86.**
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-revizyon-farki](steps/faz-33/01-revizyon-farki.md) | tamam | (d430be2) |
-| [02-aylik-rapor-kaydi](steps/faz-33/02-aylik-rapor-kaydi.md) | tamam | (783116f) |
-| [03-cihaz-erisilebilirligi](steps/faz-33/03-cihaz-erisilebilirligi.md) | tamam | (fb80d3c) |
-| [04-faz33-kapisi](steps/faz-33/04-faz33-kapisi.md) | bekliyor |  |
+| [01-sunucu-dagitimi](steps/faz-34/01-sunucu-dagitimi.md) | bekliyor |  |
+| [02-surum-yukseltme](steps/faz-34/02-surum-yukseltme.md) | bekliyor |  |
+| [03-guvenlik-gozden-gecirme](steps/faz-34/03-guvenlik-gozden-gecirme.md) | bekliyor |  |
+| [04-belgeler-ve-ilk-kurulum](steps/faz-34/04-belgeler-ve-ilk-kurulum.md) | bekliyor |  |
+| [05-faz34-kapisi](steps/faz-34/05-faz34-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
@@ -71,6 +73,13 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Yedekte tabloları kilit altında kopyalamak (faz-30/05): kilit 28–132 ms, +236 MB; yerine cihazlar parça parça yazıldı.
 
 ## Devir notları (son 3)
+
+### faz-33/04-faz33-kapisi — tamam (bu commit)
+- Ne var: scripts/gate_faz33.py (`check_config_diff`, `check_frozen_report`, `check_site_devices` + Faz 32..24 kontrolleri), faz sonu raporu, Faz 34 adımları
+- Sonraki adımın kullanacağı: gate_faz33 kontrolleri (gate_faz34 içe aktarır)
+- Çalıştır: `python3 scripts/gate_faz33.py --out results/<tarih>-gate-faz33.json`
+- Ölçüm (x86): 33/33; yedekte en uzun nabız 40,9 ms; birim 119/113/90; musl 3,14 MB, panel 263 KB
+- Karar: D-216 (devam; arşivde, kapı kayıtları)
 
 ### faz-33/03-cihaz-erisilebilirligi — tamam (fb80d3c)
 - Ne var: devdays.rs (`DevDays` 35 günlük halka, `add`, `add_outage`, `put/read`, `merge`, `worst`), `Data.dev_days`, history.bin biçim 4, `sites/report?site=V`, panelde saha satırı açılır
@@ -87,11 +96,4 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): demo 2026-10/11 başlangıçta donduruldu; indirilen CSV/JSON özeti olaydakiyle aynı, verify-events zincir sağlam (`results/2026-12-14-sites-report-frozen.json`)
 - Karar: D-213
 - Açık/sorun: e-posta ile gönderim yok (dış hizmet, kullanıcı kararı); webhook uçtan uca değil birim testinde
-
-### faz-33/01-revizyon-farki — tamam (d430be2)
-- Ne var: diff.rs (`lines`, `hunks`, `unified`, `view`, `MAX_CELLS`), configs.rs `config_diff` (`GET configs/<id>/diff?from=&to=&device=`), panel Changes kartı: önce onay bekleyen revizyon, +/− sayısı, etiket değişkenli sette "as <cihaz> gets it"; panel lineDiff son satır sonunu sunucu gibi sayar
-- Sonraki adımın kullanacağı: `diff::view` (rapor dosyası karşılaştırması gerekirse)
-- Çalıştır: `cargo test -p edgeslot-fleet --lib diffs_of_revisions`
-- Ölçüm (x86): demo + `--require-approval`: öneri rev 2 ↔ rev 1 +4 −3, cihaz için doldurulmuş fark; panel hatasız (`results/2026-12-14-config-diff.json`, results/panel/2026-12-14-*config-diff*.png)
-- Karar: D-212
 
