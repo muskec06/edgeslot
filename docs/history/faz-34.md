@@ -10,7 +10,7 @@
 | [02-surum-yukseltme](steps/faz-34/02-surum-yukseltme.md) | tamam | (a58c460) |
 | [03-guvenlik-gozden-gecirme](steps/faz-34/03-guvenlik-gozden-gecirme.md) | tamam | (624dca2) |
 | [04-belgeler-ve-ilk-kurulum](steps/faz-34/04-belgeler-ve-ilk-kurulum.md) | tamam | (cf4b3fa) |
-| [05-faz34-kapisi](steps/faz-34/05-faz34-kapisi.md) | tamam | (bu commit) |
+| [05-faz34-kapisi](steps/faz-34/05-faz34-kapisi.md) | tamam | (00b2507) |
 
 ## Eski devir notları
 

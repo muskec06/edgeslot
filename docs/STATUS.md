@@ -74,7 +74,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-34/05-faz34-kapisi — tamam (bu commit)
+### faz-34/05-faz34-kapisi — tamam (00b2507)
 - Ne var: scripts/gate_faz34.py (`check_install_fleet`, `check_upgrade`, `check_scope_scan`, `check_panel_xss`, `check_docs` + Faz 33..24), faz sonu raporu, Faz 35 adımları; gate_faz27 `check_tmp` claude-* dosyalarını saymaz
 - Sonraki adımın kullanacağı: gate_faz34 kontrolleri (gate_faz35 içe aktarır)
 - Çalıştır: `python3 scripts/gate_faz34.py --out results/<tarih>-gate-faz34.json`
