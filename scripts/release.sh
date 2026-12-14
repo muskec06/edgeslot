@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Release build (faz-3/01): static edgeslotd for four architectures, the
-# runtime as a signed .slot, the example plugins as signed .slot files,
+# runtime, the agent and the fleet server as signed .slot files, the example plugins as signed .slot files,
 # the Modbus simulator for the quick start, SHA256SUMS and a third-party
 # license list, all in one folder.
 #
@@ -35,13 +35,16 @@ arch_of() {
     esac
 }
 
+# The fleet server names the commit it was built from (--version, /info).
+EDGESLOT_COMMIT=$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
+export EDGESLOT_COMMIT
 export RUSTFLAGS="--remap-path-prefix=$PWD=edgeslot --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"
 build() {  # build <target-dir>
     for t in $targets; do
         CARGO_TARGET_DIR="$1" cargo build -q --release --locked --target "$t" \
             -p edgeslotd -p modbus-reader -p mqtt-bridge -p edgeslot-tool -p container-run \
-            --bin edgeslotd --bin modbus-reader --bin modbus-sim --bin mqtt-bridge --bin edgeslot \
-            --bin container-run
+            -p edgeslot-fleet --bin edgeslotd --bin modbus-reader --bin modbus-sim --bin mqtt-bridge \
+            --bin edgeslot --bin container-run --bin edgeslot-fleet
     done
 }
 tdir=target/dist-build
@@ -64,8 +67,13 @@ printf 'name = "edgeslotd"\nversion = "%s"\nexec = "edgeslotd"\n\n[health]\nstab
 mkdir -p "$work/agent"
 printf 'name = "edgeslot"\nversion = "%s"\nexec = "edgeslot"\n\n[health]\nstable_seconds = 30\n' \
     "$version" >"$work/agent/slot.toml"
+# The fleet server's own slot (faz-34/01): install_fleet.sh checks its
+# signature with the plain edgeslotd before it installs the binary.
+mkdir -p "$work/fleet"
+printf 'name = "edgeslot-fleet"\nversion = "%s"\nexec = "edgeslot-fleet"\n' "$version" >"$work/fleet/slot.toml"
 rt_bins=()
 agent_bins=()
+fleet_bins=()
 for t in $targets; do
     a=$(arch_of "$t")
     cp "$tdir/$t/release/edgeslotd" "$out/edgeslotd-$version-$a"
@@ -75,9 +83,11 @@ for t in $targets; do
     cp "$tdir/$t/release/container-run" "$out/container-run-$version-$a"
     rt_bins+=(--bin "$tdir/$t/release/edgeslotd")
     agent_bins+=(--bin "$tdir/$t/release/edgeslot")
+    fleet_bins+=(--bin "$tdir/$t/release/edgeslot-fleet")
 done
 "$es" pack "$work/runtime" -o "$out/edgeslotd-$version.slot" "${rt_bins[@]}" --sign "$key" >/dev/null
 "$es" pack "$work/agent" -o "$out/edgeslot-$version.slot" "${agent_bins[@]}" --sign "$key" >/dev/null
+"$es" pack "$work/fleet" -o "$out/edgeslot-fleet-$version.slot" "${fleet_bins[@]}" --sign "$key" >/dev/null
 
 # Example plugins: the modbus-mqtt manifests with exec set to the packaged binary.
 for pair in meter:modbus-reader uplink:mqtt-bridge; do
@@ -94,6 +104,8 @@ pub="${key%.key}.pub"
 [ -f "$pub" ] && cp "$pub" "$out/"
 # The AppArmor profile install.sh loads where it exists (faz-12/03).
 cp packaging/apparmor/edgeslotd "$out/apparmor-edgeslotd"
+# The fleet server's installer (faz-34/01).
+cp scripts/install_fleet.sh "$out/install_fleet.sh"
 
 # Third-party licenses, from the lock file (no network).
 cargo metadata --format-version 1 --locked --offline --filter-platform x86_64-unknown-linux-musl |
@@ -116,7 +128,7 @@ if [ "$repro" = 1 ]; then
     build target/dist-build-2
     diffs=0
     for t in $targets; do
-        for b in edgeslotd modbus-reader modbus-sim mqtt-bridge edgeslot; do
+        for b in edgeslotd modbus-reader modbus-sim mqtt-bridge edgeslot edgeslot-fleet; do
             if ! cmp -s "$tdir/$t/release/$b" "target/dist-build-2/$t/release/$b"; then
                 echo "release: $t/$b differs between the two builds" >&2
                 diffs=$((diffs + 1))

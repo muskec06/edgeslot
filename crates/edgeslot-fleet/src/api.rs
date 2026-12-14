@@ -9,6 +9,12 @@ use crate::users::{Role, SESSION_PREFIX};
 
 pub const API_VERSION: u32 = 1;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The commit a release was built from (scripts/release.sh sets
+/// EDGESLOT_COMMIT); "unknown" for a plain `cargo build`.
+pub const COMMIT: &str = match option_env!("EDGESLOT_COMMIT") {
+    Some(c) => c,
+    None => "unknown",
+};
 /// The panel's session cookie: it holds an operator token (step 05).
 pub const COOKIE: &str = "esf_session";
 /// Header the panel sends with every change made through its cookie.
@@ -680,6 +686,7 @@ impl App {
         json!({
             "name": "edgeslot-fleet",
             "version": VERSION,
+            "commit": COMMIT,
             "api": API_VERSION,
             "time": now,
             "started": self.started,

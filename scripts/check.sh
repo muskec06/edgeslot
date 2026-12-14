@@ -46,7 +46,7 @@ stage fmt    cargo fmt --all -- --check
 stage clippy cargo clippy --workspace --all-targets -- -D warnings
 stage test   cargo test --workspace -q
 if command -v shellcheck >/dev/null; then
-    stage shellcheck shellcheck -s sh scripts/install.sh scripts/test_install_sh.sh
+    stage shellcheck shellcheck -s sh scripts/install.sh scripts/test_install_sh.sh scripts/install_fleet.sh scripts/test_install_fleet.sh
 else
     echo "  skip  shellcheck (not installed)"
 fi
@@ -76,7 +76,8 @@ stage package-4arch pack4
 
 # Release build, dry run for one target with a throwaway key: the runtime
 # slot it makes must install and verify (scripts/release.sh, faz-3/01), and
-# install.sh must install, run and remove it (scripts/test_install_sh.sh).
+# install.sh must install, run and remove it (scripts/test_install_sh.sh);
+# install_fleet.sh the fleet server (scripts/test_install_fleet.sh).
 release_dry() {
     local d; d="$(mktemp -d)"
     local es=target/x86_64-unknown-linux-musl/release/edgeslotd
@@ -88,8 +89,9 @@ release_dry() {
         "$d/rt/edgeslotd/current/edgeslotd" --version | grep -q '^edgeslotd ' &&
         $es inspect "$d/dist/meter-"*.slot | grep -q "signed   [0-9a-f]" &&
         FLEET_BIN=target/x86_64-unknown-linux-musl/release/edgeslot-fleet \
-            sh scripts/test_install_sh.sh "$d/dist" >"$d/ish.log" 2>&1 ||
-        { cat "$d/ish.log" 2>/dev/null; false; }
+            sh scripts/test_install_sh.sh "$d/dist" >"$d/ish.log" 2>&1 &&
+        sh scripts/test_install_fleet.sh "$d/dist" >"$d/ifl.log" 2>&1 ||
+        { cat "$d/ish.log" "$d/ifl.log" 2>/dev/null; false; }
     local rc=$?; rm -rf "$d"; return $rc
 }
 stage release-dry release_dry

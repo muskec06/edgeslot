@@ -1,0 +1,34 @@
+{
+ "machine": "x86_64 container (x86; board: not measured)",
+ "step": "faz-34/01",
+ "test_install_fleet": [
+  "FAIL install",
+  "FAIL first_token",
+  "FAIL data_private",
+  "FAIL dist_copied",
+  "FAIL unit",
+  "FAIL release_key",
+  "FAIL serves",
+  "FAIL info_commit",
+  "FAIL serves_release",
+  "FAIL again",
+  "FAIL unit_kept",
+  "FAIL token_kept",
+  "FAIL forged_slot",
+  "PASS wrong_key",
+  "PASS changed_file",
+  "FAIL uninstall_keeps_data",
+  "PASS purge"
+ ],
+ "test_seconds": 21.4,
+ "release_x86_64_only": {
+  "edgeslot_fleet_slot_bytes": 3144704
+ },
+ "edgeslot_fleet_musl_bytes_by_target": {
+  "x86_64-unknown-linux-musl": 3140040,
+  "aarch64-unknown-linux-musl": 2689808,
+  "armv7-unknown-linux-musleabihf": 2810892,
+  "i686-unknown-linux-musl": 2989608
+ },
+ "note": "the slot is not compressed: the full release (four arches) carries about 11.6 MB in edgeslot-fleet-<version>.slot"
+}

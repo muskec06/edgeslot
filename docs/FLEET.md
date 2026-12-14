@@ -29,6 +29,32 @@ of them: a request must arrive within 30 s of its first byte, at most
 at once. A handler that panics answers 500 and keeps its thread. See
 docs/SECURITY.md for the threat model.
 
+### Installing the server
+
+From the release files (scripts/release.sh output; faz-34/01):
+
+```
+sudo sh install_fleet.sh --from https://releases.example/edgeslot/0.0.1 --key release.pub \
+    --public-url https://fleet.example
+```
+
+It checks `edgeslotd` and `edgeslot-fleet-<version>.slot` against
+`SHA256SUMS`, then has that `edgeslotd` check the slot's signature
+against the release key (without `--key`, the single `.pub` of the
+release: compare its fingerprint with a second source); a slot signed by
+another key or a changed file installs nothing. It installs
+`/usr/local/bin/edgeslot-fleet`, a system user `edgeslot-fleet`,
+`/var/lib/edgeslot-fleet` (mode 700) with the release files in `dist/`
+(so devices install from the server), and the unit
+`/etc/systemd/system/edgeslot-fleet.service` (`--listen`, default
+127.0.0.1:8640; `--repo`, `--repo-key`). On a new data folder it prints
+the first admin token once. Run again with a newer release it replaces
+the binary and keeps the data, the token and the unit (unless a setting
+is given again). `--uninstall` keeps the data; `--uninstall --purge`
+removes it. `--prefix <dir>` installs under another root without users or
+services (scripts/test_install_fleet.sh runs in `bash scripts/check.sh`).
+`edgeslot-fleet --version` and `/info` name the release's commit.
+
 As a service: packaging/edgeslot-fleet.service (its own user, a state
 directory, systemd hardening) and packaging/Caddyfile.example (Caddy gets
 the certificate and passes `X-Forwarded-Proto`). Back up the data folder:
@@ -465,7 +491,7 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /healthz` | `ok` (no token) |
 | `GET /readyz` | `ready`, or 503 when the data folder takes no write or its `serve.lock` is gone (no token) |
 | `GET /metrics` | the server's own metrics in the Prometheus text format; any token or session (a viewer's will do) |
-| `GET /api/v1/info` | name, version, `api` (1), time, started, uptime |
+| `GET /api/v1/info` | name, version, `commit` (the release's, else `unknown`), `api` (1), time, started, uptime |
 | `GET /api/v1/events?limit=N` | newest first, default 100, each with its device's `device_name`; filters `kind` (comma-separated prefixes such as `device.,config.update`), `device`, `actor`, `since`, `until` (Unix time), `q` (text in the message) |
 | `GET /api/v1/events?format=csv\|json&...` | every matching event on disk (rotated logs too, at most 100 000), newest first, as a download; CSV columns `time,utc,kind,device,actor,message` (a value starting with `= + - @` gets a `'`) |
 | `GET /api/v1/audit/report?from=&to=&format=csv` | admin: proposals paired with their decisions, counts, failed sign-ins, anchoring state and the signed head (faz-29/04) |

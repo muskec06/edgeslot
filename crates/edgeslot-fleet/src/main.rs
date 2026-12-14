@@ -186,7 +186,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
 fn run(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("--version") => {
-            println!("edgeslot-fleet {}", api::VERSION);
+            println!("edgeslot-fleet {} (commit {})", api::VERSION, api::COMMIT);
             Ok(())
         }
         Some("serve") => {
