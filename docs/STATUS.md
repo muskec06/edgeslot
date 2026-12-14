@@ -56,7 +56,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-sunucu-dagitimi](steps/faz-34/01-sunucu-dagitimi.md) | tamam | (0eff14d) |
-| [02-surum-yukseltme](steps/faz-34/02-surum-yukseltme.md) | tamam | (bu commit) |
+| [02-surum-yukseltme](steps/faz-34/02-surum-yukseltme.md) | tamam | (a58c460) |
 | [03-guvenlik-gozden-gecirme](steps/faz-34/03-guvenlik-gozden-gecirme.md) | bekliyor |  |
 | [04-belgeler-ve-ilk-kurulum](steps/faz-34/04-belgeler-ve-ilk-kurulum.md) | bekliyor |  |
 | [05-faz34-kapisi](steps/faz-34/05-faz34-kapisi.md) | bekliyor |  |
@@ -74,7 +74,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-34/02-surum-yukseltme — tamam (bu commit)
+### faz-34/02-surum-yukseltme — tamam (a58c460)
 - Ne var: upgrade.rs (`DATA_FORMAT`=1, `state`, `mark`, `backup_path`), main.rs `open_data` (serve + admin), `folder_backup`; restore klasörü işaretler; scripts/upgrade_check.py
 - Sonraki adımın kullanacağı: `upgrade::state/DATA_FORMAT`; upgrade_check.py (gate_faz34 içe aktarır)
 - Çalıştır: `python3 scripts/upgrade_check.py --out results/<tarih>-upgrade.json`
