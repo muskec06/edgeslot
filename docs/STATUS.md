@@ -58,7 +58,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | [01-sunucu-dagitimi](steps/faz-34/01-sunucu-dagitimi.md) | tamam | (0eff14d) |
 | [02-surum-yukseltme](steps/faz-34/02-surum-yukseltme.md) | tamam | (a58c460) |
 | [03-guvenlik-gozden-gecirme](steps/faz-34/03-guvenlik-gozden-gecirme.md) | tamam | (624dca2) |
-| [04-belgeler-ve-ilk-kurulum](steps/faz-34/04-belgeler-ve-ilk-kurulum.md) | tamam | (bu commit) |
+| [04-belgeler-ve-ilk-kurulum](steps/faz-34/04-belgeler-ve-ilk-kurulum.md) | tamam | (cf4b3fa) |
 | [05-faz34-kapisi](steps/faz-34/05-faz34-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -74,7 +74,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-34/04-belgeler-ve-ilk-kurulum — tamam (bu commit)
+### faz-34/04-belgeler-ve-ilk-kurulum — tamam (cf4b3fa)
 - Ne var: README "Fleet manager" (depo → sunucu → kayıt → site yapılandırması, doc-check'li blok, ekran görüntüsü), doc_check.py `check_refs` (scripts/ yolları, FLEET.md API satırları ↔ sunucu yolları), CHANGELOG.md, ara rapor
 - Sonraki adımın kullanacağı: `python3 scripts/doc_check.py` (gate_faz34), CHANGELOG 0.1.0 bölümü
 - Çalıştır: `python3 scripts/doc_check.py README.md`
