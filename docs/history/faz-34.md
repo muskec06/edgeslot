@@ -31,3 +31,10 @@
 - Karar: D-218; DECISIONS'tan Faz 22–23 kararları arşive
 - Açık/sorun: Faz 34/02 öncesi ikililer işareti bilmez (belgede); upgrade_check eski commit derlediği için check.sh'ta değil, kapıda
 
+### faz-34/03-guvenlik-gozden-gecirme — tamam (624dca2)
+- Ne var: scripts/scope_scan.py (38 GET yolu × kapsamlı operatör/izleyici, anonim, izleyici yazmaları; yönetici kontrolü), panel_xss_check fark kartı + saha cihazları, install_fleet.sh seçenek doğrulaması, SECURITY.md "Audit faz-34/03"
+- Sonraki adımın kullanacağı: scope_scan.py ve panel_xss_check.py (check.sh'ta; gate_faz34 içe aktarır)
+- Çalıştır: `python3 scripts/scope_scan.py --out results/<tarih>-scope-scan.json`
+- Ölçüm (x86): 152 istek, sızıntı 0, beklenmeyen 0; XSS 11 sayfada metin, 0 öğe; bağımlılık 26 crate, 0 uyarı; unsafe değişmedi
+- Bulgu: install_fleet.sh seçenek değeri birim dosyasına satır ekleyebiliyordu → URL karakterleri dışı reddediliyor (testli)
+- Açık/sorun: OIDC yalnız sahte IdP ile; düz edgeslotd yalnız SHA256SUMS ile (belgede)

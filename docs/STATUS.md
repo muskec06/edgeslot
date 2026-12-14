@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-35/01-systemd-ile-sunucu
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-35/00b-filo-depo-tasima (kullanıcı onayı bekliyor: ad + gizli depo; onaysız 01'e geçilmez)
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-14-faz-34-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86), Faz 30 (2026-12-13, x86), Faz 31 (2026-12-13, x86), Faz 32 (2026-12-14, x86), Faz 33 (2026-12-14, x86), Faz 34 (2026-12-14, x86)
 
@@ -56,6 +56,8 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
+| [00a-filo-depo-hazirlik](steps/faz-35/00a-filo-depo-hazirlik.md) | tamam | (bu commit) |
+| [00b-filo-depo-tasima](steps/faz-35/00b-filo-depo-tasima.md) | bekliyor (kullanıcı) |  |
 | [01-systemd-ile-sunucu](steps/faz-35/01-systemd-ile-sunucu.md) | bekliyor |  |
 | [02-gunluk-kaydi-kucultme](steps/faz-35/02-gunluk-kaydi-kucultme.md) | bekliyor |  |
 | [03-surum-otomasyonu](steps/faz-35/03-surum-otomasyonu.md) | bekliyor |  |
@@ -67,13 +69,21 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Depo şu an public (yalnız ARM CI için, D-101); işiniz bitince Settings → General → Danger Zone → Change visibility ile private yapın. Lisans: tüm hakları saklı.
 - Marka/alan adı araması. Hostslot ayrı repo ve bağımsız (D-065).
 - Lisans: açık çekirdek uygulandı (D-221). Ad ön araması yapıldı (yazılımda çakışma yok; Xico Lighting'in EDGESlot LED armatür ürün adı var; edgeslot.com park edilmiş; crates.io/PyPI/npm boş) — resmî marka (TÜRKPATENT/EUIPO/USPTO) sorgusu ve yayın onayı (Release yap / yalnız hazırla / ertele) sizde.
-- Depo public iken tescilli filo kaynağı da görünür: filo için ayrı private depo ya da depoyu private tutma kararı sizde.
+- Filo ayrı gizli depoya (kullanıcı kararı, D-222): ad onayı (öneri `edgeslot-fleet`), depo açma onayı, süreç belgelerinin (STATUS/steps/DECISIONS/reports/PROJECT) gizli depoya taşınması önerisi — docs/steps/faz-35/00b-filo-depo-tasima.md.
 - Kart elde olursa (isteğe bağlı ek kanıt): `bash scripts/board_run.sh faz0|sandbox|soak|docker-karsilastirma`.
 
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 - Yedekte tabloları kilit altında kopyalamak (faz-30/05): kilit 28–132 ms, +236 MB; yerine cihazlar parça parça yazıldı.
 
 ## Devir notları (son 3)
+
+### faz-35/00a-filo-depo-hazirlik — tamam (bu commit)
+- Ne var: scripts/split_fleet.py (gizli deponun ağacı: subtree geçmişi 76 commit, git bağımlılığı sabit commit'te, gömülü install.sh kopyası + yeni depoda sync_runtime.sh, ajan testi tests/agent.rs, 32 betik, FLEET.md, filo sonuçları, kendi check.sh'ı)
+- Sonraki adımın kullanacağı: `python3 scripts/split_fleet.py --out <d> [--rev <push edilmiş commit>]`; açık taraf listesi 00b dosyasında
+- Çalıştır: üretilen ağaçta `bash scripts/check.sh`
+- Ölçüm (x86): üretilen ağaçta check temiz (fmt, clippy, 3 musl hedefi, birim + ajan testleri, scope-scan, panel-xss)
+- Karar: D-222 (ad önerisi edgeslot-fleet; açık depo geçmişi yeniden yazılmaz)
+- Açık/sorun: açık depoda ajan–sunucu uçtan uca testi kalmaz → gizli depoda gece açık main'e karşı koşulacak
 
 ### faz-34/05-faz34-kapisi — tamam (00b2507)
 - Ne var: scripts/gate_faz34.py (`check_install_fleet`, `check_upgrade`, `check_scope_scan`, `check_panel_xss`, `check_docs` + Faz 33..24), faz sonu raporu, Faz 35 adımları; gate_faz27 `check_tmp` claude-* dosyalarını saymaz
@@ -88,12 +98,3 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `python3 scripts/doc_check.py README.md`
 - Ölçüm (x86): 2 blok geçer; 62 betik + 74 API referansı geçerli; sahte yol yakalanır
 - Karar: D-219 (ilk yayın 0.1.0)
-
-### faz-34/03-guvenlik-gozden-gecirme — tamam (624dca2)
-- Ne var: scripts/scope_scan.py (38 GET yolu × kapsamlı operatör/izleyici, anonim, izleyici yazmaları; yönetici kontrolü), panel_xss_check fark kartı + saha cihazları, install_fleet.sh seçenek doğrulaması, SECURITY.md "Audit faz-34/03"
-- Sonraki adımın kullanacağı: scope_scan.py ve panel_xss_check.py (check.sh'ta; gate_faz34 içe aktarır)
-- Çalıştır: `python3 scripts/scope_scan.py --out results/<tarih>-scope-scan.json`
-- Ölçüm (x86): 152 istek, sızıntı 0, beklenmeyen 0; XSS 11 sayfada metin, 0 öğe; bağımlılık 26 crate, 0 uyarı; unsafe değişmedi
-- Bulgu: install_fleet.sh seçenek değeri birim dosyasına satır ekleyebiliyordu → URL karakterleri dışı reddediliyor (testli)
-- Açık/sorun: OIDC yalnız sahte IdP ile; düz edgeslotd yalnız SHA256SUMS ile (belgede)
-
