@@ -56,7 +56,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [00a-filo-depo-hazirlik](steps/faz-35/00a-filo-depo-hazirlik.md) | tamam | (bu commit) |
+| [00a-filo-depo-hazirlik](steps/faz-35/00a-filo-depo-hazirlik.md) | tamam | (9f6c42c) |
 | [00b-filo-depo-tasima](steps/faz-35/00b-filo-depo-tasima.md) | bekliyor (kullanıcı) |  |
 | [01-systemd-ile-sunucu](steps/faz-35/01-systemd-ile-sunucu.md) | bekliyor |  |
 | [02-gunluk-kaydi-kucultme](steps/faz-35/02-gunluk-kaydi-kucultme.md) | bekliyor |  |
@@ -77,7 +77,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-35/00a-filo-depo-hazirlik — tamam (bu commit)
+### faz-35/00a-filo-depo-hazirlik — tamam (9f6c42c)
 - Ne var: scripts/split_fleet.py (gizli deponun ağacı: subtree geçmişi 76 commit, git bağımlılığı sabit commit'te, gömülü install.sh kopyası + yeni depoda sync_runtime.sh, ajan testi tests/agent.rs, 32 betik, FLEET.md, filo sonuçları, kendi check.sh'ı)
 - Sonraki adımın kullanacağı: `python3 scripts/split_fleet.py --out <d> [--rev <push edilmiş commit>]`; açık taraf listesi 00b dosyasında
 - Çalıştır: üretilen ağaçta `bash scripts/check.sh`
