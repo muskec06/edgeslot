@@ -237,6 +237,28 @@ impl App {
         if format == "csv" {
             return attach(csv(&v).into_bytes(), "text/csv; charset=utf-8", "csv");
         }
+        // One value's devices, worst first (faz-33/03): from each device's
+        // own days, by its label now; not part of the frozen copy.
+        if let Some(site) = req.query("site").filter(|x| !x.is_empty()) {
+            if only.is_some_and(|o| o != site) {
+                return Response::error(404, "not_found", "no such value in your scope");
+            }
+            let (first, next) = month_days(&month).unwrap_or((0, 0));
+            let (list, total, from) = self.store.read(|d| {
+                crate::devdays::worst(
+                    &d.dev_days,
+                    d.devices
+                        .values()
+                        .filter(|x| !x.revoked && x.labels.get(by).is_some_and(|l| l == site))
+                        .map(|x| (x.id.as_str(), x.name.as_str())),
+                    first,
+                    next,
+                    crate::devdays::WORST,
+                )
+            });
+            v["site"] = json!({"value": site, "devices": list, "counted": total,
+                               "from": from, "kept_days": crate::devdays::DAYS});
+        }
         v["months"] = json!(months);
         Response::json(200, &v)
     }

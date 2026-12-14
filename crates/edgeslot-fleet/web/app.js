@@ -10,6 +10,7 @@ const h = (s) =>
 
 // ---------- icons (24px stroke) ----------
 const ICON = {
+  chev: '<path d="M9 6l6 6-6 6"/>',
   pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0114 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   grid: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
   chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
@@ -2483,6 +2484,7 @@ function frozenBox(f) {
 }
 function siteReportView(month) {
   let shown = null;
+  const open = new Set(); // sites whose devices are shown (faz-33/03)
   const share = (v) => (v == null ? "—" : `${v.toFixed(v >= 99.95 || v === 0 ? 1 : 2)}%`);
   const tone = (v) => (v == null ? "" : v >= 99.5 ? "good" : v >= 97 ? "warn" : "bad");
   return {
@@ -2506,7 +2508,7 @@ function siteReportView(month) {
       const f = r.fleet;
       const rows = sites
         .map(
-          (x) => `<tr><td><b>${h(x.value)}</b></td>
+          (x) => `<tr class="link sr-row" data-site="${h(x.value)}" title="Show the devices that pulled ${h(x.value)} down"><td><span class="sr-caret">${icon("chev")}</span><b>${h(x.value)}</b></td>
           <td><div class="sr-share"><span class="num ${tone(x.online)}-ink">${share(x.online)}</span><span class="bar"><i class="${tone(x.online)}" data-w="${x.online ?? 0}"></i></span></div></td>
           <td class="right num">${share(x.problems)}</td>
           <td class="right num">${x.outages}</td>
@@ -2534,6 +2536,50 @@ function siteReportView(month) {
       $$("#sr .bar i").forEach((i) => (i.style.width = `${i.dataset.w}%`));
       $("#sr-month").addEventListener("change", (e) => (location.hash = `#/sites/report/${e.target.value}`));
       $("#sr-print").addEventListener("click", () => window.print());
+      // A site's worst devices under its row: from each device's own last
+      // 35 days, by its label now.
+      const devs = async (tr) => {
+        const site = tr.dataset.site;
+        tr.classList.add("on");
+        const row = document.createElement("tr");
+        row.className = "sr-devs";
+        row.innerHTML = `<td colspan="7"><div class="empty">Loading…</div></td>`;
+        tr.after(row);
+        let v;
+        try {
+          v = (await api("GET", `/sites/report?month=${encodeURIComponent(r.month)}&site=${encodeURIComponent(site)}`)).site;
+        } catch (e) {
+          row.innerHTML = `<td colspan="7"><div class="empty">${h(e.message)}</div></td>`;
+          return;
+        }
+        const list = v.devices
+          .map(
+            (d) => `<tr><td><a class="mono" href="#/devices/${encodeURIComponent(d.id)}">${h(d.name)}</a></td>
+              <td><div class="sr-share"><span class="num ${tone(d.online)}-ink">${share(d.online)}</span><span class="bar"><i class="${tone(d.online)}" data-w="${d.online ?? 0}"></i></span></div></td>
+              <td class="right num">${d.offline_hours}</td><td class="right num">${d.outages}</td><td class="right num">${d.longest_outage_min ? dur(d.longest_outage_min * 60) : "—"}</td><td class="right num muted">${d.days}</td></tr>`,
+          )
+          .join("");
+        const more = v.counted > v.devices.length ? ` · the ${v.devices.length} lowest of ${v.counted}` : "";
+        row.innerHTML = `<td colspan="7"><div class="sr-devs-b">
+          <div class="sub">Devices of ${h(site)}, lowest online share first${more} · from ${v.from ? h(v.from) : "—"}: each device's last ${v.kept_days} days are kept, by its <span class="mono">${h(r.by)}</span> label now; not part of the frozen copy.</div>
+          ${list ? `<table class="sr-dev-t"><thead><tr><th>Device</th><th>Online</th><th class="right">Offline h</th><th class="right">Outages</th><th class="right">Longest</th><th class="right">Days</th></tr></thead><tbody>${list}</tbody></table>` : `<div class="empty">No device of ${h(site)} has days counted in ${h(r.month)}.</div>`}</div></td>`;
+        row.querySelectorAll(".bar i").forEach((i) => (i.style.width = `${i.dataset.w}%`));
+      };
+      $$("#sr tr.sr-row").forEach((tr) => {
+        if (open.has(tr.dataset.site)) devs(tr);
+        tr.addEventListener("click", (e) => {
+          if (e.target.closest("a")) return;
+          const site = tr.dataset.site;
+          if (open.has(site)) {
+            open.delete(site);
+            tr.classList.remove("on");
+            if (tr.nextElementSibling && tr.nextElementSibling.classList.contains("sr-devs")) tr.nextElementSibling.remove();
+          } else {
+            open.add(site);
+            devs(tr);
+          }
+        });
+      });
     },
   };
 }

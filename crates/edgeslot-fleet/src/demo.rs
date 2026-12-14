@@ -829,6 +829,10 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
             v
         };
         let mut daily = crate::daily::Daily::new();
+        let mut devs = vec![crate::devdays::DevDays::default(); n];
+        // Online or not at the step before, across days: an outage is
+        // counted when a device goes, not again each midnight.
+        let mut was = vec![true; n];
         for day in today.saturating_sub(DAILY_BACKFILL)..=today {
             let start = day * crate::daily::DAY;
             // A site down (by its position) for 2–6 hours this day.
@@ -839,7 +843,8 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
                     (from, from + (mix(k + 7, day) % 5 + 2) * 3600)
                 })
             };
-            let mut was = vec![true; n];
+            // Each device's own days too (faz-33/03), the last 35 of them.
+            let own = day + crate::devdays::DAYS as u64 > today;
             let rows = daily.entry(day as u32).or_default();
             let mut t = start;
             while t < (start + crate::daily::DAY).min(now) {
@@ -854,6 +859,13 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
                     let bad = on && failing(i, sims[i].plugins.len(), t).is_some();
                     let gone = u64::from(was[i] && !on);
                     was[i] = on;
+                    if own {
+                        let d = &mut devs[i];
+                        if gone == 1 {
+                            crate::devdays::add_outage(d, t);
+                        }
+                        crate::devdays::add_span(d, t, step.min(now - t), on);
+                    }
                     for key in [Some(crate::daily::FLEET), by[i].as_deref()]
                         .into_iter()
                         .flatten()
@@ -885,7 +897,14 @@ fn enroll(app: &App, n: usize, data: &Path) -> Result<Fleet, String> {
                 t += step;
             }
         }
-        app.store.update(|tx| tx.data.daily = daily);
+        app.store.update(|tx| {
+            tx.data.daily = daily;
+            tx.data.dev_days = sims
+                .iter()
+                .map(|s| s.id.clone())
+                .zip(devs.into_iter().map(Box::new))
+                .collect();
+        });
     }
     // And each device's metrics, a heartbeat a minute.
     for k in (1..=BACKFILL / 60).rev() {

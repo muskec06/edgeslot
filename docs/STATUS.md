@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-33/03-cihaz-erisilebilirligi
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-33/04-faz33-kapisi
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-14-faz-32-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86), Faz 30 (2026-12-13, x86), Faz 31 (2026-12-13, x86), Faz 32 (2026-12-14, x86)
 
@@ -56,7 +56,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-revizyon-farki](steps/faz-33/01-revizyon-farki.md) | tamam | (d430be2) |
 | [02-aylik-rapor-kaydi](steps/faz-33/02-aylik-rapor-kaydi.md) | tamam | (783116f) |
-| [03-cihaz-erisilebilirligi](steps/faz-33/03-cihaz-erisilebilirligi.md) | bekliyor |  |
+| [03-cihaz-erisilebilirligi](steps/faz-33/03-cihaz-erisilebilirligi.md) | tamam | (bu commit) |
 | [04-faz33-kapisi](steps/faz-33/04-faz33-kapisi.md) | bekliyor |  |
 
 Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
@@ -64,13 +64,21 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Kullanıcıdan beklenen
 - Depo şu an public (yalnız ARM CI için, D-101); işiniz bitince Settings → General → Danger Zone → Change visibility ile private yapın. Lisans: tüm hakları saklı.
 - Marka/alan adı araması. Hostslot ayrı repo ve bağımsız (D-065).
-- Yayın şimdilik yok (D-062); ad/marka çakışma araması kullanıcıda.
+- Yayın zamanı Claude'da (D-215): Faz 33 kapısı + Faz 34 yayına hazırlık; lisans türü ve ad/marka çakışması o adımda size sorulacak.
 - Kart elde olursa (isteğe bağlı ek kanıt): `bash scripts/board_run.sh faz0|sandbox|soak|docker-karsilastirma`.
 
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)
 - Yedekte tabloları kilit altında kopyalamak (faz-30/05): kilit 28–132 ms, +236 MB; yerine cihazlar parça parça yazıldı.
 
 ## Devir notları (son 3)
+
+### faz-33/03-cihaz-erisilebilirligi — tamam (bu commit)
+- Ne var: devdays.rs (`DevDays` 35 günlük halka, `add`, `add_outage`, `put/read`, `merge`, `worst`), `Data.dev_days`, history.bin biçim 4, `sites/report?site=V`, panelde saha satırı açılır
+- Sonraki adımın kullanacağı: `devdays::worst(map, devices, first, next, n)`, rapor `site` alanı
+- Çalıştır: `cargo run -p edgeslot-fleet --release --example device_days`
+- Ölçüm (x86, 10 000 cihaz): +3,4 MB bellek, history.bin +4,4 MB (+34 ms yazım), günlük kaydı +310 KB, liste 1,3 ms (`results/2026-12-14-site-devices.json`)
+- Karar: D-214; yayın zamanlaması D-215
+- Açık/sorun: her günlük kaydı 10k cihazda +310 KB; süren kesinti en uzun süreye bütün sayılır
 
 ### faz-33/02-aylik-rapor-kaydi — tamam (783116f)
 - Ne var: monthly.rs (`Frozen` kaydı `reports`, `compute`, `csv`, `sites_report`, `reports_tick`, `post_report`; daily.rs'den taşındı), olay `sites.report` (iki SHA-256), alarm türü `sites.report` (webhook, seçici yalnız `--history-by` değeri), `format=frozen`, panel dondurulmuş ay kutusu + JSON indirme; Faz 21 kararları arşive
@@ -87,9 +95,3 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): demo + `--require-approval`: öneri rev 2 ↔ rev 1 +4 −3, cihaz için doldurulmuş fark; panel hatasız (`results/2026-12-14-config-diff.json`, results/panel/2026-12-14-*config-diff*.png)
 - Karar: D-212
 
-### faz-32/04-faz32-kapisi — tamam (97f14ab)
-- Ne var: scripts/gate_faz32.py (`check_config_waves`, `check_sites_report`, `check_import_changes` + Faz 31..24 kontrolleri), results/2026-12-14-gate-faz32.json, docs/reports/2026-12-14-faz-32-faz-sonu.md, docs/steps/faz-33/
-- Sonraki adımın kullanacağı: gate_faz32 kontrolleri (gate_faz33 içe aktarır)
-- Çalıştır: `python3 scripts/gate_faz32.py --out results/<tarih>-gate-faz32.json`
-- Ölçüm (x86): 30/30; yedekte en uzun nabız 38,4 ms; birim 112/113/90; musl 3,05 MB, panel 254 KB
-- Karar: D-211 (devam; arşivde, kapı kayıtları)

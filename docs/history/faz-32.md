@@ -32,3 +32,10 @@
 - Ölçüm (x86): 4 gerçek kart 8/8; dalga 1 1,6 s, dalga 2 6,7 s (soak 3 s), çökme ile durma 10,7 s, dalga 3 rev 1'de kaldı, geri alma 3,6 s (`results/2026-12-13-config-waves.json`)
 - Karar: D-208
 - Açık/sorun: çökme ölçütü yeniden başlatma sayısı + failed/backoff (dalga başında zaten çökükse tek başına durdurmaz)
+
+### faz-32/04-faz32-kapisi — tamam (97f14ab)
+- Ne var: scripts/gate_faz32.py (`check_config_waves`, `check_sites_report`, `check_import_changes` + Faz 31..24 kontrolleri), results/2026-12-14-gate-faz32.json, docs/reports/2026-12-14-faz-32-faz-sonu.md, docs/steps/faz-33/
+- Sonraki adımın kullanacağı: gate_faz32 kontrolleri (gate_faz33 içe aktarır)
+- Çalıştır: `python3 scripts/gate_faz32.py --out results/<tarih>-gate-faz32.json`
+- Ölçüm (x86): 30/30; yedekte en uzun nabız 38,4 ms; birim 112/113/90; musl 3,05 MB, panel 254 KB
+- Karar: D-211 (devam; arşivde, kapı kayıtları)

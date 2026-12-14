@@ -1300,4 +1300,110 @@ mod tests {
         assert_eq!(v["frozen"]["intact"], false, "{v}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn a_sites_worst_devices_come_from_each_devices_own_days() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let dir = std::env::temp_dir().join(format!("es-fleet-devdays-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::new(Store::open(&dir).unwrap());
+        app.history_by.set("site".into()).unwrap();
+        let ada = token(&app, "ada", Role::Admin, "");
+        let bea = token(&app, "bea", Role::Viewer, "site=bursa");
+        let t0: u64 = 20_787 * 86_400; // 2026-11-30
+        app.clock.store(t0, Relaxed);
+        let site = |i: usize| if i < 3 { "izmir" } else { "bursa" };
+        app.store.update(|tx| {
+            for i in 0..4 {
+                let d: Device = serde_json::from_value(json!({
+                    "id": format!("d{i}"), "name": format!("gw-{i}"), "public_key": "", "enrolled": 0,
+                    "every": 30, "labels": {"site": site(i)},
+                }))
+                .unwrap();
+                tx.put(d).unwrap();
+            }
+        });
+        // gw-1 is gone 06:00 to 12:00, gw-2 two short times of 10 minutes.
+        let gone = |i: usize, t: u64| {
+            let h = t - t0;
+            (i == 1 && (6 * 3600..12 * 3600).contains(&h))
+                || (i == 2 && ((3600..4200).contains(&h) || (7200..7800).contains(&h)))
+        };
+        for k in 0..2880u64 {
+            let t = t0 + k * 30;
+            app.clock.store(t, Relaxed);
+            app.store.update(|tx| {
+                for i in 0..4 {
+                    if !gone(i, t) {
+                        tx.data.live.insert(
+                            format!("d{i}"),
+                            crate::store::Live {
+                                last_seen: t,
+                                online: true,
+                                written: t,
+                            },
+                        );
+                    }
+                }
+            });
+            app.tick();
+        }
+        let (s, v) = call(
+            &app,
+            "GET",
+            "/api/v1/sites/report?month=2026-11&site=izmir",
+            &ada,
+            Value::Null,
+        );
+        assert_eq!(s, 200, "{v}");
+        let list = v["site"]["devices"].as_array().unwrap();
+        let names: Vec<&str> = list.iter().map(|x| x["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["gw-1", "gw-2", "gw-0"], "{v}");
+        let w = &list[0];
+        // 6 h of 24 offline, a heartbeat's grace (90 s) later.
+        let share = w["online"].as_f64().unwrap();
+        assert!((75.0..75.3).contains(&share), "{w}");
+        assert_eq!(w["outages"], 1);
+        let longest = w["longest_outage_min"].as_u64().unwrap();
+        assert!((355..=360).contains(&longest), "{w}");
+        assert_eq!(
+            (list[1]["outages"].as_u64(), list[2]["online"].as_f64()),
+            (Some(2), Some(100.0))
+        );
+        assert_eq!(v["site"]["counted"], 3);
+        assert_eq!(v["site"]["from"], "2026-11-30");
+        // Scoped to bursa: izmir's devices are not its to see.
+        assert_eq!(
+            call(
+                &app,
+                "GET",
+                "/api/v1/sites/report?month=2026-11&site=izmir",
+                &bea,
+                Value::Null
+            )
+            .0,
+            404
+        );
+        let (s, v) = call(
+            &app,
+            "GET",
+            "/api/v1/sites/report?month=2026-11&site=bursa",
+            &bea,
+            Value::Null,
+        );
+        assert_eq!(
+            (s, v["site"]["devices"].as_array().map(Vec::len)),
+            (200, Some(1)),
+            "{v}"
+        );
+        // A restart keeps the device days (history.bin format 4).
+        app.save_history().unwrap();
+        let before = app.store.read(|d| d.dev_days["d1"].clone());
+        drop(app);
+        let app = App::new(Store::open(&dir).unwrap());
+        app.load_history().unwrap();
+        let after = app.store.read(|d| d.dev_days["d1"].clone());
+        assert_eq!(after.get(20_787), before.get(20_787));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

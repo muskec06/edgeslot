@@ -1,0 +1,97 @@
+{
+ "machine": "x86_64 container (x86; board: not measured)",
+ "step": "faz-33/03",
+ "size_10000_devices": {
+  "added_bytes": 4390000,
+  "days": 35,
+  "devices": 10000,
+  "first_sample_ms": 2.8,
+  "history_bytes_with": 4390072,
+  "history_bytes_without": 72,
+  "journal_bytes": 310080,
+  "journal_ms": 4.1,
+  "loaded": "history: 0 fleet samples, metrics of 0 devices, field data of 0 devices, 1 journal records",
+  "read_ms": 96.0,
+  "rss_added_kb": 3368,
+  "same_after_reload": true,
+  "sample_ms": 0.7,
+  "site_devices": 157,
+  "worst_listed": 20,
+  "worst_query_ms": 1.5,
+  "write_ms_with": 34.2,
+  "write_ms_without": 0.6
+ },
+ "demo": {
+  "2026-12": {
+   "status": 200,
+   "site": "ankara",
+   "counted": 6,
+   "from": "2026-12-01",
+   "top3": [
+    [
+     "ankara-line-24",
+     0,
+     0,
+     49486,
+     14
+    ],
+    [
+     "ankara-gw-20",
+     97.61,
+     29,
+     180,
+     14
+    ],
+    [
+     "ankara-hvac-16",
+     97.71,
+     27,
+     180,
+     14
+    ]
+   ]
+  },
+  "2026-11": {
+   "status": 200,
+   "site": "ankara",
+   "counted": 6,
+   "from": "2026-11-10",
+   "top3": [
+    [
+     "ankara-line-24",
+     0,
+     0,
+     30240,
+     21
+    ],
+    [
+     "ankara-gw-20",
+     96.3,
+     54,
+     240,
+     21
+    ],
+    [
+     "ankara-meter-12",
+     96.36,
+     51,
+     240,
+     21
+    ]
+   ]
+  }
+ },
+ "scoped_izmir": {
+  "other_site": 404,
+  "own_site_counted": 6
+ },
+ "panel": {
+  "rows_dark": 6,
+  "rows_light": 6,
+  "errors": []
+ },
+ "screenshots": [
+  "results/panel/2026-12-14-dark-sites-report-devices.png",
+  "results/panel/2026-12-14-light-sites-report-devices.png"
+ ]
+}

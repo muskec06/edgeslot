@@ -682,6 +682,9 @@ impl App {
                     .and_then(|k| tx.data.devices.get(&id)?.labels.get(k))
                     .map(|v| crate::daily::group_of(&tx.data, v).to_string());
                 crate::daily::add_outage(&mut tx.data.daily, now, value.as_deref());
+                if let Some(d) = tx.data.dev_days.get_mut(&id) {
+                    crate::devdays::add_outage(d, now);
+                }
                 if let Some(mut d) = tx.data.devices.get(&id).cloned() {
                     let name = d.name.clone();
                     d.last_seen = d.last_seen.max(seen);
@@ -744,6 +747,23 @@ impl App {
                 .back()
                 .map_or(SAMPLE_EVERY, |p| now.saturating_sub(p.time));
             crate::daily::add_sample(&mut tx.data.daily, &sample, step);
+            // Each device's own day (faz-33/03), for the sites' reports.
+            if self.history_by.get().is_some() {
+                let data = &mut *tx.data;
+                for x in data.devices.values().filter(|x| !x.revoked) {
+                    let online = self.is_online(x, data.live.get(&x.id), now);
+                    match data.dev_days.get_mut(&x.id) {
+                        Some(d) => crate::devdays::add(d, now, step, online),
+                        None => {
+                            let mut d = crate::devdays::DevDays::default();
+                            crate::devdays::add(&mut d, now, step, online);
+                            data.dev_days.insert(x.id.clone(), Box::new(d));
+                        }
+                    }
+                }
+                let devices = &data.devices;
+                data.dev_days.retain(|id, _| devices.contains_key(id));
+            }
             tx.data.history.push_back(sample);
             while tx.data.history.len() > SAMPLES {
                 tx.data.history.pop_front();

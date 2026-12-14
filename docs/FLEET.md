@@ -494,7 +494,7 @@ status. API answers carry `Cache-Control: no-store`.
 | `GET /api/v1/history?since=T` | fleet counts sampled every 30 s, last 24 h (kept in `history.bin`) |
 | `GET /api/v1/history?group=V` | with `serve --history-by KEY`: the same counts of the devices whose label KEY is V (faz-30/01); a caller scoped to `KEY=V` alone gets this without asking |
 | `GET /api/v1/sites` | with `serve --history-by KEY`: per value of KEY `{value, devices, online, offline, problems, online_share_24h, chart, worst}`; `chart` is 96 points of 15 min (null: no sample), `problems` counts online devices with a failed plugin, `worst` the 5 longest offline then failing; sorted by offline, problems, share; a caller scoped to `KEY=V` alone gets only V (faz-31/01) |
-| `GET /api/v1/sites/report?month=YYYY-MM[&format=csv\|frozen]` | with `--history-by KEY`: the month's report from the daily counts (faz-32/02): `sites` `[{value, online, problems, outages, offline_device_hours, device_hours, worst_day: {date, online}, days, measured}]` (percentages), `fleet` (the same for every device; null for a scoped caller), `months` with data, `from`/`to`; default the current month (UTC); 400 `bad_month`; a caller scoped to `KEY=V` gets V alone; CSV one row per site and `(all devices)`; a month that is over comes from its frozen copy (faz-33/02): `frozen` `{time, json_sha256, csv_sha256, intact}` (null while the month runs), the CSV of an unscoped caller is the frozen file as written; `format=frozen` the frozen JSON as written (403 for a scoped caller, 404 `not_frozen` while the month runs) |
+| `GET /api/v1/sites/report?month=YYYY-MM[&format=csv\|frozen][&site=V]` | with `--history-by KEY`: the month's report from the daily counts (faz-32/02): `sites` `[{value, online, problems, outages, offline_device_hours, device_hours, worst_day: {date, online}, days, measured}]` (percentages), `fleet` (the same for every device; null for a scoped caller), `months` with data, `from`/`to`; default the current month (UTC); 400 `bad_month`; a caller scoped to `KEY=V` gets V alone; CSV one row per site and `(all devices)`; a month that is over comes from its frozen copy (faz-33/02): `frozen` `{time, json_sha256, csv_sha256, intact}` (null while the month runs), the CSV of an unscoped caller is the frozen file as written; `format=frozen` the frozen JSON as written (403 for a scoped caller, 404 `not_frozen` while the month runs) |
 
 A month is frozen once it is over (faz-33/02): five minutes into the next
 month (UTC) the server's tick writes the month's report once, JSON and
@@ -512,6 +512,20 @@ for a customer: download the file, export the signed events, and compare:
     sha256sum sites-2026-11.csv
     curl -s -H "Authorization: Bearer $TOKEN" -o events.jsonl "$SERVER/api/v1/events/export"
     edgeslot verify-events events.jsonl && grep '"sites.report"' events.jsonl
+
+A site's devices (faz-33/03): with `site=V` the answer adds `site`
+`{value, devices: [{id, name, online, offline_hours, outages,
+longest_outage_min, days}], counted, from, kept_days}`: the 20 devices
+now labelled V with the lowest online share in the month, from each
+device's own last 35 UTC days (seconds counted and online, times it
+went offline, the longest offline run; a run that began before counts
+whole). They are kept in `history.bin` (format 4; formats 1–3 still
+read) and are not part of the frozen copy. A caller scoped to another
+value gets 404. Cost at 10 000 devices (x86, `cargo run -p
+edgeslot-fleet --release --example device_days`): +3.4 MB memory,
+history.bin +4.4 MB (+34 ms a snapshot), a journal record +310 KB, a
+site's list 1.3 ms (`results/2026-12-14-site-devices.json`). The panel
+opens them under a site's row of the monthly report.
 
 Demo (`--demo --history-by site`, x86): the two backfilled months frozen
 on start, both files matching the event, the chain intact
@@ -596,7 +610,7 @@ scope names (`serve --history-by site` and a scope `site=izmir`): then
 every sample also counts devices per value of the label: at most 64
 values, the smallest beyond 63 summed as `(other)`; x86, 10 000 devices
 over 64 sites: 0.3 ms a sample, a day of it ~6 MB of memory and ~3.9 MB
-in `history.bin` (format 2; format 1 files are still read). The panel
+in `history.bin` (format 2 and later; older files are still read). The panel
 hides those pages and shows the scope under the account name. `GET /info`
 shows the caller's
 `scope`; scope changes are logged in `user.update`.

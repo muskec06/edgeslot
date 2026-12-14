@@ -225,6 +225,8 @@ pub struct Data {
     pub daily: crate::daily::Daily,
     /// Frozen monthly site reports by `sites-YYYY-MM` (faz-33/02).
     pub reports: BTreeMap<String, crate::monthly::Frozen>,
+    /// Each device's last days (faz-33/03).
+    pub dev_days: crate::devdays::DevMap,
 }
 
 /// One point of the dashboard's history.

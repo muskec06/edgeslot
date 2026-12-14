@@ -11,6 +11,7 @@ pub mod backup;
 pub mod configs;
 pub mod daily;
 pub mod demo;
+pub mod devdays;
 pub mod devices;
 pub mod diff;
 pub mod dist;
