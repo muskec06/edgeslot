@@ -54,7 +54,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-revizyon-farki](steps/faz-33/01-revizyon-farki.md) | tamam | (bu commit) |
+| [01-revizyon-farki](steps/faz-33/01-revizyon-farki.md) | tamam | (d430be2) |
 | [02-aylik-rapor-kaydi](steps/faz-33/02-aylik-rapor-kaydi.md) | bekliyor |  |
 | [03-cihaz-erisilebilirligi](steps/faz-33/03-cihaz-erisilebilirligi.md) | bekliyor |  |
 | [04-faz33-kapisi](steps/faz-33/04-faz33-kapisi.md) | bekliyor |  |
@@ -72,7 +72,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-33/01-revizyon-farki — tamam (bu commit)
+### faz-33/01-revizyon-farki — tamam (d430be2)
 - Ne var: diff.rs (`lines`, `hunks`, `unified`, `view`, `MAX_CELLS`), configs.rs `config_diff` (`GET configs/<id>/diff?from=&to=&device=`), panel Changes kartı: önce onay bekleyen revizyon, +/− sayısı, etiket değişkenli sette "as <cihaz> gets it"; panel lineDiff son satır sonunu sunucu gibi sayar
 - Sonraki adımın kullanacağı: `diff::view` (rapor dosyası karşılaştırması gerekirse)
 - Çalıştır: `cargo test -p edgeslot-fleet --lib diffs_of_revisions`
