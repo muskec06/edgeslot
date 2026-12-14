@@ -74,7 +74,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-33/04-faz33-kapisi — tamam (bu commit)
+### faz-33/04-faz33-kapisi — tamam (cefba71)
 - Ne var: scripts/gate_faz33.py (`check_config_diff`, `check_frozen_report`, `check_site_devices` + Faz 32..24 kontrolleri), faz sonu raporu, Faz 34 adımları
 - Sonraki adımın kullanacağı: gate_faz33 kontrolleri (gate_faz34 içe aktarır)
 - Çalıştır: `python3 scripts/gate_faz33.py --out results/<tarih>-gate-faz33.json`

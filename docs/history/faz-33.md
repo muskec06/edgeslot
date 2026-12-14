@@ -9,7 +9,7 @@
 | [01-revizyon-farki](steps/faz-33/01-revizyon-farki.md) | tamam | (d430be2) |
 | [02-aylik-rapor-kaydi](steps/faz-33/02-aylik-rapor-kaydi.md) | tamam | (783116f) |
 | [03-cihaz-erisilebilirligi](steps/faz-33/03-cihaz-erisilebilirligi.md) | tamam | (fb80d3c) |
-| [04-faz33-kapisi](steps/faz-33/04-faz33-kapisi.md) | tamam | (bu commit) |
+| [04-faz33-kapisi](steps/faz-33/04-faz33-kapisi.md) | tamam | (cefba71) |
 
 ## Eski devir notları
 
