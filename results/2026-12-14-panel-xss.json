@@ -1,0 +1,86 @@
+{
+  "what": "hostile device/operator text in the fleet panel (scripts/panel_xss_check.py)",
+  "probe": "<b class=\"xss-probe\">x</b>",
+  "pages": {
+    "overview": {
+      "probes": 0,
+      "shown": true
+    },
+    "devices": {
+      "probes": 0,
+      "shown": true
+    },
+    "devices/dc1eb8407673e": {
+      "probes": 0,
+      "shown": true
+    },
+    "groups": {
+      "probes": 0,
+      "shown": true
+    },
+    "activity": {
+      "probes": 0,
+      "shown": true
+    },
+    "alerts": {
+      "probes": 0,
+      "shown": false
+    },
+    "enroll": {
+      "probes": 0,
+      "shown": true
+    },
+    "configs": {
+      "probes": 0,
+      "shown": true
+    },
+    "rollouts": {
+      "probes": 0,
+      "shown": false
+    },
+    "releases": {
+      "probes": 0,
+      "shown": false
+    },
+    "users": {
+      "probes": 0,
+      "shown": false
+    },
+    "account": {
+      "probes": 0,
+      "shown": false
+    },
+    "sites": {
+      "probes": 0,
+      "shown": true
+    },
+    "device-live": {
+      "probes": 0,
+      "shown": true
+    },
+    "config-diff": {
+      "probes": 0,
+      "shown": true
+    },
+    "sites-report-devices": {
+      "probes": 0,
+      "shown": true
+    }
+  },
+  "shown_as_text_on": [
+    "overview",
+    "devices",
+    "devices/dc1eb8407673e",
+    "groups",
+    "activity",
+    "enroll",
+    "configs",
+    "sites",
+    "device-live",
+    "config-diff",
+    "sites-report-devices"
+  ],
+  "became_markup_on": [],
+  "page_errors": [],
+  "ok": true
+}

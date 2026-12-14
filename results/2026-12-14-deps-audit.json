@@ -1,0 +1,11 @@
+{
+ "machine": "x86_64 container (x86; board: not measured)",
+ "step": "faz-34/03",
+ "advisory_db_commit_date": "2026-12-14",
+ "audit_deps": "summary: 26 registry crates, 4 advisories checked, 0 apply",
+ "unsafe_blocks": {
+  "edgeslotd": 21,
+  "edgeslot-sdk": 12,
+  "edgeslot-fleet": 1
+ }
+}

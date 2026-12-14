@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-34/03-guvenlik-gozden-gecirme
-**Rapor sayacı:** 2/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-34/04-belgeler-ve-ilk-kurulum
+**Rapor sayacı:** 3/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-14-faz-33-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86), Faz 30 (2026-12-13, x86), Faz 31 (2026-12-13, x86), Faz 32 (2026-12-14, x86), Faz 33 (2026-12-14, x86)
 
@@ -57,7 +57,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-sunucu-dagitimi](steps/faz-34/01-sunucu-dagitimi.md) | tamam | (0eff14d) |
 | [02-surum-yukseltme](steps/faz-34/02-surum-yukseltme.md) | tamam | (a58c460) |
-| [03-guvenlik-gozden-gecirme](steps/faz-34/03-guvenlik-gozden-gecirme.md) | bekliyor |  |
+| [03-guvenlik-gozden-gecirme](steps/faz-34/03-guvenlik-gozden-gecirme.md) | tamam | (bu commit) |
 | [04-belgeler-ve-ilk-kurulum](steps/faz-34/04-belgeler-ve-ilk-kurulum.md) | bekliyor |  |
 | [05-faz34-kapisi](steps/faz-34/05-faz34-kapisi.md) | bekliyor |  |
 
@@ -74,6 +74,14 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
+### faz-34/03-guvenlik-gozden-gecirme — tamam (bu commit)
+- Ne var: scripts/scope_scan.py (38 GET yolu × kapsamlı operatör/izleyici, anonim, izleyici yazmaları; yönetici kontrolü), panel_xss_check fark kartı + saha cihazları, install_fleet.sh seçenek doğrulaması, SECURITY.md "Audit faz-34/03"
+- Sonraki adımın kullanacağı: scope_scan.py ve panel_xss_check.py (check.sh'ta; gate_faz34 içe aktarır)
+- Çalıştır: `python3 scripts/scope_scan.py --out results/<tarih>-scope-scan.json`
+- Ölçüm (x86): 152 istek, sızıntı 0, beklenmeyen 0; XSS 11 sayfada metin, 0 öğe; bağımlılık 26 crate, 0 uyarı; unsafe değişmedi
+- Bulgu: install_fleet.sh seçenek değeri birim dosyasına satır ekleyebiliyordu → URL karakterleri dışı reddediliyor (testli)
+- Açık/sorun: OIDC yalnız sahte IdP ile; düz edgeslotd yalnız SHA256SUMS ile (belgede)
+
 ### faz-34/02-surum-yukseltme — tamam (a58c460)
 - Ne var: upgrade.rs (`DATA_FORMAT`=1, `state`, `mark`, `backup_path`), main.rs `open_data` (serve + admin), `folder_backup`; restore klasörü işaretler; scripts/upgrade_check.py
 - Sonraki adımın kullanacağı: `upgrade::state/DATA_FORMAT`; upgrade_check.py (gate_faz34 içe aktarır)
@@ -89,11 +97,4 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Ölçüm (x86): test 17/17, 21 s; sunucu slotu x86 3,14 MB (4 mimari ≈ 11,6 MB, sıkıştırmasız) (`results/2026-12-14-fleet-install.json`)
 - Karar: D-217
 - Açık/sorun: düz edgeslotd yalnız SHA256SUMS ile denetleniyor (install.sh ile aynı güven modeli); systemd yolu kapsayıcıda denenmedi
-
-### faz-33/04-faz33-kapisi — tamam (cefba71)
-- Ne var: scripts/gate_faz33.py (`check_config_diff`, `check_frozen_report`, `check_site_devices` + Faz 32..24 kontrolleri), faz sonu raporu, Faz 34 adımları
-- Sonraki adımın kullanacağı: gate_faz33 kontrolleri (gate_faz34 içe aktarır)
-- Çalıştır: `python3 scripts/gate_faz33.py --out results/<tarih>-gate-faz33.json`
-- Ölçüm (x86): 33/33; yedekte en uzun nabız 40,9 ms; birim 119/113/90; musl 3,14 MB, panel 263 KB
-- Karar: D-216 (devam; arşivde, kapı kayıtları)
 

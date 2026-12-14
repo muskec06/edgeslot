@@ -76,6 +76,10 @@ fi
 
 [ -n "$from" ] || die "give the release files with --from <folder or URL>"
 case "$listen" in *:*) ;; *) die "--listen: host:port" ;; esac
+# They go into the unit's ExecStart line: plain URL characters only.
+for v in "$listen" "$public_url" "$repo"; do
+    case "$v" in *[!A-Za-z0-9:/._~%=+@-]*) die "an option value with other than A-Z a-z 0-9 : / . _ ~ % = + @ -: $v" ;; esac
+done
 
 case "$(uname -m)" in
     x86_64 | amd64) arch=x86_64 ;;

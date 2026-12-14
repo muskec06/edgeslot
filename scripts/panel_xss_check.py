@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Hostile text from a device and from operators never becomes markup in
-the fleet panel (faz-22/07).
+the fleet panel (faz-22/07; the changes card and the sites report since
+faz-34/03).
 
 A real device (Ed25519 key, signed requests) enrolls with a name that is
 an HTML tag and sends a heartbeat whose version, architecture, plugin
@@ -71,7 +72,7 @@ def main():
         token = subprocess.run([a.bin, "admin", "token", "--data", data, "--name", "xss"],
                                capture_output=True, text=True, check=True).stdout.split()[-1]
         srv = subprocess.Popen([a.bin, "serve", "--listen", f"127.0.0.1:{port}", "--data", data,
-                                "--quiet"], stderr=subprocess.DEVNULL)
+                                "--quiet", "--history-by", "site"], stderr=subprocess.DEVNULL)
         try:
             for _ in range(100):
                 try:
@@ -80,7 +81,7 @@ def main():
                 except OSError:
                     time.sleep(0.05)
             auth = {"Authorization": f"Bearer {token}"}
-            st, t = call(base, "POST", "/api/v1/enroll-tokens", {"name": PROBE}, auth)
+            st, t = call(base, "POST", "/api/v1/enroll-tokens", {"name": PROBE, "labels": {"site": "izmir"}}, auth)
             assert st == 201, (st, t)
             key = Ed25519PrivateKey.generate()
             pub = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
@@ -97,8 +98,22 @@ def main():
                                           "time": int(time.time())}}}
             for _ in range(2):
                 assert signed(base, key, dev, f"/api/v1/devices/{dev}/heartbeat", beat) == 200
+            # A config set whose name, notes and text are the probe, in two
+            # revisions: the changes card shows their difference (faz-34/03).
+            st, c = call(base, "POST", "/api/v1/configs", {"plugin": "meter", "file": "x.toml", "name": PROBE,
+                                                          "content": PROBE + "\n", "note": PROBE}, auth)
+            assert st == 201, (st, c)
+            st, _ = call(base, "POST", f"/api/v1/configs/{c['id']}/revisions",
+                         {"content": PROBE + "\nb = 1\n", "note": PROBE}, auth)
+            assert st in (200, 201), st
+            # The device in its site's worst devices: after a sample (30 s).
+            for _ in range(80):
+                st, v = call(base, "GET", "/api/v1/sites/report?site=izmir", None, auth)
+                if st == 200 and (v.get("site") or {}).get("devices"):
+                    break
+                time.sleep(1)
             out = subprocess.run(["node", os.path.join(ROOT, "scripts/panel_xss_check.js"), base,
-                                  token, dev], capture_output=True, text=True, timeout=180)
+                                  token, dev, c["id"]], capture_output=True, text=True, timeout=180)
             if out.returncode != 0:
                 print(out.stderr[-2000:], file=sys.stderr)
                 return 1

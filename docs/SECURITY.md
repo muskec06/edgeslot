@@ -16,6 +16,11 @@ and the results of the audits against it.
   it a third party can speak for the device to the fleet server.
 - **Trust keys** (`/etc/edgeslot/trusted`): decide which packages run.
 - **The runtime itself** (root on most boards) and the host.
+- **The fleet server's data folder** (`/var/lib/edgeslot-fleet`, mode
+  700): records, the event chain, `server.key` (devices trust it for
+  configuration), frozen monthly reports (`reports/`, their digests are in
+  the chain) and the backups taken before an upgrade
+  (`upgrade-backups/`, mode 600: they hold `server.key` too).
 
 ## Attackers
 
@@ -212,9 +217,33 @@ a rewrite of lines logged after the newest anchor, files rotated out
 (gone; the oldest kept line starts the chain), outside time stamping
 (out of scope).
 
+## Audit faz-34/03 (2026-12-14, x86_64 cloud container)
+
+Before a release: the surfaces added since faz-25 (scoped roles and
+reports, OIDC, sessions, the revision diff, frozen reports, the site's
+worst devices, webhooks of kind `sites.report`, the server installer and
+the data-format marker).
+
+| Check | Result |
+| --- | --- |
+| scripts/scope_scan.py: every GET route (38) asked by an operator and a viewer scoped to `site=izmir`, with ankara's and izmir's ids | 100 answers (58 × 200, 16 × 403, 24 × 404, 2 × 409 for a token on `users/me/sessions`); none names a device, set, action or rollout outside izmir; the admin's answers do (39 names: the detector works) |
+| The same routes without a token | 401, except the probes, `install.sh`, `sso` and `info` (public by design) |
+| A scoped viewer's writes (configs, actions, rollouts, alert rules, windows, enroll tokens, device label and delete, config delete) | 403 each |
+| scripts/panel_xss_check.py, now with a config set whose name, notes and text are markup (the changes card) and a device in a site's worst devices (`--history-by site`) | the probe shows as text on 11 pages, becomes markup on none |
+| Dependency audit (scripts/audit_deps.py, advisory-db of 2026-12-14) | 26 registry crates, 0 advisories apply |
+| `unsafe` | edgeslotd 21, SDK 12 (fd/mmap boundary), fleet 1 (`sched_setscheduler`, D-180); none added |
+| install_fleet.sh | only a slot signed by the release key installs (forged slot, wrong key, changed file refused before anything is written); an option value with characters other than URL ones is refused (it would add lines to the unit) — found and fixed in this audit |
+| Upgrade backups | written 600 inside the 700 folder; a newer folder is refused before any write (scripts/upgrade_check.py) |
+
+Known and accepted: the plain `edgeslotd` that checks the signature is
+itself checked only against `SHA256SUMS` (as install.sh does): give
+`--key` from a second source. OIDC is tested against a mock identity
+provider only.
+
 ## Regressions
 
-The tests named above run in `bash scripts/check.sh`, the panel check
+The tests named above run in `bash scripts/check.sh`, the scope scan
+(scripts/scope_scan.py) and the installer test with them, the panel check
 too where Node and Playwright are installed. The dependency
 audit needs the advisory database and network, so it runs by hand:
 

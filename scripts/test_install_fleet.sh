@@ -85,6 +85,9 @@ mkdir -p "$t/changed"
 cp "$dist"/* "$t/changed/"
 printf 'x' >>"$t/changed/$slot"
 refused changed_file "$t/changed" 'does not match SHA256SUMS'
+# An option value cannot add lines or words to the unit.
+refused unit_injection "$dist" 'an option value with other than' --public-url 'https://x
+ExecStartPre=/bin/sh -c id'
 
 sh "$installer" --uninstall --prefix "$P" >"$t/un.log" 2>&1
 check uninstall_keeps_data "[ ! -e '$bin' ] && [ ! -e '$unit' ] && [ -d '$lib' ]"
@@ -92,7 +95,7 @@ sh "$installer" --uninstall --purge --prefix "$P" >"$t/purge.log" 2>&1
 check purge "[ ! -e '$lib' ] && [ ! -e '$P/etc/edgeslot-fleet' ]"
 
 if [ "$fails" != 0 ]; then
-    for f in install again srv forged_slot wrong_key changed_file; do
+    for f in install again srv forged_slot wrong_key changed_file unit_injection; do
         echo "--- $f.log"
         tail -n 15 "$t/$f.log" 2>/dev/null | sed 's/^/log: /'
     done

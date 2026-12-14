@@ -134,6 +134,10 @@ stage fleet-sim python3 scripts/fleet_sim.py --devices 5 --canary 2
 # The shell blocks of README.md and docs/ marked <!-- doc-check --> (faz-3/03).
 stage doc-check python3 scripts/doc_check.py
 
+# A caller scoped to one site sees nothing of another on any GET route;
+# viewers write nothing; anonymous callers get 401 (faz-34/03).
+stage scope-scan bash -c 'cargo build -q --release -p edgeslot-fleet -p edgeslot-tool && python3 scripts/scope_scan.py >/dev/null'
+
 # Hostile device and operator text never becomes panel markup (faz-22/07);
 # needs Node and Playwright, as the panel screenshots do.
 if node -e 'require("playwright")' 2>/dev/null; then

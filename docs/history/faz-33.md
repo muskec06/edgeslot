@@ -38,3 +38,11 @@
 - Karar: D-214; yayın zamanlaması D-215
 - Açık/sorun: her günlük kaydı 10k cihazda +310 KB; süren kesinti en uzun süreye bütün sayılır
 
+
+### faz-33/04-faz33-kapisi — tamam (cefba71)
+- Ne var: scripts/gate_faz33.py (`check_config_diff`, `check_frozen_report`, `check_site_devices` + Faz 32..24 kontrolleri), faz sonu raporu, Faz 34 adımları
+- Sonraki adımın kullanacağı: gate_faz33 kontrolleri (gate_faz34 içe aktarır)
+- Çalıştır: `python3 scripts/gate_faz33.py --out results/<tarih>-gate-faz33.json`
+- Ölçüm (x86): 33/33; yedekte en uzun nabız 40,9 ms; birim 119/113/90; musl 3,14 MB, panel 263 KB
+- Karar: D-216 (devam; arşivde, kapı kayıtları)
+
