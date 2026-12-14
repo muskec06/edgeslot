@@ -9,7 +9,7 @@
 | [01-kademeli-yapilandirma](steps/faz-32/01-kademeli-yapilandirma.md) | tamam | (67b5384) |
 | [02-saha-sla-raporu](steps/faz-32/02-saha-sla-raporu.md) | tamam | (8b35aec) |
 | [03-ice-aktarma-ayrintisi](steps/faz-32/03-ice-aktarma-ayrintisi.md) | tamam | (f70dcb8) |
-| [04-faz32-kapisi](steps/faz-32/04-faz32-kapisi.md) | tamam | (bu commit) |
+| [04-faz32-kapisi](steps/faz-32/04-faz32-kapisi.md) | tamam | (97f14ab) |
 
 ### faz-32/01-kademeli-yapilandirma — tamam (67b5384)
 - Ne var: configs.rs (`Plan::of`, `Staged{rank,floor,base,down}`, `ConfigSet::target/staged`, `stage`, `advance`, `configs_tick`, `POST configs/<id>/rollout`), alarm `config.halted`, panel dalga kartı + kaydetmede dalga/soak; edgeslotd: yapılandırma damgası backoff/failed eklentiyi de başlatır; testee `config-crash`

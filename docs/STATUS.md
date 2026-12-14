@@ -72,7 +72,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-32/04-faz32-kapisi — tamam (bu commit)
+### faz-32/04-faz32-kapisi — tamam (97f14ab)
 - Ne var: scripts/gate_faz32.py (`check_config_waves`, `check_sites_report`, `check_import_changes` + Faz 31..24 kontrolleri), results/2026-12-14-gate-faz32.json, docs/reports/2026-12-14-faz-32-faz-sonu.md, docs/steps/faz-33/
 - Sonraki adımın kullanacağı: gate_faz32 kontrolleri (gate_faz33 içe aktarır)
 - Çalıştır: `python3 scripts/gate_faz32.py --out results/<tarih>-gate-faz32.json`
