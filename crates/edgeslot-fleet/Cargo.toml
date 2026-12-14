@@ -3,7 +3,8 @@ name = "edgeslot-fleet"
 description = "Edgeslot fleet server: device enrollment, health, rollouts and the web panel"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+# Proprietary: crates/edgeslot-fleet/LICENSE (D-221).
+license-file = "LICENSE"
 repository.workspace = true
 rust-version.workspace = true
 publish = false

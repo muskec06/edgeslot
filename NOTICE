@@ -1,0 +1,13 @@
+Edgeslot
+Copyright 2026 muskec06 (the owner of the GitHub repository muskec06/edgeslot)
+
+Licensed under the Apache License, Version 2.0 (LICENSE): the runtime
+(edgeslotd), the SDKs, the edgeslot tool, the plugins, the examples,
+scripts and documentation.
+
+Not covered: the fleet server in crates/edgeslot-fleet (edgeslot-fleet, its
+web panel and the binaries and packages built from it) is proprietary; see
+crates/edgeslot-fleet/LICENSE.
+
+Third-party crates in the release binaries are listed with their licenses
+in THIRD_PARTY.md of each release.

@@ -66,7 +66,8 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 ## Kullanıcıdan beklenen
 - Depo şu an public (yalnız ARM CI için, D-101); işiniz bitince Settings → General → Danger Zone → Change visibility ile private yapın. Lisans: tüm hakları saklı.
 - Marka/alan adı araması. Hostslot ayrı repo ve bağımsız (D-065).
-- Yayın için iki karar bekleniyor (D-215, D-220): lisans türü (tescilli / açık çekirdek: çalışma zamanı Apache-2.0 + filo tescilli / tümü açık) ve ad/marka çakışma araması. Teknik hazırlık tamam (Faz 34).
+- Lisans: açık çekirdek uygulandı (D-221). Ad ön araması yapıldı (yazılımda çakışma yok; Xico Lighting'in EDGESlot LED armatür ürün adı var; edgeslot.com park edilmiş; crates.io/PyPI/npm boş) — resmî marka (TÜRKPATENT/EUIPO/USPTO) sorgusu ve yayın onayı (Release yap / yalnız hazırla / ertele) sizde.
+- Depo public iken tescilli filo kaynağı da görünür: filo için ayrı private depo ya da depoyu private tutma kararı sizde.
 - Kart elde olursa (isteğe bağlı ek kanıt): `bash scripts/board_run.sh faz0|sandbox|soak|docker-karsilastirma`.
 
 ## Denenip alınmayanlar (en fazla 5 satır; eskiler history'ye)

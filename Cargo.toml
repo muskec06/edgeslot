@@ -19,7 +19,7 @@ members = [
 [workspace.package]
 version = "0.0.1"
 edition = "2021"
-license = "LicenseRef-Proprietary"
+license = "Apache-2.0"
 publish = false
 repository = "https://github.com/muskec06/edgeslot"
 rust-version = "1.80"

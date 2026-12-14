@@ -1,0 +1,26 @@
+Copyright (c) 2026 muskec06 (the owner of the GitHub repository
+muskec06/edgeslot). All rights reserved.
+
+The Edgeslot fleet server, everything in the folder crates/edgeslot-fleet
+of this repository (source code, web panel, examples, tests) and the
+edgeslot-fleet binaries and packages built from it, is proprietary. NO
+LICENSE IS GRANTED. The rest of the repository is licensed under the Apache
+License 2.0 (LICENSE and NOTICE at the repository root); that license does
+not extend to this folder.
+
+The folder may be publicly visible as part of the repository. Public
+visibility is not a publication under any open source or other license and
+grants no rights beyond viewing it on GitHub as GitHub's Terms of Service
+require.
+
+Without the prior written permission of the copyright holder, you may not
+use, copy, modify, merge, publish, distribute, sublicense, sell, or create
+derivative works of any part of it, run it, nor use it to train or evaluate machine
+learning models.
+
+THE CONTENTS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE CONTENTS OR THEIR USE.
+
+Third-party components keep their own licenses; see each component's
+license notice (crates fetched by Cargo, files under licenses/ in packages).

@@ -333,5 +333,9 @@ memory, start-up and disk, which is what matters on a 512 MB board.
 
 ## License
 
-Proprietary, all rights reserved; no license is granted. See [LICENSE](LICENSE).
-The repository may be publicly visible for a limited time; that grants no rights.
+Open core. The runtime (`edgeslotd`), the SDKs, the `edgeslot` tool, the
+plugins, examples, scripts and documentation are licensed under the
+[Apache License 2.0](LICENSE) (see [NOTICE](NOTICE)). The fleet server
+(`crates/edgeslot-fleet`: `edgeslot-fleet` and its web panel) is
+proprietary, no license is granted: see
+[crates/edgeslot-fleet/LICENSE](crates/edgeslot-fleet/LICENSE).

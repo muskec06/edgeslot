@@ -104,6 +104,10 @@ pub="${key%.key}.pub"
 [ -f "$pub" ] && cp "$pub" "$out/"
 # The AppArmor profile install.sh loads where it exists (faz-12/03).
 cp packaging/apparmor/edgeslotd "$out/apparmor-edgeslotd"
+# The licenses (D-221): Apache-2.0 for all but the fleet server.
+cp LICENSE "$out/LICENSE"
+cp NOTICE "$out/NOTICE"
+cp crates/edgeslot-fleet/LICENSE "$out/LICENSE-edgeslot-fleet"
 # The fleet server's installer (faz-34/01).
 cp scripts/install_fleet.sh "$out/install_fleet.sh"
 
