@@ -1,5 +1,17 @@
 # Faz 34 — tablo ve eski devir notları
 
+## Faz 34
+
+**Yayına hazırlık: filo sunucusunun imzalı dağıtımı ve kurulumu, sürüm yükseltme ve geri dönüş, yayın öncesi güvenlik gözden geçirmesi, belgeler ve ilk kurulum; kapıda yayın kararı (D-215, D-216). Kart yok (D-049): ölçümler x86.**
+
+| Adım | Durum | Commit |
+| --- | --- | --- |
+| [01-sunucu-dagitimi](steps/faz-34/01-sunucu-dagitimi.md) | tamam | (0eff14d) |
+| [02-surum-yukseltme](steps/faz-34/02-surum-yukseltme.md) | tamam | (a58c460) |
+| [03-guvenlik-gozden-gecirme](steps/faz-34/03-guvenlik-gozden-gecirme.md) | tamam | (624dca2) |
+| [04-belgeler-ve-ilk-kurulum](steps/faz-34/04-belgeler-ve-ilk-kurulum.md) | tamam | (cf4b3fa) |
+| [05-faz34-kapisi](steps/faz-34/05-faz34-kapisi.md) | tamam | (bu commit) |
+
 ## Eski devir notları
 
 ### faz-34/01-sunucu-dagitimi — tamam (0eff14d)
@@ -9,4 +21,13 @@
 - Ölçüm (x86): test 17/17, 21 s; sunucu slotu x86 3,14 MB (4 mimari ≈ 11,6 MB, sıkıştırmasız) (`results/2026-12-14-fleet-install.json`)
 - Karar: D-217
 - Açık/sorun: düz edgeslotd yalnız SHA256SUMS ile denetleniyor (install.sh ile aynı güven modeli); systemd yolu kapsayıcıda denenmedi
+
+
+### faz-34/02-surum-yukseltme — tamam (a58c460)
+- Ne var: upgrade.rs (`DATA_FORMAT`=1, `state`, `mark`, `backup_path`), main.rs `open_data` (serve + admin), `folder_backup`; restore klasörü işaretler; scripts/upgrade_check.py
+- Sonraki adımın kullanacağı: `upgrade::state/DATA_FORMAT`; upgrade_check.py (gate_faz34 içe aktarır)
+- Çalıştır: `python3 scripts/upgrade_check.py --out results/<tarih>-upgrade.json`
+- Ölçüm (x86): Faz 30 sunucusu (d0bd3c8) → bu: 24 cihaz, 1 set, 5 kural, 2880 örnek aynı; olay zinciri 56 → 58 satır, verify-events geçer; yedek geri yüklenir; biçim 99 ret, klasör değişmez (`results/2026-12-14-upgrade.json`)
+- Karar: D-218; DECISIONS'tan Faz 22–23 kararları arşive
+- Açık/sorun: Faz 34/02 öncesi ikililer işareti bilmez (belgede); upgrade_check eski commit derlediği için check.sh'ta değil, kapıda
 

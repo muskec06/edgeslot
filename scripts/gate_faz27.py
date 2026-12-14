@@ -75,7 +75,9 @@ def check_tmp():
 
     before = entries()
     unit = cargo_tests("tmp", ["cargo", "test", "-q", "-p", "edgeslot-fleet", "--lib"])
-    new = sorted(entries() - before)
+    # Files other programs on the machine make meanwhile (the session's own
+    # tooling: claude-*) are not the tests'.
+    new = sorted(x for x in entries() - before if not x.startswith("claude-"))
     script = open(os.path.join(ROOT, "scripts", "check.sh")).read()
     cleans = "-mmin +120" in script and "es.????" in script
     return unit["ok"] and not new and cleans, {"unit": unit, "new_in_tmp": new[:10],
