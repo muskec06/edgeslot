@@ -33,6 +33,7 @@ pub mod sites;
 pub mod store;
 pub mod tokens;
 pub mod totp;
+pub mod upgrade;
 pub mod users;
 pub mod web;
 pub mod windows;

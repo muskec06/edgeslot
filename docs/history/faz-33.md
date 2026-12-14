@@ -29,3 +29,12 @@
 - Karar: D-213
 - Açık/sorun: e-posta ile gönderim yok (dış hizmet, kullanıcı kararı); webhook uçtan uca değil birim testinde
 
+
+### faz-33/03-cihaz-erisilebilirligi — tamam (fb80d3c)
+- Ne var: devdays.rs (`DevDays` 35 günlük halka, `add`, `add_outage`, `put/read`, `merge`, `worst`), `Data.dev_days`, history.bin biçim 4, `sites/report?site=V`, panelde saha satırı açılır
+- Sonraki adımın kullanacağı: `devdays::worst(map, devices, first, next, n)`, rapor `site` alanı
+- Çalıştır: `cargo run -p edgeslot-fleet --release --example device_days`
+- Ölçüm (x86, 10 000 cihaz): +3,4 MB bellek, history.bin +4,4 MB (+34 ms yazım), günlük kaydı +310 KB, liste 1,3 ms (`results/2026-12-14-site-devices.json`)
+- Karar: D-214; yayın zamanlaması D-215
+- Açık/sorun: her günlük kaydı 10k cihazda +310 KB; süren kesinti en uzun süreye bütün sayılır
+

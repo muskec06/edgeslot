@@ -191,7 +191,7 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         Some("serve") => {
             let a = parse(&args[1..])?;
-            let store = Store::open(&a.data)?;
+            let store = open_data(&a.data)?;
             // One server a data folder; offline backups check it too.
             let lock = edgeslot_fleet::observe::Lock::take(&a.data)?.ok_or(format!(
                 "{}: another edgeslot-fleet serves this folder",
@@ -418,7 +418,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     "--scope: not for an admin token (use --role operator or viewer)".into(),
                 );
             }
-            let store = Store::open(&a.data)?;
+            let store = open_data(&a.data)?;
             let (mut t, secret) = api::new_token(&a.name, a.role);
             t.scope = scope.clone();
             t.expires = a
@@ -465,7 +465,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     edgeslot_fleet::users::MAX_PASSWORD
                 ));
             }
-            let store = Store::open(&a.data)?;
+            let store = open_data(&a.data)?;
             let old = store.read(|d| d.users.get(&name).cloned());
             // A password set here keeps the user's second factor unless
             // --reset-2fa (the way back for a lost phone and no admin).
@@ -518,6 +518,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 return Err("admin restore: --data DIR needed (an empty or new folder)".into());
             }
             let info = edgeslot_fleet::backup::restore(&file, &a.data)?;
+            edgeslot_fleet::upgrade::mark(&a.data)?;
             eprintln!(
                 "restored a backup of edgeslot-fleet {} into {}: {}",
                 info["version"].as_str().unwrap_or("?"),
@@ -563,36 +564,7 @@ fn backup(args: &[String]) -> Result<(), String> {
                     s => Err(format!("backup request: HTTP {s}")),
                 })
         }
-        None => {
-            let lock = edgeslotd::lockfile::try_lock(&a.data.join(LOCK))
-                .map_err(|e| format!("{}: {e}", a.data.display()))?;
-            if lock.is_none() {
-                Err(format!(
-                    "{}: a server is running on this folder: use --url (consistent under its lock)",
-                    a.data.display()
-                ))
-            } else {
-                // Checked and then streamed from the file (faz-30/05); a
-                // damaged one stays out: restore would refuse it.
-                let mut history = (!a.no_history)
-                    .then(|| std::fs::File::open(a.data.join(edgeslot_fleet::history::FILE)).ok())
-                    .flatten()
-                    .and_then(|mut f| {
-                        let len = edgeslot_fleet::history::check_file(&mut f).ok()?;
-                        Some((f, len))
-                    });
-                // The journal goes with its snapshot (read leniently on start).
-                let journal = history.as_ref().and_then(|_| {
-                    std::fs::read(a.data.join(edgeslot_fleet::history::JOURNAL)).ok()
-                });
-                Store::open(&a.data).and_then(|s| {
-                    let h = history
-                        .as_mut()
-                        .map(|(hf, len)| (hf as &mut dyn std::io::Read, *len));
-                    edgeslot_fleet::backup::create(&s, h, journal, &mut f).map(|_| ())
-                })
-            }
-        }
+        None => folder_backup(&a.data, a.no_history, &mut f),
     };
     let r = r.and_then(|()| f.sync_all().map_err(|e| e.to_string()));
     if let Err(e) = r {
@@ -606,6 +578,86 @@ fn backup(args: &[String]) -> Result<(), String> {
         out.display()
     );
     Ok(())
+}
+
+/// A backup of a data folder no server holds, into `f` (`admin backup
+/// --data` and the backup taken before an upgrade).
+fn folder_backup(
+    data: &std::path::Path,
+    no_history: bool,
+    f: &mut std::fs::File,
+) -> Result<(), String> {
+    let lock = edgeslotd::lockfile::try_lock(&data.join(LOCK))
+        .map_err(|e| format!("{}: {e}", data.display()))?;
+    if lock.is_none() {
+        return Err(format!(
+            "{}: a server is running on this folder: use --url (consistent under its lock)",
+            data.display()
+        ));
+    }
+    // Checked and then streamed from the file (faz-30/05); a damaged one
+    // stays out: restore would refuse it.
+    let mut history = (!no_history)
+        .then(|| std::fs::File::open(data.join(edgeslot_fleet::history::FILE)).ok())
+        .flatten()
+        .and_then(|mut f| {
+            let len = edgeslot_fleet::history::check_file(&mut f).ok()?;
+            Some((f, len))
+        });
+    // The journal goes with its snapshot (read leniently on start).
+    let journal = history
+        .as_ref()
+        .and_then(|_| std::fs::read(data.join(edgeslot_fleet::history::JOURNAL)).ok());
+    // Read as it is: a backup marks nothing.
+    edgeslot_fleet::upgrade::state(data)?;
+    let s = Store::open(data)?;
+    let h = history
+        .as_mut()
+        .map(|(hf, len)| (hf as &mut dyn std::io::Read, *len));
+    edgeslot_fleet::backup::create(&s, h, journal, f).map(|_| ())
+}
+
+/// Opens a data folder for `serve` and the admin commands (faz-34/02): a
+/// new one is marked with this server's format; an older one is backed up
+/// into `upgrade-backups/` first; a newer one is refused before anything
+/// is written.
+fn open_data(data: &std::path::Path) -> Result<Store, String> {
+    use edgeslot_fleet::upgrade::{self, State};
+    match upgrade::state(data)? {
+        State::Current => Store::open(data),
+        State::New => {
+            let s = Store::open(data)?;
+            upgrade::mark(data)?;
+            Ok(s)
+        }
+        State::Older(from) => {
+            let out = upgrade::backup_path(data, from)?;
+            let tmp = out.with_extension("partial");
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)
+                .map_err(|e| format!("{}: {e}", tmp.display()))?;
+            let r = folder_backup(data, false, &mut f)
+                .and_then(|()| f.sync_all().map_err(|e| e.to_string()));
+            if let Err(e) = r {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(format!(
+                    "backup before the upgrade: {e} (nothing was changed)"
+                ));
+            }
+            std::fs::rename(&tmp, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+            upgrade::mark(data)?;
+            eprintln!(
+                "edgeslot-fleet: data folder upgraded from format {from} to {}; the backup before it: {}",
+                upgrade::DATA_FORMAT,
+                out.display()
+            );
+            Store::open(data)
+        }
+    }
 }
 
 fn main() -> ExitCode {

@@ -378,7 +378,7 @@ pub struct Tx<'a> {
     touched: Vec<(&'static str, String)>,
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
     let r = (|| {
         let mut f = File::create(&tmp)?;

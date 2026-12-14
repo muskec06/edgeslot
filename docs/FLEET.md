@@ -55,6 +55,22 @@ removes it. `--prefix <dir>` installs under another root without users or
 services (scripts/test_install_fleet.sh runs in `bash scripts/check.sh`).
 `edgeslot-fleet --version` and `/info` name the release's commit.
 
+### Upgrading
+
+Stop the server, replace the binary (install_fleet.sh with the newer
+release does both) and start it. The data folder names its format in
+`data-format.json` (faz-34/02): a newer server opening an older folder
+(or one from before the file existed, format 0) first writes a backup to
+`<data>/upgrade-backups/<time>-from-format-<n>.esfb` (the last two are
+kept; `edgeslot-fleet admin restore <file> --data <new folder>` takes
+it), then marks the folder and says so on stderr. A server older than
+the folder's format refuses it, in `serve` and the admin commands, before
+it writes anything, naming the version that wrote it: going back means
+restoring that backup with the old binary. Servers from before faz-34/02
+do not read the file, so do not start one on an upgraded folder.
+`python3 scripts/upgrade_check.py` runs the whole path from the phase 30
+server to this one.
+
 As a service: packaging/edgeslot-fleet.service (its own user, a state
 directory, systemd hardening) and packaging/Caddyfile.example (Caddy gets
 the certificate and passes `X-Forwarded-Proto`). Back up the data folder:
