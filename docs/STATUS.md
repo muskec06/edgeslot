@@ -57,7 +57,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | --- | --- | --- |
 | [01-sunucu-dagitimi](steps/faz-34/01-sunucu-dagitimi.md) | tamam | (0eff14d) |
 | [02-surum-yukseltme](steps/faz-34/02-surum-yukseltme.md) | tamam | (a58c460) |
-| [03-guvenlik-gozden-gecirme](steps/faz-34/03-guvenlik-gozden-gecirme.md) | tamam | (bu commit) |
+| [03-guvenlik-gozden-gecirme](steps/faz-34/03-guvenlik-gozden-gecirme.md) | tamam | (624dca2) |
 | [04-belgeler-ve-ilk-kurulum](steps/faz-34/04-belgeler-ve-ilk-kurulum.md) | bekliyor |  |
 | [05-faz34-kapisi](steps/faz-34/05-faz34-kapisi.md) | bekliyor |  |
 
@@ -74,7 +74,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-34/03-guvenlik-gozden-gecirme — tamam (bu commit)
+### faz-34/03-guvenlik-gozden-gecirme — tamam (624dca2)
 - Ne var: scripts/scope_scan.py (38 GET yolu × kapsamlı operatör/izleyici, anonim, izleyici yazmaları; yönetici kontrolü), panel_xss_check fark kartı + saha cihazları, install_fleet.sh seçenek doğrulaması, SECURITY.md "Audit faz-34/03"
 - Sonraki adımın kullanacağı: scope_scan.py ve panel_xss_check.py (check.sh'ta; gate_faz34 içe aktarır)
 - Çalıştır: `python3 scripts/scope_scan.py --out results/<tarih>-scope-scan.json`
