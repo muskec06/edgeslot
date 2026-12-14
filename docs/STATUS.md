@@ -55,7 +55,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 | Adım | Durum | Commit |
 | --- | --- | --- |
 | [01-revizyon-farki](steps/faz-33/01-revizyon-farki.md) | tamam | (d430be2) |
-| [02-aylik-rapor-kaydi](steps/faz-33/02-aylik-rapor-kaydi.md) | tamam | (bu commit) |
+| [02-aylik-rapor-kaydi](steps/faz-33/02-aylik-rapor-kaydi.md) | tamam | (783116f) |
 | [03-cihaz-erisilebilirligi](steps/faz-33/03-cihaz-erisilebilirligi.md) | bekliyor |  |
 | [04-faz33-kapisi](steps/faz-33/04-faz33-kapisi.md) | bekliyor |  |
 
@@ -72,7 +72,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-33/02-aylik-rapor-kaydi — tamam (bu commit)
+### faz-33/02-aylik-rapor-kaydi — tamam (783116f)
 - Ne var: monthly.rs (`Frozen` kaydı `reports`, `compute`, `csv`, `sites_report`, `reports_tick`, `post_report`; daily.rs'den taşındı), olay `sites.report` (iki SHA-256), alarm türü `sites.report` (webhook, seçici yalnız `--history-by` değeri), `format=frozen`, panel dondurulmuş ay kutusu + JSON indirme; Faz 21 kararları arşive
 - Sonraki adımın kullanacağı: `monthly::compute(d, by, month, today, only)`, `Frozen`
 - Çalıştır: `cargo test -p edgeslot-fleet --lib frozen_once`
