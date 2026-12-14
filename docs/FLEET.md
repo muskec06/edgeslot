@@ -948,12 +948,29 @@ their file. Events `config.approve`, `config.reject`. The rules are shared
 with rollouts (`approval.rs`). Actions (restart, reboot, ...) stay without
 approval: each names one device, there is no bulk path to guard.
 
+What a revision changes (faz-33/01): `GET /api/v1/configs/<id>/diff`
+compares two kept revisions line by line (longest common subsequence,
+3 lines of context, a final newline ends the last line as in `diff -u`).
+By default it is the revision waiting for approval, or else the current
+one, against the revision before it, so an approver reads exactly what
+they approve; revision 0 is the empty text. With `device=<id>` both
+texts are filled with that device's labels: what it would get. The
+`unified` field is ready for a terminal:
+
+    curl -s -H "Authorization: Bearer $TOKEN" \
+      "$SERVER/api/v1/configs/$ID/diff?device=$DEVICE" | jq -r .unified
+
+The panel's Changes card shows the proposal first, and for a set with
+label variables offers "as <device> gets it" (filled on the server). A
+scoped caller reads only sets inside its scope (the set's rule).
+
 | Method and path | Answer |
 | --- | --- |
 | `GET /api/v1/configs` | sets with their revision and counts per device state |
 | `POST /api/v1/configs` `{"plugin","file","selector","content","name","note"}` | 201 the set (rev 1); 400 bad plugin/file name or selector; 413 too large |
 | `GET /api/v1/configs/<id>` | with `revisions` (newest first), `keys` (the label variables used) and `devices` (`applied`, `pending`, `failed`, `missing_label`, `waiting_wave`, `overridden`, their revision and error) |
 | `POST /api/v1/configs/<id>/preview` `{"device","content"?}` | `{device, name, keys, content, missing}`: `content` (default the newest revision) filled with the device's labels; `missing` names a label it lacks; 409 `not_selected` for a device the selector does not pick (faz-31/02) |
+| `GET /api/v1/configs/<id>/diff?from=&to=&device=` | `{set, from, to (rev, sha256, created, created_by, note, pending), device, added, removed, same, hunks:[{old_start, old_lines, new_start, new_lines, lines:[[" "\|"-"\|"+", text]]}], unified}`; default `to` the pending or else current revision, `from` the kept one before it (0: empty text); 404 a revision not kept; 409 `not_selected`, `missing_label` (with `device`); 413 `too_large` when the differing part exceeds 1 M line pairs (faz-33/01) |
 | `POST /api/v1/configs/<id>/revisions` `{"content","note","waves"?,"soak"?,"max_restarts"?}` | the set with the new revision and, with `waves`, its `rollout` (`waves`, `wave`, `state` running/paused/halted/done, `reach`, `total`, `prev`, `reason`, `waves_at`); 409 unchanged content; 400 `bad_waves` |
 | `POST /api/v1/configs/<id>/rollout` `{"action"}` | `pause` a running rollout, `resume` a paused or halted one; 409 when there is none or it is in another state (faz-32/01) |
 | `POST /api/v1/configs/<id>/rollback` `{"rev"}` | a new revision with that revision's content |

@@ -11,6 +11,13 @@
 | [03-ice-aktarma-ayrintisi](steps/faz-32/03-ice-aktarma-ayrintisi.md) | tamam | (f70dcb8) |
 | [04-faz32-kapisi](steps/faz-32/04-faz32-kapisi.md) | tamam | (97f14ab) |
 
+### faz-32/02-saha-sla-raporu — tamam (8b35aec)
+- Ne var: daily.rs (`DayCount`, `add_sample`, `add_outage`, `month_days`, `date`, `sites_report`), history.bin biçim 3 (anlık + günlük kayıt), `GET sites/report?month=&format=csv` (kapsamlı hesap yalnız kendi sahası), panel `#/sites/report/<ay>` (ay seçimi, CSV, yazdırma düzeni), demo 62 gün
+- Sonraki adımın kullanacağı: `daily::date`, `groups::csv_field`
+- Çalıştır: `cargo run -p edgeslot-fleet --release --example daily_size`
+- Ölçüm (x86): 10 000 cihaz/64 saha/400 gün: history.bin +1,07 MB, yazma +6–9 ms, günlük kayıt 2,7 KB, örnek başına 4–7 µs, +2,3 MB bellek (`results/2026-12-13-sites-report.json`)
+- Karar: D-209
+
 ### faz-32/01-kademeli-yapilandirma — tamam (67b5384)
 - Ne var: configs.rs (`Plan::of`, `Staged{rank,floor,base,down}`, `ConfigSet::target/staged`, `stage`, `advance`, `configs_tick`, `POST configs/<id>/rollout`), alarm `config.halted`, panel dalga kartı + kaydetmede dalga/soak; edgeslotd: yapılandırma damgası backoff/failed eklentiyi de başlatır; testee `config-crash`
 - Sonraki adımın kullanacağı: `Stage`, `config.wave/staged/halted` olayları, scripts/config_waves.py

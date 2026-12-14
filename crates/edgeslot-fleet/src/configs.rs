@@ -621,6 +621,108 @@ impl App {
         }
     }
 
+    /// `GET configs/<id>/diff?from=N&to=M[&device=ID]` (faz-33/01): the
+    /// line diff of two kept revisions (the pending one included); by
+    /// default the revision waiting for approval, or else the current one,
+    /// against the one before it. With `device`, both texts as filled with
+    /// that device's labels. Revision 0 is the empty text.
+    fn config_diff(&self, s: &ConfigSet, req: &Request) -> Result<Response, Response> {
+        let num = |k: &str| -> Result<Option<u64>, Response> {
+            match req.query(k) {
+                None | Some("") => Ok(None),
+                Some(v) => v.parse().map(Some).map_err(|_| {
+                    Response::error(400, "bad_rev", &format!("{k}: a revision number"))
+                }),
+            }
+        };
+        let to = match num("to")? {
+            Some(n) => n,
+            None => s.pending.as_ref().or(s.current()).map_or(0, |r| r.rev),
+        };
+        let from = match num("from")? {
+            Some(n) => n,
+            None => s
+                .revisions
+                .iter()
+                .map(|r| r.rev)
+                .filter(|&r| r < to)
+                .max()
+                .unwrap_or(0),
+        };
+        let side = |n: u64| -> Result<(Value, String), Response> {
+            if n == 0 {
+                return Ok((json!({"rev": 0}), String::new()));
+            }
+            let r = s
+                .revisions
+                .iter()
+                .chain(s.pending.as_ref())
+                .find(|r| r.rev == n)
+                .ok_or_else(|| {
+                    Response::error(
+                        404,
+                        "not_found",
+                        &format!("no revision {n} (or no longer kept)"),
+                    )
+                })?;
+            let pending = s.pending.as_ref().is_some_and(|p| p.rev == n);
+            Ok((
+                json!({"rev": r.rev, "sha256": r.sha256, "created": r.created,
+                       "created_by": r.created_by, "note": r.note, "pending": pending}),
+                r.content.clone(),
+            ))
+        };
+        let (fv, mut old) = side(from)?;
+        let (tv, mut new) = side(to)?;
+        let mut dev = Value::Null;
+        if let Some(id) = req.query("device").filter(|v| !v.is_empty()) {
+            let d = self
+                .store
+                .read(|data| data.devices.get(id).cloned())
+                .ok_or_else(|| Response::error(404, "not_found", "no such device"))?;
+            if !matches(s, &d) {
+                return Err(Response::error(
+                    409,
+                    "not_selected",
+                    "the set's selector does not pick this device",
+                ));
+            }
+            for (n, text) in [(from, &mut old), (to, &mut new)] {
+                let t = crate::fill::Template::parse(text)
+                    .map_err(|e| Response::error(400, "bad_template", &e))?;
+                *text = t.fill(&d.labels).map_err(|k| {
+                    Response::error(
+                        409,
+                        "missing_label",
+                        &format!(
+                            "{} has no label {k}: revision {n} is not sent to it",
+                            d.name
+                        ),
+                    )
+                })?;
+            }
+            dev = json!({"id": d.id, "name": d.name});
+        }
+        let on = if dev.is_null() {
+            String::new()
+        } else {
+            format!(" for {}", dev["name"].as_str().unwrap_or(""))
+        };
+        let label = |n: u64| format!("{}/{} rev {n}{on}", s.plugin, s.file);
+        let Some(mut v) = crate::diff::view(&old, &new, &label(from), &label(to)) else {
+            return Err(Response::error(
+                413,
+                "too_large",
+                "the revisions differ in too many lines to compare here",
+            ));
+        };
+        v["set"] = json!(s.id);
+        v["from"] = fv;
+        v["to"] = tv;
+        v["device"] = dev;
+        Ok(Response::json(200, &v))
+    }
+
     fn sign_revision(&self, s: &ConfigSet, rev: u64, content: &str) -> Result<String, Response> {
         let key = self
             .key
@@ -843,6 +945,10 @@ impl App {
             }
             ("GET", ["configs", id]) => match get(id) {
                 Some(s) => Response::json(200, &self.config_view(&s, true)),
+                None => not_found(),
+            },
+            ("GET", ["configs", id, "diff"]) => match get(id) {
+                Some(s) => self.config_diff(&s, req).unwrap_or_else(|e| e),
                 None => not_found(),
             },
             ("POST", ["configs", id, "preview"]) => match get(id) {
@@ -1587,6 +1693,183 @@ mod tests {
         assert_eq!(s, 200, "{v}");
         assert!(v.get("rollout").is_none(), "{v}");
         assert_eq!(on(4).len(), 10);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn diffs_of_revisions_a_proposal_and_a_devices_filled_text() {
+        let dir = std::env::temp_dir().join(format!("es-fleet-cfg-diff-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = App::new(store::Store::open(&dir).unwrap());
+        app.key = Some(edgeslotd::sign::Signer::from_seed([6; 32]));
+        app.store.update(|tx| {
+            for (id, labels) in [
+                ("d1", json!({"site": "izmir", "unit": "1"})),
+                ("d2", json!({"site": "bursa"})),
+                ("d3", json!({"site": "x", "unit": "3", "ring": "b"})),
+            ] {
+                let d: Device = serde_json::from_value(json!({
+                    "id": id, "name": format!("gw-{id}"), "public_key": "", "enrolled": 0,
+                    "labels": labels,
+                }))
+                .unwrap();
+                tx.put(d).unwrap();
+            }
+        });
+        let call = |m: &str, path: &[&str], query: &[(&str, &str)], body: Value, who: &str| {
+            let req = Request {
+                method: m.into(),
+                body: serde_json::to_vec(&body).unwrap(),
+                query: query
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                ..Default::default()
+            };
+            let caller = Caller {
+                role: Role::Admin,
+                ..Caller::test(who)
+            };
+            let r = app.config_api(m, path, &req, &caller).unwrap();
+            let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+            (r.status, v)
+        };
+        let v1: String = (1..=12).map(|i| format!("k{i} = {i}\n")).collect();
+        let v1 = format!("{v1}address = ${{label:unit}}\n");
+        let (s, v) = call(
+            "POST",
+            &["configs"],
+            &[],
+            json!({"plugin": "meter", "file": "m.toml", "content": v1,
+                   "selector": {"site": "izmir"}}),
+            "ada",
+        );
+        assert_eq!(s, 201, "{v}");
+        let id = v["id"].as_str().unwrap().to_string();
+        let diff = ["configs", id.as_str(), "diff"];
+        // Revision 1 against nothing: every line added.
+        let (s, v) = call("GET", &diff, &[], Value::Null, "ada");
+        assert_eq!(s, 200, "{v}");
+        assert_eq!(
+            (v["from"]["rev"].as_u64(), v["to"]["rev"].as_u64()),
+            (Some(0), Some(1))
+        );
+        assert_eq!(
+            (v["added"].as_u64(), v["removed"].as_u64()),
+            (Some(13), Some(0))
+        );
+        let v2 = v1.replace("k6 = 6\n", "k6 = 60\n");
+        let (s, _) = call(
+            "POST",
+            &["configs", id.as_str(), "revisions"],
+            &[],
+            json!({"content": v2}),
+            "ada",
+        );
+        assert_eq!(s, 200);
+        // By default the current revision against the one before.
+        let (_, v) = call("GET", &diff, &[], Value::Null, "ada");
+        assert_eq!(
+            (v["from"]["rev"].as_u64(), v["to"]["rev"].as_u64()),
+            (Some(1), Some(2))
+        );
+        assert_eq!(
+            (v["added"].as_u64(), v["removed"].as_u64()),
+            (Some(1), Some(1))
+        );
+        assert_eq!(v["hunks"].as_array().unwrap().len(), 1);
+        let u = v["unified"].as_str().unwrap();
+        assert!(
+            u.starts_with("--- meter/m.toml rev 1\n+++ meter/m.toml rev 2\n@@ -3,7 +3,7 @@\n"),
+            "{u}"
+        );
+        assert!(u.contains("-k6 = 6\n+k6 = 60\n"), "{u}");
+        // A proposal waiting for approval is the default `to`, against the
+        // current revision: what the approver approves.
+        app.require_approval.store(true, Ordering::Relaxed);
+        let v3 = v2.replace("k12 = 12\n", "");
+        let (s, _) = call(
+            "POST",
+            &["configs", id.as_str(), "revisions"],
+            &[],
+            json!({"content": v3}),
+            "olga",
+        );
+        assert_eq!(s, 200);
+        let (_, v) = call("GET", &diff, &[], Value::Null, "ada");
+        assert_eq!(
+            (v["from"]["rev"].as_u64(), v["to"]["rev"].as_u64()),
+            (Some(2), Some(3))
+        );
+        assert_eq!(v["to"]["pending"], true);
+        assert_eq!(
+            (v["added"].as_u64(), v["removed"].as_u64()),
+            (Some(0), Some(1))
+        );
+        // Any two kept revisions, either way round.
+        let (_, v) = call(
+            "GET",
+            &diff,
+            &[("from", "3"), ("to", "1")],
+            Value::Null,
+            "ada",
+        );
+        assert_eq!(
+            (v["added"].as_u64(), v["removed"].as_u64()),
+            (Some(2), Some(1)),
+            "{v}"
+        );
+        // A device: both texts as filled with its labels.
+        let (s, v) = call(
+            "GET",
+            &diff,
+            &[("from", "0"), ("to", "2"), ("device", "d1")],
+            Value::Null,
+            "ada",
+        );
+        assert_eq!((s, &v["device"]["name"]), (200, &json!("gw-d1")), "{v}");
+        let u = v["unified"].as_str().unwrap();
+        assert!(
+            u.contains("+address = 1\n") && u.contains("rev 2 for gw-d1"),
+            "{u}"
+        );
+        let code = |q: &[(&str, &str)]| {
+            let (s, v) = call("GET", &diff, q, Value::Null, "ada");
+            (s, v["error"]["code"].as_str().unwrap_or("").to_string())
+        };
+        assert_eq!(code(&[("device", "d3")]), (409, "not_selected".into()));
+        assert_eq!(code(&[("device", "nope")]), (404, "not_found".into()));
+        assert_eq!(code(&[("from", "9")]), (404, "not_found".into()));
+        assert_eq!(code(&[("to", "x")]), (400, "bad_rev".into()));
+        // A device without a label the file uses gets no text.
+        app.store.update(|tx| {
+            let mut d = tx.data.devices["d2"].clone();
+            d.labels.insert("site".into(), "izmir".into());
+            tx.put(d).unwrap();
+        });
+        assert_eq!(code(&[("device", "d2")]), (409, "missing_label".into()));
+        // Too many differing lines to compare.
+        let big = |p: &str| (0..1100).map(|i| format!("{p}{i}\n")).collect::<String>();
+        app.require_approval.store(false, Ordering::Relaxed);
+        let (s, _) = call(
+            "POST",
+            &["configs", id.as_str(), "reject"],
+            &[],
+            json!({}),
+            "ada",
+        );
+        assert_eq!(s, 200);
+        for c in [big("a"), big("b")] {
+            let (s, v) = call(
+                "POST",
+                &["configs", id.as_str(), "revisions"],
+                &[],
+                json!({"content": c}),
+                "ada",
+            );
+            assert_eq!(s, 200, "{v}");
+        }
+        assert_eq!(code(&[]), (413, "too_large".into()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

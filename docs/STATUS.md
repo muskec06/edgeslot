@@ -4,8 +4,8 @@ Her oturum aşağıdaki tabloda ilk "bekliyor" veya "yarım" adımı uygular.
 Kurallar: CLAUDE.md → "Oturum düzeni". Faz bitince sonraki fazın tablosu buraya
 docs/steps/<faz>/ dosya adlarından kurulur.
 
-**Sıradaki adım:** faz-33/01-revizyon-farki
-**Rapor sayacı:** 0/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
+**Sıradaki adım:** faz-33/02-aylik-rapor-kaydi
+**Rapor sayacı:** 1/4 tamamlanan adım (4'te ara rapor; faz sonunda faz raporu)
 **Son rapor:** docs/reports/2026-12-14-faz-32-faz-sonu.md
 **Tamamlanan fazlar:** Faz 0 (2026-12-03, x86), Faz 1 (2026-12-04, sanal donanım, D-049), Faz 2 (2026-12-04, sanal donanım), Faz 3 (2026-12-04, sanal donanım; yayın yok, D-062), Faz 4 (2026-12-05, sanal donanım), Faz 5 (2026-12-05, sanal donanım), Faz 6 (2026-12-05, x86 + registry:2), Faz 7 (2026-12-05, x86 + registry:2), Faz 8 (2026-12-05, sanal + ARM öykünme/bulut VM), Faz 9 (2026-12-06, x86 + aarch64 bulut VM), Faz 10 (2026-12-06, x86), Faz 11 (2026-12-06, x86 + aarch64 bulut VM), Faz 12 (2026-12-07, x86 + aarch64 bulut VM), Faz 13 (2026-12-07, x86 + aarch64 bulut VM), Faz 14 (2026-12-07, x86 + aarch64 bulut VM), Faz 15 (2026-12-08, x86 + aarch64 bulut VM), Faz 16 (2026-12-08, x86 + aarch64 bulut VM), Faz 17 (2026-12-08, x86 + aarch64 bulut VM), Faz 18 (2026-12-08, x86), Faz 19 (2026-12-08, x86), Faz 20 (2026-12-09, x86), Faz 21 (2026-12-09, x86), Faz 22 (2026-12-10, x86), Faz 23 (2026-12-10, x86), Faz 24 (2026-12-10, x86), Faz 25 (2026-12-11, x86), Faz 26 (2026-12-11, x86), Faz 27 (2026-12-12, x86), Faz 28 (2026-12-12, x86), Faz 29 (2026-12-12, x86), Faz 30 (2026-12-13, x86), Faz 31 (2026-12-13, x86), Faz 32 (2026-12-14, x86)
 
@@ -54,7 +54,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-revizyon-farki](steps/faz-33/01-revizyon-farki.md) | bekliyor |  |
+| [01-revizyon-farki](steps/faz-33/01-revizyon-farki.md) | tamam | (bu commit) |
 | [02-aylik-rapor-kaydi](steps/faz-33/02-aylik-rapor-kaydi.md) | bekliyor |  |
 | [03-cihaz-erisilebilirligi](steps/faz-33/03-cihaz-erisilebilirligi.md) | bekliyor |  |
 | [04-faz33-kapisi](steps/faz-33/04-faz33-kapisi.md) | bekliyor |  |
@@ -72,6 +72,13 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
+### faz-33/01-revizyon-farki — tamam (bu commit)
+- Ne var: diff.rs (`lines`, `hunks`, `unified`, `view`, `MAX_CELLS`), configs.rs `config_diff` (`GET configs/<id>/diff?from=&to=&device=`), panel Changes kartı: önce onay bekleyen revizyon, +/− sayısı, etiket değişkenli sette "as <cihaz> gets it"; panel lineDiff son satır sonunu sunucu gibi sayar
+- Sonraki adımın kullanacağı: `diff::view` (rapor dosyası karşılaştırması gerekirse)
+- Çalıştır: `cargo test -p edgeslot-fleet --lib diffs_of_revisions`
+- Ölçüm (x86): demo + `--require-approval`: öneri rev 2 ↔ rev 1 +4 −3, cihaz için doldurulmuş fark; panel hatasız (`results/2026-12-14-config-diff.json`, results/panel/2026-12-14-*config-diff*.png)
+- Karar: D-212
+
 ### faz-32/04-faz32-kapisi — tamam (97f14ab)
 - Ne var: scripts/gate_faz32.py (`check_config_waves`, `check_sites_report`, `check_import_changes` + Faz 31..24 kontrolleri), results/2026-12-14-gate-faz32.json, docs/reports/2026-12-14-faz-32-faz-sonu.md, docs/steps/faz-33/
 - Sonraki adımın kullanacağı: gate_faz32 kontrolleri (gate_faz33 içe aktarır)
@@ -85,10 +92,3 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 - Çalıştır: `cargo test -p edgeslot-fleet --lib import_keeps`
 - Ölçüm: 3000 cihaz × 6 uzun etiket ≥ 2 satıra bölündü, her biri ≤ 1 MiB, zincir doğrulandı; süre ölçülmedi (`results/2026-12-13-import-changes.json`)
 - Karar: D-210
-
-### faz-32/02-saha-sla-raporu — tamam (8b35aec)
-- Ne var: daily.rs (`DayCount`, `add_sample`, `add_outage`, `month_days`, `date`, `sites_report`), history.bin biçim 3 (anlık + günlük kayıt), `GET sites/report?month=&format=csv` (kapsamlı hesap yalnız kendi sahası), panel `#/sites/report/<ay>` (ay seçimi, CSV, yazdırma düzeni), demo 62 gün
-- Sonraki adımın kullanacağı: `daily::date`, `groups::csv_field`
-- Çalıştır: `cargo run -p edgeslot-fleet --release --example daily_size`
-- Ölçüm (x86): 10 000 cihaz/64 saha/400 gün: history.bin +1,07 MB, yazma +6–9 ms, günlük kayıt 2,7 KB, örnek başına 4–7 µs, +2,3 MB bellek (`results/2026-12-13-sites-report.json`)
-- Karar: D-209

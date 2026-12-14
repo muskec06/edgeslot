@@ -1,0 +1,42 @@
+{
+ "machine": "x86_64 container (x86; demo data, serve --require-approval)",
+ "step": "faz-33/01",
+ "proposal": {
+  "create": [
+   201,
+   1
+  ],
+  "approve_rev1": 200,
+  "propose_rev2": [
+   200,
+   2
+  ]
+ },
+ "diff_default": {
+  "status": 200,
+  "from": 1,
+  "to": 2,
+  "to_pending": true,
+  "added": 4,
+  "removed": 3,
+  "unified": "--- modbus-reader/meter.toml rev 1\n+++ modbus-reader/meter.toml rev 2\n@@ -1,7 +1,8 @@\n site = \"${label:site}\"\n unit_id = 1\n-poll_ms = 1000\n+poll_ms = 500\n timeout_ms = 500\n-retries = 3\n+retries = 5\n+backoff_ms = 200\n registers = [30001, 30003, 30005]\n-topic = \"plant/${label:site}/meter\"\n+topic = \"plant/${label:site}/meter/${label:ring}\"\n"
+ },
+ "diff_device": {
+  "status": 200,
+  "device": {
+   "id": "d2917f0ff606a",
+   "name": "ankara-line-08"
+  },
+  "added": 4,
+  "removed": 3,
+  "unified": "--- modbus-reader/meter.toml rev 1 for ankara-line-08\n+++ modbus-reader/meter.toml rev 2 for ankara-line-08\n@@ -1,7 +1,8 @@\n site = \"ankara\"\n unit_id = 1\n-poll_ms = 1000\n+poll_ms = 500\n timeout_ms = 500\n-retries = 3\n+retries = 5\n+backoff_ms = 200\n registers = [30001, 30003, 30005]\n-topic = \"plant/ankara/meter\"\n+topic = \"plant/ankara/meter/canary\"\n"
+ },
+ "panel_errors": {
+  "dark": [],
+  "light": []
+ },
+ "screenshots": [
+  "results/panel/2026-12-14-light-config-diff.png",
+  "results/panel/2026-12-14-dark-config-diff-device.png"
+ ]
+}

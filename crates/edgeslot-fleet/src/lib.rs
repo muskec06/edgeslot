@@ -12,6 +12,7 @@ pub mod configs;
 pub mod daily;
 pub mod demo;
 pub mod devices;
+pub mod diff;
 pub mod dist;
 pub mod fill;
 pub mod groups;

@@ -1773,8 +1773,13 @@ const cfTitle = (c) => `<span class="mono">${h(c.plugin)}</span><span class="ro-
 // Line diff (longest common subsequence) of two texts: [kind, line] with
 // kind " ", "-" or "+". Null when too large to compare here.
 function lineDiff(a, b) {
-  const x = a.split("\n");
-  const y = b.split("\n");
+  // A final newline ends the last line, as on the server (faz-33/01).
+  const split = (t) => {
+    t = t.replace(/\n$/, "");
+    return t ? t.split("\n") : [];
+  };
+  const x = split(a);
+  const y = split(b);
   if (x.length * y.length > 4e6) return null;
   const n = x.length;
   const m = y.length;
@@ -1795,6 +1800,14 @@ function lineDiff(a, b) {
   while (i < n) out.push(["-", x[i++]]);
   while (j < m) out.push(["+", y[j++]]);
   return out;
+}
+// The server's hunks (GET configs/<id>/diff): unchanged lines between them fold.
+function hunksHtml(hs) {
+  if (!hs.length) return `<div class="empty">No difference for this device.</div>`;
+  const fold = `<div class="dl fold">⋯</div>`;
+  return `<div class="diff">${hs
+    .map((x, i) => (i || x.old_start > 1 || x.new_start > 1 ? fold : "") + x.lines.map(([k, l]) => `<div class="dl ${k === "+" ? "add" : k === "-" ? "del" : ""}"><span class="dk">${k}</span>${h(l) || " "}</div>`).join(""))
+    .join("")}</div>`;
 }
 function diffHtml(d) {
   if (!d) return `<div class="empty">Too large to compare here.</div>`;
@@ -2256,7 +2269,8 @@ function configView(id) {
               </form></section>
             <section class="card"><div class="card-h"><h2>Revisions</h2></div><div class="card-b"><ol class="revs" id="cf-revs"></ol></div></section>
           </div>
-          <section class="card mt" id="cf-diff-card"><div class="card-h"><h2 id="cf-diff-h">Changes</h2></div><div class="card-b" id="cf-diff"></div></section>
+          <section class="card mt" id="cf-diff-card"><div class="card-h"><h2 id="cf-diff-h">Changes</h2>
+              <div class="right"><span class="sub" id="cf-diff-n"></span><select class="input" id="cf-diff-dev" aria-label="Compare as" hidden></select></div></div><div class="card-b" id="cf-diff"></div></section>
           <section class="card mt" id="cf-fill-card"><div class="card-h"><h2>What a device gets</h2>
               <div class="right"><select class="input" id="cf-fill-dev" aria-label="Device"></select></div></div>
             <div class="card-b"><p class="muted cf-fill-hint">Write <code>\${label:KEY}</code> in the file and each device gets the value of its own label KEY, for example <code>\${label:site}</code>; <code>$\${label:</code> writes it as it is. A device without the label gets nothing. When a label changes, the device gets the new text without a new revision.</p>
@@ -2276,6 +2290,11 @@ function configView(id) {
           ? picks.map((d) => `<option value="${h(d.id)}">${h(d.name)}</option>`).join("")
           : `<option value="">No device</option>`;
         $("#cf-fill-dev").addEventListener("change", () => this.drawFill());
+        // With label variables, the change as one device gets it (faz-33/01).
+        const dsel = $("#cf-diff-dev");
+        dsel.hidden = !(c.keys && c.keys.length && picks.length);
+        dsel.innerHTML = `<option value="">The file as written</option>` + picks.map((d) => `<option value="${h(d.id)}">As ${h(d.name)} gets it</option>`).join("");
+        dsel.addEventListener("change", () => this.drawDiff());
         this.drawFill();
         $("#cf-form").addEventListener("submit", async (e) => {
           e.preventDefault();
@@ -2341,21 +2360,60 @@ function configView(id) {
       this.drawDiff();
     },
     drawDiff() {
-      const cur = cfg.revisions[0];
+      const cur = cfg.revisions[0] || { rev: 0, content: "" };
       const text = $("#cf-text").value;
-      if (text !== cur.content) {
+      const count = (d) => {
+        const a = d ? d.filter(([k]) => k === "+").length : 0;
+        const r = d ? d.filter(([k]) => k === "-").length : 0;
+        $("#cf-diff-n").innerHTML = a || r ? `<span class="good-ink">+${a}</span> <span class="bad-ink">−${r}</span>` : "";
+      };
+      $("#cf-diff-dev").disabled = false;
+      if (text !== cur.content && !(cfg.pending && !cfg.revisions.length && text === cfg.pending.content)) {
         $("#cf-diff-h").textContent = `Unsaved changes against revision ${cur.rev}`;
-        $("#cf-diff").innerHTML = diffHtml(lineDiff(cur.content, text));
+        $("#cf-diff-dev").disabled = true;
+        const d = lineDiff(cur.content, text);
+        count(d);
+        $("#cf-diff").innerHTML = diffHtml(d);
         return;
       }
-      const old = cmp != null ? cfg.revisions.find((r) => r.rev === cmp) : cfg.revisions[1];
-      if (!old) {
-        $("#cf-diff-h").textContent = "Changes";
+      // What waits for approval comes first: the approver reads this (faz-33/01).
+      let from, to, title;
+      if (cmp == null && cfg.pending) {
+        from = cur;
+        to = cfg.pending;
+        title = cur.rev ? `Proposed revision ${to.rev} against revision ${cur.rev}` : `Proposed revision ${to.rev}`;
+      } else {
+        from = cmp != null ? cfg.revisions.find((r) => r.rev === cmp) : cfg.revisions[1];
+        to = cur;
+        title = from ? `Revision ${from.rev} → ${cur.rev}` : "Changes";
+      }
+      $("#cf-diff-h").textContent = title;
+      if (!from) {
+        count(null);
         $("#cf-diff").innerHTML = `<div class="empty">Revision 1: nothing to compare with yet.</div>`;
         return;
       }
-      $("#cf-diff-h").textContent = `Revision ${old.rev} → ${cur.rev}`;
-      $("#cf-diff").innerHTML = diffHtml(lineDiff(old.content, cur.content));
+      const dev = $("#cf-diff-dev").hidden ? "" : $("#cf-diff-dev").value;
+      if (!dev) {
+        const d = lineDiff(from.content, to.content);
+        count(d);
+        $("#cf-diff").innerHTML = diffHtml(d);
+        return;
+      }
+      // Filled on the server, as the device would get each revision.
+      const seq = (this.diffSeq = (this.diffSeq || 0) + 1);
+      api("GET", `/configs/${encodeURIComponent(id)}/diff?from=${from.rev}&to=${to.rev}&device=${encodeURIComponent(dev)}`)
+        .then((v) => {
+          if (seq !== this.diffSeq) return;
+          $("#cf-diff-h").textContent = `${title} · as ${v.device.name} gets it`;
+          $("#cf-diff-n").innerHTML = v.added || v.removed ? `<span class="good-ink">+${v.added}</span> <span class="bad-ink">−${v.removed}</span>` : "";
+          $("#cf-diff").innerHTML = hunksHtml(v.hunks);
+        })
+        .catch((e) => {
+          if (seq !== this.diffSeq) return;
+          count(null);
+          $("#cf-diff").innerHTML = `<div class="cf-fill-err warn-ink">${icon("alert")}${h(e.message)}</div>`;
+        });
     },
     // The editor's text filled with one device's labels (faz-31/02).
     async drawFill() {
