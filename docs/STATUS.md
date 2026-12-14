@@ -55,7 +55,7 @@ docs/steps/<faz>/ dosya adlarından kurulur.
 
 | Adım | Durum | Commit |
 | --- | --- | --- |
-| [01-sunucu-dagitimi](steps/faz-34/01-sunucu-dagitimi.md) | tamam | (bu commit) |
+| [01-sunucu-dagitimi](steps/faz-34/01-sunucu-dagitimi.md) | tamam | (0eff14d) |
 | [02-surum-yukseltme](steps/faz-34/02-surum-yukseltme.md) | bekliyor |  |
 | [03-guvenlik-gozden-gecirme](steps/faz-34/03-guvenlik-gozden-gecirme.md) | bekliyor |  |
 | [04-belgeler-ve-ilk-kurulum](steps/faz-34/04-belgeler-ve-ilk-kurulum.md) | bekliyor |  |
@@ -74,7 +74,7 @@ Durum değerleri: bekliyor · yarım · tamam · atlandı · ertelendi
 
 ## Devir notları (son 3)
 
-### faz-34/01-sunucu-dagitimi — tamam (bu commit)
+### faz-34/01-sunucu-dagitimi — tamam (0eff14d)
 - Ne var: release.sh `edgeslot-fleet-<sürüm>.slot` (imzalı, 4 mimari) + install_fleet.sh dist'te; scripts/install_fleet.sh (doğrula, kullanıcı, veri 700, dist, systemd, ilk belirteç, yükseltme, kaldırma); `--version`/`/info` commit (`api::COMMIT`)
 - Sonraki adımın kullanacağı: `sh scripts/install_fleet.sh --from <dist> --prefix <kök>`; test_install_fleet.sh (check.sh release-dry)
 - Çalıştır: `sh scripts/test_install_fleet.sh <dist>`
