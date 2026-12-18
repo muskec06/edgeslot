@@ -157,7 +157,31 @@ no further option, the rest need a port, config or data path given
 
 ## Install
 
-From a release folder or URL (`scripts/release.sh` output):
+On a fresh Debian or Raspberry Pi OS machine, from a published release
+(the installer and the release key come from the same folder; compare the
+key's fingerprint with the one in the release notes):
+
+<!-- vm-check install -->
+```sh
+RELEASE=https://github.com/muskec06/edgeslot/releases/download/v0.1.0
+curl -fsSLO "$RELEASE/install.sh"
+curl -fsSLO "$RELEASE/edgeslot-release.pub"
+sudo sh install.sh --from "$RELEASE" --key edgeslot-release.pub --with-examples
+```
+
+`--with-examples` adds the two plugins of the quick start (`meter` polls a
+Modbus TCP meter at 127.0.0.1:1502, `uplink` forwards its readings to an
+MQTT broker at 127.0.0.1:1883) and the `modbus-sim` meter simulator. To
+see readings arrive:
+
+<!-- vm-check example -->
+```sh
+sudo apt-get install -y mosquitto mosquitto-clients
+modbus-sim tcp 127.0.0.1:1502 &
+mosquitto_sub -t edgeslot/meter -C 3
+```
+
+All options, from a release folder or URL (`scripts/release.sh` output):
 
 ```sh
 sh install.sh --from <dist folder or URL> --key release.pub [--with-examples]

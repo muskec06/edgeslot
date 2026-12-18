@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Release build (faz-3/01): static edgeslotd for four architectures, the
 # runtime and the agent as signed .slot files, the example plugins as signed .slot files,
-# the Modbus simulator for the quick start, SHA256SUMS and a third-party
+# the Modbus simulator for the quick start, install.sh, SHA256SUMS and a third-party
 # license list, all in one folder.
 #
 # Usage: bash scripts/release.sh --key <name.key> [--out dist] [--targets "t1 t2"] [--repro]
@@ -92,6 +92,8 @@ done
 
 pub="${key%.key}.pub"
 [ -f "$pub" ] && cp "$pub" "$out/"
+# The installer itself, so <release URL>/install.sh exists (faz-36/01).
+cp scripts/install.sh "$out/install.sh"
 # The AppArmor profile install.sh loads where it exists (faz-12/03).
 cp packaging/apparmor/edgeslotd "$out/apparmor-edgeslotd"
 # The license (Apache-2.0, D-221).

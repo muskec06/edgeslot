@@ -27,7 +27,8 @@ board yet (see README, Measurements).
   delta updates, a pull update agent.
 - `edgeslot import` and `import-compose`: Docker images and compose files
   as signed packages (native where possible, podman for the rest).
-- `install.sh`: one command per device (systemd, OpenRC, busybox).
+- `install.sh`: one command per device (systemd, OpenRC, busybox); it is
+  in the release folder next to the files it installs.
 
 ### Fleet management (device side)
 
