@@ -258,7 +258,18 @@ impl Agent {
             "failed": skip.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
             "installed": r.installed.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
             "errors": r.errors,
+            // Key ids the device trusts (a release key handover is done
+            // when every report names the new key, faz-36/02).
+            "trusted_keys": self.trusted_keys(),
         })
+    }
+
+    /// Ids of the keys this agent trusts now.
+    pub fn trusted_keys(&self) -> Vec<String> {
+        match &self.trust {
+            Trust::Keys(k) => k.iter().map(edgeslotd::sign::key_id).collect(),
+            Trust::AllowUnsigned => Vec::new(),
+        }
     }
 
     /// The fleet heartbeat body (docs/FLEET.md): runtime version (the

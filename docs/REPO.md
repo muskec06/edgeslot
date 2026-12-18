@@ -131,7 +131,8 @@ adds a device in an ARM VM that reports over HTTP).
             "restarts": 2, "restarts_total": 5, "last_exit": "code 3",
             "rss_kb": 1180, "started_unix": 1764949998, "unix_time": 1764950000}
   }],
-  "failed": [["meter", "1.2.0"]], "installed": [], "errors": []
+  "failed": [["meter", "1.2.0"]], "installed": [], "errors": [],
+  "trusted_keys": ["08506dc07e49eb64"]
 }
 ```
 
@@ -262,6 +263,33 @@ the same savings as over HTTP, about 2 KB more per version (fluent-bit
 3.1.9 → 3.1.10: 42.6 of 70.6 MB, 39.7 % saved; a manifest-only change:
 157 KB of 14.8 MB, 98.9 % saved).
 `scripts/fleet_sim.py --oci` runs the staged rollout against `registry:2`.
+
+## Key list
+
+A repository folder can carry a signed list of the keys its devices should
+trust (`keys`, signature `keys.sig` under its own domain, faz-36/02):
+
+```text
+edgeslot-keys 1
+serial 2
+trust <public key hex> [comment]
+revoke <public key hex> [comment]
+```
+
+`edgeslot repo keys <repo> [--add-key new.pub]... [--revoke-key old.pub]...
+--sign <key>...` writes the next list (cumulative: every key trusted and
+every key revoked so far, `serial` one higher), signed by every `--sign`
+key; an existing list must be signed by one of them, and a revoked key is
+never trusted again. The agent reads the list before the index on every
+round, checks it against the keys it trusts now, refuses one older than it
+applied (`<cache>/repos/<id>/keys-serial`), writes new keys into its
+`--trust` folder as `<key id>.pub`, lists revoked keys in the folder's
+`revoked` file and removes their `.pub` files; a list that would leave no
+trusted key is not applied. Its report carries `trusted_keys` (key ids). A
+repository without `keys` changes nothing; registries (`oci://`) carry no
+list yet. `--sign` may be given several times to `repo add` and `repo
+promote` too: the index then carries one signature line per key. The
+handover steps are in docs/SECURITY.md ("Release keys").
 
 ## Index format
 

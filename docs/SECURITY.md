@@ -49,8 +49,62 @@ product with its own security document.
   that access.
 - A fleet server operator downgrading a plugin to an older *signed*
   version: rollouts to an older version are a feature (rollback); a key
-  that signed a vulnerable version should be removed from the trust
-  folder.
+  that signed a vulnerable version should be revoked (Release keys,
+  below).
+
+## Release keys (faz-36/02)
+
+One Ed25519 key signs the release (`edgeslotd`, the agent, the example
+plugins) and usually the package repository's index and packages too.
+Devices trust the `*.pub` files of `/etc/edgeslot/trusted`, minus the keys
+listed in its `revoked` file: a revoked key is never trusted again, even
+when an old installer copies its `.pub` back.
+
+**Keeping it.** The `.key` file never goes onto a device, a fleet server
+or into a release folder (`scripts/release_ci.sh` fails if one is there).
+Keep it offline (an encrypted disk or a password manager) with one
+backup, and in CI only as the secret `EDGESLOT_RELEASE_KEY` of the
+repository's Actions settings (its `.pub` as the variable
+`EDGESLOT_RELEASE_PUB`). Note its fingerprint (`key_id`: the first 16 hex
+digits of the `.pub`) in the release notes, so users can compare it with
+the key they downloaded.
+
+**Handing it over** (planned, or because it leaked). The repository's
+key list (`keys`, signed `keys.sig`, docs/REPO.md "Key list") tells every
+agent which keys to add and which to revoke; agents read it before the
+index on every round.
+
+1. `edgeslotd keygen release-2027`. In CI add the secret
+   `EDGESLOT_RELEASE_NEXT_KEY` and the variable `EDGESLOT_RELEASE_NEXT_PUB`:
+   `release_ci.sh` then signs every slot with both keys and checks each
+   one alone (`release.sh --key old.key --key new.key` by hand).
+2. `edgeslot repo keys <repo> --add-key release-2027.pub --sign old.key
+   --sign release-2027.key`; publish packages and the index with both
+   keys (`--sign` twice). Each agent writes the new key into its trust
+   folder; its report lists both key ids (`trusted_keys`).
+3. When every report lists the new key: `edgeslot repo keys <repo>
+   --revoke-key old.pub --sign old.key --sign release-2027.key`. Keep
+   signing the key list with both keys, so a device that was offline in
+   step 2, or one installed later from an old release folder, still reads
+   it. From now on packages and indexes are signed by the new key only;
+   the reports list only the new key id.
+4. In CI, move the new key into `EDGESLOT_RELEASE_KEY` /
+   `EDGESLOT_RELEASE_PUB` and delete the `NEXT` entries; destroy the old
+   key's copies once no device reports it.
+
+A list older than one an agent applied is refused (`serial`); a list that
+would leave no trusted key is refused whole; a list signed only by a
+revoked key is refused. `scripts/key_handover_check.py` runs the whole
+handover with the real binaries and three devices (one away for step 2);
+`bash scripts/check.sh` runs it.
+
+**If the old key leaked**, whoever holds it can sign packages and key
+lists that devices still trusting it accept, until those devices have
+applied step 3: do steps 1–3 at once (add and revoke in one list, signed
+by both), and treat devices that do not report the new key soon as
+exposed. A device that applied the revocation refuses everything signed
+by the old key alone (tested: package, index and key list). A hardware
+security module for the key is out of scope.
 
 ## Audit faz-22/06 (2026-12-09, x86_64 cloud container)
 

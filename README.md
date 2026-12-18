@@ -236,7 +236,10 @@ It creates no GitHub Release; publishing is a separate, manual step. The
 signing key comes from the `EDGESLOT_RELEASE_KEY` secret (the `.key` file's
 text) and the `EDGESLOT_RELEASE_PUB` variable (the `.pub` file's text);
 without them the run signs with a throwaway key and the folder carries
-`UNSIGNED.txt`. A tag must equal `v` + the workspace version.
+`UNSIGNED.txt`. A tag must equal `v` + the workspace version. To hand the
+release key over to a new one, both keys sign for a while and the
+repository's key list moves the devices to the new key
+([docs/SECURITY.md](docs/SECURITY.md#release-keys-faz-3602)).
 
 Release steps:
 

@@ -214,3 +214,157 @@ fn promotion_is_refused_when_a_version_keeps_restarting() {
     report("b", "1.2.0", 9);
     assert_eq!(check_reports_with(&d, "meter", "1.3.0", 1, Some(0)), Ok(1));
 }
+
+/// What the agent's loop does each round: the key list, then the index.
+fn keyed_round(a: &mut Agent, trust: &Path) -> edgeslot_tool::agent::Round {
+    let changed = edgeslot_tool::keys::refresh(&a.source, trust, &a.cache).unwrap();
+    if !changed.is_empty() {
+        a.trust = Trust::from_dir(trust).unwrap();
+    }
+    a.round()
+}
+
+#[test]
+fn a_release_key_is_handed_over_to_three_devices_and_the_old_one_revoked() {
+    use edgeslot_tool::keys;
+    let d = scratch("handover");
+    let (old, _) = keys(&d);
+    let (new_key, new_pub) = sign::keygen(&d.join("release-2027"), "release 2027").unwrap();
+    let old_pub = sign::load_public(&d.join("release.pub")).unwrap();
+    let new_pk = sign::load_public(&new_pub).unwrap();
+    let both = || {
+        Signer::load(&d.join("release.key"))
+            .unwrap()
+            .with(Signer::load(&new_key).unwrap())
+    };
+    let new = Signer::load(&new_key).unwrap();
+    let reports = d.join("reports");
+    let r = reports.to_str().unwrap();
+    let repo_dir = d.join("repo");
+    repo::add(&repo_dir, &[&pkg(&d, "1.0.0", &old)], "stable", &old).unwrap();
+
+    // Three devices, each with its own trust folder holding the old key.
+    let mut devs: Vec<(Agent, PathBuf)> = ["d1", "d2", "d3"]
+        .iter()
+        .map(|id| {
+            let t = d.join(id).join("trusted");
+            fs::create_dir_all(&t).unwrap();
+            fs::copy(d.join("release.pub"), t.join("release.pub")).unwrap();
+            (device(&d, &t, id, "stable", r), t)
+        })
+        .collect();
+    for (a, t) in devs.iter_mut() {
+        let round = keyed_round(a, t);
+        assert!(round.errors.is_empty(), "{:?}", round.errors);
+        assert_eq!(round.installed.len(), 1);
+    }
+
+    // Step 1: the old key vouches for the new one; packages and the index
+    // carry both signatures. d3 is away.
+    keys::publish(&repo_dir, &[new_pk], &[], "release 2027", &both()).unwrap();
+    repo::add(&repo_dir, &[&pkg(&d, "1.1.0", &both())], "stable", &both()).unwrap();
+    for (a, t) in devs.iter_mut().take(2) {
+        let round = keyed_round(a, t);
+        assert!(round.errors.is_empty(), "{:?}", round.errors);
+        assert_eq!(
+            round.installed,
+            [("meter".to_string(), "1.1.0".to_string())]
+        );
+        let ids = round.report["trusted_keys"].clone();
+        assert_eq!(ids.as_array().unwrap().len(), 2, "{ids}");
+        assert!(t.join(format!("{}.pub", sign::key_id(&new_pk))).exists());
+    }
+
+    // Step 2: the old key is revoked (list signed by both, so d3 can still
+    // read it); from now on only the new key signs.
+    keys::publish(&repo_dir, &[], &[old_pub], "handed over", &both()).unwrap();
+    repo::add(&repo_dir, &[&pkg(&d, "1.2.0", &new)], "stable", &new).unwrap();
+    for (a, t) in devs.iter_mut() {
+        let round = keyed_round(a, t);
+        assert!(round.errors.is_empty(), "{}: {:?}", a.device, round.errors);
+        assert_eq!(
+            round.installed,
+            [("meter".to_string(), "1.2.0".to_string())]
+        );
+        assert_eq!(
+            round.report["trusted_keys"],
+            serde_json::json!([sign::key_id(&new_pk)]),
+            "{}",
+            a.device
+        );
+        assert!(
+            !t.join("release.pub").exists(),
+            "old .pub left in {}",
+            t.display()
+        );
+        assert!(fs::read_to_string(t.join("revoked"))
+            .unwrap()
+            .contains(&sign::public_hex(&old_pub)));
+    }
+    // Every report names the new key only: the handover is done.
+    let names = |dev: &str| {
+        let v: serde_json::Value =
+            serde_json::from_slice(&fs::read(reports.join(format!("{dev}.json"))).unwrap())
+                .unwrap();
+        v["trusted_keys"].clone()
+    };
+    for dev in ["d1", "d2", "d3"] {
+        assert_eq!(names(dev), serde_json::json!([sign::key_id(&new_pk)]));
+    }
+
+    // Revocation: whoever still holds the old key gets nothing in.
+    let bad = pkg(&d, "9.0.0", &old);
+    for (a, t) in devs.iter_mut() {
+        // The package alone, and the .pub copied back (an old installer run).
+        fs::copy(d.join("release.pub"), t.join("release.pub")).unwrap();
+        let trust = Trust::from_dir(t).unwrap();
+        let e = install::install(&bad, &a.roots[0], &trust).unwrap_err();
+        assert!(e.contains("trusted"), "{e}");
+        a.trust = trust;
+    }
+    // A repository taken over with the old key: an index and a key list
+    // signed by it alone (the list trying to revoke the new key).
+    let evil = d.join("evil");
+    fs::create_dir_all(&evil).unwrap();
+    let (_, evil_pub) = sign::keygen(&evil.join("x"), "").unwrap();
+    for f in ["index", "index.sig", "keys", "keys.sig"] {
+        fs::copy(repo_dir.join(f), evil.join(format!("{f}.good"))).unwrap();
+    }
+    repo::add(&repo_dir, &[&bad], "stable", &both()).unwrap_or_default();
+    let text = fs::read_to_string(repo_dir.join("index")).unwrap();
+    fs::write(repo_dir.join("index.sig"), old.sign_index(&text)).unwrap();
+    let list = keys::KeyList {
+        serial: 99,
+        trust: vec![(sign::load_public(&evil_pub).unwrap(), String::new())],
+        revoke: vec![(new_pk, String::new())],
+    };
+    fs::write(repo_dir.join("keys"), list.render()).unwrap();
+    fs::write(repo_dir.join("keys.sig"), old.sign_keys(&list.render())).unwrap();
+    for (a, t) in devs.iter_mut() {
+        let e = keys::refresh(&a.source, t, &a.cache).unwrap_err();
+        assert!(e.contains("trusted"), "{e}");
+        let round = a.round();
+        assert!(round.installed.is_empty());
+        assert!(
+            round.errors.iter().any(|e| e.contains("index")),
+            "{:?}",
+            round.errors
+        );
+        assert_eq!(running(a), "1.2.0");
+        assert_eq!(a.trusted_keys(), [sign::key_id(&new_pk)]);
+    }
+    // An older key list, replayed with valid signatures, is refused too.
+    for f in ["index", "index.sig"] {
+        fs::copy(evil.join(format!("{f}.good")), repo_dir.join(f)).unwrap();
+    }
+    let first = d.join("first-list");
+    fs::create_dir_all(&first).unwrap();
+    keys::publish(&first, &[new_pk], &[], "", &both()).unwrap();
+    for f in ["keys", "keys.sig"] {
+        fs::copy(first.join(f), repo_dir.join(f)).unwrap();
+    }
+    let (a, t) = &devs[0];
+    let e = keys::refresh(&a.source, t, &a.cache).unwrap_err();
+    assert!(e.contains("older"), "{e}");
+    let _ = fs::remove_dir_all(&d);
+}

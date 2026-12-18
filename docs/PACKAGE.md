@@ -66,15 +66,19 @@ itself is not in the sums, so signers can be added without repacking.
 
 `unpack` verifies before writing anything and requires a valid signature
 by a key in the trust folder: every `*.pub` in `/etc/edgeslot/trusted`, or
-`--trust <dir>`. A malformed key file there is an error, an empty folder
-too. Only `--allow-unsigned` turns the check off (development); it cannot
+`--trust <dir>`, except the keys its `revoked` file lists (one public key
+hex per line; a revoked key is never trusted, whatever `.pub` names it). A
+malformed key file there is an error, an empty folder (or every key
+revoked) too. Only `--allow-unsigned` turns the check off (development); it cannot
 be combined with `--trust`. Lines by unknown keys are ignored as long as
 one trusted key signed; `inspect` lists every signer and marks invalid ones.
 
 Key files are one line of text: `edgeslot-secret-key-v1 <32-byte seed hex>`
 and `edgeslot-public-key-v1 <32-byte key hex> [comment]`. `keygen` never
-overwrites a secret key. Distributing and revoking keys is not part of the
-runtime yet (Faz 4).
+overwrites a secret key. `pack` takes `--sign` more than once: one
+`SIGNATURE` line per key (a release key handover). New keys reach devices,
+and revoked ones leave them, through the repository's key list
+(docs/REPO.md, "Key list"; docs/SECURITY.md, "Release keys").
 
 ## Installing
 

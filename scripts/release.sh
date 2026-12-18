@@ -4,7 +4,9 @@
 # the Modbus simulator for the quick start, install.sh, SHA256SUMS and a third-party
 # license list, all in one folder.
 #
-# Usage: bash scripts/release.sh --key <name.key> [--out dist] [--targets "t1 t2"] [--repro]
+# Usage: bash scripts/release.sh --key <name.key> [--key <next.key>] [--out dist] [--targets "t1 t2"] [--repro]
+#   A second --key also signs every slot (a release key handover, faz-36/02;
+#   docs/SECURITY.md); each key's .pub goes into the folder.
 #   The version is the workspace version (Cargo.toml); bump it there.
 #   --repro  build everything a second time in another target folder and
 #            compare the binaries byte for byte; a difference fails.
@@ -13,11 +15,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-key="" out="dist" repro=0
+key="" out="dist" repro=0 signs=() pubs=()
 targets="aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-unknown-linux-musl i686-unknown-linux-musl"
 while [ $# -gt 0 ]; do
     case "$1" in
-        --key) key="$2"; shift 2 ;;
+        --key) [ -n "$key" ] || key="$2"; signs+=(--sign "$2"); pubs+=("${2%.key}.pub"); shift 2 ;;
         --out) out="$2"; shift 2 ;;
         --targets) targets="$2"; shift 2 ;;
         --repro) repro=1; shift ;;
@@ -76,8 +78,8 @@ for t in $targets; do
     rt_bins+=(--bin "$tdir/$t/release/edgeslotd")
     agent_bins+=(--bin "$tdir/$t/release/edgeslot")
 done
-"$es" pack "$work/runtime" -o "$out/edgeslotd-$version.slot" "${rt_bins[@]}" --sign "$key" >/dev/null
-"$es" pack "$work/agent" -o "$out/edgeslot-$version.slot" "${agent_bins[@]}" --sign "$key" >/dev/null
+"$es" pack "$work/runtime" -o "$out/edgeslotd-$version.slot" "${rt_bins[@]}" "${signs[@]}" >/dev/null
+"$es" pack "$work/agent" -o "$out/edgeslot-$version.slot" "${agent_bins[@]}" "${signs[@]}" >/dev/null
 
 # Example plugins: the modbus-mqtt manifests with exec set to the packaged binary.
 for pair in meter:modbus-reader uplink:mqtt-bridge; do
@@ -87,11 +89,12 @@ for pair in meter:modbus-reader uplink:mqtt-bridge; do
         "examples/modbus-mqtt/$name/slot.toml" >"$work/$name/slot.toml"
     bins=()
     for t in $targets; do bins+=(--bin "$tdir/$t/release/$bin"); done
-    "$es" pack "$work/$name" -o "$out/$name-$version.slot" "${bins[@]}" --sign "$key" >/dev/null
+    "$es" pack "$work/$name" -o "$out/$name-$version.slot" "${bins[@]}" "${signs[@]}" >/dev/null
 done
 
-pub="${key%.key}.pub"
-[ -f "$pub" ] && cp "$pub" "$out/"
+for pub in "${pubs[@]}"; do
+    [ -f "$pub" ] && cp "$pub" "$out/"
+done
 # The installer itself, so <release URL>/install.sh exists (faz-36/01).
 cp scripts/install.sh "$out/install.sh"
 # The AppArmor profile install.sh loads where it exists (faz-12/03).

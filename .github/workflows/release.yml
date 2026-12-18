@@ -30,6 +30,9 @@ jobs:
         env:
           EDGESLOT_RELEASE_KEY: ${{ secrets.EDGESLOT_RELEASE_KEY }}
           EDGESLOT_RELEASE_PUB: ${{ vars.EDGESLOT_RELEASE_PUB }}
+          # Only during a release key handover (docs/SECURITY.md).
+          EDGESLOT_RELEASE_NEXT_KEY: ${{ secrets.EDGESLOT_RELEASE_NEXT_KEY }}
+          EDGESLOT_RELEASE_NEXT_PUB: ${{ vars.EDGESLOT_RELEASE_NEXT_PUB }}
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: bash scripts/release_ci.sh --out dist ${TAG:+--tag "$TAG"}
       - uses: actions/upload-artifact@v4

@@ -21,6 +21,7 @@ const WAIT_SECS: u64 = 25;
 const USAGE: &str = "usage:
   edgeslot repo add <repo-folder|oci://registry/ns> <file.slot>... --sign <name.key> [--channel stable]
   edgeslot repo promote <repo-folder|oci://registry/ns> <name> <version> <channel> --sign <name.key> [--reports <dir> [--min-ok N] [--max-restarts N]]
+  edgeslot repo keys <repo-folder> [--add-key <file.pub>]... [--revoke-key <file.pub>]... --sign <name.key>... [--comment <text>]
   edgeslot list --repo <url|folder|oci://registry/ns> [--trust <dir>]
   edgeslot fetch <name>[@version] --repo <url|folder|oci://registry/ns> [--channel C] [--trust <dir>] [--cache <dir>]
   edgeslot install <name>[@version] --repo <url|folder|oci://registry/ns> [--channel C] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
@@ -44,13 +45,18 @@ directly) holding pkgs/*.slot, an index and its signature. Downloads are
 checked against the signed index and the package's own signature.
 push/pull store packages in OCI registries (https unless http:// is
 written; login from EDGESLOT_REGISTRY_AUTH=user:password).
+--sign may be given several times: every key signs (a release key handover;
+`repo keys` publishes the key list the agents apply to their --trust folder).
 Defaults: --trust /etc/edgeslot/trusted, --cache /var/cache/edgeslot,
 --root /var/lib/edgeslot/slots, --channel stable.";
 
 struct Opts {
     pos: Vec<String>,
     repo: Option<String>,
-    sign: Option<PathBuf>,
+    sign: Vec<PathBuf>,
+    add_keys: Vec<PathBuf>,
+    revoke_keys: Vec<PathBuf>,
+    comment: String,
     trust: PathBuf,
     cache: PathBuf,
     root: PathBuf,
@@ -98,7 +104,10 @@ fn parse(args: &[String]) -> Result<Opts, String> {
     let mut o = Opts {
         pos: Vec::new(),
         repo: None,
-        sign: None,
+        sign: Vec::new(),
+        add_keys: Vec::new(),
+        revoke_keys: Vec::new(),
+        comment: String::new(),
         trust: PathBuf::from(DEFAULT_TRUST_DIR),
         cache: PathBuf::from(fetch::DEFAULT_CACHE),
         root: PathBuf::from("/var/lib/edgeslot/slots"),
@@ -147,7 +156,10 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         let mut val = || it.next().cloned().ok_or(format!("{a} needs a value"));
         match a.as_str() {
             "--repo" => o.repo = Some(val()?),
-            "--sign" => o.sign = Some(val()?.into()),
+            "--sign" => o.sign.push(val()?.into()),
+            "--add-key" => o.add_keys.push(val()?.into()),
+            "--revoke-key" => o.revoke_keys.push(val()?.into()),
+            "--comment" => o.comment = val()?,
             "--trust" => o.trust = val()?.into(),
             "--cache" => o.cache = val()?.into(),
             "--root" => o.root = val()?.into(),
@@ -235,7 +247,11 @@ fn parse(args: &[String]) -> Result<Opts, String> {
 }
 
 fn signer(o: &Opts) -> Result<Signer, String> {
-    Signer::load(o.sign.as_deref().ok_or("--sign <name.key> is required")?)
+    if o.sign.is_empty() {
+        return Err("--sign <name.key> is required".into());
+    }
+    // Several --sign: one signature line per key (key handover, faz-36/02).
+    Signer::load_all(&o.sign)
 }
 
 fn source(o: &Opts) -> Result<Source, String> {
@@ -274,6 +290,24 @@ fn run(args: &[String]) -> Result<(), String> {
                     e.arches.join(",")
                 );
             }
+            Ok(())
+        }
+        ["repo", "keys", ..] => {
+            let o = parse(&args[2..])?;
+            let [dir] = &o.pos[..] else {
+                return Err(USAGE.into());
+            };
+            let load = |v: &[PathBuf]| -> Result<Vec<_>, String> {
+                v.iter().map(|p| edgeslotd::sign::load_public(p)).collect()
+            };
+            let list = edgeslot_tool::keys::publish(
+                Path::new(dir),
+                &load(&o.add_keys)?,
+                &load(&o.revoke_keys)?,
+                &o.comment,
+                &signer(&o)?,
+            )?;
+            println!("{}", list.render().trim_end());
             Ok(())
         }
         ["repo", "promote", ..] => {
@@ -506,6 +540,21 @@ fn run(args: &[String]) -> Result<(), String> {
                     logs = want.logs.clone();
                     a.channel = want.channel.unwrap_or_else(|| o.channel.clone());
                     a.pins = want.pins;
+                }
+                // The repository's key list first: a new release key is
+                // trusted before packages signed by it arrive (faz-36/02).
+                match edgeslot_tool::keys::refresh(&a.source, &o.trust, &a.cache) {
+                    Ok(changed) if !changed.is_empty() => {
+                        for m in &changed {
+                            eprintln!("agent: {m}");
+                        }
+                        match Trust::from_dir(&o.trust) {
+                            Ok(t) => a.trust = t,
+                            Err(e) => eprintln!("agent: trust: {e}"),
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(e) => eprintln!("agent: keys: {e}"),
                 }
                 let r = a.round();
                 for (n, v) in &r.installed {

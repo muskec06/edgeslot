@@ -27,6 +27,10 @@ board yet (see README, Measurements).
   delta updates, a pull update agent.
 - `edgeslot import` and `import-compose`: Docker images and compose files
   as signed packages (native where possible, podman for the rest).
+- Release key handover: packages, indexes and key lists signed by several
+  keys (`--sign` more than once); the repository's key list (`edgeslot repo
+  keys`) adds and revokes keys on every device through the agent; a revoked
+  key (`revoked` in the trust folder) is never trusted again.
 - `install.sh`: one command per device (systemd, OpenRC, busybox); it is
   in the release folder next to the files it installs.
 

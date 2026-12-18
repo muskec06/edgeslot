@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>\n       edgeslotd run <folder> [--state-dir <dir>] [--runtime-root <dir>]\n       edgeslotd features   (what this kernel can enforce, JSON)\n       edgeslotd keygen <name> [--comment <text>]   (writes <name>.key and <name>.pub)\n       edgeslotd pack <plugin-folder> -o <file.slot> [--bin <executable>]... [--sign <name.key>]\n       edgeslotd inspect <file.slot>\n       edgeslotd unpack <file.slot> <new-folder> [--arch <arch>] [--trust <dir> | --allow-unsigned]\n       edgeslotd install <file.slot> [--root <slots-folder>] [--trust <dir> | --allow-unsigned]";
+const USAGE: &str = "usage: edgeslotd [--version | --help]\n       edgeslotd check <folder>\n       edgeslotd run <folder> [--state-dir <dir>] [--runtime-root <dir>]\n       edgeslotd features   (what this kernel can enforce, JSON)\n       edgeslotd keygen <name> [--comment <text>]   (writes <name>.key and <name>.pub)\n       edgeslotd pack <plugin-folder> -o <file.slot> [--bin <executable>]... [--sign <name.key>]...\n       edgeslotd inspect <file.slot>\n       edgeslotd unpack <file.slot> <new-folder> [--arch <arch>] [--trust <dir> | --allow-unsigned]\n       edgeslotd install <file.slot> [--root <slots-folder>] [--trust <dir> | --allow-unsigned]";
 
 struct RunArgs {
     dir: PathBuf,
@@ -171,7 +171,8 @@ fn package_cmd(args: &[String]) -> ExitCode {
     use edgeslotd::sign::{self, Signer, Trust};
     let mut pos = Vec::new();
     let (mut out, mut arch, mut bins) = (None, None, Vec::new());
-    let (mut key, mut trust_dir, mut allow_unsigned, mut comment) = (None, None, false, None);
+    let (mut keys, mut trust_dir, mut allow_unsigned, mut comment) =
+        (Vec::new(), None, false, None);
     let mut root: Option<PathBuf> = None;
     let mut it = args[1..].iter();
     while let Some(a) = it.next() {
@@ -179,7 +180,7 @@ fn package_cmd(args: &[String]) -> ExitCode {
             "-o" => out = it.next().map(PathBuf::from),
             "--arch" => arch = it.next().cloned(),
             "--bin" => bins.extend(it.next().map(PathBuf::from)),
-            "--sign" => key = it.next().map(PathBuf::from),
+            "--sign" => keys.extend(it.next().map(PathBuf::from)),
             "--trust" => trust_dir = it.next().map(PathBuf::from),
             "--allow-unsigned" => allow_unsigned = true,
             "--comment" => comment = it.next().cloned(),
@@ -208,9 +209,9 @@ fn package_cmd(args: &[String]) -> ExitCode {
                 )
             })
         }
-        ("pack", [dir], Some(out)) => key
-            .as_deref()
-            .map(Signer::load)
+        // Several --sign: one signature line per key (key handover, faz-36/02).
+        ("pack", [dir], Some(out)) => (!keys.is_empty())
+            .then(|| Signer::load_all(&keys))
             .transpose()
             .and_then(|s| package::pack(dir, &bins, &out, s.as_ref()))
             .map(|p| format!("{}wrote {}", package::describe(&p), out.display())),

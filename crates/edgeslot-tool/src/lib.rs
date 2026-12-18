@@ -13,6 +13,7 @@ pub mod fleet;
 pub mod http;
 pub mod import;
 pub mod index;
+pub mod keys;
 pub mod oci;
 pub mod repo;
 pub mod trial;

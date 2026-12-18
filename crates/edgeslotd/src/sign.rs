@@ -7,7 +7,13 @@
 //!
 //! Key files are text: `edgeslot-secret-key-v1 <seed hex>` (mode 600) and
 //! `edgeslot-public-key-v1 <public key hex> [comment]`. Trusted public keys
-//! are the `*.pub` files of a folder (default /etc/edgeslot/trusted).
+//! are the `*.pub` files of a folder (default /etc/edgeslot/trusted),
+//! minus the keys listed in its `revoked` file (one public key hex per line):
+//! a revoked key is never trusted again, whatever `.pub` file names it.
+//!
+//! A [`Signer`] can hold several keys: it then writes one signature line per
+//! key (packages, indexes and key lists signed by the old and the new key
+//! while a release key is handed over, faz-36/02).
 //!
 //! The same keys sign package repository indexes (the `edgeslot` tool),
 //! under their own domain string, so an index signature is never a valid
@@ -17,7 +23,8 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use ed25519_compact::{KeyPair, PublicKey, Seed, Signature};
+pub use ed25519_compact::PublicKey;
+use ed25519_compact::{KeyPair, Seed, Signature};
 
 pub const SIGNATURE: &str = "SIGNATURE";
 pub const DEFAULT_TRUST_DIR: &str = "/etc/edgeslot/trusted";
@@ -26,6 +33,9 @@ const INDEX_DOMAIN: &[u8] = b"edgeslot index v1\n";
 const REQUEST_DOMAIN: &[u8] = b"edgeslot fleet request v1\n";
 const CONFIG_DOMAIN: &[u8] = b"edgeslot fleet config v1\n";
 const EVENTS_DOMAIN: &[u8] = b"edgeslot fleet events v1\n";
+const KEYS_DOMAIN: &[u8] = b"edgeslot keys v1\n";
+/// File of a trust folder listing revoked public keys (hex, one per line).
+pub const REVOKED_FILE: &str = "revoked";
 const SECRET_TAG: &str = "edgeslot-secret-key-v1";
 const PUBLIC_TAG: &str = "edgeslot-public-key-v1";
 
@@ -142,9 +152,11 @@ pub fn verify_events(
     .is_ok()
 }
 
-/// A secret key loaded from its file.
+/// A secret key loaded from its file, or several (see [`Signer::with`]).
 pub struct Signer {
     kp: KeyPair,
+    /// Further keys that sign packages, indexes and key lists too.
+    more: Vec<KeyPair>,
 }
 
 impl Signer {
@@ -160,13 +172,55 @@ impl Signer {
         let seed = Seed::from_slice(&seed).map_err(|e| e.to_string())?;
         Ok(Self {
             kp: KeyPair::from_seed(seed),
+            more: Vec::new(),
         })
+    }
+
+    /// Every key file in `paths`, the first one primary.
+    pub fn load_all(paths: &[PathBuf]) -> Result<Self, String> {
+        let (first, rest) = paths.split_first().ok_or("no key file")?;
+        let mut s = Self::load(first)?;
+        for p in rest {
+            s = s.with(Self::load(p)?);
+        }
+        Ok(s)
+    }
+
+    /// Adds `other`'s keys: package, index and key-list signatures then
+    /// carry one line per key. Requests, configurations and events stay
+    /// signed by the first key only.
+    pub fn with(mut self, other: Signer) -> Self {
+        for kp in std::iter::once(other.kp).chain(other.more) {
+            if kp.pk != self.kp.pk && !self.more.iter().any(|k| k.pk == kp.pk) {
+                self.more.push(kp);
+            }
+        }
+        self
+    }
+
+    /// Every public key, the first one primary.
+    pub fn publics(&self) -> Vec<PublicKey> {
+        std::iter::once(&self.kp)
+            .chain(&self.more)
+            .map(|k| k.pk)
+            .collect()
+    }
+
+    fn lines(&self, msg: &[u8]) -> String {
+        std::iter::once(&self.kp)
+            .chain(&self.more)
+            .map(|k| {
+                let sig = k.sk.sign(msg, None);
+                format!("ed25519 {} {}\n", hex(&k.pk[..]), hex(&sig[..]))
+            })
+            .collect()
     }
 
     /// A key from its 32-byte seed (simulated devices, load tests).
     pub fn from_seed(seed: [u8; 32]) -> Self {
         Self {
             kp: KeyPair::from_seed(Seed::new(seed)),
+            more: Vec::new(),
         }
     }
 
@@ -211,16 +265,19 @@ impl Signer {
         hex(&self.kp.sk.sign(message_in(EVENTS_DOMAIN, &text), None)[..])
     }
 
-    /// The SIGNATURE line for a package with this SHA256SUMS text.
+    /// The SIGNATURE lines (one per key) for a package with this SHA256SUMS text.
     pub fn sign(&self, sums: &str) -> String {
-        let sig = self.kp.sk.sign(message(sums), None);
-        format!("ed25519 {} {}\n", hex(&self.kp.pk[..]), hex(&sig[..]))
+        self.lines(&message(sums))
     }
 
-    /// The signature line for a repository index with this text.
+    /// The signature lines for a repository index with this text.
     pub fn sign_index(&self, text: &str) -> String {
-        let sig = self.kp.sk.sign(message_in(INDEX_DOMAIN, text), None);
-        format!("ed25519 {} {}\n", hex(&self.kp.pk[..]), hex(&sig[..]))
+        self.lines(&message_in(INDEX_DOMAIN, text))
+    }
+
+    /// The signature lines for a repository's key list (`keys`).
+    pub fn sign_keys(&self, text: &str) -> String {
+        self.lines(&message_in(KEYS_DOMAIN, text))
     }
 }
 
@@ -252,6 +309,41 @@ pub fn keygen(base: &Path, comment: &str) -> Result<(PathBuf, PathBuf), String> 
     Ok((key, public))
 }
 
+/// A public key from its hex.
+pub fn public_from_hex(s: &str) -> Option<PublicKey> {
+    unhex(s).and_then(|b| PublicKey::from_slice(&b).ok())
+}
+
+/// A public key in hex.
+pub fn public_hex(pk: &PublicKey) -> String {
+    hex(&pk[..])
+}
+
+/// The text of a public key file.
+pub fn public_file_text(pk: &PublicKey, comment: &str) -> String {
+    format!(
+        "{PUBLIC_TAG} {} {}\n",
+        hex(&pk[..]),
+        comment.replace('\n', " ")
+    )
+}
+
+/// The keys revoked in a trust folder (its `revoked` file; none if absent).
+/// A malformed line is an error: a revocation is never silently dropped.
+pub fn revoked_in(dir: &Path) -> Result<Vec<PublicKey>, String> {
+    let p = dir.join(REVOKED_FILE);
+    let text = match fs::read_to_string(&p) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("{}: {e}", p.display())),
+    };
+    text.lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter(|l| !l.is_empty())
+        .map(|l| public_from_hex(l).ok_or(format!("{}: bad key {l:?}", p.display())))
+        .collect()
+}
+
 /// Parses one public key file.
 pub fn load_public(path: &Path) -> Result<PublicKey, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -274,15 +366,20 @@ pub enum Trust {
 }
 
 impl Trust {
-    /// Every `*.pub` in `dir`; a malformed key file is an error, not skipped.
+    /// Every `*.pub` in `dir` that its `revoked` file does not list; a
+    /// malformed key file is an error, not skipped.
     pub fn from_dir(dir: &Path) -> Result<Self, String> {
+        let revoked = revoked_in(dir)?;
         let mut keys = Vec::new();
         let entries =
             fs::read_dir(dir).map_err(|e| format!("trusted keys {}: {e}", dir.display()))?;
         for e in entries {
             let p = e.map_err(|e| e.to_string())?.path();
             if p.extension().is_some_and(|x| x == "pub") {
-                keys.push(load_public(&p)?);
+                let k = load_public(&p)?;
+                if !revoked.contains(&k) && !keys.contains(&k) {
+                    keys.push(k);
+                }
             }
         }
         if keys.is_empty() {
@@ -361,6 +458,24 @@ pub fn verify(sums: &str, signature: Option<&str>, trust: &Trust) -> Result<Stri
         })
 }
 
+/// Verifies a repository key list's signature (`keys.sig`) against `trust`;
+/// returns the key ids of every trusted key that signed it.
+pub fn verify_keys(text: &str, signature: &str, trust: &Trust) -> Result<Vec<String>, String> {
+    let Trust::Keys(keys) = trust else {
+        return Err("a key list needs trusted keys".into());
+    };
+    let lines = check_lines_in(&message_in(KEYS_DOMAIN, text), signature)?;
+    let ids: Vec<String> = lines
+        .iter()
+        .filter(|l| l.valid && keys.contains(&l.key))
+        .map(|l| key_id(&l.key))
+        .collect();
+    if ids.is_empty() {
+        return Err("key list signature is not valid for any trusted key".into());
+    }
+    Ok(ids)
+}
+
 /// Verifies a repository index signature (`index.sig`) against `trust`;
 /// returns the signer's key id. Unsigned indexes are refused even with
 /// [`Trust::AllowUnsigned`]: the index is what makes plain HTTP safe.
@@ -420,6 +535,57 @@ mod tests {
         assert!(verify(sums, Some(""), &trust).is_err());
         assert!(verify(sums, None, &Trust::AllowUnsigned).is_ok());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn several_keys_sign_and_a_revoked_key_is_never_trusted() {
+        let d = tmp("multi");
+        let (old_k, old_p) = keygen(&d.join("old"), "old").unwrap();
+        let (new_k, new_p) = keygen(&d.join("new"), "new").unwrap();
+        let both = Signer::load_all(&[old_k.clone(), new_k.clone()]).unwrap();
+        assert_eq!(both.publics().len(), 2);
+        let sums = "abc  slot.toml\n";
+        let sig = both.sign(sums);
+        assert_eq!(sig.lines().count(), 2);
+        let t = tmp("multi-trust");
+        fs::copy(&old_p, t.join("release.pub")).unwrap();
+        assert!(verify(sums, Some(&sig), &Trust::from_dir(&t).unwrap()).is_ok());
+        fs::copy(&new_p, t.join("next.pub")).unwrap();
+        // Revoke the old key: its own signature no longer counts, the
+        // double one still does, and its .pub file is ignored.
+        let old = load_public(&old_p).unwrap();
+        fs::write(
+            t.join(REVOKED_FILE),
+            format!("# handed over\n{}\n", public_hex(&old)),
+        )
+        .unwrap();
+        let trust = Trust::from_dir(&t).unwrap();
+        let only_old = Signer::load(&old_k).unwrap().sign(sums);
+        let e = verify(sums, Some(&only_old), &trust).unwrap_err();
+        assert!(e.contains("trusted"), "{e}");
+        assert!(verify(sums, Some(&sig), &trust).is_ok());
+        // Every key revoked: nothing is trusted (an error, not "allow all").
+        let new = load_public(&new_p).unwrap();
+        fs::write(
+            t.join(REVOKED_FILE),
+            format!("{}\n{}\n", public_hex(&old), public_hex(&new)),
+        )
+        .unwrap();
+        assert!(Trust::from_dir(&t).is_err());
+        fs::write(t.join(REVOKED_FILE), "zz\n").unwrap();
+        assert!(
+            Trust::from_dir(&t).is_err(),
+            "a bad revocation line was skipped"
+        );
+        // Key lists have their own domain.
+        let text = "edgeslot-keys 1\nserial 1\n";
+        let ks = both.sign_keys(text);
+        let tr = Trust::Keys(vec![new]);
+        assert_eq!(verify_keys(text, &ks, &tr).unwrap().len(), 1);
+        assert!(verify_keys(text, &both.sign_index(text), &tr).is_err());
+        assert!(verify_index(text, &ks, &tr).is_err());
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&t);
     }
 
     #[test]

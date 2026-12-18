@@ -37,8 +37,8 @@ fn tag_of(s: &str) -> String {
 }
 
 /// The repository's current index, or an empty one for a new folder.
-/// The existing index must carry a valid signature by `signer` (the
-/// maintainer never builds on an index someone else changed).
+/// The existing index must carry a valid signature by one of `signer`'s
+/// keys (the maintainer never builds on an index someone else changed).
 pub fn load(dir: &Path, signer: &Signer) -> Result<Index, String> {
     load_from(&Store::Dir(dir.to_path_buf()), signer)
 }
@@ -52,7 +52,7 @@ pub fn load_from(store: &Store, signer: &Signer) -> Result<Index, String> {
             else {
                 return Ok(Index::default());
             };
-            sign::verify_index(&text, &sig, &sign::Trust::Keys(vec![signer.public()]))
+            sign::verify_index(&text, &sig, &sign::Trust::Keys(signer.publics()))
                 .map_err(|e| format!("{}: {e} (not signed with this key)", ns.repo))?;
             return Index::parse(&text);
         }
@@ -64,7 +64,7 @@ pub fn load_from(store: &Store, signer: &Signer) -> Result<Index, String> {
     let text = fs::read_to_string(&ip).map_err(|e| format!("{}: {e}", ip.display()))?;
     let sp = dir.join(index::SIGNATURE);
     let sig = fs::read_to_string(&sp).map_err(|e| format!("{}: {e}", sp.display()))?;
-    sign::verify_index(&text, &sig, &sign::Trust::Keys(vec![signer.public()]))
+    sign::verify_index(&text, &sig, &sign::Trust::Keys(signer.publics()))
         .map_err(|e| format!("{}: {e} (not signed with this key)", ip.display()))?;
     Index::parse(&text)
 }

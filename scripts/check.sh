@@ -131,6 +131,9 @@ fi
 # 20-device run is `python3 scripts/fleet_sim.py --out ...`).
 stage fleet-sim python3 scripts/fleet_sim.py --devices 5 --canary 2
 
+# A release key handed over to three devices with the real binaries (faz-36/02).
+stage key-handover python3 scripts/key_handover_check.py
+
 # The shell blocks of README.md and docs/ marked <!-- doc-check --> (faz-3/03).
 stage doc-check python3 scripts/doc_check.py
 
