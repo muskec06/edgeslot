@@ -526,9 +526,11 @@ fn a_dependency_that_never_gets_ready_holds_only_until_after_timeout() {
         "after = [\"db\"]\nafter_timeout = 0\n",
     );
     let (mut sup, _) = Supervisor::new(cfg(&d), vec![quick, patient, db]).unwrap();
+    // The timeout starts inside start_all: measure from before it (under
+    // qemu-user start_all itself takes a noticeable part of the second).
+    let t0 = Instant::now();
     sup.start_all();
     assert_eq!(get(&sup.status(), "quick").state, State::Waiting);
-    let t0 = Instant::now();
     let st = wait_until(&mut sup, |st| {
         matches!(get(st, "quick").state, State::Running { .. })
     });

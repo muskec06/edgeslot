@@ -766,6 +766,17 @@ fn a_plugin_cannot_reach_another_plugins_descriptors() {
         // A pid namespace already hides the other plugin: nothing to reach.
         return;
     }
+    if std::env::var_os("EDGESLOT_UNDER_QEMU").is_some()
+        && field(line, "euid") == field(line, "other")
+    {
+        // qemu-user applies neither Landlock nor seccomp nor user namespaces
+        // (`edgeslotd features` under it: landlock_abi 0, seccomp false), so
+        // without root both plugins are the same unconfined user. Natively the
+        // same run has all three; as root under qemu each plugin still gets a
+        // user of its own and the checks below hold.
+        eprintln!("SKIP a_plugin_cannot_reach_another_plugins_descriptors: one user, no confinement under qemu-user");
+        return;
+    }
     assert_ne!(field(line, "fd"), "ok", "{line}");
     assert_ne!(field(line, "mem"), "ok", "{line}");
     if rustix::process::geteuid().is_root() {
