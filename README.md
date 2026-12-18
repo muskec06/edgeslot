@@ -181,59 +181,18 @@ under a real init in VMs (Debian 12 with systemd, Alpine 3.20 with OpenRC):
 running after a reboot, restarted after a crash, removed by `--uninstall
 --purge` (`scripts/vm_init.py`).
 
-## Fleet manager
+## Fleet management
 
-`edgeslot-fleet` is a single binary with a web panel for many devices:
-enrollment by token, labels and sites, staged rollouts of packages and
-of the runtime itself, configuration sets with label variables, revision
-diffs and two-person approval, alerts and webhooks, a signed audit trail,
-monthly per-site availability reports, roles scoped to labels and single
-sign-on. Each device runs the `edgeslot agent`, which only ever pulls
-signed packages and configuration.
+A device joins a fleet server with the `edgeslot agent`: it enrolls once
+with a token, reports health in signed heartbeats and only ever pulls
+signed packages and signed configuration; the server cannot make it run
+anything the device's trust keys did not sign. `install.sh --fleet` sets a
+device up in one command. The device side (agent, installer, protocol) is
+open source and documented in [docs/FLEET.md](docs/FLEET.md).
 
-![Fleet overview (demo data)](results/panel/2026-12-14-dark-overview.png)
-
-The whole path on one machine: a package repository, the server, a
-device that enrolls into the site `izmir`, and a configuration for that
-site:
-
-<!-- doc-check expect=^poll_ms = 500$ -->
-```sh
-# A repository with one signed plugin (docs/REPO.md).
-edgeslotd keygen release >/dev/null
-mkdir -p meter && printf 'name = "meter"\nversion = "1.0.0"\nexec = "run.sh"\n' > meter/slot.toml
-printf '#!/bin/sh\nexec sleep 3600\n' > meter/run.sh
-edgeslotd pack meter -o meter-1.0.0.slot --sign release.key >/dev/null
-edgeslot repo add repo meter-1.0.0.slot --sign release.key >/dev/null
-mkdir -p trusted && cp release.pub trusted/
-# The server and its first admin token.
-edgeslot-fleet admin token --data fleet --name admin > admin.token
-edgeslot-fleet serve --listen 127.0.0.1:8640 --data fleet --repo repo --trust trusted >fleet.log 2>&1 &
-until curl -fsS http://127.0.0.1:8640/healthz >/dev/null; do sleep 0.2; done
-FLEET=http://127.0.0.1:8640
-api() { curl -fsS -H "Authorization: Bearer $(cat admin.token)" -H 'Content-Type: application/json' "$@"; }
-# An enrollment token for the devices of one site.
-ENROLL=$(api -d '{"name":"izmir gateways","labels":{"site":"izmir"}}' $FLEET/api/v1/enroll-tokens |
-  sed -n 's/.*"token":"\(ese_[0-9a-f]*\)".*/\1/p')
-# A device: each agent round enrolls it (once), reports and installs what it should.
-agent() {
-  edgeslot agent --once --repo repo --trust trusted --cache cache --root slots --want meter \
-    --fleet $FLEET --enroll-token "$ENROLL" --device gw-izmir-1 --device-key gw.key
-}
-agent
-# A configuration for the site; the next round writes it next to the plugin.
-api -d '{"plugin":"meter","file":"meter.toml","name":"Meter polling","content":"poll_ms = 500\n","selector":{"site":"izmir"}}' \
-  $FLEET/api/v1/configs >/dev/null
-agent
-cat slots/meter/.config/meter.toml
-```
-
-Open http://127.0.0.1:8640 and sign in with the token to see the device.
-`edgeslot-fleet serve --demo 24` fills a server with simulated devices
-instead. In production: `install_fleet.sh` from the release files sets up
-the server as a service with its own user, and devices install with one
-command it serves (`curl <server>/install.sh | sh -s -- --fleet ...`).
-Everything else: [docs/FLEET.md](docs/FLEET.md).
+The fleet server itself (`edgeslot-fleet`: web panel, staged rollouts,
+sites, configuration sets, alerts, audit trail, reports, single sign-on)
+is a separate commercial product and is not part of this repository.
 
 ## Releases
 
@@ -241,8 +200,7 @@ Everything else: [docs/FLEET.md](docs/FLEET.md).
 ships into `dist/`: static `edgeslotd` and `edgeslot` for aarch64, armv7, x86_64 and i686,
 the runtime as a signed `edgeslotd-<version>.slot`, the Modbus → MQTT
 example plugins as signed `.slot` files, `modbus-sim` for trying them,
-the fleet server as a signed `edgeslot-fleet-<version>.slot` with its
-installer `install_fleet.sh`, `SHA256SUMS` and `THIRD_PARTY.md`. Builds are reproducible on one machine
+`SHA256SUMS` and `THIRD_PARTY.md`. Builds are reproducible on one machine
 (`--repro` builds twice and compares); paths are remapped so other machines
 can match.
 
@@ -333,9 +291,7 @@ memory, start-up and disk, which is what matters on a 512 MB board.
 
 ## License
 
-Open core. The runtime (`edgeslotd`), the SDKs, the `edgeslot` tool, the
-plugins, examples, scripts and documentation are licensed under the
-[Apache License 2.0](LICENSE) (see [NOTICE](NOTICE)). The fleet server
-(`crates/edgeslot-fleet`: `edgeslot-fleet` and its web panel) is
-proprietary, no license is granted: see
-[crates/edgeslot-fleet/LICENSE](crates/edgeslot-fleet/LICENSE).
+The runtime (`edgeslotd`), the SDKs, the `edgeslot` tool and agent, the
+plugins, examples, scripts and documentation in this repository are
+licensed under the [Apache License 2.0](LICENSE) (see [NOTICE](NOTICE)).
+The fleet server is a separate, proprietary product.

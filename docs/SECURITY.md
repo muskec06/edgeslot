@@ -1,8 +1,9 @@
 # Security
 
 Threat model of the runtime (`edgeslotd`), its plugins, the package and
-update chain and the fleet server (`edgeslot-fleet`, its API and panel),
-and the results of the audits against it.
+update chain and the device's side of fleet management (the agent), and
+the results of the audits against it. The fleet server is a separate
+product with its own security document.
 
 ## Assets
 
@@ -16,12 +17,6 @@ and the results of the audits against it.
   it a third party can speak for the device to the fleet server.
 - **Trust keys** (`/etc/edgeslot/trusted`): decide which packages run.
 - **The runtime itself** (root on most boards) and the host.
-- **The fleet server's data folder** (`/var/lib/edgeslot-fleet`, mode
-  700): records, the event chain, `server.key` (devices trust it for
-  configuration), frozen monthly reports (`reports/`, their digests are in
-  the chain) and the backups taken before an upgrade
-  (`upgrade-backups/`, mode 600: they hold `server.key` too).
-
 ## Attackers
 
 | Attacker | Can | Must not get |
@@ -29,8 +24,6 @@ and the results of the audits against it.
 | Hostile or compromised plugin | run any code as its own user inside its sandbox; read and write its work folder; talk to the runtime on its control socket; map rings of the topics it declared | other plugins' devices, rings, files, memory or signals; files outside its declared paths; the runtime's privileges; a stall or crash of the runtime |
 | Compromised package repository or mirror | serve any bytes | a package or index not signed by a trusted key; an older index replayed (serial) |
 | Compromised fleet server | send any desired state, config or rollout to its devices | an unsigned package installed; the device key |
-| Anyone who reaches the fleet server | send any HTTP to it, slowly or in bulk | a stalled server; a session or token by guessing; anything past the API without a token |
-| Fleet operator (`operator` role) | change devices, configs, rollouts, alert rules | admin actions (users, tokens, backup); requests from the server to its own machine or to cloud metadata |
 | Compromised device (its key) | send signed heartbeats, logs and results as itself | another device's records; markup or script in the operators' browsers; a stalled server |
 | Local network | reach the device's open ports | anything: neither the runtime nor the agent listens on a network port (plugins with `net = "open"` may) |
 
@@ -45,30 +38,7 @@ and the results of the audits against it.
 3. Device ↔ outside: packages (signed `SHA256SUMS`), repository index
    (signed, serial), fleet server (plain HTTP behind the operator's TLS
    proxy; signed heartbeats, signed configs). The device side is audited
-   in faz-22/06 and faz-25/01; the fleet side
-   in faz-22/07.
-
-## Single sign-on (faz-30/04)
-
-- Threat: a forged or replayed ID token signs someone in. Checks: RS256
-  only (`alg` none/HS* refused), PKCS#1 v1.5 verification with our own
-  modular arithmetic (`rsa.rs`, 2048–8192-bit keys, checked against
-  openssl signatures), keys only from the issuer's discovery document,
-  `iss`/`aud`/`azp`/`exp`/`iat`/`nonce`; `state` is single use and lives
-  10 minutes (at most 1000 waiting); the code is bound to the browser by
-  PKCE S256.
-- Threat: a provider account takes over a local admin. An SSO user is
-  `issuer|sub`; a name held by a local user or another subject is refused.
-- Threat: a person removed from the group keeps access. Role and scope
-  are read from the token at every sign-in; a session lasts at most 12 h,
-  or `--oidc-session-hours` (faz-31/03: from 1 h), after which the panel
-  goes back to the provider. An admin sees and closes a user's sessions
-  (one or all); removing the user, or changing role or scope, ends them
-  at once. They come back only if the provider still maps them.
-- The issuer must be https (http only to the loopback, for tests); the
-  client secret is read from a file, not the command line.
-- Not done: ES256/EdDSA tokens, SAML, SCIM provisioning, back-channel
-  logout; a real provider has not been tried (no account, D-202).
+   in faz-22/06 and faz-25/01.
 
 ## Out of scope
 
@@ -119,44 +89,6 @@ Checked, nothing found:
   rolls back, and a new agent that cannot reach its fleet server rolls
   back too (it could not be fixed remotely otherwise).
 
-## Audit faz-22/07 (2026-12-10, x86_64 cloud container)
-
-| # | Area | Finding | Severity | Status |
-| --- | --- | --- | --- | --- |
-| F1 | HTTP | Each connection held a worker thread while it sent its request, and the timeout was per read: 8 clients sending a byte every few seconds stopped the server for everyone (measured: 4 such clients against 2 workers held a normal request 29 s). No token needed. | High | Fixed: one thread reads all connections without blocking and hands only whole requests to workers; 30 s per request, 15 s idle, 10 000 connections, 64 MiB buffered (http.rs); with 50 slow clients a request is answered at once; tests `slow_clients_do_not_hold_the_workers`, `keep_alive_pipelining_and_split_bodies`, `oversized_and_chunked_requests_are_refused`. 10 000 devices: heartbeat p99 2.0 ms (x86) |
-| F2 | Tokens | An unknown `esf_` token read the tokens folder from disk again on every request, without a token or a limit; the read ran outside the store lock, so a reload racing a revoke could bring the revoked token back. | Medium | Fixed: reload under the lock, at most once a second per kind (store.rs); test `reloads_are_throttled_and_never_undo_a_revoke` |
-| F3 | Webhooks | An operator could point an alert webhook at the server's own machine or at 169.254.169.254 (cloud metadata) and probe them with "test" (SSRF). | Medium | Fixed: loopback, link-local, unspecified, multicast and broadcast targets refused on save and before each post; private networks allowed; `serve --allow-local-webhooks` for a receiver on the same machine; test `webhooks_to_this_machine_or_link_local_are_refused`. faz-25/02: the name is resolved once per message and the connection goes to the address that was checked (http directly, https through curl `--resolve`, so SNI and the certificate name stay the name; no redirect followed), which closes DNS rebinding between check and connect; tests `a_webhook_goes_to_the_address_that_was_checked`, https `request_to`. Residual: a server's outgoing HTTPS proxy (curl's `https_proxy`) resolves the name itself |
-| F4 | Handlers | A panic in a handler ended its worker thread for good; enough of them would empty the pool. No panic was found. | Low | Fixed: a panic answers 500 and keeps the worker; test `a_panicking_handler_answers_500_and_keeps_its_worker` |
-| F5 | Long-poll | One device could take all 50 000 `/wait` places with signed requests. | Low | Fixed: at most 4 per device |
-| F6 | Logins | Failed logins are limited per address (10 a minute), not per account: many addresses can still guess slowly; each try costs a PBKDF2. | Low | Fixed in faz-23/03: also 10 a minute per user name (password and two-factor code), and two-factor sign-in (`--require-2fa`). faz-24/01: wrong passwords count per user name and address (10) and per user name from all addresses (100), so one address cannot lock a user out; wrong codes (the password was right) stay at 10 per user name. Many addresses together can still lock a name for a minute at a time |
-
-Checked, nothing found:
-
-- **Roles:** every route needs `viewer` (GET), `operator` (changes) or
-  `admin` (users, tokens, backup); `each_role_can_do_exactly_its_share`.
-- **Tokens and sessions:** 256-bit random tokens, stored as SHA-256;
-  passwords PBKDF2-SHA256, compared in constant time, the same work for an
-  unknown user; session cookie `HttpOnly; SameSite=Strict` (`Secure`
-  behind https); a change through the cookie needs `X-Edgeslot-Panel: 1`
-  (CSRF); `X-Forwarded-For` is trusted only from loopback.
-- **Device channel:** the signature covers method, path, time, nonce and
-  body; ±300 s clock window; a nonce is accepted once; the device id is
-  derived from its key, so one device cannot write as another; a revoked
-  device is refused, also when it enrolls again.
-- **Input limits:** header 16 KiB, body 1 MiB, JSON depth (serde's 128),
-  config file 64 KiB, log lines 4 KiB and chunks 64 KiB, preview 32
-  plugins × 16 values × 64 characters, 8 webhooks per rule.
-- **Panel:** every text from devices and operators goes through `h()`;
-  CSP `default-src 'none'; script-src 'self'` (no inline script or event
-  attributes), `frame-ancestors 'none'`, `nosniff`.
-  `scripts/panel_xss_check.py` enrolls a real device whose name, version,
-  plugins and preview values are HTML and visits every page: shown as
-  text on 6, markup on none (`results/2026-12-10-panel-xss.json`).
-- **Fuzzing:** `crates/edgeslot-fleet/tests/fuzz.rs`: 6000 random
-  operator requests on 40 routes, 3000 signed device requests with random
-  bodies, 400 broken byte streams on a real socket: no panic, the server
-  answers afterwards.
-
 ## Audit faz-25/01 (2026-12-10, x86_64 cloud container)
 
 The device side again, for what came after faz-22/06: the agent as a
@@ -190,61 +122,9 @@ Checked, nothing found:
 - **Pins and channels from an answer:** only versions in the signed index
   install (an older signed one is a rollback, out of scope as before).
 
-## Tamper-evident audit trail (faz-26/04)
-
-Each line of the server's event log carries `prev`, the SHA-256 of the
-line before it as written (the first line of a new log: 64 zeros; lines
-from before faz-26/04 have none and may only come first). `GET
-/api/v1/events/export` (admin) gives every kept file as written and ends
-with a line signed by the server key: the number of lines, the last
-line's digest and the time. `edgeslot verify-events FILE --server-key
-<hex>` finds a changed, removed or inserted line (the chain breaks) and a
-cut end (no longer the signed count and digest); tests
-`a_changed_removed_or_cut_event_is_caught`,
-`the_event_export_is_chained_across_rotation_and_restart`.
-
-Someone with the data folder and the server key can rewrite the whole
-log and sign it again. Against that, the server sends signed heads out
-itself (faz-27/04, `serve --audit-anchor-every <s> --audit-anchor-url
-<webhook>`, also on stdout); `verify-events --anchor <file>` checks that
-the export still holds each anchored line at or before its place (test
-`an_anchor_sent_earlier_catches_a_log_rewritten_and_signed_again`,
-`a_rewritten_log_signed_again_is_caught_by_an_earlier_anchor`). An
-anchor older than every kept line cannot be checked: a rewrite that also
-moves the times of all kept lines past the newest anchor looks rotated
-out, so keep anchors frequent and check the newest. What it does not do:
-a rewrite of lines logged after the newest anchor, files rotated out
-(gone; the oldest kept line starts the chain), outside time stamping
-(out of scope).
-
-## Audit faz-34/03 (2026-12-14, x86_64 cloud container)
-
-Before a release: the surfaces added since faz-25 (scoped roles and
-reports, OIDC, sessions, the revision diff, frozen reports, the site's
-worst devices, webhooks of kind `sites.report`, the server installer and
-the data-format marker).
-
-| Check | Result |
-| --- | --- |
-| scripts/scope_scan.py: every GET route (38) asked by an operator and a viewer scoped to `site=izmir`, with ankara's and izmir's ids | 100 answers (58 × 200, 16 × 403, 24 × 404, 2 × 409 for a token on `users/me/sessions`); none names a device, set, action or rollout outside izmir; the admin's answers do (39 names: the detector works) |
-| The same routes without a token | 401, except the probes, `install.sh`, `sso` and `info` (public by design) |
-| A scoped viewer's writes (configs, actions, rollouts, alert rules, windows, enroll tokens, device label and delete, config delete) | 403 each |
-| scripts/panel_xss_check.py, now with a config set whose name, notes and text are markup (the changes card) and a device in a site's worst devices (`--history-by site`) | the probe shows as text on 11 pages, becomes markup on none |
-| Dependency audit (scripts/audit_deps.py, advisory-db of 2026-12-14) | 26 registry crates, 0 advisories apply |
-| `unsafe` | edgeslotd 21, SDK 12 (fd/mmap boundary), fleet 1 (`sched_setscheduler`, D-180); none added |
-| install_fleet.sh | only a slot signed by the release key installs (forged slot, wrong key, changed file refused before anything is written); an option value with characters other than URL ones is refused (it would add lines to the unit) — found and fixed in this audit |
-| Upgrade backups | written 600 inside the 700 folder; a newer folder is refused before any write (scripts/upgrade_check.py) |
-
-Known and accepted: the plain `edgeslotd` that checks the signature is
-itself checked only against `SHA256SUMS` (as install.sh does): give
-`--key` from a second source. OIDC is tested against a mock identity
-provider only.
-
 ## Regressions
 
-The tests named above run in `bash scripts/check.sh`, the scope scan
-(scripts/scope_scan.py) and the installer test with them, the panel check
-too where Node and Playwright are installed. The dependency
+The tests named above run in `bash scripts/check.sh`. The dependency
 audit needs the advisory database and network, so it runs by hand:
 
 ```

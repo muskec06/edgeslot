@@ -46,13 +46,13 @@ stage fmt    cargo fmt --all -- --check
 stage clippy cargo clippy --workspace --all-targets -- -D warnings
 stage test   cargo test --workspace -q
 if command -v shellcheck >/dev/null; then
-    stage shellcheck shellcheck -s sh scripts/install.sh scripts/test_install_sh.sh scripts/install_fleet.sh scripts/test_install_fleet.sh
+    stage shellcheck shellcheck -s sh scripts/install.sh scripts/test_install_sh.sh
 else
     echo "  skip  shellcheck (not installed)"
 fi
 stage seccomp-tables bash -c 'python3 scripts/gen_seccomp_tables.py >/dev/null && git diff --exit-code crates/edgeslotd/src/sandbox_tables.rs'
 for t in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-unknown-linux-musl i686-unknown-linux-musl; do
-    stage "build-$t" cargo build -q --release -p edgeslotd -p edgeslot-tool -p container-run -p edgeslot-fleet --target "$t"
+    stage "build-$t" cargo build -q --release -p edgeslotd -p edgeslot-tool -p container-run --target "$t"
 done
 
 # One .slot package carrying the four static edgeslotd builds: the ELF
@@ -76,8 +76,8 @@ stage package-4arch pack4
 
 # Release build, dry run for one target with a throwaway key: the runtime
 # slot it makes must install and verify (scripts/release.sh, faz-3/01), and
-# install.sh must install, run and remove it (scripts/test_install_sh.sh);
-# install_fleet.sh the fleet server (scripts/test_install_fleet.sh).
+# install.sh must install, run and remove it (scripts/test_install_sh.sh;
+# its --fleet part runs in the fleet server's repository, D-223).
 release_dry() {
     local d; d="$(mktemp -d)"
     local es=target/x86_64-unknown-linux-musl/release/edgeslotd
@@ -88,10 +88,8 @@ release_dry() {
         $es install "$d/dist/edgeslotd-"*.slot --root "$d/rt" --trust "$d/trusted" >/dev/null &&
         "$d/rt/edgeslotd/current/edgeslotd" --version | grep -q '^edgeslotd ' &&
         $es inspect "$d/dist/meter-"*.slot | grep -q "signed   [0-9a-f]" &&
-        FLEET_BIN=target/x86_64-unknown-linux-musl/release/edgeslot-fleet \
-            sh scripts/test_install_sh.sh "$d/dist" >"$d/ish.log" 2>&1 &&
-        sh scripts/test_install_fleet.sh "$d/dist" >"$d/ifl.log" 2>&1 ||
-        { cat "$d/ish.log" "$d/ifl.log" 2>/dev/null; false; }
+        sh scripts/test_install_sh.sh "$d/dist" >"$d/ish.log" 2>&1 ||
+        { cat "$d/ish.log" 2>/dev/null; false; }
     local rc=$?; rm -rf "$d"; return $rc
 }
 stage release-dry release_dry
@@ -134,23 +132,7 @@ stage fleet-sim python3 scripts/fleet_sim.py --devices 5 --canary 2
 # The shell blocks of README.md and docs/ marked <!-- doc-check --> (faz-3/03).
 stage doc-check python3 scripts/doc_check.py
 
-# A caller scoped to one site sees nothing of another on any GET route;
-# viewers write nothing; anonymous callers get 401 (faz-34/03).
-stage scope-scan bash -c 'cargo build -q --release -p edgeslot-fleet -p edgeslot-tool && python3 scripts/scope_scan.py >/dev/null'
-
-# Hostile device and operator text never becomes panel markup (faz-22/07);
-# needs Node and Playwright, as the panel screenshots do.
-if node -e 'require("playwright")' 2>/dev/null; then
-    stage panel-xss bash -c 'cargo build -q --release -p edgeslot-fleet && python3 scripts/panel_xss_check.py'
-fi
-
-# The panel's QR encoder (faz-24/02): recorded symbols; zbarimg, when
-# installed, reads each one back.
-if command -v node >/dev/null; then
-    stage panel-qr node scripts/qr_test.js
-fi
-
-for b in edgeslotd edgeslot container-run edgeslot-fleet; do
+for b in edgeslotd edgeslot container-run; do
     if [ -x "target/aarch64-unknown-linux-musl/release/$b" ]; then
         echo "  info  aarch64 $b size: $(stat -c %s "target/aarch64-unknown-linux-musl/release/$b") bytes"
     fi

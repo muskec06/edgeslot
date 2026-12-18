@@ -54,19 +54,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "edgeslot-fleet"
-version = "0.0.1"
-dependencies = [
- "edgeslot-tool",
- "edgeslotd",
- "libc",
- "rustix",
- "serde",
- "serde_json",
- "signal-hook",
-]
-
-[[package]]
 name = "edgeslot-proto"
 version = "0.0.1"
 dependencies = [
@@ -85,7 +72,6 @@ dependencies = [
 name = "edgeslot-tool"
 version = "0.0.1"
 dependencies = [
- "edgeslot-fleet",
  "edgeslotd",
  "serde_json",
 ]

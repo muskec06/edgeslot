@@ -9,9 +9,13 @@ A block is checked when the line before its ```sh fence is
 Each block runs with `bash -e` in a fresh scratch folder that holds links to
 the repository's sdk/, examples/ and scripts/, with target/release first on
 PATH (edgeslotd is built first). Background jobs a block leaves behind are
-killed. Usage: python3 scripts/doc_check.py [--bin-dir DIR] [files...]
+killed. Usage: python3 scripts/doc_check.py [--bin-dir DIR | --refs-only] [files...]
   --bin-dir DIR  use the edgeslotd in DIR (e.g. an installed release) instead
                  of building target/release
+  --refs-only    only the reference check, of the files named or of all
+                 top-level docs: scripts/ paths, and the API table of
+                 docs/FLEET.md where the fleet server's source is present
+                 (its own repository, D-223)
 """
 
 import os
@@ -28,10 +32,13 @@ MARK = re.compile(r"^<!-- doc-check(?: expect=(.*?))? -->$")
 LINKS = ["sdk", "examples", "scripts"]
 TIMEOUT = 120
 # References checked in every top-level doc (faz-34/04): each scripts/ path
-# exists, and each route in an API table of FLEET.md is one the server has.
+# exists, and each route in an API table of FLEET.md is one the server has
+# (where crates/edgeslot-fleet exists: the fleet server's repository).
 REF_DOCS = ["README.md"] + [os.path.join("docs", f) for f in sorted(os.listdir(os.path.join(ROOT, "docs")))
                             if f.endswith(".md")]
-SCRIPT_REF = re.compile(r"\bscripts/[A-Za-z0-9_./-]*[A-Za-z0-9_]")
+# `edgeslot:scripts/...` names a file of the public repository from the fleet
+# server's repository (D-223): not checked here.
+SCRIPT_REF = re.compile(r"(?<!edgeslot:)\bscripts/[A-Za-z0-9_./-]*[A-Za-z0-9_]")
 API_ROW = re.compile(r"^\| `(GET|POST|PUT|PATCH|DELETE) (/[^` ]*)`")
 CODE_ROUTE = re.compile(r'\("(GET|POST|PUT|PATCH|DELETE)"(?: \| "[A-Z]+")*, \[([^\]]*)\]\)')
 
@@ -41,6 +48,8 @@ def server_routes():
     a set of literals, None (any one) or "..." (the rest)."""
     out = []
     src = os.path.join(ROOT, "crates", "edgeslot-fleet", "src")
+    if not os.path.isdir(src):
+        return None
     for f in sorted(os.listdir(src)):
         text = open(os.path.join(src, f), encoding="utf-8").read()
         for m in re.finditer(r'\(((?:"[A-Z]+"(?: \| )?)+|_), \[([^\]]*)\]\)', text):
@@ -102,17 +111,17 @@ def variants(path):
     return [o.replace("//", "/") for o in out]
 
 
-def check_refs():
+def check_refs(docs=None):
     """Missing scripts and unknown API routes the docs name."""
     bad = []
     routes = server_routes()
-    for d in REF_DOCS:
+    for d in docs or REF_DOCS:
         for n, line in enumerate(open(os.path.join(ROOT, d), encoding="utf-8").read().splitlines(), 1):
             for ref in SCRIPT_REF.findall(line):
                 if not os.path.exists(os.path.join(ROOT, ref.rstrip("."))):
                     bad.append(f"{d}:{n}: {ref} does not exist")
             m = API_ROW.match(line)
-            if m and d == "docs/FLEET.md":
+            if m and d == "docs/FLEET.md" and routes is not None:
                 for path in variants(m.group(2).replace("\\|", "|").split("?")[0]):
                     if not route_known(routes, m.group(1), path):
                         bad.append(f"{d}:{n}: {m.group(1)} {path} is not a server route")
@@ -154,11 +163,16 @@ def run(code, bin_dir):
 def main():
     args = sys.argv[1:]
     bin_dir = os.path.join(ROOT, "target/release")
+    if args[:1] == ["--refs-only"]:
+        bad = check_refs(args[1:])
+        for b in bad:
+            print("FAIL " + b)
+        print(f"doc_check: {len(bad)} broken references")
+        sys.exit(1 if bad else 0)
     if args[:1] == ["--bin-dir"]:
         bin_dir, args = os.path.abspath(args[1]), args[2:]
     else:
-        build = subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool",
-                                "-p", "edgeslot-fleet"],
+        build = subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"],
                                cwd=ROOT)
         if build.returncode != 0:
             sys.exit("doc_check: build failed")
