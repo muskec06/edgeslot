@@ -6,7 +6,7 @@ only the hardware it declared (serial, I2C, GPIO, TCP peers) and talks to
 other plugins over shared memory without copies. The runtime is one static
 binary (about 0.9 MB) for aarch64, armv7, x86_64 and i686.
 
-**Status:** pre-release (0.0.x). Tested on x86_64 and i686 machines and in
+**Status:** 0.1.0 prepared, not yet published. Tested on x86_64 and i686 machines and in
 emulated ARM virtual machines (qemu). It has not run on a real board yet;
 see [Measurements](#measurements).
 

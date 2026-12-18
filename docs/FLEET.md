@@ -69,7 +69,7 @@ its fingerprint against a second source.
 `POST /api/v1/devices/<id>/heartbeat`, signed, a JSON object:
 
 ```json
-{"version": "0.0.1", "arch": "aarch64", "every": 10, "uptime": 3600, "mem_kb": 900,
+{"version": "0.1.0", "arch": "aarch64", "every": 10, "uptime": 3600, "mem_kb": 900,
  "plugins": [{"name": "meter", "version": "1.0.0", "state": "running", "restarts": 0, "last_exit": null}]}
 ```
 

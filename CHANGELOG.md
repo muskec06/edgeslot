@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — unreleased
+## 0.1.0 — prepared 2026-12-18, not yet released
 
 The first release. Everything below was tested on x86_64 and i686 and in
 emulated ARM (aarch64, armv7) virtual machines; it has not run on a real

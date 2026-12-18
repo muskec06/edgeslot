@@ -10,28 +10,28 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
 name = "chain-filter"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "edgeslot-sdk",
 ]
 
 [[package]]
 name = "chain-logger"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "edgeslot-sdk",
 ]
 
 [[package]]
 name = "chain-sensor"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "edgeslot-sdk",
 ]
 
 [[package]]
 name = "container-run"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "signal-hook",
 ]
@@ -44,7 +44,7 @@ checksum = "9547879431a90e352a35863a54416d92898a787b9af09e6ae2e09a96bd78be80"
 
 [[package]]
 name = "edgeslot-bench"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "edgeslot-sdk",
  "edgeslotd",
@@ -55,14 +55,14 @@ dependencies = [
 
 [[package]]
 name = "edgeslot-proto"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "rustix",
 ]
 
 [[package]]
 name = "edgeslot-sdk"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "edgeslot-proto",
  "rustix",
@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "edgeslot-tool"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "edgeslotd",
  "serde_json",
@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "edgeslotd"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ed25519-compact",
  "edgeslot-proto",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "hello-plugin"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "edgeslot-sdk",
 ]
@@ -133,7 +133,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "modbus-reader"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "edgeslot-sdk",
  "edgeslotd",
@@ -142,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "mqtt-bridge"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "edgeslot-sdk",
  "edgeslotd",

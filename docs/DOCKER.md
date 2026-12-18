@@ -331,7 +331,7 @@ only the 0.4 MB plugin, the engine pulls the image.
 
 ```sh
 edgeslot import nodered/node-red:4.0.5 -o node-red.slot --sign release.key \
-    --container dist/container-run-0.0.1-x86_64 [--engine-socket /run/podman/podman.sock] [--arg ...]
+    --container dist/container-run-0.1.0-x86_64 [--engine-socket /run/podman/podman.sock] [--arg ...]
 ```
 
 container-run also takes `--volume <name or path>:<path>[:ro]`,
