@@ -1,0 +1,39 @@
+# Release build (faz-35/03): the release files built in CI the same way as
+# `bash scripts/release_ci.sh` by hand: four architectures, each built
+# twice and compared, every slot's signature checked, SHA256SUMS checked.
+# Started by hand (Actions -> release -> Run workflow) or by a v* tag.
+# The files are uploaded as the `edgeslot-dist` artifact only: no GitHub
+# Release, not even a draft (publishing is the maintainer's step).
+# Signing: the EDGESLOT_RELEASE_KEY secret (the text of the .key file) and
+# the EDGESLOT_RELEASE_PUB variable (the text of its .pub). Without them
+# the run signs with a throwaway key and the folder says UNSIGNED.txt.
+name: release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl, armv7-unknown-linux-musleabihf, x86_64-unknown-linux-musl, i686-unknown-linux-musl
+      - name: Release build, built twice and compared, signatures checked
+        env:
+          EDGESLOT_RELEASE_KEY: ${{ secrets.EDGESLOT_RELEASE_KEY }}
+          EDGESLOT_RELEASE_PUB: ${{ vars.EDGESLOT_RELEASE_PUB }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: bash scripts/release_ci.sh --out dist ${TAG:+--tag "$TAG"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edgeslot-dist
+          path: dist/
+          if-no-files-found: error

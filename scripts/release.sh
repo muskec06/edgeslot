@@ -7,7 +7,7 @@
 # Usage: bash scripts/release.sh --key <name.key> [--out dist] [--targets "t1 t2"] [--repro]
 #   The version is the workspace version (Cargo.toml); bump it there.
 #   --repro  build everything a second time in another target folder and
-#            compare the binaries byte for byte.
+#            compare the binaries byte for byte; a difference fails.
 # Paths are remapped (--remap-path-prefix) so builds on other machines can
 # match; the build uses its own target folder (target/dist-build).
 set -euo pipefail
@@ -127,6 +127,7 @@ if [ "$repro" = 1 ]; then
         done
     done
     echo "release: reproducibility: $diffs differing binaries"
+    [ "$diffs" = 0 ] || exit 1
 fi
 
 echo "release: edgeslot $version -> $out/"

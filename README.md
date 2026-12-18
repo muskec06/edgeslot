@@ -201,8 +201,27 @@ ships into `dist/`: static `edgeslotd` and `edgeslot` for aarch64, armv7, x86_64
 the runtime as a signed `edgeslotd-<version>.slot`, the Modbus → MQTT
 example plugins as signed `.slot` files, `modbus-sim` for trying them,
 `SHA256SUMS` and `THIRD_PARTY.md`. Builds are reproducible on one machine
-(`--repro` builds twice and compares); paths are remapped so other machines
-can match.
+(`--repro` builds twice and compares, and fails on a difference); paths are
+remapped so other machines can match.
+
+CI builds the same files: the `release` workflow (started by hand or by a
+`v*` tag) runs `bash scripts/release_ci.sh`, which runs `release.sh --repro`
+for the four architectures, opens every slot with the public key alone,
+checks `SHA256SUMS` and uploads the folder as the `edgeslot-dist` artifact.
+It creates no GitHub Release; publishing is a separate, manual step. The
+signing key comes from the `EDGESLOT_RELEASE_KEY` secret (the `.key` file's
+text) and the `EDGESLOT_RELEASE_PUB` variable (the `.pub` file's text);
+without them the run signs with a throwaway key and the folder carries
+`UNSIGNED.txt`. A tag must equal `v` + the workspace version.
+
+Release steps:
+
+1. Set `version` in `Cargo.toml` (`[workspace.package]`) and the heading in
+   `CHANGELOG.md`; `bash scripts/check.sh` ends with "check: OK".
+2. `bash scripts/release_ci.sh --key release.key` by hand, or push the
+   `v<version>` tag and take the workflow's artifact.
+3. Publish `dist/` (a GitHub Release or your own server) and the `.pub`
+   devices trust.
 
 ## Isolation
 

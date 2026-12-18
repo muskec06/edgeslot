@@ -36,6 +36,13 @@ board yet (see README, Measurements).
   packages, the runtime and the agent itself (docs/FLEET.md).
 - `install.sh --fleet`: a device joins a fleet server in one command.
 
+### Release build
+
+- `scripts/release_ci.sh` and the `release` workflow: the release folder
+  built twice and compared for every architecture, each slot's signature
+  checked with the public key alone; uploaded as an artifact, never
+  published by CI. Steps in README, Releases.
+
 ### Not yet
 
 - Measurements on a real board (memory, latency, boot time).
