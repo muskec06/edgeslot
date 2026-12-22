@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One update-agent device in a full-system ARM VM (faz-4/05b), for
+# One update-agent device in a full-system ARM VM, for
 # scripts/fleet_sim.py --vm: the Debian 11 netboot kernel with virtio-net
 # (virtio modules from the installer initrd), qemu user networking (the host is
 # 10.0.2.2), the cross-built edgeslotd and edgeslot. The device installs

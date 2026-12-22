@@ -1,4 +1,4 @@
-//! One stage of the comparison workload (faz-1/06), runnable as an
+//! One stage of the comparison workload, runnable as an
 //! Edgeslot plugin or as a plain process / container:
 //!
 //! ```text

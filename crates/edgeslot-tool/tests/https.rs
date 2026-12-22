@@ -176,7 +176,7 @@ fn curl_streams_replies_ranges_redirects_and_bodies() {
     let r = http::get(&url("/missing"), None, &mut Vec::new()).unwrap_err();
     assert_eq!(r.kind(), io::ErrorKind::NotFound);
 
-    // Pinned (faz-25/02): a name that resolves nowhere reaches the given
+    // Pinned: a name that resolves nowhere reaches the given
     // address, and the certificate is checked against the name.
     let port: u16 = base.rsplit(':').next().unwrap().parse().unwrap();
     let pinned = Url::parse(&format!("https://pinned.invalid:{port}/up")).unwrap();

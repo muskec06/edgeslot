@@ -191,7 +191,7 @@ fn sandbox_can_be_switched_off() {
     sup.shutdown();
 }
 
-/// faz-7/02: `work_dirs` are created in the work folder and `.slot` names
+/// `work_dirs` are created in the work folder and `.slot` names
 /// the plugin's folder; a symlink the plugin left in its work folder is
 /// not followed (nothing is created outside it).
 #[test]
@@ -582,7 +582,7 @@ fn mounts_work_in_a_runtime_that_is_not_root() {
 #[test]
 fn dev_is_private_in_a_runtime_that_is_not_root() {
     // The runtime runs as nobody; the plugin gets a /dev of its own in its
-    // user namespace (faz-11/03).
+    // user namespace.
     if !rustix::process::geteuid().is_root() {
         eprintln!("note: not root, cannot start a runtime as another user; skipped");
         return;
@@ -780,7 +780,7 @@ fn a_plugin_cannot_reach_another_plugins_descriptors() {
     assert_ne!(field(line, "fd"), "ok", "{line}");
     assert_ne!(field(line, "mem"), "ok", "{line}");
     if rustix::process::geteuid().is_root() {
-        // A root runtime gives each plugin a user of its own (faz-22/06):
+        // A root runtime gives each plugin a user of its own:
         // the kernel's same-user checks keep them apart even without
         // Landlock.
         assert_ne!(field(line, "euid"), field(line, "other"), "{line}");

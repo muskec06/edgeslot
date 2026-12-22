@@ -1,4 +1,4 @@
-//! Automatic rollback (faz-2/04): a new version that crashes at start,
+//! Automatic rollback: a new version that crashes at start,
 //! never says Hello, or crashes later is replaced by the previous one, on
 //! disk too; a healthy version is kept.
 
@@ -143,7 +143,7 @@ fn bad_versions_roll_back_good_one_stays() {
     assert_eq!(current(&slot), "5.0");
     assert!(status(&slot).contains("\"ok\""));
 
-    // A version with a new topic is applied live (faz-22/02).
+    // A version with a new topic is applied live.
     let p = package(
         &d,
         "6.0",
@@ -168,7 +168,7 @@ fn bad_versions_roll_back_good_one_stays() {
     let _ = fs::remove_dir_all(&d);
 }
 
-/// The run file (faz-6/04): restarts of the running version, its last
+/// The run file: restarts of the running version, its last
 /// exit and memory, rewritten as they change; counted afresh per version.
 #[test]
 fn run_file_counts_restarts_of_the_running_version() {

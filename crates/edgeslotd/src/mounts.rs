@@ -1,4 +1,4 @@
-//! `[[mount]]` (faz-8/02): package files and work folders seen at the
+//! `[[mount]]`: package files and work folders seen at the
 //! absolute paths a program was built with, in the plugin's private mount
 //! namespace. Everything is resolved and opened in the runtime; the forked
 //! child only runs mount syscalls on the prepared data.
@@ -7,7 +7,7 @@
 //! ancestor (a "shadow"); every entry the ancestor had is bound back, so
 //! the plugin still sees e.g. /etc/passwd next to a new /etc/nginx.
 //!
-//! A runtime that is not root (faz-9/03) gives the child a user namespace
+//! A runtime that is not root gives the child a user namespace
 //! of its own, mapping only the runtime's user: the child has the
 //! capabilities to mount there until it execs the plugin (as that user,
 //! without them). Detached copies cannot be made in the runtime then, so

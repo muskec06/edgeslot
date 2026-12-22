@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A serial port on the container path (faz-15/02, D-128), end to end with
+"""A serial port on the container path, end to end with
 podman: a pty (root:dialout 0660, as udev makes a USB adapter) is passed by
 a compose file as /dev/ttyACM0 to node-red (an interpreted image: the
 container path). `edgeslot import-compose --container`, `edgeslotd install`
@@ -11,7 +11,7 @@ ungranted device by its unit test).
 Usage: sudo python3 scripts/container_device_check.py [--out results/<file>.json] [--bin-dir target/release]
        [--image nodered/node-red:4.0] [--label L]
 Needs root, podman and its API service on /run/podman/podman.sock, network
-for the pull. Board: not measured (no USB adapter, D-049).
+for the pull. Board: not measured (no USB adapter).
 """
 import argparse
 import grp
@@ -68,7 +68,7 @@ def main():
     os.chmod(host, 0o660)
     w = tempfile.mkdtemp(prefix="es-cdev-")
     os.chmod(w, 0o755)
-    res = {"step": "faz-15/02-container-aygit", "image": a.image, "host_device": "pty slave (root:dialout 0660)",
+    res = {"step": "container-device", "image": a.image, "host_device": "pty slave (root:dialout 0660)",
            "at": AT}
     got = b""
     try:
@@ -129,11 +129,11 @@ def main():
     # granted node, with its group, is the container's /dev/ttyACM0; the
     # data path is the native one's (serial_at_check.py).
     node = (res.get("in_container") or "").splitlines()
-    res["read_note"] = "a pty slave cannot be written outside its devpts; a USB adapter can (board: ölçülmedi)"
+    res["read_note"] = "a pty slave cannot be written outside its devpts; a USB adapter can (board: not measured)"
     res["passed"] = (res.get("import_rc") == 0 and bool(res.get("serial_line"))
                      and res.get("port_1880_s") is not None and bool(node)
                      and node[0] == f"{res.get('host_node')} dialout 660")
-    res["machine"] = f"{arch} {a.label} ({os.uname().release}); board: ölçülmedi"
+    res["machine"] = f"{arch} {a.label} ({os.uname().release}); board: not measured"
     text = json.dumps(res, indent=1, ensure_ascii=False)
     print(text)
     if a.out:

@@ -1,4 +1,4 @@
-//! container-run: one container as an Edgeslot plugin (D-060, D-080).
+//! container-run: one container as an Edgeslot plugin.
 //!
 //! Images that do not convert to a package (interpreted programs: Node.js,
 //! JVM, Erlang) run in podman (or Docker) next to Edgeslot. This plugin
@@ -62,7 +62,7 @@ struct Opts {
 
 fn parse(args: Vec<String>) -> Result<Opts, String> {
     let mut o = Opts {
-        // The runtime's binding of `needs.engine` (D-124), else podman's.
+        // The runtime's binding of `needs.engine`, else podman's.
         socket: std::env::var("EDGESLOT_ENGINE_SOCKET")
             .unwrap_or_else(|_| "/run/podman/podman.sock".into()),
         image: String::new(),
@@ -262,8 +262,7 @@ fn creds() -> Option<(u32, u32, Vec<u32>)> {
 }
 
 /// Which part of `socket`'s path the engine socket is denied by: the first
-/// folder this process cannot search, or the socket it cannot write
-/// (faz-14/02).
+/// folder this process cannot search, or the socket it cannot write.
 fn denied(socket: &str) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
     let (uid, gid, groups) = creds()?;
@@ -511,7 +510,7 @@ fn relay(mut r: impl Read) {
 /// copied into the work folder once (`$HOME/seed/<n>`), so the container
 /// may change it and finds its changes after a restart, as with a compose
 /// bind mount; a copy the package left out (an empty folder) is an empty
-/// folder. Returns the bind (faz-14/03, D-125).
+/// folder. Returns the bind.
 fn seed(n: usize, sd: &str) -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
     let mut parts = sd.splitn(3, ':');
@@ -566,8 +565,7 @@ fn run(o: &Opts) -> Result<u8, String> {
         o.volumes.push(seed(n, sd)?);
     }
     // The runtime binds a declared port at its path in the plugin's own
-    // /dev (`serial.at`); absent there, the manifest did not grant it
-    // (faz-15/02, D-128).
+    // /dev (`serial.at`); absent there, the manifest did not grant it.
     for (host, c) in &o.devices {
         if !std::path::Path::new(c).exists() {
             return Err(format!(

@@ -1,4 +1,4 @@
-# A small edge stack (faz-10/03): an MQTT broker, telegraf reading it and
+# A small edge stack: an MQTT broker, telegraf reading it and
 # the host's memory, InfluxDB 1.11 storing the metrics.
 # `edgeslot import-compose docker-compose.yml -o out --sign k.key --mounts`
 # makes one package per service (service names resolve to 127.0.0.1 in

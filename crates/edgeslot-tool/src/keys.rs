@@ -1,5 +1,5 @@
 //! A repository's key list: how devices learn a new release key and drop
-//! a revoked one without anyone touching them (faz-36/02).
+//! a revoked one without anyone touching them.
 //!
 //! ```text
 //! edgeslot-keys 1

@@ -1,4 +1,4 @@
-//! Atomic install of `.slot` packages into versioned folders (faz-2/03).
+//! Atomic install of `.slot` packages into versioned folders.
 //!
 //! Layout under the slot root (default /var/lib/edgeslot/slots):
 //!
@@ -291,7 +291,7 @@ pub fn rollback(slot: &Path, version: &str) -> Result<(), String> {
 /// Status file of a slot: the last update event, as one JSON object.
 pub const STATUS_FILE: &str = "update.json";
 /// What the running plugin is doing, written by `edgeslotd run` into each
-/// installed slot (faz-6/04): one JSON object, see [`write_run`].
+/// installed slot: one JSON object, see [`write_run`].
 pub const RUN_FILE: &str = "run.json";
 
 /// Writes `text` (one JSON object) as the slot's run file, atomically but

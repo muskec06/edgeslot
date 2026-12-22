@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Release build (faz-3/01): static edgeslotd for four architectures, the
+# Release build: static edgeslotd for four architectures, the
 # runtime and the agent as signed .slot files, the example plugins as signed .slot files,
 # the Modbus simulator for the quick start, install.sh, SHA256SUMS and a third-party
 # license list, all in one folder.
 #
 # Usage: bash scripts/release.sh --key <name.key> [--key <next.key>] [--out dist] [--targets "t1 t2"] [--repro]
-#   A second --key also signs every slot (a release key handover, faz-36/02;
+#   A second --key also signs every slot (a release key handover;
 #   docs/SECURITY.md); each key's .pub goes into the folder.
 #   The version is the workspace version (Cargo.toml); bump it there.
 #   --repro  build everything a second time in another target folder and
@@ -61,7 +61,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/runtime"
 printf 'name = "edgeslotd"\nversion = "%s"\nexec = "edgeslotd"\n\n[health]\nstable_seconds = 30\n' \
     "$version" >"$work/runtime/slot.toml"
-# The agent's own slot (faz-23/01): installed next to the runtime, it
+# The agent's own slot: installed next to the runtime, it
 # updates itself the same way.
 mkdir -p "$work/agent"
 printf 'name = "edgeslot"\nversion = "%s"\nexec = "edgeslot"\n\n[health]\nstable_seconds = 30\n' \
@@ -95,11 +95,11 @@ done
 for pub in "${pubs[@]}"; do
     [ -f "$pub" ] && cp "$pub" "$out/"
 done
-# The installer itself, so <release URL>/install.sh exists (faz-36/01).
+# The installer itself, so <release URL>/install.sh exists.
 cp scripts/install.sh "$out/install.sh"
-# The AppArmor profile install.sh loads where it exists (faz-12/03).
+# The AppArmor profile install.sh loads where it exists.
 cp packaging/apparmor/edgeslotd "$out/apparmor-edgeslotd"
-# The license (Apache-2.0, D-221).
+# The license (Apache-2.0).
 cp LICENSE "$out/LICENSE"
 cp NOTICE "$out/NOTICE"
 

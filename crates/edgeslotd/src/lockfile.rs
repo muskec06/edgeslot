@@ -1,9 +1,9 @@
 //! An advisory lock on a file: held while the process runs, gone with it,
 //! even after a crash. The fleet server holds one on its data folder so
-//! offline tools know it is running (faz-22/05); the agent one on its
-//! cache (faz-25/01).
+//! offline tools know it is running; the agent one on its
+//! cache.
 //!
-//! A POSIX record lock (`fcntl(F_SETLK)`), not `flock` (faz-29/02): a
+//! A POSIX record lock (`fcntl(F_SETLK)`), not `flock`: a
 //! `flock` lock belongs to the open file, and every child forked while it
 //! is open shares it until its exec closes the descriptor. With other
 //! threads starting processes, a lock just released stayed taken 13-40 %
@@ -104,7 +104,7 @@ mod tests {
         let _ = std::fs::remove_file(&p);
     }
 
-    /// The cause found in faz-29/02: with other threads starting
+    /// Why this is not `flock`: with other threads starting
     /// processes, a released lock must come free at once, every time.
     #[test]
     fn a_released_lock_is_free_while_other_threads_start_processes() {

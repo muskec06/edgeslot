@@ -4,7 +4,7 @@ A small plugin runtime for Linux single-board computers and industrial
 gateways. Each plugin is an ordinary executable in its own process, gets
 only the hardware it declared (serial, I2C, GPIO, TCP peers) and talks to
 other plugins over shared memory without copies. The runtime is one static
-binary (about 0.9 MB) for aarch64, armv7, x86_64 and i686.
+binary (1.0 to 1.2 MB) for aarch64, armv7, x86_64 and i686.
 
 **Status:** 0.1.0 prepared, not yet published. Tested on x86_64 and i686 machines and in
 emulated ARM virtual machines (qemu). It has not run on a real board yet;
@@ -27,8 +27,8 @@ It is not:
 
 - a container engine: no images, layers or registries; plugins share the
   host's libraries and kernel (they are sandboxed, not virtualised);
-- a cluster scheduler: plugins do not move between machines (the fleet
-  manager below installs, configures and watches each device);
+- a cluster scheduler: plugins do not move between machines (each device
+  pulls its own packages and configuration);
 - tied to a vendor: protocol support (Modbus, MQTT) lives in separate
   plugins, not in the runtime.
 
@@ -157,6 +157,10 @@ no further option, the rest need a port, config or data path given
 
 ## Install
 
+**No release is published yet, so the address below answers 404 until the
+first one.** Until then build a release folder with your own key
+([Releases](#releases)) and pass it to `install.sh --from`.
+
 On a fresh Debian or Raspberry Pi OS machine, from a published release
 (the installer and the release key come from the same folder; compare the
 key's fingerprint with the one in the release notes):
@@ -239,7 +243,7 @@ without them the run signs with a throwaway key and the folder carries
 `UNSIGNED.txt`. A tag must equal `v` + the workspace version. To hand the
 release key over to a new one, both keys sign for a while and the
 repository's key list moves the devices to the new key
-([docs/SECURITY.md](docs/SECURITY.md#release-keys-faz-3602)).
+([docs/SECURITY.md](docs/SECURITY.md#release-keys)).
 
 Release steps:
 
@@ -278,7 +282,7 @@ Every number below (1 MB = 1024 KB) comes from a file in [`results/`](results/) 
 the machine it was taken on. **No board numbers exist yet**: "emulated VM"
 rows ran in qemu-system on the x86 machine, so their timings say nothing
 about a real ARM board. The target board (BeagleBone, armv7) is "not
-measured". Method: [docs/OLCUM.md](docs/OLCUM.md).
+measured". Method: [docs/MEASURING.md](docs/MEASURING.md).
 
 Machines: *x86 dev* = 4 vCPU cloud VM, Xeon 2.1 GHz, Linux 6.18;
 *armv7 VM* / *aarch64 VM* = qemu-system virt machine, 1 CPU, Linux 5.10,
@@ -286,54 +290,66 @@ emulated.
 
 | Measurement | Machine | Value | Source |
 | --- | --- | --- | --- |
-| Runtime RSS, Faz 2 gate (static musl) | x86 dev, x86_64 | 1044 KB | `2026-12-04-gate-faz2.json` |
-| | x86 dev, i686 | 1064 KB | `2026-12-04-gate-faz2.json` |
-| | armv7 VM, 512 MB | 960 KB | `2026-12-04-gate-faz2.json` |
-| | aarch64 VM, 512 MB | 924 KB | `2026-12-04-gate-faz2.json` |
+| Runtime RSS with one plugin (static musl) | x86 dev, x86_64 | 1264 KB | `2026-12-22-x86-gate-update.json` |
+| | x86 dev, i686 | 1240 KB | `2026-12-22-i686-gate-update.json` |
+| | armv7 VM, 512 MB | 1076 KB | `2026-12-22-qemu-system-armv7-vm.json` |
+| | aarch64 VM, 512 MB | 1076 KB | `2026-12-22-qemu-system-aarch64-vm.json` |
 | | BeagleBone | not measured | – |
-| Plugin outage during runtime self-update | x86 dev, x86_64 / i686 | 26 / 30 ms | `2026-12-04-gate-faz2.json` |
-| | armv7 VM, 512 / 128 MB | 226 / 200 ms | `2026-12-04-gate-faz2.json` |
-| | aarch64 VM | 175 ms | `2026-12-04-gate-faz2.json` |
+| Plugin outage during runtime self-update | x86 dev, x86_64 / i686 | 28 / 28 ms | the same files |
+| | armv7 VM / aarch64 VM | 199 / 311 ms | the same files |
 | | BeagleBone | not measured | – |
-| Modbus → MQTT chain, start to first record | x86 dev | 124 ms | `2026-12-04-gate-faz1.json` |
-| | armv7 VM | 344 ms | `2026-12-04-qemu-system-armv7-vm.json` |
-| | aarch64 VM | 209 ms | `2026-12-04-qemu-system-aarch64-vm.json` |
+| Modbus → MQTT chain, start to first record | x86 dev | 123 ms | `2026-12-22-x86-gate-chain.json` |
+| | armv7 VM / aarch64 VM | 328 / 251 ms | the VM files above |
 | | BeagleBone | not measured | – |
-| Bus latency, 1 KB records, p50 / p99 | x86 dev | 36 / 121 µs | `2026-12-04-x86-bench.json` |
-| | armv7 VM | 94 / 592 µs | `2026-12-04-qemu-system-armv7-vm.json` |
-| | aarch64 VM | 115 / 679 µs | `2026-12-04-qemu-system-aarch64-vm.json` |
+| Bus latency, 1 KB records, p50 / p99 | x86 dev | 51 / 385 µs | `2026-12-22-x86-bench.json` |
+| | armv7 VM | 121 / 792 µs | the VM files above |
+| | aarch64 VM | 192 / 1070 µs | the VM files above |
 | | BeagleBone | not measured | – |
-| `edgeslotd` binary size (release, stripped) | x86_64 / aarch64 build | 915 536 / 908 104 bytes | `2026-12-04-x86-bench.json` |
 
-Footprint with N idle plugins (x86 dev, glibc build of the runtime, which
-is larger than the static musl build above; `2026-12-04-x86-bench.json`):
+The latencies move between runs on this shared cloud machine: earlier runs
+gave 36 / 121 µs (`2026-12-04-x86-bench.json`) on x86.
+
+Size of the static `edgeslotd` (release, stripped; read from the build of
+2026-12-22, bytes): x86_64 1 249 800, i686 1 223 944, armv7 1 089 844,
+aarch64 1 083 896.
+
+Footprint with N idle plugins (x86 dev, glibc build of the runtime, whose
+RSS is larger than the static musl build's above; `2026-12-22-x86-bench.json`):
 
 | Idle plugins | Runtime RSS | Runtime PSS | Plugin RSS (avg) | Start until all connected |
 | --- | --- | --- | --- | --- |
-| 1 | 2.8 MB | 1.3 MB | 2.0 MB | 7 ms |
-| 10 | 3.3 MB | 1.5 MB | 2.0 MB | 22 ms |
-| 50 | 4.5 MB | 2.7 MB | 2.0 MB | 130 ms |
+| 1 | 3.0 MB | 1.3 MB | 2.0 MB | 10 ms |
+| 10 | 3.4 MB | 1.6 MB | 2.0 MB | 34 ms |
+| 50 | 4.7 MB | 2.8 MB | 2.0 MB | 160 ms |
 
-The runtime grows by about 34 KB RSS per plugin; idle CPU stays at 0 %.
+The runtime grows by about 35 KB RSS per plugin; idle CPU was 0 % with 1
+and 10 plugins and 0.5 % with 50.
 
 ### Edgeslot vs Docker
 
 Same three-stage workload (source → filter → sink, 16-byte records at
 1 kHz), same static binary; Docker 29 with three alpine containers on Unix
-sockets, which is Docker's cheapest path (D-044). x86 dev only; BeagleBone:
+sockets, which is Docker's cheapest path. x86 dev only; BeagleBone:
 not measured. `python3 scripts/docker_compare.py` (as root);
-`results/2026-12-04-x86-docker-compare.json`.
+`results/2026-12-22-x86-docker-compare.json`.
 
 | | Edgeslot | Docker |
 | --- | ---: | ---: |
-| Memory, everything running (RSS) | 2.5 MB | 190 MB (daemons alone 152 MB) |
-| Start to first record | 13 ms | 740 ms |
-| Latency p50 / p99 | 111 / 726 µs | 141 / 1189 µs |
-| Disk (runtime + workload) | 1.5 MB | 235 MB (engine 222 MB + image 13 MB) |
-| Update of one stage | 0.45 MB | 0.45 MB layer (base cached) |
+| Memory, everything running (RSS) | 2.9 MB | 192 MB (daemons alone 157 MB) |
+| Start to first record | 12 ms | 1072 ms |
+| Latency p50 / p99 | 133 / 1166 µs | 139 / 725 µs |
+| Disk (runtime + workload) | 1.6 MB | 224 MB (engine 212 MB + image 12 MB) |
+| Update of one stage | 0.43 MB | 0.43 MB layer (base cached) |
 
-Latency is close: both paths are a few context switches. The gap is in
-memory, start-up and disk, which is what matters on a 512 MB board.
+There is no latency advantage: both paths are a few context switches, and
+which side has the better p99 changes from run to run (111 / 726 against
+141 / 1189 µs on 2026-12-04). The gap is in memory, start-up and disk,
+which is what matters on a 512 MB board.
+
+## Contributing and security
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build and check a change,
+[SECURITY.md](SECURITY.md) how to report a vulnerability in private.
 
 ## License
 

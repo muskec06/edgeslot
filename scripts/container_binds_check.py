@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bound folders on the container path (faz-14/03, D-125), end to end with
+"""Bound folders on the container path, end to end with
 podman: a compose file runs node-red (an interpreted image: the container
 path) with `./nr-data:/data`, where flows.json answers GET /edgeslot with
 "seeded". `edgeslot import-compose --container`, `edgeslotd install` and
@@ -59,7 +59,7 @@ def main():
     arch = os.uname().machine
     w = tempfile.mkdtemp(prefix="es-binds-")
     os.chmod(w, 0o755)
-    res = {"step": "faz-14/03-container-bagli-dosya", "image": a.image, "bind": "./nr-data:/data"}
+    res = {"step": "container-binds", "image": a.image, "bind": "./nr-data:/data"}
     try:
         subprocess.run([es, "keygen", "k"], cwd=w, check=True, capture_output=True)
         os.makedirs(os.path.join(w, "trust"))
@@ -111,7 +111,7 @@ def main():
     runs = res.get("runs", [])
     res["passed"] = (len(runs) == 2 and all(r["answer"] == "seeded" for r in runs)
                      and any(".config" in f for f in runs[0]["seed_files"]))
-    res["machine"] = f"{arch} {a.label} ({os.uname().release}); board: ölçülmedi"
+    res["machine"] = f"{arch} {a.label} ({os.uname().release}); board: not measured"
     text = json.dumps(res, indent=1, ensure_ascii=False)
     print(text)
     if a.out:

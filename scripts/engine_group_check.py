@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Checks the podman.socket drop-in of `install.sh --engine-group` (D-129)
+"""Checks the podman.socket drop-in of `install.sh --engine-group`
 under real systemd: the socket comes up root:edgeslot-engine 0660, a
 process given the group reaches the API (GET /_ping), one without it is
-refused. /run/podman is root 0700, so, as the runtime does for a plugin
-(D-124), the child binds the socket to an open path in its own mount
+refused. /run/podman is root 0700, so, as the runtime does for a plugin,
+the child binds the socket to an open path in its own mount
 namespace before it drops to nobody. Needs root, systemd and podman's podman.socket unit.
 
 The drop-in text is read from scripts/install.sh, so the check follows it.

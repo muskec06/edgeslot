@@ -1,4 +1,4 @@
-# Release build (faz-35/03): the release files built in CI the same way as
+# Release build: the release files built in CI the same way as
 # `bash scripts/release_ci.sh` by hand: four architectures, each built
 # twice and compared, every slot's signature checked, SHA256SUMS checked.
 # Started by hand (Actions -> release -> Run workflow) or by a v* tag.

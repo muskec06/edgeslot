@@ -135,7 +135,7 @@ fn with_write(text: String, dir: &Path) -> String {
     }
 }
 
-/// faz-22/02: a plugin added while running may declare topics nobody had:
+/// A plugin added while running may declare topics nobody had:
 /// the ring is made then, and its publisher and a subscriber added later
 /// meet on it. Plugins already running are not touched.
 #[test]

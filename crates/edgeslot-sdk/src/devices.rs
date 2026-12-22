@@ -141,7 +141,7 @@ impl I2c {
 
     fn check(&self, addr: u16) -> io::Result<()> {
         // The kernel cannot restrict i2c-dev by address; the SDK refuses
-        // undeclared addresses so honest plugins fail early (see D-022).
+        // undeclared addresses so honest plugins fail early.
         if self.addresses.contains(&addr) {
             Ok(())
         } else {

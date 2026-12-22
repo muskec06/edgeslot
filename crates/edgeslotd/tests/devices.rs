@@ -245,7 +245,7 @@ fn with_write(text: String, dir: &Path) -> String {
     }
 }
 
-/// A port a program opens by name (`serial.at`, faz-13/04): a pty's slave
+/// A port a program opens by name (`serial.at`): a pty's slave
 /// appears at /dev/ttyACM0 in the plugin's private /dev, and only there;
 /// what the plugin writes reaches the master. Run as root, the plugin
 /// (nobody) gets the node's group (tty) for it.

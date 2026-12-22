@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`edgeslot import --try` on the images that do not run unchanged (faz-8/03).
+"""`edgeslot import --try` on the images that do not run unchanged.
 
 For each image: `edgeslot import <ref> --arch x86_64 --mounts --try <s>`;
 the `suggest:` lines that are import options are then applied (by this
@@ -23,7 +23,7 @@ import shutil
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# The images import_batch --import-arg=--mounts leaves (faz-8/02).
+# The images import_batch --import-arg=--mounts leaves.
 IMAGES = [
     ("telegraf", "mirror.gcr.io/library/telegraf:1.32-alpine"),
     ("node-exporter", "quay.io/prometheus/node-exporter:v1.8.2"),
@@ -42,7 +42,7 @@ IMAGES = [
 CONFIGS = {"telegraf": "telegraf.conf", "fluent-bit": "fluent-bit.conf"}
 
 
-# influxdb's data paths come as --env suggestions since faz-11/04 (the
+# influxdb's data paths come as --env suggestions (the
 # dropped entrypoint script's defaults); no advice left to translate.
 ADVICE = []
 
@@ -126,8 +126,8 @@ def main():
     finally:
         shutil.rmtree(w, ignore_errors=True)
     fixed = sum(r["fixed_by_suggestion"] for r in rows)
-    res = {"step": "faz-9/05-config-yardimi" if a.only else "faz-8/03-import-deneme",
-           "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi",
+    res = {"step": "import-try-config" if a.only else "import-try",
+           "machine": f"x86_64 container ({os.uname().release}); board: not measured",
            "note": "import --mounts --try; suggested options applied by this script and tried again "
                    "(the tool only prints them); 'fixed' = the next trial is healthy",
            "secs": a.secs, "fixed_by_suggestion": fixed,

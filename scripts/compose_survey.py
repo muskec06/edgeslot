@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Field-style compose files as plugins (faz-12/04).
+"""Field-style compose files as plugins.
 
 For each stack in scripts/compose/survey/: `edgeslot import-compose --mounts`,
 install the packages that were made into one root, `edgeslotd run` it as
@@ -7,10 +7,10 @@ root for a while, then per service: imported or why not, run state and
 restarts, which published ports accept, and the import notes. The notes and
 errors are counted by cause.
 
-With --container (faz-13/02) the services whose image does not convert run
+With --container the services whose image does not convert run
 in podman through container-run (`import-compose --container`): needs the
 podman API service on /run/podman/podman.sock (given group edgeslot-engine,
-mode 0660, as `install.sh --engine-group` does; D-129); their images are pulled before
+mode 0660, as `install.sh --engine-group` does); their images are pulled before
 the run, and the engine volumes they made are removed after it.
 
 Usage: sudo python3 scripts/compose_survey.py [--out results/<file>.json] [--bin-dir target/release] [--secs 45] [--container]
@@ -93,11 +93,11 @@ def main():
     ap.add_argument("--secs", type=int, default=45)
     ap.add_argument("--label", default="container")
     ap.add_argument("--only", help="comma-separated stack names")
-    ap.add_argument("--container", action="store_true", help="interpreted images in podman (faz-13/02)")
+    ap.add_argument("--container", action="store_true", help="interpreted images in podman")
     ap.add_argument("--mirror", help="pull Docker Hub images through this mirror (e.g. mirror.gcr.io), "
                     "for Docker Hub's anonymous pull limit; the compose files are copied, not changed")
     a = ap.parse_args()
-    # Stacks share images (mosquitto): fetch each blob once (faz-14/04).
+    # Stacks share images (mosquitto): fetch each blob once.
     os.environ.setdefault("EDGESLOT_BLOB_CACHE", os.path.join(tempfile.gettempdir(), "edgeslot-blob-cache"))
     if not a.bin_dir:
         subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool",
@@ -154,7 +154,7 @@ def main():
                 m = tomllib.loads(subprocess.run(["tar", "-xOf", os.path.join(out, p), "slot.toml"],
                                                  capture_output=True, text=True).stdout)
                 kinds[p[:-5]] = "container" if m.get("exec") == "container-run" else "native"
-                # Compose resource limits (faz-16/04): [limits] natively, engine args on the container path.
+                # Compose resource limits: [limits] natively, engine args on the container path.
                 margs = m.get("args", [])
                 lim = dict(m.get("limits", {}))
                 lim.update({k[2:]: margs[i + 1] for i, k in enumerate(margs[:-1]) if k in ("--memory", "--cpus")})
@@ -215,8 +215,8 @@ def main():
                 if any(needle in t for t in sv["notes"] + [sv.get("error", "")]):
                     causes[c] = causes.get(c, 0) + 1
     allsv = [sv for st in report.values() for sv in st["services"].values()]
-    res = {"step": "faz-12/04-gercek-compose",
-           "machine": f"{os.uname().machine} {a.label} ({os.uname().release}); board: ölçülmedi",
+    res = {"step": "compose-survey",
+           "machine": f"{os.uname().machine} {a.label} ({os.uname().release}); board: not measured",
            "runtime": "root", "container_fallback": a.container, "mirror": a.mirror, "secs": a.secs, "stacks": report,
            "services": len(allsv), "imported": sum(s["imported"] for s in allsv),
            "running_no_restart": sum(s.get("state") == "running" and s.get("restarts") == 0 for s in allsv),

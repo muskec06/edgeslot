@@ -270,7 +270,7 @@ pub(crate) mod tests {
     }
 
     /// A waiter count another plugin zeroed (the Python SDK's non-atomic
-    /// update did, faz-22/05) costs latency, not the record.
+    /// update did) costs latency, not the record.
     #[test]
     fn a_miscounted_waiter_still_gets_the_record() {
         let (ring, sig, info) = topic(16, 8);

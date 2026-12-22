@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 0 gate with armv7 binaries under qemu-user (binfmt): functional check
+# Footprint gate with armv7 binaries under qemu-user (binfmt): functional check
 # on ARM without a board. Not a measurement. Needs root and qemu-user.
 # Usage: sudo bash scripts/emu_gate.sh [--out results/<date>-qemu-armv7-gate.json]
 set -euo pipefail
@@ -15,5 +15,5 @@ if [ ! -e "$BF/qemu-arm" ]; then
     grep -v '^#' "$conf" >"$BF/register"
 fi
 cargo build -q --release --target "$T" -p edgeslotd -p chain-sensor -p chain-filter -p chain-logger
-python3 scripts/gate_faz0.py --prebuilt "target/$T/release" --no-memory \
+python3 scripts/gate_footprint.py --prebuilt "target/$T/release" --no-memory \
     --machine "qemu-user armv7 on $(uname -m) $(uname -r) (emulator, not a board)" "$@"

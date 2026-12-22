@@ -11,8 +11,12 @@ ExecStart=/var/lib/edgeslot/runtime/edgeslotd/current/edgeslotd run /var/lib/edg
 Restart=always
 RestartSec=1
 KillMode=mixed
-# Hands edgeslotd its cgroup v2 subtree for plugin [limits] (D-015).
+# Hands edgeslotd its cgroup v2 subtree for plugin [limits].
 Delegate=yes
+# No ProtectSystem= or PrivateDevices= here: edgeslotd opens the devices and
+# paths each slot.toml declares and gives every plugin a sandbox of its own.
+CapabilityBoundingSet=~CAP_SYS_MODULE CAP_SYS_BOOT CAP_SYS_TIME CAP_MAC_ADMIN CAP_MAC_OVERRIDE
+LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target

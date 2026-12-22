@@ -462,7 +462,7 @@ fn command_line_round_trip() {
     ]);
     assert!(!ok && out.contains("not in the repository"), "{out}");
     let (ok, out) = run(&["list", "--repo", "https://example.invalid/", "--trust", t]);
-    assert!(!ok && out.contains("curl"), "{out}"); // https goes through curl (D-071)
+    assert!(!ok && out.contains("curl"), "{out}"); // https goes through curl
     let mut buf = String::new();
     fs::File::open(root.join("meter/current/slot.toml"))
         .unwrap()

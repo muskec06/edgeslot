@@ -1,4 +1,4 @@
-//! Delta downloads (faz-6/02, D-085): a package is cut into content-defined
+//! Delta downloads: a package is cut into content-defined
 //! chunks (a gear rolling hash, so an insertion moves only the chunks around
 //! it); the repository keeps the list next to the package
 //! (`pkgs/<file>.chunks`), the agent keeps one per cached package

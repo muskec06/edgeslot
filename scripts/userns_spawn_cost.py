@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cost of a private /dev for a runtime that is not root (faz-11/03).
+"""Cost of a private /dev for a runtime that is not root.
 
 Run as an unprivileged user (e.g. `su -s /bin/sh nobody -c "python3 -I
 scripts/userns_spawn_cost.py"`): 300 fork+exec of /bin/true, plain and with

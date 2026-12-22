@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start order between plugins (faz-10/02): mosquitto and a telegraf that
+"""Start order between plugins: mosquitto and a telegraf that
 reads it (inputs.mqtt_consumer stops telegraf at start when the broker is
 not reachable).
 
@@ -104,8 +104,8 @@ def main():
     with_after = [r for r in rows if r["after"]]
     ok = all(r["telegraf_restarts"] == 0 and r["telegraf_state"] == "running" and r["port_8094_ms"]
              for r in with_after)
-    res = {"step": "faz-10/02-baslatma-sirasi",
-           "machine": f"{arch} container ({os.uname().release}); board: ölçülmedi",
+    res = {"step": "start-order",
+           "machine": f"{arch} container ({os.uname().release}); board: not measured",
            "images": [MOSQUITTO, TELEGRAF], "mosquitto_init_secs": a.init_secs, "rounds": rows,
            "without_after_restarts": [r["telegraf_restarts"] for r in rows if not r["after"]],
            "with_after_restarts": [r["telegraf_restarts"] for r in with_after], "passed": ok}

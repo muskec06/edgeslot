@@ -96,7 +96,7 @@ impl DeviceProvider for KernelDevices {
 
     fn open_i2c(&self, b: &I2c) -> io::Result<Opened> {
         // i2c-dev grants the whole bus; the declared addresses are checked
-        // for conflicts but not enforced by the kernel (D-022).
+        // for conflicts but not enforced by the kernel.
         let fd = open_rw(&format!("/dev/i2c-{}", b.bus))?;
         Ok(Opened {
             kind: DeviceKind::I2c,
@@ -121,8 +121,8 @@ impl DeviceProvider for KernelDevices {
     }
 }
 
-/// gpio-cdev v2 uAPI (linux/gpio.h). Not exercised in CI (no GPIO chip);
-/// verified on a board in phase 1.
+/// gpio-cdev v2 uAPI (linux/gpio.h). Not exercised in CI (no GPIO chip),
+/// only against gpio-pl061 in a VM (scripts/vm_devices.sh); not yet on a board.
 #[allow(unsafe_code)]
 mod gpio_cdev {
     use std::io;

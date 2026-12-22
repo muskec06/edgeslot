@@ -67,6 +67,6 @@ Both counters are shared with every other plugin on the topic: update
 them with atomic instructions only (a language without them, such as
 Python, uses `FUTEX_WAKE_OP` with `FUTEX_OP_ADD`). A plain read-modify-
 write loses other plugins' updates: a lost `waiters += 1` left a C
-subscriber asleep while records arrived (faz-22/05). Sleep at most 1 s
+subscriber asleep while records arrived. Sleep at most 1 s
 before looking again, so a miscounting or hostile plugin costs latency,
 never records.

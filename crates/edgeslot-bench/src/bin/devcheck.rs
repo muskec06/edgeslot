@@ -1,4 +1,4 @@
-//! Test plugin for the virtual board (faz-4/02): exercises one device kind
+//! Test plugin for the virtual board: exercises one device kind
 //! through the runtime's descriptors and prints one result line.
 //!
 //!   devcheck gpio <chip> <line>                 set the output line 1, 0, 1 and read it back

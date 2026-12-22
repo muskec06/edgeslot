@@ -18,7 +18,7 @@ use crate::sign::{self, Signer, Trust, SIGNATURE};
 
 pub const SUMS: &str = "SHA256SUMS";
 /// Largest member accepted (a plugin binary or data file); Go programs
-/// imported from images reach 100 MB (promtail), D-079.
+/// imported from images reach 100 MB (promtail).
 pub const MAX_MEMBER: u64 = 256 << 20;
 /// Largest package accepted, all members together.
 pub const MAX_TOTAL: u64 = 1 << 30;
@@ -258,7 +258,7 @@ impl<R: Read + ?Sized> Read for MemberReader<'_, R> {
 const MAX_TEXT: u64 = 1 << 20;
 
 /// Reads every member, streaming (name, size, data) to `f` (members are not
-/// held in memory: an imported program can be 100 MB, D-079); checks limits,
+/// held in memory: an imported program can be 100 MB); checks limits,
 /// unique names and that SHA256SUMS comes last and matches, optionally
 /// followed by one SIGNATURE member. Returns the sums text and the
 /// signature text.
@@ -347,7 +347,7 @@ fn read_all<R: Read>(
 
 /// Writes a plain archive: `members` (name, bytes, mode) in order, then
 /// [`SUMS`] over them. The package format without a manifest; the fleet
-/// server's backups use it (faz-22/05).
+/// server's backups use it.
 pub fn write_archive(w: impl Write, members: &[(String, Vec<u8>, u32)]) -> io::Result<()> {
     write_archive_with(w, members, Vec::new())
 }
@@ -362,7 +362,7 @@ pub struct Streamed<'a> {
 }
 
 /// [`write_archive`], with more members streamed after `members`, in
-/// order (faz-29/01: a fleet backup's records and history, ~300 MB at
+/// order (a fleet backup's records and history, ~300 MB at
 /// 20 000 devices); their hashes are taken on the way.
 pub fn write_archive_with(
     w: impl Write,
@@ -421,7 +421,7 @@ pub struct Package {
 }
 
 /// A packaged plugin's exec: a path inside its folder, where `${ARCH}`
-/// stands for the architecture installed (faz-7/05b: a program that finds
+/// stands for the architecture installed (a program that finds
 /// its install tree next to its own folder, under `arch/<arch>/`).
 fn exec_name(m: &Manifest) -> Result<&str, String> {
     let e = m.exec.as_str();

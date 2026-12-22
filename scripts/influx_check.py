@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""influxdb 2.7 imported with --mounts: data at its own path (faz-10/05).
+"""influxdb 2.7 imported with --mounts: data at its own path.
 
 `edgeslot import influxdb:2.7-alpine --mounts` with the two paths the
 dropped entrypoint script set (INFLUXD_BOLT_PATH, INFLUXD_ENGINE_PATH, both
@@ -75,8 +75,8 @@ def main():
     es, tool = os.path.join(bins, "edgeslotd"), os.path.join(bins, "edgeslot")
     w = tempfile.mkdtemp(prefix="es-influx-")
     os.chmod(w, 0o755)
-    res = {"step": "faz-10/05-veri-baglama", "image": IMAGE, "env": ENV,
-           "machine": f"{os.uname().machine} {a.label or 'container'} ({os.uname().release}); board: ölçülmedi"}
+    res = {"step": "data-mounts", "image": IMAGE, "env": ENV,
+           "machine": f"{os.uname().machine} {a.label or 'container'} ({os.uname().release}); board: not measured"}
     d = None
     try:
         subprocess.run([es, "keygen", "k"], cwd=w, check=True, capture_output=True)

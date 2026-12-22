@@ -11,8 +11,8 @@ LOG="${CHECK_LOG:-/tmp/edgeslot-check.log}"
 FAILED=0
 
 # Tests make their scratch folders under TMPDIR (std::env::temp_dir) with
-# the process id in the name, so each run left new ones behind (faz-16/02,
-# D-132): this run gets its own folder, counted and removed at the end
+# the process id in the name, so each run left new ones behind:
+# this run gets its own folder, counted and removed at the end
 # (kept for a look when a stage failed or with EDGESLOT_KEEP_TMP=1). A short name: tests put Unix sockets
 # there (108-byte path limit). 1777 as /tmp: plugins run as other users.
 tmp_before=$(find /tmp -maxdepth 1 -name 'edgeslot-*' ! -name 'edgeslot-check.log*' 2>/dev/null | wc -l)
@@ -50,7 +50,7 @@ if command -v shellcheck >/dev/null; then
 else
     echo "  skip  shellcheck (not installed)"
 fi
-# Workflows parse, run scripts that exist, and publish nothing (faz-35/03).
+# Workflows parse, run scripts that exist, and publish nothing.
 stage workflows python3 scripts/workflow_check.py
 stage seccomp-tables bash -c 'python3 scripts/gen_seccomp_tables.py >/dev/null && git diff --exit-code crates/edgeslotd/src/sandbox_tables.rs'
 for t in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-unknown-linux-musl i686-unknown-linux-musl; do
@@ -77,9 +77,9 @@ pack4() {
 stage package-4arch pack4
 
 # Release build, dry run for one target with a throwaway key: the runtime
-# slot it makes must install and verify (scripts/release.sh, faz-3/01), and
+# slot it makes must install and verify (scripts/release.sh), and
 # install.sh must install, run and remove it (scripts/test_install_sh.sh;
-# its --fleet part runs in the fleet server's repository, D-223).
+# its --fleet part runs in the fleet server's repository).
 release_dry() {
     local d; d="$(mktemp -d)"
     local es=target/x86_64-unknown-linux-musl/release/edgeslotd
@@ -127,14 +127,14 @@ if [ "$FAILED" = 0 ]; then
     grep -E '^ +[0-9]+ \|' "$LOG" | tail -n 2 | sed 's/^/  bench /'
 fi
 
-# Pull updates with real daemons and agents, small fleet (faz-4/05; the
+# Pull updates with real daemons and agents, small fleet (the
 # 20-device run is `python3 scripts/fleet_sim.py --out ...`).
 stage fleet-sim python3 scripts/fleet_sim.py --devices 5 --canary 2
 
-# A release key handed over to three devices with the real binaries (faz-36/02).
+# A release key handed over to three devices with the real binaries.
 stage key-handover python3 scripts/key_handover_check.py
 
-# The shell blocks of README.md and docs/ marked <!-- doc-check --> (faz-3/03).
+# The shell blocks of README.md and docs/ marked <!-- doc-check -->.
 stage doc-check python3 scripts/doc_check.py
 
 for b in edgeslotd edgeslot container-run; do
@@ -151,7 +151,7 @@ if [ "$outside" -gt 0 ]; then
     find /tmp -maxdepth 1 -name 'edgeslot-*' ! -name 'edgeslot-check.log*' -newer "$LOG.tmpmark" 2>/dev/null | head -n 5
 fi
 # Folders kept by earlier failed runs go once nothing touched them for two
-# hours (a run takes ~16 min): they added up to gigabytes (faz-27/02).
+# hours (a run takes ~16 min): they added up to gigabytes.
 find /tmp -maxdepth 1 -type d -name 'es.????' -mmin +120 ! -path "$RUN_TMP" 2>/dev/null |
     while read -r old; do
         case "$old" in /tmp/es.????) rm -rf "$old" && echo "info  removed a kept tmp of an earlier run: $old" ;; esac

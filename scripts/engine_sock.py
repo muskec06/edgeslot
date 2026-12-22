@@ -1,4 +1,4 @@
-"""What `install.sh --engine-group` sets up for podman.socket (D-129), for
+"""What `install.sh --engine-group` sets up for podman.socket, for
 a podman API service started by hand (`podman system service`), which
 makes its socket root 0600: group edgeslot-engine, mode 0660. The runtime
 gives a plugin that declares the socket (`[needs] engine`) that group."""

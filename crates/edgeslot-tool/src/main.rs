@@ -1,4 +1,4 @@
-//! `edgeslot`: package repositories for Edgeslot devices (D-067).
+//! `edgeslot`: package repositories for Edgeslot devices.
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
@@ -12,7 +12,7 @@ use edgeslotd::sign::{Signer, Trust, DEFAULT_TRUST_DIR};
 use edgeslotd::{install, package};
 
 /// A new agent on trial must reach its fleet server within three rounds
-/// and this many seconds, or it rolls back (faz-23/01).
+/// and this many seconds, or it rolls back.
 const AGENT_TRIAL_GRACE_SECS: u64 = 10;
 
 /// The longest one `wait` at the fleet server lasts (its own limit is 25 s).
@@ -250,7 +250,7 @@ fn signer(o: &Opts) -> Result<Signer, String> {
     if o.sign.is_empty() {
         return Err("--sign <name.key> is required".into());
     }
-    // Several --sign: one signature line per key (key handover, faz-36/02).
+    // Several --sign: one signature line per key (key handover).
     Signer::load_all(&o.sign)
 }
 
@@ -354,7 +354,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     " (named by the file: compare it with server.pub)"
                 }
             );
-            // Signed heads kept elsewhere (faz-27/04): a rewrite shows.
+            // Signed heads kept elsewhere: a rewrite shows.
             let mut checked = 0;
             for a in &o.anchors {
                 let at = std::fs::read_to_string(a).map_err(|e| format!("{a}: {e}"))?;
@@ -423,9 +423,9 @@ fn run(args: &[String]) -> Result<(), String> {
             if !o.pos.is_empty() || o.every == 0 {
                 return Err(USAGE.into());
             }
-            // One agent per cache (faz-25/01): a second one (a manual
+            // One agent per cache: a second one (a manual
             // `--once` next to the service) would install into the same
-            // slots at the same time. A record lock: no child has it (faz-29/02).
+            // slots at the same time. A record lock: no child has it.
             std::fs::create_dir_all(&o.cache).map_err(|e| format!("{}: {e}", o.cache.display()))?;
             let lock_path = o.cache.join("agent.lock");
             let _lock = edgeslotd::lockfile::try_lock(&lock_path)
@@ -478,7 +478,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 )?),
                 None => None,
             };
-            // The agent updates itself like the runtime (faz-23/01): its
+            // The agent updates itself like the runtime: its
             // slot `edgeslot` under --runtime-root; a new version stays
             // only after it reached the fleet server.
             let mut me = match (&o.runtime_root, o.once) {
@@ -543,7 +543,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     a.pins = want.pins;
                 }
                 // The repository's key list first: a new release key is
-                // trusted before packages signed by it arrive (faz-36/02).
+                // trusted before packages signed by it arrive.
                 // An error is one of the round's.
                 let before = a.key_error.clone();
                 let changed = a.refresh_keys(&o.trust);
@@ -589,7 +589,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     };
                 }
                 // Until the next round, wait at the fleet server: it answers
-                // early when an operator asks for something (faz-22/01).
+                // early when an operator asks for something.
                 // Something was installed, or the trusted keys (or an error
                 // with them) changed: report it now, not a whole
                 // interval later (the panel acts on what is installed).

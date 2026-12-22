@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::fetch::write_atomic;
 
-/// Like [`write_atomic`], but readable by the owner only (faz-25/01):
+/// Like [`write_atomic`], but readable by the owner only:
 /// files that may hold configuration content (secrets of a plugin).
 pub fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
     use std::io::Write;
@@ -53,7 +53,7 @@ impl std::io::Write for Capped {
 /// Writes one configuration file into a slot's `.config` folder: the
 /// folder 0750 and the file 0640, both with the slot's owner and group,
 /// so neither another plugin's user nor any other local user can read
-/// it (faz-25/01). Atomic: a temporary file, then a rename.
+/// it. Atomic: a temporary file, then a rename.
 fn write_config(slot: &Path, file: &str, content: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -125,13 +125,13 @@ pub const RESTART_STAMP: &str = "restart.stamp";
 /// lost report is sent again instead of restarting twice.
 pub const ACTIONS_FILE: &str = "fleet-actions.json";
 /// How long the agent waits for edgeslotd to restart a plugin.
-/// Largest fleet server answer read (faz-25/01): a server or a
+/// Largest fleet server answer read: a server or a
 /// man in the middle cannot make the agent allocate without bound.
 pub const MAX_ANSWER: usize = 16 * 1024 * 1024;
 
 pub const RESTART_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// A remote action from the heartbeat answer (faz-21/02).
+/// A remote action from the heartbeat answer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionRequest {
     pub id: String,
@@ -239,7 +239,7 @@ pub fn read_log(state_dir: &Path, r: &LogRequest) -> Value {
     let path = state_dir.join(&r.plugin).join("plugin.log");
     // A runtime that is not root shares its user with the plugins: a link
     // or a FIFO left there must not make the agent (root) upload another
-    // file or block (faz-25/01).
+    // file or block.
     let opened = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc_nofollow() | 0o4000)
@@ -423,7 +423,7 @@ fn safe_name(s: &str, dot_ok: bool) -> bool {
 }
 
 /// Keeps `key` (64 hex digits) as the server key this device trusts,
-/// before it ever talks to the server (`--server-key`, faz-25/01): the
+/// before it ever talks to the server (`--server-key`): the
 /// first answer then cannot plant another one. A different key already
 /// kept is an error.
 pub fn pin_server_key(cache: &Path, key: &str) -> Result<(), String> {

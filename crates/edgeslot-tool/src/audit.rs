@@ -1,4 +1,4 @@
-//! Checks a fleet server's event log export (faz-26/04).
+//! Checks a fleet server's event log export.
 //!
 //! Every event line carries `prev`, the SHA-256 (hex) of the line before
 //! it, as the server wrote it; the export ends with a line
@@ -98,7 +98,7 @@ pub fn verify(text: &str, key: Option<&str>) -> Result<Report, String> {
     })
 }
 
-/// What an anchor says about an export (faz-27/04).
+/// What an anchor says about an export.
 #[derive(Debug, PartialEq)]
 pub enum Anchored {
     /// The anchored line is in the export, at this line (1-based).

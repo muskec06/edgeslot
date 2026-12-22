@@ -1,4 +1,4 @@
-//! Virtual field trial (faz-3/04): the Modbus -> MQTT chain under the real
+//! Virtual field trial: the Modbus -> MQTT chain under the real
 //! edgeslotd for hours, with random faults and updates, the way a gateway
 //! in the field would see them. A Rust binary so it runs inside the ARM VMs
 //! (scripts/vm_run.sh --trial), where there is neither python nor a broker.

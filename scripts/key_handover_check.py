@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A release key handed over to three devices, with the real binaries (faz-36/02).
+"""A release key handed over to three devices, with the real binaries.
 
 One HTTP repository served from here, three devices, each its own trust
 folder (holding the old key), cache and package root, updated by
@@ -161,7 +161,7 @@ def main():
         srv.shutdown()
     finally:
         shutil.rmtree(w, ignore_errors=True)  # our own mkdtemp folder
-    res = {"step": "faz-36/02-imza-anahtari-devri",
+    res = {"step": "key-handover",
            "machine": "x86_64 container, real binaries, one HTTP repository; board: not measured",
            "devices": 3, "checks": checks, "passed": all(checks.values()), "agent_messages": notes}
     text = json.dumps(res, indent=2, ensure_ascii=False)

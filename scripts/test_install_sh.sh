@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests scripts/install.sh against release files (faz-3/02), in a scratch
+# Tests scripts/install.sh against release files, in a scratch
 # root (--prefix): install with the examples, a tampered release is refused,
 # reinstall keeps plugins, the example chain runs from the installed files,
 # --repo installs packages with the update agent's first round,
@@ -11,7 +11,7 @@ set -u
 dist="$1"
 installer="${2:-$(dirname "$0")/install.sh}"
 t=$(mktemp -d)
-chmod 755 "$t"  # plugins run as nobody when root runs the daemon
+chmod 755 "$t"  # plugins run as other users when root runs the daemon
 fails=0
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
@@ -34,7 +34,7 @@ check examples_installed "[ -L '$lib/slots/meter/current' ] && [ -L '$lib/slots/
 check bin_link "[ \"\$(readlink '$P/usr/local/bin/edgeslotd')\" = /var/lib/edgeslot/runtime/edgeslotd/current/edgeslotd ]"
 check apparmor_profile "grep -q '^profile edgeslotd ' '$P/etc/apparmor.d/edgeslotd'"
 
-# --engine-group: the podman.socket drop-in (D-129), removed on uninstall.
+# --engine-group: the podman.socket drop-in, removed on uninstall.
 P4="$t/root4"
 sh "$installer" --from "$dist" --prefix "$P4" --engine-group >"$t/engine.log" 2>&1
 rc=$?
@@ -73,7 +73,7 @@ sim=""
 # channel's packages (index signed by its own key, trusted with --repo-key).
 tool="$P/usr/local/bin/edgeslot"
 check tool_installed "[ -x '$tool' ] && '$tool' --help >/dev/null"
-# The agent is its own signed slot next to the runtime (faz-23/01).
+# The agent is its own signed slot next to the runtime.
 check tool_is_a_slot "[ -L '$tool' ] && [ -L '$lib/runtime/edgeslot/current' ] && '$tool' --version | grep -q '^edgeslot '"
 (cd "$t" && "$rt" keygen repokey >/dev/null 2>&1)
 "$tool" repo add "$t/repo" "$dist"/meter-*.slot --sign "$t/repokey.key" >"$t/repo.log" 2>&1
@@ -84,7 +84,7 @@ check repo_agent_first_round "[ $rc = 0 ] && [ -L '$P3/var/lib/edgeslot/slots/me
 sh "$installer" --uninstall --purge --prefix "$P3" >"$t/purge3.log" 2>&1
 check purge_removes_agent "[ ! -e '$P3/var/cache/edgeslot' ] && [ ! -e '$P3/usr/local/bin/edgeslot' ]"
 
-# --fleet (faz-20/04): a fleet server serves install.sh, the release files
+# --fleet: a fleet server serves install.sh, the release files
 # and fleet.env; one command installs, trusts the repository key the
 # server names, enrolls the device and writes the units. Needs
 # FLEET_BIN (edgeslot-fleet) and curl; skipped otherwise (busybox VMs).
@@ -108,6 +108,7 @@ if [ -n "${FLEET_BIN:-}" ] && command -v curl >/dev/null 2>&1; then
     check fleet_repo_key "[ -f '$P5/etc/edgeslot/trusted/repokey.pub' ]"
     check fleet_enrolled "grep -q 'enrolled as device' '$t/fleetinst.log' && curl -fsS -H \"Authorization: Bearer \$(cat '$t/op')\" '$url/api/v1/devices' | grep -q '\"name\":\"gw-install\"'"
     check fleet_token_private "[ \"\$(stat -c %a '$P5/etc/edgeslot/agent.env')\" = 600 ] && grep -q '^EDGESLOT_ENROLL_TOKEN=ese_' '$P5/etc/edgeslot/agent.env'"
+    check fleet_unit_hardening "grep -qx 'ProtectSystem=strict' '$P5/etc/systemd/system/edgeslot-agent.service' && grep -q '^ReadWritePaths=.*/var/lib/edgeslot' '$P5/etc/systemd/system/edgeslot-agent.service' && grep -q '^CapabilityBoundingSet=~CAP_SYS_MODULE' '$P5/etc/systemd/system/edgeslotd.service'"
     check fleet_units "grep -qx 'Delegate=yes' '$P5/etc/systemd/system/edgeslotd.service' && grep -q -- '--fleet $url --device gw-install' '$P5/etc/systemd/system/edgeslot-agent.service' && grep -qx 'EnvironmentFile=-/etc/edgeslot/agent.env' '$P5/etc/systemd/system/edgeslot-agent.service' && ! grep -q ese_ '$P5/etc/systemd/system/edgeslot-agent.service'"
     sh "$installer" --fleet "$url" --enroll-token nope --prefix "$t/root6" >"$t/fleetbad.log" 2>&1
     rc=$?

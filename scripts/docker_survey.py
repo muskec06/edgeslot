@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Which Docker images could become .slot packages? Measured, not guessed
-(faz-4/06, D-068).
+"""Which Docker images could become .slot packages? Measured, not guessed.
 
 For each image: pull (linux/amd64), read its config (entrypoint, cmd,
 user, env, ports, volumes), export its file system and look at the binary
@@ -237,7 +236,7 @@ def main():
     counts = {}
     for r in rows:
         counts[r.get("class", "error")] = counts.get(r.get("class", "error"), 0) + 1
-    res = {"step": "faz-4/06-docker-arastirma", "machine": "x86_64 container, docker, linux/amd64 images",
+    res = {"step": "docker-survey", "machine": "x86_64 container, docker, linux/amd64 images",
            "counts": counts, "images": rows}
     text = json.dumps(res, indent=1, ensure_ascii=False)
     if a.out:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Edgeslot vs Docker on the same three-stage workload (faz-1/06).
+"""Edgeslot vs Docker on the same three-stage workload.
 
 src -> filter -> sink (chain-stage), 16-byte records every --interval-us.
 Edgeslot: three plugins on the shared-memory bus. Docker: three alpine

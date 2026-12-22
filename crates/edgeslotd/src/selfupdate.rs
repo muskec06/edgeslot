@@ -1,7 +1,7 @@
-//! The runtime's own update (faz-2/05).
+//! The runtime's own update.
 //!
 //! The runtime is installed like a plugin, with `edgeslotd install
-//! edgeslotd.slot --root <runtime-root>` (D-056): `<runtime-root>/edgeslotd/
+//! edgeslotd.slot --root <runtime-root>`: `<runtime-root>/edgeslotd/
 //! <version>/edgeslotd` plus `current`/`previous`, and the service starts
 //! `<runtime-root>/edgeslotd/current/edgeslotd run ... --runtime-root
 //! <runtime-root>`.
@@ -17,7 +17,7 @@
 //! Plugins are not handed over: they are stopped and started again.
 //!
 //! The update agent (`edgeslot agent --runtime-root`) updates itself the
-//! same way under the slot name `edgeslot` (faz-23/01), with one more
+//! same way under the slot name `edgeslot`, with one more
 //! condition: its trial ends only after it reached the fleet server
 //! ([`Runtime::healthy`]); one that does not within [`Runtime::require_ok`]
 //! rolls back like one that crashed.

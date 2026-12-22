@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""postgres imported with its first-start init, on an empty data folder (faz-7/05b, 05c).
+"""postgres imported with its first-start init, on an empty data folder.
 
 `edgeslot import postgres:16-alpine --init "<initdb ...>"`: the package
 carries the image's initdb as `[init]`, which the runtime runs once, in
@@ -8,7 +8,7 @@ then keep postgres running, port 5432 must accept connections and a query
 (with the image's psql, in docker) must work.
 
 Usage: python3 scripts/postgres_check.py [--out results/<file>.json] [--bin-dir target/release] [--mounts] [--arch armv7|aarch64]
-Needs: root (plugins run as nobody), docker. x86_64; board: not measured.
+Needs: root (plugins run as other users), docker. x86_64; board: not measured.
 """
 import argparse
 import json
@@ -28,7 +28,7 @@ IMAGE = "mirror.gcr.io/library/postgres:16-alpine"
 # trusted (initdb's default; no remote entry in pg_hba.conf), the Unix
 # socket in the data folder (the compiled-in /run/postgresql is the host's).
 INIT = "initdb -U postgres -c unix_socket_directories=."
-# With --mounts (faz-8/02): /run/postgresql is a private tmpfs in the plugin's
+# With --mounts: /run/postgresql is a private tmpfs in the plugin's
 # mount namespace, so initdb runs with no socket setting at all.
 INIT_MOUNTS = "initdb -U postgres"
 
@@ -52,9 +52,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out")
     ap.add_argument("--bin-dir")
-    ap.add_argument("--mounts", action="store_true", help="import with --mounts (faz-8/02)")
+    ap.add_argument("--mounts", action="store_true", help="import with --mounts")
     ap.add_argument("--arch", default="x86_64", choices=["x86_64", "armv7", "aarch64"],
-                    help="ARM: run under qemu-user, as import_batch.py --arch (faz-8/05)")
+                    help="ARM: run under qemu-user, as import_batch.py --arch")
     a = ap.parse_args()
     init = INIT_MOUNTS if a.mounts else INIT
     if not a.bin_dir:
@@ -71,10 +71,10 @@ def main():
         es = os.path.join(ROOT, "target", triple, "release", "edgeslotd")
     w = tempfile.mkdtemp(prefix="es-pg-")
     os.chmod(w, 0o755)
-    res = {"step": "faz-8/05-arm-oykunme" if emulated else ("faz-10/05-veri-baglama" if a.mounts else "faz-7/05c-ilk-acilis"),
+    res = {"step": "arm-emulated" if emulated else ("data-mounts" if a.mounts else "first-start"),
            "init": init, "mounts": a.mounts, "image": IMAGE, "arch": a.arch,
-           "machine": (f"qemu-user {a.arch} on x86_64 ({os.uname().release}): öykünme, kart değil; board: ölçülmedi"
-                       if emulated else f"{os.uname().machine} ({os.uname().release}), native; board: ölçülmedi")}
+           "machine": (f"qemu-user {a.arch} on x86_64 ({os.uname().release}): emulated, not a board; board: not measured"
+                       if emulated else f"{os.uname().machine} ({os.uname().release}), native; board: not measured")}
     try:
         sh([es, "keygen", "k"], cwd=w, check=True)
         trust = os.path.join(w, "trust")
@@ -85,7 +85,7 @@ def main():
                   "--arch", a.arch, "--init", init, *(["--mounts"] if a.mounts else [])], check=True)
         res["package_bytes"] = os.path.getsize(pkg)
         res["notes"] = [l[6:] for l in imp.stderr.splitlines() if l.startswith("note: ")]
-        # faz-10/05: with --mounts the data folder keeps its path (no vol/ in args/env/configs).
+        # With --mounts the data folder keeps its path (no vol/ in args/env/configs).
         m = tomllib.loads(sh(["tar", "-xOf", pkg, "slot.toml"]).stdout or "")
         named = m.get("args", []) + list(m.get("env", {}).values()) + m.get("init", {}).get("args", [])
         res["paths_rewritten"] = any("rewritten" in n for n in res["notes"]) or any("vol/" in x for x in named)

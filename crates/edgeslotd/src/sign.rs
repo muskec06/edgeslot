@@ -1,4 +1,4 @@
-//! Package signatures (Ed25519, D-052).
+//! Package signatures (Ed25519).
 //!
 //! A signature covers a package's SHA256SUMS text, prefixed with a domain
 //! string so it can never be confused with a signature over anything else.
@@ -13,7 +13,7 @@
 //!
 //! A [`Signer`] can hold several keys: it then writes one signature line per
 //! key (packages, indexes and key lists signed by the old and the new key
-//! while a release key is handed over, faz-36/02).
+//! while a release key is handed over).
 //!
 //! The same keys sign package repository indexes (the `edgeslot` tool),
 //! under their own domain string, so an index signature is never a valid
@@ -124,8 +124,8 @@ pub fn verify_config(
     pk.verify(message_in(CONFIG_DOMAIN, &text), &sig).is_ok()
 }
 
-/// What a fleet server signs at the end of an event log export
-/// (faz-26/04): the number of event lines, the SHA-256 of the last one and
+/// What a fleet server signs at the end of an event log export:
+/// the number of event lines, the SHA-256 of the last one and
 /// the export's Unix time, one per line.
 pub fn events_text(count: u64, last: &str, time: u64) -> String {
     format!("{count}\n{last}\n{time}")

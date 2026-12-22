@@ -158,8 +158,8 @@ by any other. To leave nothing to the first answer, pin it before the
 first contact: `edgeslot agent --server-key <hex>` (`install.sh
 --server-key`), the hex of the server's `server.pub`; a different key kept
 already is an error. The Enrollment page puts it in every install line
-(`POST /api/v1/enroll-tokens` answers `server_key` with the token,
-faz-26/02), so a device installed from the panel trusts no other key from
+(`POST /api/v1/enroll-tokens` answers `server_key` with the token),
+so a device installed from the panel trusts no other key from
 its first contact on. An agent pointed at plain `http://` on another
 machine warns at start: answers are not signed, so use https (a TLS proxy
 in front of the server).

@@ -1,4 +1,4 @@
-//! The YAML a docker-compose file uses, read into a JSON value (faz-10/03):
+//! The YAML a docker-compose file uses, read into a JSON value:
 //! block mappings and sequences by indentation, plain and quoted scalars,
 //! flow sequences (`[a, "b"]`) and empty flow mappings, comments. Anchors,
 //! tags, multi-line scalars (`|`, `>`) and multiple documents are refused

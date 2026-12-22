@@ -209,7 +209,7 @@ fn package_cmd(args: &[String]) -> ExitCode {
                 )
             })
         }
-        // Several --sign: one signature line per key (key handover, faz-36/02).
+        // Several --sign: one signature line per key (key handover).
         ("pack", [dir], Some(out)) => (!keys.is_empty())
             .then(|| Signer::load_all(&keys))
             .transpose()

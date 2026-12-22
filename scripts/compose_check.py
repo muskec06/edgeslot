@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""A docker-compose stack as plugins (faz-10/03).
+"""A docker-compose stack as plugins.
 
 `edgeslot import-compose scripts/compose/edge-stack/docker-compose.yml`
 (mosquitto, influxdb 1.11, telegraf with `depends_on` on both), install the
 three packages into one root (`--mounts`: service names such as
-`mosquitto` in telegraf.conf resolve to 127.0.0.1, faz-11/02), `edgeslotd run` it, then: every plugin running
+`mosquitto` in telegraf.conf resolve to 127.0.0.1), `edgeslotd run` it, then: every plugin running
 without a restart, an MQTT message published to the broker reaches InfluxDB
 through telegraf, and telegraf's host memory metrics are there too.
 
@@ -127,8 +127,8 @@ def main():
     ok = (all(r["state"] == "running" and r["restarts"] == 0 for r in runs.values())
           and mem is not None and got == 21.5
           and all(x["hosts_mounted"] for x in wiring.values()))
-    res = {"step": "faz-11/02-compose-ad-cozme",
-           "machine": f"{os.uname().machine} {a.label or 'container'} ({os.uname().release}); board: ölçülmedi",
+    res = {"step": "compose-names",
+           "machine": f"{os.uname().machine} {a.label or 'container'} ({os.uname().release}); board: not measured",
            "compose": os.path.relpath(COMPOSE, ROOT), "import_seconds": import_s, "notes": notes,
            "wiring": wiring, "runs": runs, "mem_in_influx_s": mem, "mqtt_value_in_influx": got, "passed": ok}
     text = json.dumps(res, indent=1, ensure_ascii=False)

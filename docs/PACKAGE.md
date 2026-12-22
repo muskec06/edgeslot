@@ -165,7 +165,7 @@ of the runtime's slot.toml), the service manager starts it again, it sees
 that it already started once on this trial, points `current` back at
 `previous` and execs that (`rolled_back`). After the trial it is kept (`ok`).
 
-The update agent updates itself the same way (faz-23/01): its slot is
+The update agent updates itself the same way: its slot is
 `edgeslot` under the same runtime root (`/usr/local/bin/edgeslot` links to
 `current/edgeslot`), `edgeslot --version` answers `edgeslot ...`, and an
 agent running with `--runtime-root` execs a newly installed version after

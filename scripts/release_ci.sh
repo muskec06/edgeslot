@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The release build as CI runs it (faz-35/03): scripts/release.sh for every
+# The release build as CI runs it: scripts/release.sh for every
 # architecture, built twice and compared (--repro), then each slot's
 # signature checked against the public key alone and SHA256SUMS checked.
 # .github/workflows/release.yml runs this; it runs the same way here.
@@ -13,7 +13,7 @@
 #     EDGESLOT_RELEASE_PUB    the text of its .pub file
 #     otherwise a throwaway key: the folder gets UNSIGNED.txt and its slots
 #     are for trying, not for devices.
-#   During a release key handover (docs/SECURITY.md, faz-36/02) a second key
+#   During a release key handover (docs/SECURITY.md) a second key
 #   signs too: --next-key <name.key>, or EDGESLOT_RELEASE_NEXT_KEY with
 #   EDGESLOT_RELEASE_NEXT_PUB; every slot must then open with each .pub alone.
 #   --tag: the git tag that started the run; it must be v<workspace version>.

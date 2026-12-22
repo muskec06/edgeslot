@@ -90,7 +90,7 @@ pub const DEV_RW: [&str; 6] = [
     "/dev/shm",
 ];
 
-/// Rights on a `serial.at` node in the private /dev (faz-13/04).
+/// Rights on a `serial.at` node in the private /dev.
 pub const DEV_NODE_RIGHTS: u64 = FS_READ_FILE | FS_WRITE_FILE | FS_TRUNCATE;
 
 // ---- Landlock ----------------------------------------------------------
@@ -402,8 +402,8 @@ fn section(abi: &Abi, allow_net: bool) -> Vec<Insn> {
 pub struct Prepared {
     pub ruleset: Option<OwnedFd>,
     pub filter: Option<Vec<Insn>>,
-    /// Paths whose rules are added in the child after its mounts
-    /// (faz-8/02): (path, Landlock access mask).
+    /// Paths whose rules are added in the child after its mounts:
+    /// (path, Landlock access mask).
     pub mount_rules: Vec<(std::ffi::CString, u64)>,
 }
 

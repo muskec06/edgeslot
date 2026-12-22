@@ -1,4 +1,4 @@
-//! Live version change (faz-2/03b): a running edgeslotd follows `install`,
+//! Live version change: a running edgeslotd follows `install`,
 //! restarting only the updated plugin; a version it cannot apply is
 //! refused and the running one kept.
 
@@ -116,7 +116,7 @@ fn running_daemon_follows_install() {
         .iter()
         .all(|(p, e)| *p == meter2 || *p == other && e.contains("/other/1.0/")));
 
-    // A version with a new topic is applied live (faz-22/02): its ring is
+    // A version with a new topic is applied live: its ring is
     // made then.
     let more = format!("{topic}[[publish]]\ntopic = \"m/new\"\nrecord_size = 16\n");
     install::install(&package(&d, "meter", "3.0", &more), &root, &open).unwrap();
@@ -151,7 +151,7 @@ fn running_daemon_follows_install() {
     let _ = fs::remove_dir_all(&d);
 }
 
-/// Remote configuration (faz-19/04): the slot's `.config/` is copied to the
+/// Remote configuration: the slot's `.config/` is copied to the
 /// plugin's work folder when it starts, and a new `config.stamp` restarts
 /// the plugin (same version) with the new files.
 #[test]
@@ -226,7 +226,7 @@ fn a_new_config_stamp_restarts_the_plugin_with_the_new_files() {
     let _ = fs::remove_dir_all(&d);
 }
 
-/// A configuration rolled back (faz-32/01): a plugin that gave up after
+/// A configuration rolled back: a plugin that gave up after
 /// crashing on its configuration starts again when the stamp changes.
 #[test]
 fn a_new_config_stamp_starts_a_plugin_that_gave_up() {
@@ -282,7 +282,7 @@ fn a_new_config_stamp_starts_a_plugin_that_gave_up() {
     let _ = fs::remove_dir_all(&d);
 }
 
-/// Remote restart (faz-21/02): a new `restart.stamp` restarts that plugin
+/// Remote restart: a new `restart.stamp` restarts that plugin
 /// only; the same stamp again does nothing.
 #[test]
 fn a_new_restart_stamp_restarts_only_that_plugin() {

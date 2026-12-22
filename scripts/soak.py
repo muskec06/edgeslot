@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Long run with random plugin kills (faz-1/06d): does edgeslotd leak memory,
+"""Long run with random plugin kills: does edgeslotd leak memory,
 file descriptors or zombies, and does data keep flowing?
 
 Runs the real edgeslotd with the chain src -> filter -> tally (chain-stage)

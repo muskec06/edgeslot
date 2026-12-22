@@ -1,5 +1,5 @@
 # Reads the (fake) sensor on a serial port. Paths are rewritten by
-# scripts/gate_faz0.py; on a board, set exec and the port.
+# scripts/gate_footprint.py; on a board, set exec and the port.
 name = "sensor"
 version = "0.1.0"
 exec = "../../../../target/release/chain-sensor"

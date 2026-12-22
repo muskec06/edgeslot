@@ -34,7 +34,9 @@ board yet (see README, Measurements).
   itself or one related to it by a handover can revoke a trusted key.
   Trusted keys and key list errors are in the agent's report and heartbeat.
 - `install.sh`: one command per device (systemd, OpenRC, busybox); it is
-  in the release folder next to the files it installs.
+  in the release folder next to the files it installs. The systemd unit of
+  the update agent is sandboxed (read-only system, no devices, five
+  capabilities); the runtime's drops the capabilities it never uses.
 
 ### Fleet management (device side)
 

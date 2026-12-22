@@ -1,4 +1,4 @@
-//! Atomic install (faz-2/03): the installer is SIGKILLed at every step and
+//! Atomic install: the installer is SIGKILLed at every step and
 //! the slot must afterwards be on the old or the new version, complete.
 
 use std::fs;

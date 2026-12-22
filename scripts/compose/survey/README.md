@@ -1,4 +1,4 @@
-# Field-style compose files (faz-12/04)
+# Field-style compose files
 
 Written the way the stacks are usually shared (version key, container_name,
 restart, custom networks, folder binds, TZ, devices), with the images'

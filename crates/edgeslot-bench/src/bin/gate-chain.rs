@@ -1,4 +1,4 @@
-//! Phase 1 gate (faz-1/07): the Modbus -> MQTT chain under the real
+//! Chain gate: the Modbus -> MQTT chain under the real
 //! edgeslotd daemon, checked end to end. A Rust binary, not a script, so the
 //! same gate runs on x86 and inside the ARM VMs (scripts/vm_run.sh), where
 //! there is neither python nor an MQTT broker.
@@ -12,7 +12,7 @@
 //! daemon RSS <= 5 MB; shutdown leaves no plugin behind. Also reports
 //! poll-to-broker latency.
 //!
-//! Usage: gate-faz1 [--bin-dir DIR] [--out FILE]   (DIR: edgeslotd,
+//! Usage: gate-chain [--bin-dir DIR] [--out FILE]   (DIR: edgeslotd,
 //! modbus-reader, mqtt-bridge; default: this binary's folder)
 
 use std::fs;
@@ -358,7 +358,7 @@ fn main() {
         .collect();
     let kernel = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
     let json = format!(
-        "{{\"bench\":\"gate-faz1\",\"machine\":{:?},\"arch\":{:?},\"kernel\":{:?},\"passed\":{passed},\
+        "{{\"bench\":\"gate-chain\",\"machine\":{:?},\"arch\":{:?},\"kernel\":{:?},\"passed\":{passed},\
          \"checks\":[{}],\"latency_ms\":{{\"p50\":{p50},\"p99\":{p99},\"max\":{max},\"n\":{}}},\
          \"rss_kb\":{{\"edgeslotd\":{d_rss},\"meter\":{m_rss},\"uplink\":{u_rss}}},\
          \"first_record_ms\":{first_ms},\"features\":{features}}}",

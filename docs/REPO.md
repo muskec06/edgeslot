@@ -148,7 +148,8 @@ minute, without fsync (flash wear). Either is `null` when absent.
 
 On a new device, `install.sh --repo <url> --want meter` installs the
 runtime and the tool, runs one round and sets up the agent as a service
-(`packaging/edgeslot-agent.service` is the systemd unit it writes).
+(`packaging/edgeslot-agent.service` is the systemd unit it writes, closed
+down as [SECURITY.md](SECURITY.md#the-services) says).
 `edgeslotd run` starts with an empty slots folder and picks up what the
 agent installs.
 
@@ -197,7 +198,7 @@ an x86_64 device downloads:
 ## Transport
 
 `http://` is spoken by the tool itself; `https://` is handed to the
-system `curl` (D-071), so the runtime stays free of a TLS stack and a
+system `curl`, so the runtime stays free of a TLS stack and a
 device without curl still works with http or a local folder. The index
 signature, the hashes and the package signatures make a download safe
 without TLS; TLS adds privacy and passes HTTPS-only proxies. curl's reply is streamed from its stdout into the download (or the
@@ -229,7 +230,7 @@ against the size and digest in the manifest, then checks the package's
 own signature against `--trust`, as for repositories. Tags have no serial,
 so a registry can still hand out an older tag: pin `@sha256:` digests, or
 use a repository index where rollback protection matters. `pull` downloads
-like a repository fetch (faz-8/04): into `--cache`, from cached chunks plus
+like a repository fetch: into `--cache`, from cached chunks plus
 byte ranges of the blob when the manifest has a chunk list layer, and an
 interrupted download resumes from its `.part`; the output says `(delta)`
 or `(resumed)`.
@@ -254,7 +255,7 @@ one. Each package is `<ns>/<name>:<version>` (a split version:
 `<name>:<channel>` along, so `edgeslot pull <ns>/meter:stable` follows the
 channel. Devices still go by the signed index: its serial protects them
 against an older index put back, which a tag alone cannot. Downloads from
-a registry work as from an HTTP repository (faz-7/04): a delta reads the
+a registry work as from an HTTP repository: a delta reads the
 package's chunk list layer and fetches the missing chunks as byte ranges
 of the package blob, and an interrupted download resumes with a range.
 Measured against `registry:2` (`delta_measure.py --oci --split`, raw data
@@ -267,7 +268,7 @@ the same savings as over HTTP, about 2 KB more per version (fluent-bit
 ## Key list
 
 A repository folder can carry a signed list of the keys its devices should
-trust (`keys`, signature `keys.sig` under its own domain, faz-36/02):
+trust (`keys`, signature `keys.sig` under its own domain):
 
 ```text
 edgeslot-keys 1

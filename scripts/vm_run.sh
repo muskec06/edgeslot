@@ -4,10 +4,10 @@
 # the closest thing to a board without one. Timings are emulated (not
 # board numbers); memory use and kernel behaviour are those of that kernel.
 #
-# Also runs the phase 1 and 2 gates (gate-faz1, gate-faz2) inside the VM.
-# With --trial SECONDS it runs only the field trial (faz-3/04, field-trial)
+# Also runs the chain and update gates (gate-chain, gate-update) inside the VM.
+# With --trial SECONDS it runs only the field trial (field-trial)
 # for that long, an event every --every seconds (default 240). With --gate3
-# it runs only the phase 3 gate (scripts/gate_faz3.sh on this architecture's
+# it runs only the install gate (scripts/gate_install.sh on this architecture's
 # release files); the full run includes it too.
 #
 # Usage: bash scripts/vm_run.sh <armv7|aarch64> [--mem 512] [--out file.json]
@@ -64,7 +64,9 @@ for l in sys.stdin:
 src="$work/initrd-root"
 [ -x "$src/bin/busybox" ] || { mkdir -p "$src"; (cd "$src" && zcat "$work/initrd.gz" | cpio -id --quiet); }
 root="$work/root"
-rm -rf "$root"; mkdir -p "$root"/{proc,sys,dev,tmp,lib}
+rm -rf "$root"; mkdir -p "$root"/{proc,sys,dev,tmp,lib,run,etc,var/log}
+# The [[mount]] tests put paths under /etc, /run and /var/log.
+printf 'root:x:0:0::/:/bin/sh\nnobody:x:65534:65534::/:/bin/false\n' >"$root/etc/passwd"
 (cd "$src" && { echo bin/busybox; find bin sbin usr/bin usr/sbin -type l -lname '*busybox'; } \
     | cpio -pdm --quiet "$root")
 cp -L "$src"/lib/ld-linux* "$root/lib/"
@@ -90,11 +92,11 @@ for t in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-unknow
 done
 cargo run -q -p edgeslotd --bin edgeslotd -- pack "$work/pkgsrc" -o "$root/pkg/es.slot" "${pbins[@]}" >/dev/null
 # Release files for this architecture and the installer, tested in the VM
-# from a scratch root (faz-3/02).
+# from a scratch root.
 rm -rf "$work/relkey"; mkdir -p "$work/relkey" "$root/scripts"
 cargo run -q -p edgeslotd --bin edgeslotd -- keygen "$work/relkey/vm" >/dev/null
 bash scripts/release.sh --key "$work/relkey/vm.key" --out "$root/dist" --targets "$target" >/dev/null
-cp scripts/install.sh scripts/test_install_sh.sh scripts/gate_faz3.sh "$root/scripts/"
+cp scripts/install.sh scripts/test_install_sh.sh scripts/gate_install.sh "$root/scripts/"
 mkdir -p "$root/relkey"; cp "$work/relkey/vm.key" "$root/relkey/"
 fi
 if [ -n "$gate3" ]; then
@@ -108,7 +110,7 @@ ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up
 mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null && echo "+memory +cpu" > /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null
 echo "@@ kernel \$(uname -r) \$(uname -m)"
 grep -E "MemTotal|MemAvailable" /proc/meminfo | sed 's/^/@@ /'
-sh /scripts/gate_faz3.sh /dist /relkey/vm.key /scripts/install.sh > /tmp/g3 2>&1; echo "@@ gate3 exit=\$?"
+sh /scripts/gate_install.sh /dist /relkey/vm.key /scripts/install.sh > /tmp/g3 2>&1; echo "@@ gate3 exit=\$?"
 grep '^gate3 ' /tmp/g3 | sed 's/^/@@ gate3sum /'
 grep -E '^(PASS|FAIL|log: )' /tmp/g3 | sed 's/^/@@   /'
 echo "@@ done"
@@ -148,11 +150,20 @@ grep -E "MemTotal|MemAvailable" /proc/meminfo | sed 's/^/@@ /'
 echo "@@ unpack \$($bins/edgeslotd unpack /pkg/es.slot /tmp/unpacked --allow-unsigned 2>&1)"
 sh /scripts/test_install_sh.sh /dist /scripts/install.sh > /tmp/ish 2>&1; echo "@@ installsh exit=\$?"
 grep -E '^(PASS|FAIL|log: )' /tmp/ish | sed 's/^/@@   /'
-sh /scripts/gate_faz3.sh /dist /relkey/vm.key /scripts/install.sh > /tmp/g3 2>&1; echo "@@ gate3 exit=\$?"
+sh /scripts/gate_install.sh /dist /relkey/vm.key /scripts/install.sh > /tmp/g3 2>&1; echo "@@ gate3 exit=\$?"
 grep '^gate3 ' /tmp/g3 | sed 's/^/@@ gate3sum /'
 grep -E '^(PASS|FAIL|log: )' /tmp/g3 | sed 's/^/@@   /'
 for t in /tests/*; do
-    \$t -q --test-threads=1 > /tmp/out 2>&1; rc=\$?
+    # Needs GNU tar or python3, which this root file system does not have;
+    # check.sh runs them for armv7 under qemu-user.
+    skip=""
+    case "\$(basename \$t)" in
+        import-*) echo "@@ notrun \$(basename \$t) (needs GNU tar)"; rm -f \$t; continue ;;
+        oci-*) skip="--skip image_pulls_wait_out_429_and_reuse_cached_blobs" ;;
+        devices-*) skip="--skip an_engine_socket_in_a_closed_folder_is_reachable" ;;
+    esac
+    [ -z "\$skip" ] || echo "@@ notrun \$(basename \$t) \$skip"
+    \$t -q --test-threads=1 \$skip > /tmp/out 2>&1; rc=\$?
     echo "@@ test \$(basename \$t) exit=\$rc \$(grep -E '^test result' /tmp/out | tail -n 1)"
     [ \$rc = 0 ] || sed -n '/panicked/,+8p' /tmp/out | head -n 24 | sed 's/^/@@   /'
     grep -h SKIP /tmp/out | sort -u | sed 's/^/@@   /'
@@ -160,10 +171,10 @@ for t in /tests/*; do
     rm -f \$t  # the initramfs lives in RAM
 done
 dmesg | grep -E 'Killed process' | sed 's/.*Killed process/@@ oomkill/' | cut -c1-80
-cd /tmp && $bins/gate-faz1 > /tmp/gate 2>/tmp/gate.log; echo "@@ gate exit=\$?"
+cd /tmp && $bins/gate-chain > /tmp/gate 2>/tmp/gate.log; echo "@@ gate exit=\$?"
 grep '^{' /tmp/gate | sed 's/^/@@ gatejson /'
 grep -E '^(PASS|FAIL)' /tmp/gate.log | sed 's/^/@@   /'
-cd /tmp && $bins/gate-faz2 --rounds 20 > /tmp/gate2 2>/tmp/gate2.log; echo "@@ gate2 exit=\$?"
+cd /tmp && $bins/gate-update --rounds 20 > /tmp/gate2 2>/tmp/gate2.log; echo "@@ gate2 exit=\$?"
 grep '^{' /tmp/gate2 | sed 's/^/@@ gate2json /'
 grep -E '^(PASS|FAIL)' /tmp/gate2.log | sed 's/^/@@   /'
 cd /tmp && $bins/edgeslot-bench --quick > /tmp/bench 2>&1; echo "@@ bench exit=\$?"
@@ -205,10 +216,16 @@ for l in lines:
     elif l.startswith("gate3sum "): res["gate3"] = dict(kv.split("=", 1) for kv in l.split()[1:] if "=" in kv)
     elif l.startswith("installsh exit="): res["installsh_exit"] = int(l.split("=")[1])
     elif l.startswith("test "): res["tests"].append(l[5:])
+    elif l.startswith("notrun "): res.setdefault("not_run", []).append(l[7:])
     elif l.startswith("bench exit="): res["bench_exit"] = int(l.split("=")[1])
     elif l.startswith("  "): res["notes"].append(l.strip())
     elif l.startswith("oomkill"): res.setdefault("oom_kills", []).append(l[8:])
     elif l.startswith("MemTotal"): res["mem_total_kb"] = int(l.split()[1])
 open(sys.argv[2], "w").write(json.dumps(res) + "\n")
 PY
+fi
+# "exit=N" lines: tests, gates, install.sh, bench, trial.
+if grep -E 'exit=[1-9]' "$work/summary.txt" >&2; then
+    echo "vm_run: FAILED on $arch" >&2
+    exit 1
 fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the GitHub Actions workflows without running them (faz-35/03).
+"""Checks the GitHub Actions workflows without running them.
 
 For every .github/workflows/*.yml:
 - it parses as YAML and has name, on and jobs; each job has runs-on and

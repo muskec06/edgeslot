@@ -1,8 +1,8 @@
-//! Phase 2 gate (faz-2/06): package -> signature -> atomic install ->
+//! Update gate: package -> signature -> atomic install ->
 //! rollback -> runtime update, end to end with the real edgeslotd. A Rust
 //! binary so the same gate runs on x86 and inside the ARM VMs.
 //!
-//! The plugin under test is this binary itself (`gate-faz2 plugin <mode>`):
+//! The plugin under test is this binary itself (`gate-update plugin <mode>`):
 //! `ok` says Hello and stays, `sleep` never says Hello, `crash` exits 3,
 //! `late-crash <ms>` says Hello and exits 3 later.
 //!
@@ -14,7 +14,7 @@
 //! rolls back one that dies during its trial; daemon RSS <= 5 MB. Reports
 //! the plugin outage of a runtime update.
 //!
-//! Usage: gate-faz2 [--bin-dir DIR] [--out FILE] [--rounds N]
+//! Usage: gate-update [--bin-dir DIR] [--out FILE] [--rounds N]
 //! (DIR holds edgeslotd; default: this binary's folder)
 
 use std::fs;
@@ -589,7 +589,7 @@ fn main() {
         .collect();
     let kernel = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
     let json = format!(
-        "{{\"bench\":\"gate-faz2\",\"machine\":{:?},\"arch\":{:?},\"kernel\":{:?},\"passed\":{passed},\
+        "{{\"bench\":\"gate-update\",\"machine\":{:?},\"arch\":{:?},\"kernel\":{:?},\"passed\":{passed},\
          \"checks\":[{}],\"runtime_update_outage_ms\":{},\"daemon_rss_kb\":{}}}",
         machine(),
         std::env::consts::ARCH,

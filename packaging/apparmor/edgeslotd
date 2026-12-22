@@ -1,4 +1,4 @@
-# AppArmor profile for edgeslotd (faz-12/03, D-117).
+# AppArmor profile for edgeslotd.
 #
 # Ubuntu 23.10+ (kernel.apparmor_restrict_unprivileged_userns=1) moves a
 # program that creates a user namespace without a profile allowing it into

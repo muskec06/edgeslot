@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""An interpreted image run by podman as an Edgeslot plugin (faz-5/03).
+"""An interpreted image run by podman as an Edgeslot plugin.
 
-node-red (Node.js; does not convert, D-080) is packaged with
+node-red (Node.js; does not convert) is packaged with
 `edgeslot import --container` and installed next to nats (imported, static)
 in one slots folder under `edgeslotd run`. Checked and measured:
 
@@ -129,8 +129,8 @@ def main():
             daemon.kill()
         sh(["podman", "rm", "-f", "edgeslot-node-red"])
         shutil.rmtree(w, ignore_errors=True)
-    out = {"step": "faz-5/03-podman-eklenti",
-           "machine": f"x86_64 container ({os.uname().release}), {sh(['podman', '--version']).stdout.strip()}; board: ölçülmedi",
+    out = {"step": "podman-plugin",
+           "machine": f"x86_64 container ({os.uname().release}), {sh(['podman', '--version']).stdout.strip()}; board: not measured",
            "note": "start_ms: edgeslotd start until node-red answers on 1880 (image already pulled)",
            **res, "checks": checks, "passed": all(checks.values()) and len(checks) == 4}
     text = json.dumps(out, indent=2, ensure_ascii=False)

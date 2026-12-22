@@ -23,17 +23,17 @@ pub struct Manifest {
     pub exec: String,
     #[serde(default)]
     pub args: Vec<String>,
-    /// Environment variables for the plugin (D-074). PATH, HOME, TMPDIR and
+    /// Environment variables for the plugin. PATH, HOME, TMPDIR and
     /// EDGESLOT_* are the runtime's and cannot be set here.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     /// Folders created in the plugin's work folder (its `$HOME` and current
-    /// folder) before each start, e.g. an image's volumes (faz-7/02).
+    /// folder) before each start, e.g. an image's volumes.
     #[serde(default)]
     pub work_dirs: Vec<String>,
     /// Package files (relative to the plugin's folder, `${ARCH}` allowed)
     /// installed executable besides `exec`, e.g. a bundled loader a
-    /// program names as its interpreter (faz-7/05).
+    /// program names as its interpreter.
     #[serde(default)]
     pub exec_files: Vec<String>,
     /// Refuse to start when the kernel cannot enforce the sandbox
@@ -50,20 +50,20 @@ pub struct Manifest {
     pub subscribe: Vec<Topic>,
     #[serde(default)]
     pub health: Health,
-    /// A command run once before the first start (faz-7/05c).
+    /// A command run once before the first start.
     #[serde(default)]
     pub init: Option<Init>,
     /// `[[mount]]`: package files or work folders seen at absolute paths
-    /// in the plugin's private mount namespace (faz-8/02). Needs a root
+    /// in the plugin's private mount namespace. Needs a root
     /// runtime.
     #[serde(default)]
     pub mount: Vec<Mount>,
-    /// `[[link]]`: symbolic links made in the plugin's folder at install
-    /// (faz-9/02). Listed here, so they are covered by the signature; links
+    /// `[[link]]`: symbolic links made in the plugin's folder at install.
+    /// Listed here, so they are covered by the signature; links
     /// inside the package's tar are not accepted.
     #[serde(default)]
     pub link: Vec<Link>,
-    /// Plugins that must be ready before this one starts (faz-10/02). A
+    /// Plugins that must be ready before this one starts. A
     /// restart after a crash does not wait, and a crash of one of them
     /// does not restart this one.
     #[serde(default)]
@@ -75,7 +75,7 @@ pub struct Manifest {
     #[serde(default)]
     pub ready_port: Option<u16>,
     /// Seconds to wait for the plugins in `after` before starting anyway,
-    /// with a warning (faz-12/02); 0 waits for ever. Default
+    /// with a warning; 0 waits for ever. Default
     /// [`AFTER_TIMEOUT_DEFAULT`].
     #[serde(default)]
     pub after_timeout: Option<u32>,
@@ -228,7 +228,7 @@ pub struct Init {
     pub args: Vec<String>,
 }
 
-/// When a newly installed version counts as healthy (faz-2/04); if it
+/// When a newly installed version counts as healthy; if it
 /// does not, the runtime goes back to the previous version.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -282,7 +282,7 @@ pub struct Needs {
     /// (and nothing else) after the uid change. Only with `net = "open"`.
     #[serde(default)]
     pub bind_low_ports: bool,
-    /// A container engine's API socket (container-run, faz-14/02, D-124).
+    /// A container engine's API socket (container-run).
     /// With a private /dev the runtime binds it at [`ENGINE_AT`], so the
     /// plugin reaches it whatever the modes of its folders (podman keeps
     /// /run/podman 0700); the plugin finds it in `EDGESLOT_ENGINE_SOCKET`.
@@ -304,7 +304,7 @@ pub struct Serial {
     pub baud: u32,
     /// The port also appears at this path in the plugin's private /dev,
     /// for a program that opens it by name (an imported image): the
-    /// runtime then passes no fd and does not configure it (faz-13/04).
+    /// runtime then passes no fd and does not configure it.
     #[serde(default)]
     pub at: Option<String>,
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Imported images under edgeslotd vs the same images in Docker (faz-4/07, faz-5/02).
+"""Imported images under edgeslotd vs the same images in Docker.
 
 For each case: `edgeslot import` the image, install the package, start
 `edgeslotd run` and time until the service accepts TCP connections; then
@@ -35,7 +35,7 @@ CASES = [
     # broker with its built-in defaults on the port instead.
     {"name": "mosquitto", "image": "mirror.gcr.io/library/eclipse-mosquitto:2", "port": 1883,
      "import_args": ["--arg", "-p", "--arg", "1883"], "docker_cmd": ["mosquitto", "-p", "1883"]},
-    # glibc programs (faz-5/02): the image's loader and libraries come along.
+    # glibc programs: the image's loader and libraries come along.
     # fluent-bit: CPU input, null output, its HTTP server on 2020.
     {"name": "fluent-bit", "image": "fluent/fluent-bit:3.1", "port": 2020,
      "import_args": [a for x in ["-i", "cpu", "-o", "null", "-H", "-P", "2020"] for a in ("--arg", x)],
@@ -162,8 +162,8 @@ def main():
         shutil.rmtree(w, ignore_errors=True)
     dockerd = sh(["pgrep", "-x", "dockerd"]).stdout.split()
     containerd = sh(["pgrep", "-x", "containerd"]).stdout.split()
-    res = {"step": "faz-4/07-docker-import, faz-5/02-glibc-import",
-           "machine": f"{a.label or os.uname().machine + ' container'} ({os.uname().release}), docker {sh(['docker', 'version', '-f', '{{.Server.Version}}']).stdout.strip()}; board: ölçülmedi",
+    res = {"step": "docker-import, glibc-import",
+           "machine": f"{a.label or os.uname().machine + ' container'} ({os.uname().release}), docker {sh(['docker', 'version', '-f', '{{.Server.Version}}']).stdout.strip()}; board: not measured",
            "note": "start_ms: process start (edgeslotd run / docker run) until the port accepts; rss after 3 s",
            "daemons_rss_kb": {"dockerd": rss_kb(int(dockerd[0])) if dockerd else 0,
                               "containerd": rss_kb(int(containerd[0])) if containerd else 0},

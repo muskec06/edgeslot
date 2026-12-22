@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upper bound on `after` (faz-12/02): a telegraf whose config opens none of
+"""Upper bound on `after`: a telegraf whose config opens none of
 the image's ports (so the ready_port its import wrote never accepts) and a
 mosquitto imported `--after telegraf`. Measured: what mosquitto's run file
 says while it waits, and when its port 1883 opens (after_timeout, default
@@ -102,8 +102,8 @@ def main():
           and 59 <= img["port_1883_s"] <= 70 and bool(img["timeout_warning"])
           and none["ready_port_in_manifest"] is None and none["port_1883_s"] is not None
           and none["port_1883_s"] < 10)
-    res = {"step": "faz-12/02-hazir-isareti",
-           "machine": f"{arch} {a.label} ({os.uname().release}); board: ölçülmedi",
+    res = {"step": "ready-mark",
+           "machine": f"{arch} {a.label} ({os.uname().release}); board: not measured",
            "images": [MOSQUITTO, TELEGRAF], "after_timeout_default_s": 60, "cases": rows, "passed": ok}
     text = json.dumps(res, indent=1, ensure_ascii=False)
     print(text)

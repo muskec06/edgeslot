@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Memory of the update agent next to edgeslotd (faz-5/04).
+"""Memory of the update agent next to edgeslotd.
 
 One device: `edgeslotd run` on an empty slots folder and `edgeslot agent`
 (every 1 s) against an HTTP repository served from here, which holds a
@@ -105,7 +105,7 @@ def main():
     for r in runs:
         print(f"{r['libc']:14} agent rss {r['agent']['VmRSS']:6} KB peak {r['agent']['VmHWM']:6} KB | "
               f"edgeslotd rss {r['edgeslotd']['VmRSS']:6} KB peak {r['edgeslotd']['VmHWM']:6} KB", file=sys.stderr)
-    res = {"step": "faz-5/04-ajan-bellek", "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi",
+    res = {"step": "agent-memory", "machine": f"x86_64 container ({os.uname().release}); board: not measured",
            "member_mb": a.member_mb, "runs": runs,
            "criterion": "agent idle RSS <= edgeslotd + 256 KB (code pages of the larger binary); "
                         "agent peak <= 2x edgeslotd (no package member held in memory)",

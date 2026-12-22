@@ -1,4 +1,4 @@
-//! `edgeslot import --try <seconds>` (faz-8/03): run a freshly imported
+//! `edgeslot import --try <seconds>`: run a freshly imported
 //! package for a short while under the runtime, as a device would (sandbox,
 //! plugin user), and turn what went wrong into import options to try.
 //! Suggestions are only printed: applying one widens what the plugin may
@@ -41,7 +41,7 @@ pub struct Context {
     pub init_candidates: Vec<String>,
     /// See `Imported::script_env`.
     pub script_env: Vec<(String, String)>,
-    /// Image volumes mounted at their own paths (`--mounts`, faz-10/05).
+    /// Image volumes mounted at their own paths (`--mounts`).
     pub volumes: Vec<String>,
 }
 
@@ -261,7 +261,7 @@ pub fn suggest(t: &Trial, c: &Context) -> Vec<String> {
         }
     }
     // A failed run: the defaults the dropped entrypoint script would have
-    // set (influxdb 2.7: INFLUXD_BOLT_PATH, ...), faz-11/04.
+    // set (influxdb 2.7: INFLUXD_BOLT_PATH, ...).
     if !t.healthy() {
         for (k, v) in &c.script_env {
             add(format!(

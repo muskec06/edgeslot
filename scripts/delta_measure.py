@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Delta downloads between real versions of imported images (faz-6/02).
+"""Delta downloads between real versions of imported images.
 
 For each pair: `edgeslot import` both versions (x86_64, aarch64, armv7, as
 a published package would carry), `edgeslot repo add` them to a repository
@@ -10,17 +10,17 @@ The `config-only` pair is one image imported twice with another version
 number (a manifest change: the best case).
 
 With --split each version is imported as one package per architecture
-(`edgeslot import --split`, faz-6/02b) and the device (x86_64) downloads
+(`edgeslot import --split`) and the device (x86_64) downloads
 only its own; new_size is then the size of the x86_64 package.
 
-With --oci the repository is a registry namespace (registry:2 in docker,
-faz-7/04): the chunk list is the package artifact's second layer and
+With --oci the repository is a registry namespace (registry:2 in
+docker): the chunk list is the package artifact's second layer and
 ranges are blob ranges. A counting TCP relay in front of the registry
 measures every byte the registry sent (HTTP heads and manifests
 included); the bytes of reading the index alone (`edgeslot list`) are
 subtracted, as the index file is in the http measurement.
 
-With --pull (implies --oci, faz-8/04) each version is also pushed as a
+With --pull (implies --oci) each version is also pushed as a
 single reference (`edgeslot push <registry>/<name>-ref:<version>`) and
 fetched with `edgeslot pull` through the relay: pull_new_sent are the
 bytes for the new version (manifest reads included), next to fetch's.
@@ -244,11 +244,11 @@ def main():
         shutil.rmtree(w, ignore_errors=True)
         if cid:
             subprocess.run(["docker", "rm", "-f", cid], capture_output=True)
-    step = "faz-6/02b-mimari-basina-paket" if a.split else "faz-6/02-delta-guncelleme"
+    step = "package-per-arch" if a.split else "delta-update"
     if a.oci:
-        step = "faz-7/04-oci-fark"
+        step = "oci-delta"
     if a.pull:
-        step = "faz-8/04-pull-fark"
+        step = "pull-delta"
     res = {"step": step,
            "repository": "oci (registry:2; bytes on the wire, HTTP heads included)" if a.oci else "http (body bytes)",
            "machine": f"x86_64 container ({os.uname().release}); bytes do not depend on the machine",

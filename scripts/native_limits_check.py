@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compose resource limits on the native path (faz-17/04): a compose file
+"""Compose resource limits on the native path: a compose file
 with mosquitto (`mem_limit: 64m`, `cpus: 0.5`) and an alpine shell that
 fills 64 MB under `mem_limit: 16m`. `edgeslot import-compose` (native),
 `edgeslotd install` and `run`, under `systemd-run --scope -p Delegate=yes`
@@ -67,7 +67,7 @@ def main():
     systemd = read("/proc/1/comm") == "systemd" and shutil.which("systemd-run") is not None
     w = tempfile.mkdtemp(prefix="es-nlim-")
     os.chmod(w, 0o755)
-    res = {"step": "faz-17/04-yerel-sinir-vm", "compose": {"mosquitto": "mem_limit 64m, cpus 0.5",
+    res = {"step": "native-limits", "compose": {"mosquitto": "mem_limit 64m, cpus 0.5",
                                                           "hog": "mem_limit 16m, fills 64 MB"},
            "cgroup2": "cgroup2" in (read("/proc/self/mounts") or ""), "systemd_scope": systemd}
     try:
@@ -137,7 +137,7 @@ def main():
                      and mq.get("state") == "running"
                      and hog.get("memory.max") == str(16 << 20)
                      and (hog.get("restarts") or 0) >= 1)
-    res["machine"] = f"{arch} {a.label} ({os.uname().release}); board: ölçülmedi"
+    res["machine"] = f"{arch} {a.label} ({os.uname().release}); board: not measured"
     text = json.dumps(res, indent=1, ensure_ascii=False)
     print(text)
     if a.out:

@@ -20,7 +20,7 @@ pub struct Grants {
     pub publish: Vec<String>,
     pub subscribe: Vec<String>,
     pub connect: Vec<String>,
-    /// Set once the plugin completed Hello (its readiness, faz-2/04).
+    /// Set once the plugin completed Hello (its readiness).
     pub ready: Arc<AtomicBool>,
 }
 

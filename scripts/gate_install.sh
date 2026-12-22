@@ -1,5 +1,5 @@
 #!/bin/sh
-# Phase 3 gate, one machine (faz-3/06): only the release files, the way a
+# Install gate, one machine: only the release files, the way a
 # user would use them. In a scratch root (--prefix):
 #   install.sh --with-examples -> the example chain (meter reads modbus-sim,
 #   uplink forwards) -> a good plugin update is kept -> a bad one is rolled
@@ -10,13 +10,13 @@
 # busybox VMs (scripts/vm_run.sh). Prints PASS/FAIL lines and one
 # "gate3 ..." summary line.
 #
-# Usage: sh scripts/gate_faz3.sh <dist folder> <release.key> [install.sh]
+# Usage: sh scripts/gate_install.sh <dist folder> <release.key> [install.sh]
 set -u
 dist="$1"
 key="$2"
 installer="${3:-$(dirname "$0")/install.sh}"
 t=$(mktemp -d)
-chmod 755 "$t"  # plugins run as nobody when root runs the daemon
+chmod 755 "$t"  # plugins run as other users when root runs the daemon
 fails=0
 failed=""
 ok() { echo "PASS $1"; }

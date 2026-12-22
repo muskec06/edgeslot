@@ -621,7 +621,7 @@ fn image_pulls_wait_out_429_and_reuse_cached_blobs() {
         assert!(imgs[0].root.join("usr/bin/app").is_file());
         assert_eq!(reg.lock().unwrap().blob_gets - before, gets, "import {i}");
     }
-    // Pruning (faz-15/04): entries the import used stay, the least
+    // Pruning: entries the import used stay, the least
     // recently used go first.
     let blobs = cache.join("blobs/sha256");
     let ago = |s: u64| std::time::SystemTime::now() - std::time::Duration::from_secs(s);

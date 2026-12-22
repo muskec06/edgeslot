@@ -9,6 +9,24 @@ Wants=network-online.target
 ExecStart=/usr/local/bin/edgeslot agent --repo http://repo.example/edge/ --channel stable --every 300 --root /var/lib/edgeslot/slots --runtime-root /var/lib/edgeslot/runtime
 Restart=always
 RestartSec=30
+# The agent writes in its three folders only and needs no device.
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID
+ProtectSystem=strict
+ReadWritePaths=-/etc/edgeslot -/var/lib/edgeslot -/var/cache/edgeslot
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target

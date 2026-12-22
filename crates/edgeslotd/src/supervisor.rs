@@ -72,14 +72,14 @@ pub struct Isolation {
     /// first id of that range).
     pub uid: Option<u32>,
     /// A root runtime under `RunAs::Auto`: each plugin runs as an id of
-    /// [`ROOT_IDS`] of its own (faz-22/06), so plugins never share a user.
+    /// [`ROOT_IDS`] of its own, so plugins never share a user.
     pub own_ids: Option<crate::subids::SubIds>,
     /// Sandbox features in effect (all off when `Config::sandbox` is false).
     pub sandbox: crate::sandbox::Support,
     /// `net = "none"` plugins get an empty network namespace.
     pub netns: bool,
     /// A runtime that is not root: each plugin runs as an id of the
-    /// user's subuid/subgid range (faz-10/04).
+    /// user's subuid/subgid range.
     pub subids: Option<crate::subids::SubIds>,
 }
 
@@ -158,7 +158,7 @@ struct Slot {
     dead_groups: Vec<Pid>,
     /// Set by the control thread once the current instance said Hello.
     ready: Arc<AtomicBool>,
-    /// A newly installed version on probation (faz-2/04).
+    /// A newly installed version on probation.
     trial: Option<Trial>,
     /// `restarts` when this version was loaded: the run file reports
     /// restarts of the version, not of the slot.
@@ -167,17 +167,17 @@ struct Slot {
     run_written: Option<(String, Instant)>,
     /// The running process is the manifest's `[init]` command.
     initializing: bool,
-    /// Offset of the plugin's id in the subuid range (faz-10/04).
+    /// Offset of the plugin's id in the subuid range.
     subid: Option<u32>,
     /// User and group the plugin runs as, when not the runtime's own.
     ids: Option<(u32, u32)>,
-    /// Since when it waits for its `after` (faz-12/02).
+    /// Since when it waits for its `after`.
     waiting_since: Option<Instant>,
-    /// The installed slot's configuration stamp when it was last started
-    /// (faz-19/04): a new one restarts the plugin.
+    /// The installed slot's configuration stamp when it was last started:
+    /// a new one restarts the plugin.
     config_stamp: Option<Vec<u8>>,
-    /// The installed slot's restart stamp when it was last started
-    /// (faz-21/02): a new one restarts the plugin, whatever its state.
+    /// The installed slot's restart stamp when it was last started:
+    /// a new one restarts the plugin, whatever its state.
     restart_stamp: Option<Vec<u8>>,
 }
 
@@ -344,8 +344,7 @@ impl Supervisor {
         let isolation = Isolation {
             dev_hidden: cfg.hide_dev
                 && {
-                    // Not root: in a user namespace of each child's own
-                    // (faz-11/03).
+                    // Not root: in a user namespace of each child's own.
                     let ok = probe_mount_namespace() || userns_dev_ok();
                     if !ok {
                         warnings.push(
@@ -590,7 +589,7 @@ impl Supervisor {
                 }
                 // Restart it when its configuration changed: also one
                 // waiting to be restarted or that gave up after crashes (a
-                // configuration rolled back is the fix; faz-32/01).
+                // configuration rolled back is the fix).
                 let stamp = config_stamp(&self.slots[i].loaded);
                 let down = matches!(self.slots[i].state, State::Backoff | State::Failed(_));
                 if stamp != self.slots[i].config_stamp && (self.slots[i].pid.is_some() || down) {
@@ -1104,7 +1103,7 @@ pub const ROOT_IDS: crate::subids::SubIds = crate::subids::SubIds {
 
 /// Gives `dir` and everything under it to `uid:gid`, unless `dir` already
 /// belongs to them (a state folder of a plugin that ran as another user
-/// before, e.g. `nobody` up to faz-22/05). Walks by descriptor with
+/// before, e.g. `nobody` in early versions). Walks by descriptor with
 /// `O_NOFOLLOW`: a link the plugin left (or swaps in) is changed itself,
 /// never followed out of the folder.
 fn give_tree(dir: &Path, uid: u32, gid: u32) -> io::Result<()> {
@@ -1176,7 +1175,7 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
     let wr2 = wr.try_clone()?;
     // The plugin's user owns its output pipe, so it can open it again by
     // name: /dev/stdout, /proc/self/fd/1, or an image's log file linked
-    // there (faz-9/02). A pipe is mode 0600, owned by its creator.
+    // there. A pipe is mode 0600, owned by its creator.
     if let Some((uid, gid)) = slot.ids {
         rustix::fs::fchown(
             &wr,
@@ -1205,7 +1204,7 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
     };
     let mut sandbox = sandbox_for(env, slot, &work, mounts.as_ref())?;
     // Ports a program opens by name (`serial.at`): bound into the private
-    // /dev, readable and writable there only (faz-13/04).
+    // /dev, readable and writable there only.
     let at: Vec<(&str, &str)> = m
         .needs
         .serial
@@ -1221,7 +1220,7 @@ fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> 
         .iter()
         .map(|(src, at)| DevNode::new(src, at))
         .collect::<io::Result<Vec<_>>>()?;
-    // The engine socket (D-124): bound into the private /dev, where no
+    // The engine socket: bound into the private /dev, where no
     // folder mode stands between the plugin and it; else its own path.
     let engine_env = match &m.needs.engine {
         Some(e) if env.isolation.dev_hidden => {
@@ -1369,7 +1368,7 @@ struct ChildSetup {
     userns: Option<UserNs>,
     /// Folders and the output pipe given to the plugin's subuid there.
     handover: Option<Handover>,
-    /// `serial` ports with `at`, put in the private /dev (faz-13/04).
+    /// `serial` ports with `at`, put in the private /dev.
     dev_nodes: Vec<DevNode>,
     /// Supplementary groups after the uid change: the groups of those
     /// ports' nodes (a runtime running as root).
@@ -1513,13 +1512,13 @@ impl ChildSetup {
 /// How the child enters its user namespace.
 enum UserNs {
     /// Only the runtime's user, mapped by the child itself: these uid_map
-    /// and gid_map lines (faz-9/03).
+    /// and gid_map lines.
     Own(CString, CString),
     /// The runtime's user and the plugin's subuid, mapped by newuidmap.
     Mapped(crate::subids::ChildEnds),
 }
 
-/// What a plugin with an id of its own (faz-10/04) gets from the runtime's
+/// What a plugin with an id of its own gets from the runtime's
 /// user, in the child's user namespace: the work folder and the folders
 /// the runtime made in it (owner the plugin, group the runtime, 0770, so
 /// the runtime can still prepare them), and its output pipe.
@@ -1588,7 +1587,7 @@ impl Handover {
             }
             own(&cur)?;
         }
-        // As for root (faz-9/02): it may open its output again by name.
+        // As for root: it may open its output again by name.
         fchown(&self.pipe, Some(u), Some(Gid::from_raw(self.gid)))?;
         Ok(())
     }
@@ -1740,7 +1739,7 @@ fn private_dev_mounts(nodes: &[DevNode]) -> io::Result<()> {
     Ok(())
 }
 
-/// Copies the installed slot's configuration files (faz-19/04) to
+/// Copies the installed slot's configuration files to
 /// [`WORK_CONFIG_DIR`] in the work folder, owned by the plugin's user. The work
 /// folder belongs to the plugin: the folder is opened without following
 /// links and each file is created relative to it with O_NOFOLLOW.
@@ -1872,7 +1871,7 @@ fn mount_plan(
 
 /// The plugin's own folder as `.slot` in its work folder, so files a
 /// package ships can be named by a relative path where `${SLOT_DIR}` is not
-/// expanded (inside config files, faz-7/02). Replaced at every start (the
+/// expanded (inside config files). Replaced at every start (the
 /// slot moves with each version); the name is removed without following.
 pub const SLOT_LINK: &str = ".slot";
 
@@ -1897,7 +1896,7 @@ fn link_slot(work: &Path, slot_dir: &Path) -> io::Result<()> {
 /// (absolute), `${ARCH}` the architecture of its executable (`bin/<arch>`
 /// in a package): files a package ships, such as a config, CA bundle or
 /// bundled libraries, can be named although the plugin starts in its work
-/// folder (D-075, faz-6/05).
+/// folder.
 fn expand_args(
     args: &[String],
     dir: &std::path::Path,
@@ -1982,7 +1981,7 @@ pub fn features_json() -> String {
 /// Whether plugins of this (non-root) runtime get an id each.
 fn subuid_note() -> String {
     if rustix::process::geteuid().is_root() {
-        return "not needed (root: plugins run as nobody)".into();
+        return "not needed (root: a user per plugin)".into();
     }
     match crate::subids::usable() {
         Ok(ids) => format!(

@@ -1,5 +1,5 @@
-//! A user of its own for every plugin of a runtime that is not root
-//! (faz-10/04, D-109). The runtime's user has a range in /etc/subuid and
+//! A user of its own for every plugin of a runtime that is not root.
+//! The runtime's user has a range in /etc/subuid and
 //! /etc/subgid; each plugin gets one id of it, kept in
 //! `<state>/<name>/subid`. The child enters a user namespace of its own,
 //! the setuid helpers `newuidmap`/`newgidmap` map that id and the

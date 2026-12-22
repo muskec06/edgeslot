@@ -197,18 +197,18 @@ own, the child hands the work folder, its `work_dirs` and its output pipe
 to the plugin's id (folders: owner the plugin, group the runtime, 0770, so
 the runtime can still prepare and delete them) and switches to that id
 before exec. Without a range, plugins run as the runtime's user as before;
-`edgeslotd features` (`subuid`) and the start warning say which applies
-(D-109). Where user namespaces may mount, a runtime that is not root also
+`edgeslotd features` (`subuid`) and the start warning say which applies.
+Where user namespaces may mount, a runtime that is not root also
 gives every plugin a private `/dev` there (only null, zero, full, random,
 urandom, a private `/dev/shm` and the fd links), with or without a subuid
 range: the child maps the runtime's own user in a namespace of its own
-(about 0.4–0.6 ms more per start on the x86 container; faz-11/03, D-113).
+(about 0.4–0.6 ms more per start on the x86 container).
 `edgeslotd features` reports it as `private_dev`. On Ubuntu 24.04 with
-`apparmor_restrict_unprivileged_userns=1` (GitHub's arm64 runner, measured
-in faz-11/05) the helpers write the maps but the child may not switch ids
+`apparmor_restrict_unprivileged_userns=1` (GitHub's arm64 runner, as
+measured) the helpers write the maps but the child may not switch ids
 there: the runtime falls back to plugins running as its own user with
 `/dev` visible, says so in two start warnings and in `features.subuid`,
-and plugins with `[[mount]]` do not start. `scripts/install.sh` installs and loads the AppArmor profile `packaging/apparmor/edgeslotd` where `/etc/apparmor.d` exists: it allows `userns` for the installed `edgeslotd` and confines nothing else (Ubuntu's own form for crun or chrome; D-117). For a binary elsewhere, `sudo sh scripts/apparmor_load.sh <path>` loads it as `edgeslotd-local`. Measured on GitHub's arm64 runner (faz-12/03, a cloud VM, not a board): without the profile the fallback above; with it plugins get ids of the range, a private `/dev` and `[[mount]]`s, and nginx runs under a runtime that is `nobody`. Files a plugin wrote as the runtime's user before it got an id
+and plugins with `[[mount]]` do not start. `scripts/install.sh` installs and loads the AppArmor profile `packaging/apparmor/edgeslotd` where `/etc/apparmor.d` exists: it allows `userns` for the installed `edgeslotd` and confines nothing else (Ubuntu's own form for crun or chrome). For a binary elsewhere, `sudo sh scripts/apparmor_load.sh <path>` loads it as `edgeslotd-local`. Measured on GitHub's arm64 runner (a cloud VM, not a board): without the profile the fallback above; with it plugins get ids of the range, a private `/dev` and `[[mount]]`s, and nginx runs under a runtime that is `nobody`. Files a plugin wrote as the runtime's user before it got an id
 stay the runtime's: give them over with `chown` once. Ports below 1024 still
 need root (`bind_low_ports`) or a lowered
 `net.ipv4.ip_unprivileged_port_start`. `edgeslot import --mounts` writes these tables

@@ -1,5 +1,5 @@
 //! A small HTTP/1.1 client, standard library only, for `http://`; an
-//! `https://` request is handed to the system's `curl` (D-071), so the tool
+//! `https://` request is handed to the system's `curl`, so the tool
 //! carries no TLS stack and still cross-builds with the plain linker.
 //! Every byte that matters is verified against the signed index, the OCI
 //! digest and the package signature; transport security adds privacy,
@@ -146,7 +146,7 @@ fn bad(msg: String) -> io::Error {
 
 /// One request to `addr` only, whatever `url`'s name resolves to now (the
 /// name still goes in Host, SNI and the certificate check): an address
-/// checked once stays the one connected to (DNS rebinding, faz-25/02).
+/// checked once stays the one connected to (DNS rebinding).
 /// No redirects are followed.
 pub fn request_to(
     method: &str,

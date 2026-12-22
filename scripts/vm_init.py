@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""install.sh under a real init system, in a full-system VM (faz-5/05).
+"""install.sh under a real init system, in a full-system VM.
 
 The container that runs the other checks has no init, so the services
 install.sh writes (edgeslotd and edgeslot-agent) were never started by
@@ -14,7 +14,7 @@ one. Here a VM with its own kernel and a real init boots twice: Debian 12
           install.sh --uninstall --purge stops and removes everything
 
 The VM is x86_64 (qemu TCG, no KVM; init behaviour does not depend on the
-architecture, D-083). Release files are built with a throwaway key; the
+architecture). Release files are built with a throwaway key; the
 repository is served from here (10.0.2.2 inside the VM). Timings are
 emulated, not board numbers.
 
@@ -80,6 +80,9 @@ i=0; while ! running meter && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
 say "meter $(readlink $lib/slots/meter/current) running=$(running meter && echo yes || echo no)"
 set -- $(grep VmRSS /proc/$(pid_of edgeslotd)/status); say "rss edgeslotd=$2"
 set -- $(grep VmRSS /proc/$(pid_of edgeslot)/status); say "rss agent=$2"
+nnp() { sed -n 's/^NoNewPrivs:[[:space:]]*//p' /proc/$1/status; }
+bnd() { sed -n 's/^CapBnd:[[:space:]]*//p' /proc/$1/status; }
+say "hardening agent_nnp=$(nnp $(pid_of edgeslot)) agent_bnd=$(bnd $(pid_of edgeslot)) runtime_bnd=$(bnd $(pid_of edgeslotd)) all_bnd=$(bnd 1)"
 say "READY2"
 t0=$(ms); i=0
 while [ "$(readlink $lib/slots/meter/current)" != "1.1.0" ] && [ $i -lt 300 ]; do sleep 1; i=$((i + 1)); done
@@ -319,6 +322,11 @@ def main():
             at.get(f"service {s}", {}).get("active") and at.get(f"service {s}", {}).get("enabled")
             for s in ("edgeslotd", "edgeslot-agent")),
         "meter_running_after_reboot": g("meter", "running") == "yes",
+        # systemd only: the units' sandbox is in force (and all else still passes).
+        "units_hardened": a.distro != "debian" or (
+            g("hardening", "agent_nnp") == "1"
+            and g("hardening", "agent_bnd") not in (None, g("hardening", "all_bnd"))
+            and g("hardening", "runtime_bnd") not in (None, g("hardening", "all_bnd"))),
         "agent_installed_update": "1.1.0" in at.get("update", {}) and g("update", "running") == "yes",
         "runtime_restarted_by_init": g("restart", "active") is True and g("restart", "meter") == "yes"
         and g("restart", "old") != g("restart", "new"),
@@ -327,9 +335,9 @@ def main():
         and at.get("after", {}).get("inactive") is True,
         "done": "DONE" in at,
     }
-    res = {"step": "faz-5/05-init-dogrulama",
+    res = {"step": "init-check",
            "distro": "Debian 12 (systemd)" if a.distro == "debian" else "Alpine 3.20 (OpenRC, supervise-daemon)",
-           "machine": "qemu-system-x86_64 TCG (emulated, no KVM) on an x86_64 container; board: ölçülmedi",
+           "machine": "qemu-system-x86_64 TCG (emulated, no KVM) on an x86_64 container; board: not measured",
            "kernel": g("boot1", "kernel"),
            "seconds": {"to_first_boot_script": round(boot1_seen, 1) if boot1_seen else None, "total": round(total, 1)},
            "install_ms": int(g("install", "ms", 0) or 0),

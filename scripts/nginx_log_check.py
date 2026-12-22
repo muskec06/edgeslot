@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""nginx's log links in the package (faz-9/02).
+"""nginx's log links in the package.
 
 Imports nginx with --mounts, installs and runs it under edgeslotd as root,
 sends two requests and checks that the access log lines (nginx writes them
 to /var/log/nginx/access.log, a link to /dev/stdout in the image) are in the
 plugin's log, and that the work folder holds no log file.
 
-With --nonroot (faz-9/03) the runtime runs as nobody: the mounts are made
+With --nonroot the runtime runs as nobody: the mounts are made
 in a user namespace of the plugin's own. Port 80 then needs
 net.ipv4.ip_unprivileged_port_start lowered: it is set to 80 for the run
 and put back.
@@ -46,7 +46,7 @@ def main():
     ap.add_argument("--nonroot", action="store_true")
     ap.add_argument("--label", help="what the machine is (default: <arch> container)")
     ap.add_argument("--apparmor", action="store_true",
-                    help="load packaging/apparmor/edgeslotd for the copied binary (faz-12/03)")
+                    help="load packaging/apparmor/edgeslotd for the copied binary")
     a = ap.parse_args()
     if not a.bin_dir:
         subprocess.run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool"],
@@ -118,11 +118,11 @@ def main():
             open(sysctl, "w").write(old_port)
         shutil.rmtree(w, ignore_errors=True)
     ok = codes[0] == 200 and bool(access) and bool(errors) and not work_logs and run.get("state") == "running" and run.get("restarts") == 0
-    res = {"step": "faz-9/03-kok-olmayan-gorunum" if a.nonroot else "faz-9/02-paket-baglari",
+    res = {"step": "nonroot-mounts" if a.nonroot else "package-links",
            "runtime_user": "nobody (65534)" if a.nonroot else "root",
            "features": {k: features.get(k) for k in ("root", "landlock_abi", "seccomp",
                                                      "user_namespace_mount", "userns_limits")},
-           "machine": f"{a.label or os.uname().machine + ' container'} ({os.uname().release}); board: ölçülmedi",
+           "machine": f"{a.label or os.uname().machine + ' container'} ({os.uname().release}); board: not measured",
            "image": REF, "import_notes": links, "http_codes": codes,
            "run": {k: run.get(k) for k in ("state", "restarts")},
            "access_log_in_plugin_log": access[:1],

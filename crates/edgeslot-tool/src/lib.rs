@@ -1,4 +1,4 @@
-//! The `edgeslot` tool (D-067): everything that touches the network, kept
+//! The `edgeslot` tool: everything that touches the network, kept
 //! out of the runtime. A repository is a folder of `.slot` files with a
 //! signed index; it can be served by any static HTTP server or read as a
 //! local folder. Packages keep their own signatures; the index signature

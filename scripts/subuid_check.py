@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A runtime that is not root gives each plugin a uid of its own (faz-10/04).
+"""A runtime that is not root gives each plugin a uid of its own.
 
 As root: makes a user with a /etc/subuid and /etc/subgid range (removed at
 the end if this script made it), starts `edgeslotd run` as that user with
@@ -8,7 +8,7 @@ can open its output again by name (/dev/stdout); a's work folder (and its
 `work_dirs`) survives a restart; Landlock still keeps a out of /tmp; b's
 work folder cannot be read with a's uid (checked by uid, Landlock aside);
 c's `[[mount]]` of a work folder is writable; b sees a private /dev
-(faz-11/03: /dev/null there, /dev/ptmx not); the runtime's user can still
+(/dev/null there, /dev/ptmx not); the runtime's user can still
 delete the state folder after the run.
 
 Usage: sudo python3 scripts/subuid_check.py [--out results/<file>.json] [--bin-dir target/release]
@@ -106,7 +106,7 @@ def main():
     ap.add_argument("--bin-dir")
     ap.add_argument("--label", help="the machine, e.g. a cloud VM (default: this container)")
     ap.add_argument("--apparmor", action="store_true",
-                    help="load packaging/apparmor/edgeslotd for the copied binary (faz-12/03)")
+                    help="load packaging/apparmor/edgeslotd for the copied binary")
     a = ap.parse_args()
     if os.geteuid() != 0:
         raise SystemExit("run as root (it makes a user and starts the runtime as that user)")
@@ -160,8 +160,8 @@ def main():
         runs = {p: last_state(err, p) for p in "abc"}
         cleanup = subprocess.run(["rm", "-rf", state], **run_as, capture_output=True, text=True)
         res = {
-            "step": "faz-10/04-kok-olmayan-kullanici",
-            "machine": f"{os.uname().machine} {a.label or 'container'} ({os.uname().release}); board: ölçülmedi",
+            "step": "nonroot-users",
+            "machine": f"{os.uname().machine} {a.label or 'container'} ({os.uname().release}); board: not measured",
             "runtime_user": f"{USER} uid {user.pw_uid}, subuid {lo}+{n}",
             "features_subuid": feats.get("subuid"),
             "landlock_abi": feats.get("landlock_abi"),

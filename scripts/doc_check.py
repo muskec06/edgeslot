@@ -15,7 +15,7 @@ killed. Usage: python3 scripts/doc_check.py [--bin-dir DIR | --refs-only] [files
   --refs-only    only the reference check, of the files named or of all
                  top-level docs: scripts/ paths, and the API table of
                  docs/FLEET.md where the fleet server's source is present
-                 (its own repository, D-223)
+                 (its own repository)
 """
 
 import os
@@ -31,13 +31,13 @@ DOCS = ["README.md", "docs/MANIFEST.md", "docs/PLUGINS.md", "docs/PACKAGE.md", "
 MARK = re.compile(r"^<!-- doc-check(?: expect=(.*?))? -->$")
 LINKS = ["sdk", "examples", "scripts"]
 TIMEOUT = 120
-# References checked in every top-level doc (faz-34/04): each scripts/ path
+# References checked in every top-level doc: each scripts/ path
 # exists, and each route in an API table of FLEET.md is one the server has
 # (where crates/edgeslot-fleet exists: the fleet server's repository).
 REF_DOCS = ["README.md"] + [os.path.join("docs", f) for f in sorted(os.listdir(os.path.join(ROOT, "docs")))
                             if f.endswith(".md")]
 # `edgeslot:scripts/...` names a file of the public repository from the fleet
-# server's repository (D-223): not checked here.
+# server's repository: not checked here.
 SCRIPT_REF = re.compile(r"(?<!edgeslot:)\bscripts/[A-Za-z0-9_./-]*[A-Za-z0-9_]")
 API_ROW = re.compile(r"^\| `(GET|POST|PUT|PATCH|DELETE) (/[^` ]*)`")
 CODE_ROUTE = re.compile(r'\("(GET|POST|PUT|PATCH|DELETE)"(?: \| "[A-Z]+")*, \[([^\]]*)\]\)')

@@ -1,7 +1,7 @@
 //! Maintaining a repository: adding packages and moving versions between
 //! channels, always rewriting a signed index with a higher serial. A
-//! repository is a folder or a registry namespace (`oci://host/ns`,
-//! faz-6/03): there the index is the artifact `<ns>/edgeslot-index:latest`,
+//! repository is a folder or a registry namespace (`oci://host/ns`):
+//! there the index is the artifact `<ns>/edgeslot-index:latest`,
 //! each package is `<ns>/<name>:<version>` and the tag `<name>:<channel>`
 //! follows the channel (for `edgeslot pull` and people; devices go by the
 //! signed index).

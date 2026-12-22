@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Compose `env_file`, `user` and resource limits on the container path
-(faz-16/03, 04), end to end with podman: a compose file runs node-red (an
+"""Compose `env_file`, `user` and resource limits on the container path,
+end to end with podman: a compose file runs node-red (an
 interpreted image: the container path) with an env file, `user`,
 `mem_limit: 256m` and `cpus: 0.5`. `edgeslot import-compose --container`,
 `edgeslotd install` and `run`; once port 1880 answers, the container must
@@ -60,7 +60,7 @@ def main():
     arch = os.uname().machine
     w = tempfile.mkdtemp(prefix="es-limits-")
     os.chmod(w, 0o755)
-    res = {"step": "faz-16/05-arm-yerel-faz16", "image": a.image,
+    res = {"step": "compose-limits", "image": a.image,
            "compose": {"env_file": "nr.env", "user": "1000:1000", "mem_limit": "256m", "cpus": 0.5}}
     try:
         subprocess.run([es, "keygen", "k"], cwd=w, check=True, capture_output=True)
@@ -129,7 +129,7 @@ def main():
                      and res.get("memory") == LIMIT
                      and res.get("nano_cpus") == 500_000_000
                      and res.get("cgroup_memory_max") == str(LIMIT))
-    res["machine"] = f"{arch} {a.label} ({os.uname().release}); board: ölçülmedi"
+    res["machine"] = f"{arch} {a.label} ({os.uname().release}); board: not measured"
     text = json.dumps(res, indent=1, ensure_ascii=False)
     print(text)
     if a.out:

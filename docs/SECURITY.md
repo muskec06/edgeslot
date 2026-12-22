@@ -37,12 +37,23 @@ product with its own security document.
    files.
 3. Device ↔ outside: packages (signed `SHA256SUMS`), repository index
    (signed, serial), fleet server (plain HTTP behind the operator's TLS
-   proxy; signed heartbeats, signed configs). The device side is audited
-   in faz-22/06 and faz-25/01.
+   proxy; signed heartbeats, signed configs). The device side has two
+   audits below.
+
+## The services
+
+`install.sh` writes two systemd units. The update agent's is closed down:
+read-only file system except `/etc/edgeslot`, `/var/lib/edgeslot` and
+`/var/cache/edgeslot`, no devices, no new privileges, five file
+capabilities. The runtime's drops only capabilities it never uses (kernel
+modules, reboot, clock, MAC policy): it opens the devices and paths the
+manifests declare, so the limits that count are the sandbox it puts around
+each plugin. A slots folder linked to another disk needs a drop-in with its
+own `ReadWritePaths=` for the agent. OpenRC services have none of this.
 
 ## Out of scope
 
-- Physical attacks on the board (no board in the cloud session, D-049).
+- Physical attacks on the board (not studied).
 - An external penetration test.
 - Plugins the operator runs as root (`run_as = same` under a root
   runtime) or with `[[mount]]`s of host folders: the operator gave them
@@ -52,7 +63,7 @@ product with its own security document.
   that signed a vulnerable version should be revoked (Release keys,
   below).
 
-## Release keys (faz-36/02)
+## Release keys
 
 One Ed25519 key signs the release (`edgeslotd`, the agent, the example
 plugins) and usually the package repository's index and packages too.
@@ -111,14 +122,14 @@ exposed. A device that applied the revocation refuses everything signed
 by the old key alone (tested: package, index and key list). A hardware
 security module for the key is out of scope.
 
-## Audit faz-22/06 (2026-12-09, x86_64 cloud container)
+## Audit: plugins and the runtime (2026-12-09, x86_64 cloud container)
 
 | # | Area | Finding | Severity | Status |
 | --- | --- | --- | --- | --- |
 | R1 | Ring | A subscriber gets the ring read-only, but the memfd's mode is 0777: reopening its fd through `/proc/self/fd/N` gave it a **writable** ring, so it could corrupt what every other subscriber reads. | High | Fixed: the ring memfd is `fchmod 0400` before handing out (bus.rs); test `a_subscriber_cannot_reopen_its_ring_writable` |
-| R2 | Isolation | A root runtime ran every plugin as `nobody`. Where Landlock is missing (measured: qemu armv7/aarch64 VMs, ABI 0) one plugin could open another's fds via `/proc/<pid>/fd` (device fds, its writable rings), signal it, and write its files. | High | Fixed: a root runtime gives each plugin a user and group of its own from 262144 (`ROOT_IDS`, kept in `<state>/<name>/subid`); old state folders are handed over without following links; tests `a_plugin_cannot_reach_another_plugins_descriptors`, `a_state_folder_is_handed_over_without_following_links` (D-161) |
+| R2 | Isolation | A root runtime ran every plugin as `nobody`. Where Landlock is missing (measured: qemu armv7/aarch64 VMs, ABI 0) one plugin could open another's fds via `/proc/<pid>/fd` (device fds, its writable rings), signal it, and write its files. | High | Fixed: a root runtime gives each plugin a user and group of its own from 262144 (`ROOT_IDS`, kept in `<state>/<name>/subid`); old state folders are handed over without following links; tests `a_plugin_cannot_reach_another_plugins_descriptors`, `a_state_folder_is_handed_over_without_following_links` |
 | R3 | Work folder | The runtime (root) opened config files in the plugin-writable work folder with `O_WRONLY` and no `O_NONBLOCK`: a FIFO left under a config file's name blocked the runtime for good. | Medium | Fixed: `O_NONBLOCK`, regular files only (`write_work_file`); test `a_config_file_never_blocks_on_or_writes_through_what_the_plugin_left` |
-| R4 | Ring signal | The Python SDK updated the shared waiter count non-atomically and C slept up to an hour: one plugin could make another miss records. Any plugin on a topic can still write the signal page. | Medium | Fixed in faz-22/05: atomic updates, ≤1 s sleeps (D-160); a corrupted signal page costs latency, never records |
+| R4 | Ring signal | The Python SDK updated the shared waiter count non-atomically and C slept up to an hour: one plugin could make another miss records. Any plugin on a topic can still write the signal page. | Medium | Fixed: atomic updates, ≤1 s sleeps; a corrupted signal page costs latency, never records |
 | R5 | Dependencies | serde_json 1.0.154 had RUSTSEC-2026-0649, -0650, -0659. Not reachable: the first two need the `raw_value` feature (off), the third maps with `bool` keys (none). | Low | Updated to 1.0.157, minimum pinned in Cargo.toml; `results/2026-12-09-dep-audit.json` |
 | R6 | Same-user plugins | A runtime that is not root and has no subuid range runs all plugins as its own user: R2 applies where Landlock is missing. | Medium | Accepted: the runtime warns ("plugins run as the runtime's user, not one each"); with Landlock another sandbox's /proc fds and memory cannot be opened (seen before the R2 fix, same user: both refused) |
 
@@ -148,26 +159,26 @@ Checked, nothing found:
   rolls back, and a new agent that cannot reach its fleet server rolls
   back too (it could not be fixed remotely otherwise).
 
-## Audit faz-25/01 (2026-12-10, x86_64 cloud container)
+## Audit: the update agent (2026-12-10, x86_64 cloud container)
 
-The device side again, for what came after faz-22/06: the agent as a
-self-updating slot (faz-23/01), remote configuration, actions and log
+The device side again, for what came after the first audit: the agent as a
+self-updating slot, remote configuration, actions and log
 streaming as the agent carries them out, and its local files.
 
 | # | Area | Finding | Severity | Status |
 | --- | --- | --- | --- | --- |
 | U1 | Configuration | Remote configuration files (often a plugin's passwords) were written 0644 to `<slot>/.config/`, and the whole heartbeat answer with their content to `<cache>/fleet-desired.json` 0644: any local user could read them, and so could another plugin's user where Landlock is missing (R2's case). | Medium | Fixed: `.config` 0750 and its files 0640 with the slot's owner and group, written through a fresh temporary file (`create_new`, `O_NOFOLLOW`), a link in place of the folder refused; `fleet-desired.json` and `fleet-configs.json` 0600; test `configuration_content_is_kept_from_other_users` |
 | U2 | Server answers | The agent read fleet answers into memory without a limit: a hostile server, or anyone on a plain-http path, could make it allocate until the board runs out of memory. | Medium | Fixed: at most 16 MiB (`MAX_ANSWER`); test `a_huge_answer_is_cut_off` |
-| U3 | Server key | The server key is trusted on first use: whoever answers the first contact over plain http chooses the key that signs configuration. | Medium | Fixed: `--server-key <hex>` (and `install.sh --server-key`) pins it before the first contact, a different kept key is an error; the agent warns at start when its fleet URL is plain http to another machine; test `a_pinned_server_key_is_not_replaced_by_the_first_answer`, `plain_http_to_another_machine_is_warned_about`. Since faz-26/02 the panel's install line carries the key (test `the_install_line_pins_the_server_key_and_a_wrong_one_refuses_configuration`). Residual: a device installed by hand without the pin and without https still lets the first contact decide; the pin protects signed configuration, not the enrollment token itself (use https) |
+| U3 | Server key | The server key is trusted on first use: whoever answers the first contact over plain http chooses the key that signs configuration. | Medium | Fixed: `--server-key <hex>` (and `install.sh --server-key`) pins it before the first contact, a different kept key is an error; the agent warns at start when its fleet URL is plain http to another machine; test `a_pinned_server_key_is_not_replaced_by_the_first_answer`, `plain_http_to_another_machine_is_warned_about`. The panel's install line carries the key (test `the_install_line_pins_the_server_key_and_a_wrong_one_refuses_configuration`). Residual: a device installed by hand without the pin and without https still lets the first contact decide; the pin protects signed configuration, not the enrollment token itself (use https) |
 | U4 | Log streaming | The agent (root) opened `<state>/<plugin>/plugin.log` following links: with a runtime that is not root (R6), a plugin could replace it with a link to any file root can read and have it shown in the panel, or with a FIFO that blocks the agent. | Low | Fixed: `O_NOFOLLOW` + `O_NONBLOCK`, regular files only; test `a_plugin_log_that_is_a_link_or_a_fifo_is_not_read` |
-| U5 | Agent | Two agents on one cache (a manual `--once` next to the service) installed into the same slots at the same time. | Low | Fixed: `<cache>/agent.lock` (a POSIX record lock since faz-29/02: a `flock` one was shared by every child forked while it was open, until its exec); tests `a_second_agent_on_the_same_cache_refuses_to_start`, `a_released_lock_is_free_while_other_threads_start_processes` |
+| U5 | Agent | Two agents on one cache (a manual `--once` next to the service) installed into the same slots at the same time. | Low | Fixed: `<cache>/agent.lock` (a POSIX record lock: a `flock` one was shared by every child forked while it was open, until its exec); tests `a_second_agent_on_the_same_cache_refuses_to_start`, `a_released_lock_is_free_while_other_threads_start_processes` |
 
 Checked, nothing found:
 
 - **Self-update slot:** `/var/lib/edgeslot/runtime` and its versions are
   root's, 0755, files 0644 or 0755 from the signed manifest; a plugin user
   cannot write there. A new agent stays on trial until it reaches its
-  server, the old one comes back otherwise (faz-23/01 tests); the lock
+  server, the old one comes back otherwise (tested); the lock
   file is close-on-exec, so the agent's own exec does not lock itself out.
 - **Restart and config stamps:** written in the slot (root's), not in the
   plugin's work folder; edgeslotd copies `.config` into the work folder

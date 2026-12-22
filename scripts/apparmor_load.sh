@@ -1,6 +1,6 @@
 #!/bin/sh
 # Loads packaging/apparmor/edgeslotd for a binary outside the installed
-# paths (a build folder), as profile `edgeslotd-local` (faz-12/03).
+# paths (a build folder), as profile `edgeslotd-local`.
 #
 #   sudo sh scripts/apparmor_load.sh <path to edgeslotd>
 #   sudo sh scripts/apparmor_load.sh --remove

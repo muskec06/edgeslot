@@ -406,7 +406,7 @@ fn old_glibc_and_interpreted_images_are_refused_by_class() {
     assert!(e.contains("interpreted"), "{e}");
     assert!(!d.join("a.slot").exists() && !d.join("b.slot").exists());
     // `node /app/run.js`: node is a program, but the real one is the
-    // script tree, which the package would not carry (faz-12/04).
+    // script tree, which the package would not carry.
     write(&base, "usr/local/bin/node", &elf(None), true);
     let node2 = save(
         &d,
@@ -443,7 +443,7 @@ fn interpreted_image_as_a_container_package() {
         "{}",
         r.manifest
     );
-    // The socket is declared, not an argument: the runtime binds it (D-124).
+    // The socket is declared, not an argument: the runtime binds it.
     let m = edgeslotd::manifest::parse(&d.join("slot.toml"), &r.manifest).unwrap();
     assert_eq!(m.needs.engine.as_deref(), Some("/run/podman/podman.sock"));
     assert!(edgeslotd::manifest::validate(&d.join("slot.toml"), &m).is_empty());
@@ -452,7 +452,7 @@ fn interpreted_image_as_a_container_package() {
     assert!(dest.join("container-run").exists());
     // A docker save file cannot be handed to the engine.
     assert!(import(out.to_str().unwrap(), &d.join("y.slot"), &signer, &o).is_err());
-    // What import-compose hands over (faz-13/02): env, named volumes,
+    // What import-compose hands over: env, named volumes,
     // entrypoint/command, service names, after and the published port.
     let mut o = opts();
     o.container = vec![d.join("container-run")];
@@ -1244,7 +1244,7 @@ fn script_defaults_that_are_volume_paths_apply_for_compose() {
     );
     let mut o = opts();
     o.env = vec![("DOCKER_DB_INIT_MODE".into(), "setup".into())];
-    // A plain import only suggests them (D-114).
+    // A plain import only suggests them.
     let r = import(img.to_str().unwrap(), &d.join("a.slot"), &signer, &o).unwrap();
     assert!(!r.manifest.contains("DB_PATH = "), "{}", r.manifest);
     assert_eq!(r.script_env.len(), 2, "{:?}", r.script_env);

@@ -24,11 +24,11 @@
 # /usr/local/bin too; with --repo it also runs one update round (installs
 # the --want packages from the channel) and sets up the update agent as a second service.
 # Where /etc/apparmor.d exists it installs and loads the edgeslotd AppArmor
-# profile (user namespaces for a runtime that is not root, D-117).
+# profile (user namespaces for a runtime that is not root).
 # --engine-group lets container plugins (container-run) use podman's API
 # socket: a group edgeslot-engine and a podman.socket drop-in
 # (SocketGroup=edgeslot-engine, SocketMode=0660); the runtime gives a
-# plugin that declares the socket (`[needs] engine`) that group (D-129).
+# plugin that declares the socket (`[needs] engine`) that group.
 # --prefix installs under another root and never touches services (tests,
 # images). POSIX sh: works with busybox.
 set -eu
@@ -209,7 +209,7 @@ stop_service
 current="$lib/runtime/edgeslotd/current/edgeslotd"
 ln -sf "${current#"$prefix"}" "$bin"
 # The agent: its signed slot where the release has one (it then updates
-# itself, faz-23/01), else the plain binary.
+# itself), else the plain binary.
 if grep -q "^[0-9a-f]*  edgeslot-$version\.slot\$" "$work/SHA256SUMS"; then
     fetch_checked "edgeslot-$version.slot"
     "$work/$plain" install "$work/edgeslot-$version.slot" --root "$lib/runtime" --trust "$etc/trusted"
@@ -221,7 +221,7 @@ elif [ -f "$work/$toolfile" ]; then
 fi
 
 # The AppArmor profile that lets a runtime that is not root use user
-# namespaces where Ubuntu restricts them (D-117): installed where
+# namespaces where Ubuntu restricts them: installed where
 # /etc/apparmor.d exists (always under --prefix), loaded where AppArmor runs.
 if grep -q "^[0-9a-f]*  apparmor-edgeslotd\$" "$work/SHA256SUMS" && { [ -n "$prefix" ] || [ -d /etc/apparmor.d ]; }; then
     fetch_checked apparmor-edgeslotd
@@ -236,7 +236,7 @@ if grep -q "^[0-9a-f]*  apparmor-edgeslotd\$" "$work/SHA256SUMS" && { [ -n "$pre
     fi
 fi
 
-# Container plugins and podman's socket (D-129): a group for the socket,
+# Container plugins and podman's socket: a group for the socket,
 # which the runtime gives the plugins that declare it.
 if [ "$engine_group" = 1 ]; then
     if [ -z "$prefix" ] && ! grep -q '^edgeslot-engine:' /etc/group; then
@@ -296,7 +296,7 @@ fi
 run="${current#"$prefix"} run ${lib#"$prefix"}/slots --runtime-root ${lib#"$prefix"}/runtime"
 # systemd units; under --prefix they are written too (for images) but not
 # enabled. Delegate=yes hands edgeslotd its cgroup v2 subtree, where it
-# sets each plugin's memory and CPU limits (D-015).
+# sets each plugin's memory and CPU limits.
 write_units() {
     mkdir -p "$(dirname "$unit")"
     cat >"$unit" <<EOF
@@ -310,6 +310,10 @@ Restart=always
 RestartSec=1
 KillMode=mixed
 Delegate=yes
+# No ProtectSystem= or PrivateDevices= here: edgeslotd opens the devices and
+# paths each slot.toml declares and gives every plugin a sandbox of its own.
+CapabilityBoundingSet=~CAP_SYS_MODULE CAP_SYS_BOOT CAP_SYS_TIME CAP_MAC_ADMIN CAP_MAC_OVERRIDE
+LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target
@@ -326,6 +330,24 @@ EnvironmentFile=-/etc/edgeslot/agent.env
 ExecStart=/usr/local/bin/edgeslot agent $agent_args --every $every
 Restart=always
 RestartSec=30
+# The agent writes in its three folders only and needs no device.
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID
+ProtectSystem=strict
+ReadWritePaths=-/etc/edgeslot -/var/lib/edgeslot -/var/cache/edgeslot
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target

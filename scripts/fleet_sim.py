@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pull-update scenario with N virtual x86 devices (faz-4/05).
+"""Pull-update scenario with N virtual x86 devices.
 
 Each device is its own package roots, its own `edgeslotd run` (started
 through the runtime's `current` link, as the service does) and its own
@@ -14,7 +14,7 @@ first --canary devices are on the canary channel.
   4. runtime update through the same path (canary, then promoted)
   5. meter 1.3.0 passes probation but crashes every 4 s (canary) -> the
      restarts reach the reports through edgeslotd's run.json, promote
-     --max-restarts 1 refuses it (faz-6/04); report size measured
+     --max-restarts 1 refuses it; report size measured
 
 With --vm armv7|aarch64 one more canary device runs in a full-system ARM VM
 (scripts/vm_fleet.sh): it reaches the repository over qemu's user network
@@ -22,7 +22,7 @@ and uploads its report with HTTP PUT; the packages then carry both
 architectures. Its timings are emulated.
 
 With --oci the repository is a registry namespace instead (registry:2 in
-Docker, `oci+http://127.0.0.1:<port>/fleet`, faz-6/03): `repo add/promote`
+Docker, `oci+http://127.0.0.1:<port>/fleet`): `repo add/promote`
 and the agents use it; the signed index is an artifact there. Byte counts
 then cover only the reports.
 
@@ -401,8 +401,8 @@ def main():
                          "last_rss_kb": rss[-1][7:] if rss else None,
                          "machine": f"qemu-system {a.vm}, 256 MB, emulated (not a board)"}
         result = {
-            "step": "faz-4/05b-ajan-kurulum" if a.vm else "faz-6/04-durum-raporu" + (" (--oci, faz-6/03)" if a.oci else ""),
-            "machine": f"x86_64 container ({os.uname().release}); board: ölçülmedi",
+            "step": "agent-install" if a.vm else "status-report" + (" (--oci)" if a.oci else ""),
+            "machine": f"x86_64 container ({os.uname().release}); board: not measured",
             "devices": a.devices, "canary": len(canary), "poll_seconds": a.every,
             "repository": "oci (registry:2)" if a.oci else "http",
             "phases": phases,

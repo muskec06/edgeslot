@@ -28,7 +28,7 @@ use crate::http::{self, Reply, Url};
 use crate::index::Entry;
 
 pub const ARTIFACT_TYPE: &str = "application/vnd.edgeslot.slot.v1";
-/// A repository index kept in a registry (faz-6/03): two layers, the
+/// A repository index kept in a registry: two layers, the
 /// index text and its signature, switched in one manifest write.
 pub const INDEX_TYPE: &str = "application/vnd.edgeslot.index.v1";
 const INDEX_LAYER: &str = "application/vnd.edgeslot.index.v1.text";
@@ -207,7 +207,7 @@ impl Client {
                     self.authenticate(&wa)?;
                 }
                 // Rate limit (Docker Hub's anonymous pulls) or a busy
-                // registry: wait as it asks, else 2, 4, 8, 16 s (faz-14/04).
+                // registry: wait as it asks, else 2, 4, 8, 16 s.
                 429 | 503 if busy < BUSY_RETRIES => {
                     let wait = r
                         .header("retry-after")
@@ -655,7 +655,7 @@ impl Client {
     pub fn pull(&mut self, cache: &Path, trust: &Trust) -> Result<(Entry, Fetched), String> {
         let e = self.resolve()?;
         // The same download as a repository's: delta from cached chunks
-        // (the manifest's chunk layer), resume of a `.part` (faz-8/04).
+        // (the manifest's chunk layer), resume of a `.part`.
         let c = Client {
             r: self.r.clone(),
             auth: self.auth.clone(),

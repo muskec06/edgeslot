@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Virtual board v2 (faz-4/02): device access through real kernel drivers in
+# Virtual board v2: device access through real kernel drivers in
 # qemu-system VMs, instead of the in-memory fakes of the test suite.
 #
 #   serial  a 16550 UART on PCI (8250 driver) on `virt`, a second PL011 on

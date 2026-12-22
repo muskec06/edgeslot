@@ -1,4 +1,4 @@
-//! The runtime's own update (faz-2/05): a runtime that does not answer
+//! The runtime's own update: a runtime that does not answer
 //! `--version` is refused without stopping plugins; a good one is exec'd
 //! (same pid) and kept after its trial; one that dies during its trial is
 //! rolled back when the service manager restarts it. The plugin outage of

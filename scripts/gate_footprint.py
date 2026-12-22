@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Phase 0 gate: runs the example chain (sensor -> filter -> logger) under the
-real edgeslotd daemon on x86 and checks the phase goal end to end:
+"""Footprint gate: runs the example chain (sensor -> filter -> logger) under the
+real edgeslotd daemon on x86 and checks it end to end:
 
 1. data correctness through the chain (outliers dropped, order kept),
 2. killing one plugin restarts only that plugin, data keeps flowing,
@@ -9,7 +9,7 @@ real edgeslotd daemon on x86 and checks the phase goal end to end:
 5. shutdown leaves no plugin process behind.
 
 Needs root (private /dev per plugin, plugins run as other users).
-Usage: python3 scripts/gate_faz0.py [--out results/<date>-<name>.json]
+Usage: python3 scripts/gate_footprint.py [--out results/<date>-<name>.json]
          [--prebuilt <dir>] [--machine <label>] [--no-memory]
 --prebuilt uses binaries from <dir> instead of building (e.g. armv7 binaries
 run through qemu-user binfmt); --no-memory records the memory check as not
@@ -112,10 +112,10 @@ def main():
     if opt("--prebuilt"):
         REL = os.path.abspath(opt("--prebuilt"))
     if os.geteuid() != 0:
-        print("gate_faz0: needs root (private /dev and plugin users are part of the gate)")
+        print("gate_footprint: needs root (private /dev and plugin users are part of the gate)")
         return 2
     if not opt("--prebuilt"):
-        print("gate_faz0: building release binaries")
+        print("gate_footprint: building release binaries")
         subprocess.run(
         ["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "chain-sensor",
          "-p", "chain-filter", "-p", "chain-logger"],
@@ -217,10 +217,10 @@ def main():
         shutil.rmtree(work, ignore_errors=True)
     if out:
         with open(out, "w") as f:
-            json.dump({"gate": "faz0", "machine": machine(),
+            json.dump({"gate": "footprint", "machine": machine(),
                        "date": time.strftime("%Y-%m-%d"), "results": results}, f, indent=1)
             f.write("\n")
-    print(f"gate_faz0: {'OK' if status == 0 else 'FAIL'}")
+    print(f"gate_footprint: {'OK' if status == 0 else 'FAIL'}")
     return status
 
 

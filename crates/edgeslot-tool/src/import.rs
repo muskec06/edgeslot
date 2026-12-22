@@ -1,14 +1,14 @@
 //! `edgeslot import`: a container image (a registry reference or a
 //! `docker save` file) to a signed `.slot` package, for images whose
-//! program is a static, musl or glibc (>= 2.33) ELF (D-080, docs/DOCKER.md).
+//! program is a static, musl or glibc (>= 2.33) ELF (docs/DOCKER.md).
 //!
 //! The image's layers are applied in order (whiteouts included) with the
-//! system `tar` (D-076). The command line is followed past `tini` and
+//! system `tar`. The command line is followed past `tini` and
 //! entrypoint shell scripts to the program. A static program becomes the
 //! package's executable; a musl program is run by the image's own musl
 //! loader with its libraries bundled under `arch/<arch>/` (unpacked only
 //! on that architecture) (`${SLOT_DIR}`
-//! and `${ARCH}` in args, D-075). The image config becomes a slot.toml:
+//! and `${ARCH}` in args). The image config becomes a slot.toml:
 //! args, `[env]`, `net = "open"` for exposed ports.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -46,7 +46,7 @@ const LIB_DIRS: [&str; 14] = [
 ];
 
 /// Libraries a glibc program opens at run time (dlopen) for host and user
-/// lookups and DNS: bundled when the image has them (faz-6/05).
+/// lookups and DNS: bundled when the image has them.
 const GLIBC_RUNTIME_LIBS: [&str; 4] = [
     "libnss_files.so.2",
     "libnss_dns.so.2",
@@ -76,7 +76,7 @@ pub struct Options {
     /// `net` for the manifest; default `open` when the image exposes ports.
     pub net: Option<String>,
     /// container-run binaries (one per architecture): package the image as
-    /// a container run by the engine instead of converting it (D-081).
+    /// a container run by the engine instead of converting it.
     pub container: Vec<PathBuf>,
     /// The engine's API socket for `container`; default podman's.
     pub engine_socket: Option<String>,
@@ -84,22 +84,22 @@ pub struct Options {
     /// dynamic program: ones it opens at run time, which no scan finds.
     pub libs: Vec<String>,
     /// One package per architecture (`<out stem>-<arch>.slot`) instead of
-    /// one carrying all: a device downloads only its own (faz-6/02b).
+    /// one carrying all: a device downloads only its own.
     pub split: bool,
     /// A command of the image run once before the first start (`[init]`),
-    /// what its entrypoint did for an empty data folder (faz-7/05c).
+    /// what its entrypoint did for an empty data folder.
     pub init: Option<Vec<String>>,
     /// Folders the program was built to use (/etc/<prog>, /var/log/<prog>,
     /// /run, ...) become `[[mount]]`s instead of rewritten paths; the
-    /// plugin then needs a root runtime (faz-8/02).
+    /// plugin then needs a root runtime.
     pub mounts: bool,
     /// The operator's config (local file, path the program reads it from
-    /// in the image) in place of the image's (faz-9/05). Without a path:
+    /// in the image) in place of the image's. Without a path:
     /// the one config the arguments carry, else the program's default.
     pub config: Option<(PathBuf, Option<String>)>,
-    /// Plugins this one waits for (`after`, faz-10/02).
+    /// Plugins this one waits for (`after`).
     pub after: Vec<String>,
-    /// Environment set over the image's (compose `environment`, faz-10/03).
+    /// Environment set over the image's (compose `environment`).
     pub env: Vec<(String, String)>,
     /// Folders treated like the image's volumes (compose named volumes).
     pub volumes: Vec<String>,
@@ -116,29 +116,28 @@ pub struct Options {
     /// first TCP port (compose `healthcheck`).
     pub ready_port: Option<u16>,
     /// Do not fall back to the image's first TCP port for `ready_port`
-    /// (compose: only a healthcheck or a published port says ready;
-    /// faz-12/02).
+    /// (compose: only a healthcheck or a published port says ready).
     pub no_image_ready_port: bool,
     /// Apply the dropped entrypoint script's defaults that are paths in a
     /// volume (`INFLUXD_BOLT_PATH=/var/lib/influxdb2/influxd.bolt`), as
-    /// the script would have (import-compose; faz-13/03, D-121).
+    /// the script would have (import-compose).
     pub script_paths: bool,
     /// Serial ports the program opens itself, as Docker passes them:
-    /// (host device, path in the plugin's /dev) — compose `devices`
-    /// (faz-13/04, D-122). The runtime sets no baud rate.
+    /// (host device, path in the plugin's /dev) — compose `devices`.
+    /// The runtime sets no baud rate.
     pub serial: Vec<(String, String)>,
     /// Local files and folders the container sees at a path (compose
     /// `./x:/path[:ro]`): carried in the package, copied into the work
     /// folder at the first start and bound from there (container path
-    /// only; faz-14/03, D-125).
+    /// only).
     pub binds: Vec<(PathBuf, String, bool)>,
     /// The container's user (compose `user`, `uid[:gid]` or a name):
     /// container path only, the runtime runs a native plugin as its own
-    /// user (faz-16/03).
+    /// user.
     pub user: Option<String>,
     /// Memory limit in bytes (compose `mem_limit`,
     /// `deploy.resources.limits.memory`): native `[limits] memory_mb`,
-    /// container `HostConfig.Memory` (faz-16/04).
+    /// container `HostConfig.Memory`.
     pub memory: Option<u64>,
     /// CPUs (compose `cpus`, `deploy.resources.limits.cpus`): native
     /// `[limits] cpu_percent` (one core at most), container NanoCpus.
@@ -191,7 +190,7 @@ pub struct Imported {
     /// (`initdb`): what `--try` names for an empty data folder.
     pub init_candidates: Vec<String>,
     /// Defaults the dropped entrypoint script gives variables the program
-    /// reads (faz-11/04), not set by the image or `--env`: what `--try`
+    /// reads, not set by the image or `--env`: what `--try`
     /// suggests as `--env` when the trial fails.
     pub script_env: Vec<(String, String)>,
 }
@@ -542,7 +541,7 @@ fn from_save(file: &Path, work: &Path, want: &[String]) -> Result<Vec<Image>, St
 }
 
 /// The folder of downloaded blobs and manifests kept by digest across
-/// imports (`EDGESLOT_BLOB_CACHE`, faz-14/04, D-126): a second import of
+/// imports (`EDGESLOT_BLOB_CACHE`): a second import of
 /// the same image asks the registry only for its tag.
 fn blob_cache() -> Option<PathBuf> {
     std::env::var_os("EDGESLOT_BLOB_CACHE")
@@ -566,7 +565,7 @@ fn cache_hit(cache: &Path, digest: &str) -> Option<PathBuf> {
     Some(p)
 }
 
-/// Removes cached blobs and manifests (faz-15/04, D-130), least recently
+/// Removes cached blobs and manifests, least recently
 /// used first: every entry unused for `older_than`, then more until the
 /// cache holds at most `max_bytes`. (files removed, bytes freed)
 pub fn prune_cache(
@@ -1140,7 +1139,7 @@ fn program(
                 continue;
             }
             return Err(format!(
-                "{p} is a {shell} script, not a program: an interpreted image (D-080): name the program with --exec, or run the image in podman with --container"
+                "{p} is a {shell} script, not a program (an interpreted image): name the program with --exec, or run the image in podman with --container"
             ));
         }
         if is_interpreter(&base) {
@@ -1157,7 +1156,7 @@ fn program(
             };
             if script.is_some_and(in_image) {
                 return Err(format!(
-                    "{p} runs {} from the image: an interpreted image (D-080): its script tree is not carried; run the image in podman with --container, or name a program with --exec",
+                    "{p} runs {} from the image (an interpreted image): its script tree is not carried; run the image in podman with --container, or name a program with --exec",
                     script.map_or("", String::as_str)
                 ));
             }
@@ -1170,7 +1169,7 @@ fn program(
 
 /// A multicall program (busybox, toybox) reached through an applet's link
 /// (`/bin/sh`) picks the applet from its name; run as itself, it is told
-/// the applet as its first argument (faz-17/04).
+/// the applet as its first argument.
 fn applet_first(word: &str, real: &str, mut rest: Vec<String>) -> Vec<String> {
     let (cmd, base) = (
         word.rsplit('/').next().unwrap_or(word),
@@ -1794,7 +1793,7 @@ fn container_package(
         .clone()
         .unwrap_or_else(|| "/run/podman/podman.sock".into());
     // The socket is `[needs] engine`: the runtime binds it for the plugin
-    // and container-run finds it in EDGESLOT_ENGINE_SOCKET (D-124).
+    // and container-run finds it in EDGESLOT_ENGINE_SOCKET.
     let mut args = vec!["--image".to_string(), reference.clone()];
     for (k, v) in &o.env {
         args.extend(["--env".into(), format!("{k}={v}")]);
@@ -1833,7 +1832,7 @@ fn container_package(
             local.display()
         ));
     }
-    // Serial ports (faz-15/02, D-128): declared as `serial.at`, so the
+    // Serial ports: declared as `serial.at`, so the
     // runtime puts the node in the plugin's /dev only when the manifest
     // grants it; container-run hands it to the engine only then.
     for (host, at) in &o.serial {
@@ -1969,7 +1968,7 @@ fn import_in(
     let mut kinds = BTreeSet::new();
     let mut prog_name = String::new();
     let mut args_out = Vec::new();
-    // Dynamic programs run directly with a patched interpreter (faz-7/05).
+    // Dynamic programs run directly with a patched interpreter.
     let mut direct = false;
     for img in &images {
         let (path, file, args, n) = program(img, o.exec.as_deref())?;
@@ -2006,7 +2005,11 @@ fn import_in(
                     .libs
                     .iter()
                     .map(String::as_str)
-                    .chain(if glibc { &GLIBC_RUNTIME_LIBS[..] } else { &[] }.iter().copied())
+                    .chain(
+                        if glibc { &GLIBC_RUNTIME_LIBS[..] } else { &[] }
+                            .iter()
+                            .copied(),
+                    )
                     .collect();
                 for so in extra {
                     let Some((_, f)) = find_lib(img, so) else {
@@ -2046,8 +2049,7 @@ fn import_in(
                     if !trees.is_empty() {
                         let into = pkg.join("arch").join(&img.arch);
                         for t in &trees {
-                            copy_tree(img, t, &into, 128 << 20)
-                                .map_err(|e| format!("{t}: {e}"))?;
+                            copy_tree(img, t, &into, 128 << 20).map_err(|e| format!("{t}: {e}"))?;
                             // LLVM bitcode for JIT inlining: needs the LLVM
                             // libraries, which are not bundled (and its
                             // paths exceed the package's name limit).
@@ -2100,8 +2102,8 @@ fn import_in(
             }
             Kind::Script(s) => {
                 return Err(format!(
-                    "{path} is a script ({s}): an interpreted image (D-080); run it in podman with --container"
-                ))
+                "{path} is a script ({s}): an interpreted image; run it in podman with --container"
+            ))
             }
             Kind::Other => return Err(format!("{path}: not an ELF program")),
         }
@@ -2173,7 +2175,7 @@ fn import_in(
     let c = &first.config["config"];
     let mut env: BTreeMap<String, String> = env_of(first);
     env.extend(o.env.iter().cloned());
-    // What the dropped entrypoint script would have set (faz-11/04).
+    // What the dropped entrypoint script would have set.
     let mut script_env: Vec<(String, String)> = entry_script_env(first)
         .into_iter()
         .filter(|(k, _)| !env.contains_key(k))
@@ -2218,7 +2220,7 @@ fn import_in(
         }
     }
     // The script's defaults that are paths in a volume: where the script
-    // would have put the data (import-compose, D-121).
+    // would have put the data (import-compose).
     if o.script_paths {
         let in_volume = |v: &str| {
             v.starts_with('/')
@@ -2402,7 +2404,7 @@ fn import_in(
         if v.len() > 1 && manifest_dir_ok(&rel) && !work_dirs.contains(&rel) {
             work_dirs.push(rel.clone());
             if o.mounts && volume_mount_ok(v) {
-                // At its own path (faz-10/05): arguments, env and configs
+                // At its own path: arguments, env and configs
                 // keep naming it as the image does.
                 notes.push(format!("{v} is the work folder's {rel}, mounted writable"));
                 mounts.push((v.to_string(), ImgMount::Work(rel)));
@@ -2472,7 +2474,7 @@ fn import_in(
             map.push((c.clone(), format!(".slot/files{c}")));
         }
     }
-    // Compose service names: an /etc/hosts of the package's own (faz-11/02).
+    // Compose service names: an /etc/hosts of the package's own.
     if o.mounts
         && !o.hosts.is_empty()
         && !mounts.iter().any(|(t, _)| t == "/etc/hosts" || t == "/etc")

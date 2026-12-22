@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The 20 convertible images of the Docker survey, imported and run as is (faz-6/05).
+"""The 20 convertible images of the Docker survey, imported and run as is.
 
 For each image (scripts/docker_survey.py, docs/DOCKER.md: 13 static,
 5 musl, 2 glibc): `edgeslot import <ref> --arch x86_64` with no extra
@@ -16,8 +16,8 @@ Official images come from mirror.gcr.io, Prometheus images from quay.io,
 the rest from Docker Hub (7 anonymous pulls).
 
 Usage: python3 scripts/import_batch.py [--out results/<file>.json] [--bin-dir target/release] [--only a,b]
-       [--import-arg=--mounts]   (faz-8/02: image folders as [[mount]]s)
-With --arch armv7|aarch64 (faz-8/05) the image's ARM variant is imported
+       [--import-arg=--mounts]   (image folders as [[mount]]s)
+With --arch armv7|aarch64 the image's ARM variant is imported
 and run by the ARM build of edgeslotd (target/<triple>/release) under
 qemu-user through binfmt_misc (registered here if missing): an emulation
 check, not a board measurement. qemu-user has no Landlock or seccomp, so
@@ -185,11 +185,11 @@ def main():
     counts = {}
     for r in rows:
         counts[r["result"]] = counts.get(r["result"], 0) + 1
-    res = {"step": "faz-8/05-arm-oykunme" if emulated else ("faz-6/05-import-eksikleri" if not a.import_arg else "faz-8/02-imaj-gorunumu"),
+    res = {"step": "arm-emulated" if emulated else ("import-as-is" if not a.import_arg else "import-mounts"),
            "import_args": a.import_arg,
            "arch": a.arch,
-           "machine": (f"qemu-user {a.arch} on x86_64 ({os.uname().release}): öykünme, kart değil; board: ölçülmedi"
-                       if emulated else f"{os.uname().machine} ({os.uname().release}), native; board: ölçülmedi"),
+           "machine": (f"qemu-user {a.arch} on x86_64 ({os.uname().release}): emulated, not a board; board: not measured"
+                       if emulated else f"{os.uname().machine} ({os.uname().release}), native; board: not measured"),
            "note": f"imported with --arch {a.arch} and no other option; run under edgeslotd as root "
                    "(plugins as nobody, sandboxed); 'works unchanged' = serves + runs",
            "counts": counts,

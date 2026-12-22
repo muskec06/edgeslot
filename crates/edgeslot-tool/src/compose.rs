@@ -1,4 +1,4 @@
-//! `edgeslot import-compose <file>` (faz-10/03): one package per service of
+//! `edgeslot import-compose <file>`: one package per service of
 //! a docker-compose file, through [`crate::import::import`]. Mapped:
 //! `image`, `command`, `entrypoint`, `environment`, `ports` (container
 //! side), `volumes` (named ones become work folders, a bound file becomes
@@ -29,7 +29,7 @@ pub struct Service {
     pub volumes: Vec<String>,
     pub ports: Vec<u16>,
     /// Bound files and folders of the compose folder (`./x:/path[:ro]`),
-    /// for the container path: (local path, target, read-only) (faz-14/03).
+    /// for the container path: (local path, target, read-only).
     pub binds: Vec<(PathBuf, String, bool)>,
     /// `devices` that are serial ports: (host device, path in the plugin).
     pub serial: Vec<(String, String)>,
@@ -37,9 +37,9 @@ pub struct Service {
     pub config: Option<(PathBuf, String)>,
     /// The port of its `healthcheck` test, as `ready_port`.
     pub ready_port: Option<u16>,
-    /// `user`: the container's user (container path only, faz-16/03).
+    /// `user`: the container's user (container path only).
     pub user: Option<String>,
-    /// `mem_limit` / `deploy.resources.limits.memory`, bytes (faz-16/04).
+    /// `mem_limit` / `deploy.resources.limits.memory`, bytes.
     pub memory: Option<u64>,
     /// `cpus` / `deploy.resources.limits.cpus`.
     pub cpus: Option<f64>,
@@ -66,7 +66,7 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
         .as_object()
         .ok_or("no `services` in the compose file")?;
     let vars = Vars::load(dir)?;
-    // Top-level `secrets` / `configs` (faz-17/03): their files, by name.
+    // Top-level `secrets` / `configs`: their files, by name.
     let mut shared: Vec<(&str, Value)> = Vec::new();
     for kind in ["secrets", "configs"] {
         shared.push((kind, vars.expand_value(&v[kind], &mut Vec::new())?));
@@ -78,7 +78,7 @@ pub fn services(v: &Value, dir: &Path) -> Result<Vec<Service>, String> {
             ..Service::default()
         };
         let err = |m: String| format!("service {key}: {m}");
-        // `${VAR}` in the service's values (faz-17/02, D-135).
+        // `${VAR}` in the service's values.
         let mut unset = Vec::new();
         let s = &vars.expand_value(s, &mut unset).map_err(err)?;
         for n in unset {
@@ -249,7 +249,7 @@ pub fn import_all(
 pub type Each = (Service, Result<Imported, String>);
 
 /// [`import_all`], but one service that cannot be imported does not stop
-/// the others (faz-12/04): each service with its package or its error.
+/// the others: each service with its package or its error.
 pub fn import_each(
     path: &Path,
     out_dir: &Path,
@@ -294,7 +294,7 @@ pub fn import_each(
         o.hosts = hosts.clone();
         let slot = out_dir.join(format!("{}.slot", sv.name));
         // `base.container`: only the services that do not convert run in
-        // the container engine (faz-13/02).
+        // the container engine.
         o.container = Vec::new();
         let mut r = import(&sv.image, &slot, signer, &o);
         let mut sv = sv;
@@ -306,7 +306,7 @@ pub fn import_each(
                 ));
                 o.container = base.container.clone();
                 r = import(&sv.image, &slot, signer, &o);
-                // The bound files travel whole on this path (D-125): the
+                // The bound files travel whole on this path: the
                 // native path's notes about them do not apply.
                 if r.is_ok() {
                     sv.notes
@@ -524,7 +524,7 @@ fn env_lines(text: &str, what: &str, notes: &mut Vec<String>) -> Vec<(String, St
     out
 }
 
-/// Compose variables (faz-17/02, D-135): the compose folder's `.env`,
+/// Compose variables: the compose folder's `.env`,
 /// under the process environment (which wins).
 pub struct Vars(std::collections::BTreeMap<String, String>);
 
@@ -728,7 +728,7 @@ fn port(v: &Value) -> Result<(Option<u16>, u16), String> {
 }
 
 /// One `devices` entry: a serial port becomes `serial` with `at`, the path
-/// the program opens, as Docker passes it (faz-13/04, D-122); any other
+/// the program opens, as Docker passes it; any other
 /// device gets a note.
 fn device(v: &Value, sv: &mut Service) -> Result<(), String> {
     let (host, target) = match v {
@@ -775,7 +775,7 @@ fn device(v: &Value, sv: &mut Service) -> Result<(), String> {
 /// A service's `secrets` / `configs` entry (`- name` or `{source, target}`)
 /// whose top-level definition is a `file`: that file, read-only at
 /// `/run/secrets/<name>` (secrets; a relative target goes there too) or
-/// `/<name>` (configs), as a bound file (faz-17/03, D-136).
+/// `/<name>` (configs), as a bound file.
 fn shared_file(
     kind: &str,
     e: &Value,

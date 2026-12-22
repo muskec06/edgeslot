@@ -20,7 +20,7 @@ use crate::index::{version_cmp, Index};
 
 /// Name of the agent's list of failed versions in its cache folder.
 pub const SKIP_FILE: &str = "agent-skip";
-/// Slot name of the agent itself under the runtime root (faz-23/01).
+/// Slot name of the agent itself under the runtime root.
 pub const AGENT_SLOT: &str = "edgeslot";
 /// Name of the last report in the cache folder.
 pub const REPORT_FILE: &str = "agent-report.json";
@@ -265,7 +265,7 @@ impl Agent {
             "installed": r.installed.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
             "errors": r.errors,
             // Key ids the device trusts (a release key handover is done
-            // when every report names the new key, faz-36/02).
+            // when every report names the new key).
             "trusted_keys": self.trusted_keys(),
         })
     }

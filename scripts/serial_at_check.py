@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Compose `devices` to a serial port at a path (faz-13/04, D-122), end to
-end: a pty stands in for a USB serial adapter (no board, D-049). A compose
+"""Compose `devices` to a serial port at a path, end to
+end: a pty stands in for a USB serial adapter (no board). A compose
 file passes its slave as `/dev/ttyACM0` to a busybox service that writes to
 it; `edgeslot import-compose`, `edgeslotd install` and `edgeslotd run`, then
 the master must read what the plugin wrote.
@@ -49,7 +49,7 @@ def main():
     os.chmod(host, 0o660)
     w = tempfile.mkdtemp(prefix="es-serial-at-")
     os.chmod(w, 0o755)
-    res = {"step": "faz-13/04-devices", "image": BUSYBOX, "host_device": "pty slave (root:dialout 0660)",
+    res = {"step": "serial-at", "image": BUSYBOX, "host_device": "pty slave (root:dialout 0660)",
            "at": AT}
     got = b""
     try:
@@ -98,7 +98,7 @@ def main():
     res["read"] = got.decode(errors="replace").strip()
     res["passed"] = (res.get("import_rc") == 0 and res["read"] == "hello-serial"
                      and (res["serial_line"] or "").find(f'at = "{AT}"') >= 0)
-    res["machine"] = f"{arch} {a.label} ({os.uname().release}); board: ölçülmedi"
+    res["machine"] = f"{arch} {a.label} ({os.uname().release}); board: not measured"
     text = json.dumps(res, indent=1, ensure_ascii=False)
     print(text)
     if a.out:
