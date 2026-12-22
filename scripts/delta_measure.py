@@ -124,12 +124,13 @@ class Relay:
                     pass
 
 
-def registry():
-    """A registry:2 container: (container id, port)."""
+def registry(*env):
+    """A registry:2 container with these NAME=value settings: (container id, port)."""
     with socket.socket() as so:
         so.bind(("127.0.0.1", 0))
         port = so.getsockname()[1]
     cid = subprocess.run(["docker", "run", "-d", "--rm", "-p", f"127.0.0.1:{port}:5000",
+                          *[x for e in env for x in ("-e", e)],
                           "mirror.gcr.io/library/registry:2"], capture_output=True, text=True, check=True).stdout.strip()
     t0 = time.monotonic()
     while time.monotonic() - t0 < 30:

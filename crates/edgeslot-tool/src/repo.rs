@@ -1,7 +1,8 @@
 //! Maintaining a repository: adding packages and moving versions between
 //! channels, always rewriting a signed index with a higher serial. A
 //! repository is a folder or a registry namespace (`oci://host/ns`):
-//! there the index is the artifact `<ns>/edgeslot-index:latest`,
+//! there the index is the artifact `<ns>/edgeslot-index:latest` (the key
+//! list, [`crate::keys`], its tag `keys`),
 //! each package is `<ns>/<name>:<version>` and the tag `<name>:<channel>`
 //! follows the channel (for `edgeslot pull` and people; devices go by the
 //! signed index).

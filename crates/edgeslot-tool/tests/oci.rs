@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use edgeslot_tool::fetch::{self, Source};
+use edgeslot_tool::keys as key_list;
 use edgeslot_tool::oci::{Client, Reference};
 use edgeslot_tool::repo::{self, Store};
 use edgeslotd::sha256;
@@ -326,6 +327,61 @@ fn foreign_images_corrupt_blobs_and_unsigned_packages_are_refused() {
     let (_, stranger) = keys(&other);
     assert!(Client::new(at("1.0.0")).pull(&cache, &stranger).is_err());
     assert!(Client::new(at("1.0.0")).pull(&cache, &trust).is_ok());
+}
+
+#[test]
+fn a_registry_namespace_carries_the_key_list() {
+    let d = scratch("ns-keys");
+    let [old, new] = [1, 2].map(|n| Signer::from_seed([n; 32]));
+    let both = Signer::from_seed([1; 32]).with(Signer::from_seed([2; 32]));
+    let reg = Arc::new(Mutex::new(Registry::default()));
+    let ns = format!("oci+{}/edge", serve(reg.clone()));
+    let (store, src) = (Store::parse(&ns).unwrap(), Source::parse(&ns).unwrap());
+    let (dir, cache) = (d.join("trusted"), d.join("cache"));
+    fs::create_dir_all(&dir).unwrap();
+    let file = sign::public_file_text(&old.public(), "old");
+    fs::write(dir.join("release.pub"), file).unwrap();
+    let trusted = || match Trust::from_dir(&dir).unwrap() {
+        Trust::Keys(k) => k,
+        Trust::AllowUnsigned => vec![],
+    };
+
+    // A registry that never had a list changes nothing, index or not.
+    repo::add_to(&store, &[&pkg(&d, "1.0.0", Some(&old))], "stable", &old).unwrap();
+    assert!(key_list::refresh(&src, &dir, &cache).unwrap().is_empty());
+
+    key_list::publish_to(&store, &[new.public()], &[], "", &both).unwrap();
+    let first = reg.lock().unwrap().manifests["edge/edgeslot-index/keys"].clone();
+    assert_eq!(key_list::refresh(&src, &dir, &cache).unwrap().len(), 1);
+    assert_eq!(trusted().len(), 2);
+    // The index next to it is untouched, and is no key list.
+    assert_eq!(repo::load_from(&store, &old).unwrap().serial, 1);
+    let l = key_list::publish_to(&store, &[], &[old.public()], "", &both).unwrap();
+    assert_eq!(l.serial, 2);
+    key_list::refresh(&src, &dir, &cache).unwrap();
+    assert_eq!(trusted(), vec![new.public()]);
+
+    // Someone else's key does not continue the list; an older list, the
+    // index in its place and a list taken away are errors.
+    let other = Signer::from_seed([3; 32]);
+    assert!(key_list::publish_to(&store, &[other.public()], &[], "", &other).is_err());
+    let put = |m| {
+        let k = "edge/edgeslot-index/keys".to_string();
+        reg.lock().unwrap().manifests.insert(k, m)
+    };
+    put(first);
+    let e = key_list::refresh(&src, &dir, &cache).unwrap_err();
+    assert!(e.contains("older"), "{e}");
+    let index = reg.lock().unwrap().manifests["edge/edgeslot-index/latest"].clone();
+    put(index);
+    let e = key_list::refresh(&src, &dir, &cache).unwrap_err();
+    assert!(e.contains("not an Edgeslot key list"), "{e}");
+    let mut r = reg.lock().unwrap();
+    r.manifests.remove("edge/edgeslot-index/keys");
+    drop(r);
+    let e = key_list::refresh(&src, &dir, &cache).unwrap_err();
+    assert!(e.contains("no key list any more"), "{e}");
+    assert_eq!(trusted(), vec![new.public()]);
 }
 
 #[test]

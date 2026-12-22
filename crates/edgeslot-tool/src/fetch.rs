@@ -28,7 +28,8 @@ pub enum Source {
     Http(Url),
     Dir(PathBuf),
     /// A registry namespace (`oci://host/ns`, `oci+http://host:port/ns`):
-    /// the index at `<ns>/edgeslot-index:latest`, packages in `<ns>/<name>`.
+    /// the index at `<ns>/edgeslot-index:latest`, the key list at its tag
+    /// `keys`, packages in `<ns>/<name>`.
     Oci(crate::oci::Reference),
 }
 

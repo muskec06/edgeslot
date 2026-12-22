@@ -21,7 +21,7 @@ const WAIT_SECS: u64 = 25;
 const USAGE: &str = "usage:
   edgeslot repo add <repo-folder|oci://registry/ns> <file.slot>... --sign <name.key> [--channel stable]
   edgeslot repo promote <repo-folder|oci://registry/ns> <name> <version> <channel> --sign <name.key> [--reports <dir> [--min-ok N] [--max-restarts N]]
-  edgeslot repo keys <repo-folder> [--add-key <file.pub>]... [--revoke-key <file.pub>]... --sign <name.key>... [--comment <text>]
+  edgeslot repo keys <repo-folder|oci://registry/ns> [--add-key <file.pub>]... [--revoke-key <file.pub>]... --sign <name.key>... [--comment <text>]
   edgeslot list --repo <url|folder|oci://registry/ns> [--trust <dir>]
   edgeslot fetch <name>[@version] --repo <url|folder|oci://registry/ns> [--channel C] [--trust <dir>] [--cache <dir>]
   edgeslot install <name>[@version] --repo <url|folder|oci://registry/ns> [--channel C] [--trust <dir>] [--cache <dir>] [--root <slots-folder>]
@@ -300,8 +300,8 @@ fn run(args: &[String]) -> Result<(), String> {
             let load = |v: &[PathBuf]| -> Result<Vec<_>, String> {
                 v.iter().map(|p| edgeslotd::sign::load_public(p)).collect()
             };
-            let list = edgeslot_tool::keys::publish(
-                Path::new(dir),
+            let list = edgeslot_tool::keys::publish_to(
+                &repo::Store::parse(dir)?,
                 &load(&o.add_keys)?,
                 &load(&o.revoke_keys)?,
                 &o.comment,

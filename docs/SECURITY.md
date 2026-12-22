@@ -89,7 +89,7 @@ index on every round.
    `EDGESLOT_RELEASE_NEXT_KEY` and the variable `EDGESLOT_RELEASE_NEXT_PUB`:
    `release_ci.sh` then signs every slot with both keys and checks each
    one alone (`release.sh --key old.key --key new.key` by hand).
-2. `edgeslot repo keys <repo> --add-key release-2027.pub --sign old.key
+2. `edgeslot repo keys <repo folder or oci://...> --add-key release-2027.pub --sign old.key
    --sign release-2027.key`; publish packages and the index with both
    keys (`--sign` twice). Each agent writes the new key into its trust
    folder; its report and its fleet heartbeat list both key ids
@@ -111,7 +111,8 @@ revoked key is refused; so is one that revokes a trusted key without the
 signature of that key, of one that introduced it or of one it introduced.
 Each refusal, and a list that disappears, is an error in the device's
 report and heartbeat. `scripts/key_handover_check.py` runs the whole
-handover with the real binaries and three devices (one away for step 2);
+handover with the real binaries and three devices (one away for step 2),
+with `--oci` from a `registry:2` namespace instead of an HTTP repository;
 `bash scripts/check.sh` runs it.
 
 **If the old key leaked**, whoever holds it can sign packages and key

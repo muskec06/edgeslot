@@ -1,0 +1,24 @@
+{
+  "step": "key-handover",
+  "machine": "x86_64 container, real binaries, a registry:2 namespace; board: not measured",
+  "devices": 3,
+  "checks": {
+    "0_all_run_1.0.0_with_the_old_key": true,
+    "1_package_signed_by_both": true,
+    "1_d1_d2_trust_both_and_run_1.1.0": true,
+    "2_all_three_trust_only_the_new_key_and_run_1.2.0": true,
+    "2_d3_away_for_step_1_caught_up": true,
+    "3_old_key_package_refused_everywhere": true,
+    "4_another_trusted_key_cannot_revoke_the_release_key": true,
+    "4_a_list_held_back_is_reported": true
+  },
+  "passed": true,
+  "agent_messages": [
+    "d1: agent: trusts key 1381fb0d2d6a6952",
+    "d2: agent: trusts key 1381fb0d2d6a6952",
+    "d1: agent: revoked key df1e0391ca60705b",
+    "d2: agent: revoked key df1e0391ca60705b",
+    "d3: agent: trusts key 1381fb0d2d6a6952",
+    "d3: agent: revoked key df1e0391ca60705b"
+  ]
+}

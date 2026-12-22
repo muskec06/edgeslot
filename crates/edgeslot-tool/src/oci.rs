@@ -31,10 +31,39 @@ pub const ARTIFACT_TYPE: &str = "application/vnd.edgeslot.slot.v1";
 /// A repository index kept in a registry: two layers, the
 /// index text and its signature, switched in one manifest write.
 pub const INDEX_TYPE: &str = "application/vnd.edgeslot.index.v1";
-const INDEX_LAYER: &str = "application/vnd.edgeslot.index.v1.text";
-const INDEX_SIG_LAYER: &str = "application/vnd.edgeslot.index.v1.sig";
+/// A repository's key list, stored the same way.
+pub const KEYS_TYPE: &str = "application/vnd.edgeslot.keys.v1";
+
+/// A signed text kept as an artifact: its text layer, then the signature.
+struct SignedText {
+    what: &'static str,
+    artifact: &'static str,
+    text: &'static str,
+    sig: &'static str,
+    /// Largest text or signature read.
+    limit: usize,
+}
+const INDEX_ARTIFACT: SignedText = SignedText {
+    what: "index",
+    artifact: INDEX_TYPE,
+    text: "application/vnd.edgeslot.index.v1.text",
+    sig: "application/vnd.edgeslot.index.v1.sig",
+    limit: 16 << 20,
+};
+const KEYS_ARTIFACT: SignedText = SignedText {
+    what: "key list",
+    artifact: KEYS_TYPE,
+    text: "application/vnd.edgeslot.keys.v1.text",
+    sig: "application/vnd.edgeslot.keys.v1.sig",
+    limit: 1 << 20,
+};
 /// The registry repository (under the namespace) holding the index.
 pub const INDEX_REPO: &str = "edgeslot-index";
+/// The key list's tag in [`INDEX_REPO`]. Not a registry repository of its
+/// own: registries answer "denied" rather than "not found" for one that
+/// does not exist or is private, which an agent could not tell from a
+/// list it is not shown. Who can read the index can read this tag.
+pub const KEYS_TAG: &str = "keys";
 pub const LAYER_TYPE: &str = "application/vnd.edgeslot.slot.v1.tar";
 /// Second layer of a package artifact: its chunk list (crate::delta), for
 /// delta downloads. Not trusted: the assembled file is checked by hash.
@@ -418,26 +447,44 @@ impl Client {
     /// Stores a repository index and its signature under this reference's
     /// tag (one manifest write: readers see the old or the new pair).
     pub fn push_index(&mut self, text: &str, sig: &str) -> Result<(), String> {
+        self.push_signed(&INDEX_ARTIFACT, text, sig)
+    }
+
+    /// The index and signature under this reference's tag; None when the
+    /// registry has none yet.
+    pub fn read_index(&mut self) -> Result<Option<(String, String)>, String> {
+        self.read_signed(&INDEX_ARTIFACT)
+    }
+
+    /// As [`Client::push_index`], for a key list ([`crate::keys`]).
+    pub fn push_keys(&mut self, text: &str, sig: &str) -> Result<(), String> {
+        self.push_signed(&KEYS_ARTIFACT, text, sig)
+    }
+
+    /// As [`Client::read_index`], for a key list.
+    pub fn read_keys(&mut self) -> Result<Option<(String, String)>, String> {
+        self.read_signed(&KEYS_ARTIFACT)
+    }
+
+    fn push_signed(&mut self, kind: &SignedText, text: &str, sig: &str) -> Result<(), String> {
         let a = self.ensure_blob(text.as_bytes())?;
         let b = self.ensure_blob(sig.as_bytes())?;
         let config = self.ensure_blob(EMPTY)?;
         let manifest = json!({
             "schemaVersion": 2,
             "mediaType": MANIFEST_TYPE,
-            "artifactType": INDEX_TYPE,
+            "artifactType": kind.artifact,
             "config": {"mediaType": EMPTY_TYPE, "digest": config, "size": EMPTY.len()},
             "layers": [
-                {"mediaType": INDEX_LAYER, "digest": a, "size": text.len()},
-                {"mediaType": INDEX_SIG_LAYER, "digest": b, "size": sig.len()},
+                {"mediaType": kind.text, "digest": a, "size": text.len()},
+                {"mediaType": kind.sig, "digest": b, "size": sig.len()},
             ],
         });
         self.put_manifest(&self.r.tag.clone(), &manifest)
             .map(|_| ())
     }
 
-    /// The index and signature under this reference's tag; None when the
-    /// registry has none yet.
-    pub fn read_index(&mut self) -> Result<Option<(String, String)>, String> {
+    fn read_signed(&mut self, kind: &SignedText) -> Result<Option<(String, String)>, String> {
         let url = self.url(&format!("/v2/{}/manifests/{}", self.r.repo, self.r.tag))?;
         let h = [("Accept".to_string(), MANIFEST_TYPE.to_string())];
         let mut body = Vec::new();
@@ -451,25 +498,25 @@ impl Client {
         if r.status == 404 {
             return Ok(None);
         }
+        let at = format!("{}:{}", self.r.repo, self.r.tag);
         if r.status != 200 {
-            return Err(format!("{}:{}: http {}", self.r.repo, self.r.tag, r.status));
+            return Err(format!("{at}: http {}", r.status));
         }
-        let m: Value = serde_json::from_slice(&body).map_err(|e| format!("index manifest: {e}"))?;
+        let what = kind.what;
+        let m: Value = serde_json::from_slice(&body).map_err(|e| format!("{at}: {e}"))?;
         let layers = m["layers"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-        let ([a, b], Some(INDEX_TYPE)) = (layers, m["artifactType"].as_str()) else {
-            return Err(format!(
-                "{}:{}: not an Edgeslot index",
-                self.r.repo, self.r.tag
-            ));
+        let ([a, b], true) = (layers, m["artifactType"].as_str() == Some(kind.artifact)) else {
+            return Err(format!("{at}: not an Edgeslot {what}"));
         };
-        let mut text = |l: &Value, kind: &str| -> Result<String, String> {
-            if l["mediaType"].as_str() != Some(kind) {
-                return Err("index manifest: unexpected layer".into());
+        let mut text = |l: &Value, layer: &str| -> Result<String, String> {
+            if l["mediaType"].as_str() != Some(layer) {
+                return Err(format!("{at}: unexpected layer in the {what} manifest"));
             }
             let d = l["digest"].as_str().unwrap_or("").to_string();
-            String::from_utf8(self.blob_bytes(&d, 16 << 20)?).map_err(|_| "index: not text".into())
+            String::from_utf8(self.blob_bytes(&d, kind.limit)?)
+                .map_err(|_| format!("{at}: {what}: not text"))
         };
-        Ok(Some((text(a, INDEX_LAYER)?, text(b, INDEX_SIG_LAYER)?)))
+        Ok(Some((text(a, kind.text)?, text(b, kind.sig)?)))
     }
 
     /// GETs the blob with SHA-256 `sha` into `sink`, from byte `from` on

@@ -29,7 +29,8 @@ board yet (see README, Measurements).
   as signed packages (native where possible, podman for the rest).
 - Release key handover: packages, indexes and key lists signed by several
   keys (`--sign` more than once); the repository's key list (`edgeslot repo
-  keys`) adds and revokes keys on every device through the agent; a revoked
+  keys`, in a folder or a registry) adds and revokes keys on every device
+  through the agent; a revoked
   key (`revoked` in the trust folder) is never trusted again. Only the key
   itself or one related to it by a handover can revoke a trusted key.
   Trusted keys and key list errors are in the agent's report and heartbeat.

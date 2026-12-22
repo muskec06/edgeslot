@@ -9,7 +9,8 @@
 //! ```
 //!
 //! The list lives next to the index (`keys`, signed in `keys.sig` under its
-//! own domain) and is cumulative: every version names every key trusted and
+//! own domain; in a registry both are the artifact
+//! `<ns>/edgeslot-index:keys`) and is cumulative: every version names every key trusted and
 //! every key revoked so far. On each round the agent checks the list
 //! against the keys it trusts now, refuses a list older than one it has
 //! applied (`serial`), then writes the new keys into its trust folder
@@ -37,7 +38,9 @@ use std::path::Path;
 
 use edgeslotd::sign::{self, PublicKey, Signer, Trust};
 
-use crate::fetch::{write_atomic, Source};
+use crate::fetch::{oci_client, write_atomic, Source};
+use crate::oci::{INDEX_REPO, KEYS_TAG};
+use crate::repo::Store;
 
 pub const KEYS: &str = "keys";
 pub const KEYS_SIG: &str = "keys.sig";
@@ -113,9 +116,7 @@ fn read_opt(path: &Path) -> Result<Option<String>, String> {
     }
 }
 
-/// Writes the repository folder's next key list: `trust` keys added,
-/// `revoke` keys moved to the revoked part; signed by every key of
-/// `signer`. An existing list must carry a valid signature by one of them.
+/// [`publish_to`] for a repository folder.
 pub fn publish(
     repo: &Path,
     trust: &[PublicKey],
@@ -123,10 +124,31 @@ pub fn publish(
     comment: &str,
     signer: &Signer,
 ) -> Result<KeyList, String> {
-    let mut list = match read_opt(&repo.join(KEYS))? {
-        Some(text) => {
-            let sig = fs::read_to_string(repo.join(KEYS_SIG))
-                .map_err(|e| format!("{}: {e}", repo.join(KEYS_SIG).display()))?;
+    publish_to(
+        &Store::Dir(repo.to_path_buf()),
+        trust,
+        revoke,
+        comment,
+        signer,
+    )
+}
+
+/// Writes the repository's next key list: `trust` keys added,
+/// `revoke` keys moved to the revoked part; signed by every key of
+/// `signer`. An existing list must carry a valid signature by one of them.
+pub fn publish_to(
+    store: &Store,
+    trust: &[PublicKey],
+    revoke: &[PublicKey],
+    comment: &str,
+    signer: &Signer,
+) -> Result<KeyList, String> {
+    let current = match store {
+        Store::Dir(d) => read_dir(d)?,
+        Store::Oci(ns) => oci_client(ns, INDEX_REPO, KEYS_TAG).read_keys()?,
+    };
+    let mut list = match current {
+        Some((text, sig)) => {
             sign::verify_keys(&text, &sig, &Trust::Keys(signer.publics()))
                 .map_err(|e| format!("{}: {e} (not signed with these keys)", KEYS))?;
             KeyList::parse(&text)?
@@ -155,24 +177,35 @@ pub fn publish(
     }
     list.serial += 1;
     let text = list.render();
+    let sig = signer.sign_keys(&text);
+    let repo = match store {
+        Store::Dir(d) => d,
+        Store::Oci(ns) => {
+            oci_client(ns, INDEX_REPO, KEYS_TAG).push_keys(&text, &sig)?;
+            return Ok(list);
+        }
+    };
     fs::create_dir_all(repo).map_err(|e| format!("{}: {e}", repo.display()))?;
     // Signature first, as for the index: a reader in between fails the check.
-    write_atomic(&repo.join(KEYS_SIG), signer.sign_keys(&text).as_bytes())?;
+    write_atomic(&repo.join(KEYS_SIG), sig.as_bytes())?;
     write_atomic(&repo.join(KEYS), text.as_bytes())?;
     Ok(list)
+}
+
+/// The key list and its signature from a repository folder, if it has one.
+fn read_dir(d: &Path) -> Result<Option<(String, String)>, String> {
+    let Some(text) = read_opt(&d.join(KEYS))? else {
+        return Ok(None);
+    };
+    let p = d.join(KEYS_SIG);
+    let sig = fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    Ok(Some((text, sig)))
 }
 
 /// The key list and its signature from a repository, if it has one.
 fn read(src: &Source) -> Result<Option<(String, String)>, String> {
     match src {
-        Source::Dir(d) => match read_opt(&d.join(KEYS))? {
-            None => Ok(None),
-            Some(t) => Ok(Some((
-                t,
-                fs::read_to_string(d.join(KEYS_SIG))
-                    .map_err(|e| format!("{}: {e}", d.join(KEYS_SIG).display()))?,
-            ))),
-        },
+        Source::Dir(d) => read_dir(d),
         Source::Http(u) => {
             let get = |rel: &str| -> Result<Option<String>, String> {
                 let url = u.join(rel)?;
@@ -190,8 +223,7 @@ fn read(src: &Source) -> Result<Option<(String, String)>, String> {
                 Some(t) => Ok(Some((t, get(KEYS_SIG)?.ok_or("keys without keys.sig")?))),
             }
         }
-        // Registries carry no key list (yet): nothing to apply.
-        Source::Oci(_) => Ok(None),
+        Source::Oci(ns) => oci_client(ns, INDEX_REPO, KEYS_TAG).read_keys(),
     }
 }
 

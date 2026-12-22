@@ -293,8 +293,20 @@ say a package repository's own, cannot take the release key away. The
 report and the fleet heartbeat carry `trusted_keys` (key ids); a list that
 was refused, or is gone after one was applied, is an error of the round
 and of the report (`key_error` in the heartbeat). A repository that never
-had `keys` changes nothing; registries (`oci://`) carry no
-list yet. `--sign` may be given several times to `repo add` and `repo
+had `keys` changes nothing.
+
+In a registry namespace (`edgeslot repo keys oci://ghcr.io/acme/edge ...`)
+the list and its signature are the two layers of
+`<ns>/edgeslot-index:keys` (type `application/vnd.edgeslot.keys.v1`),
+replaced in one manifest write. It is a tag next to the index, not a
+registry repository of its own, so whoever can read the index can read
+the list: a separate one could be private or missing, and registries
+answer both with the same "denied". A registry cleanup rule must keep the
+tags `latest` and `keys` of `edgeslot-index`. Agents older than this ignore
+the list in a registry: update them before a handover there
+(`trusted_keys` in the report shows who applied it).
+
+`--sign` may be given several times to `repo add` and `repo
 promote` too: the index then carries one signature line per key. The
 handover steps are in docs/SECURITY.md ("Release keys").
 

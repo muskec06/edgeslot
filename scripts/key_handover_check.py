@@ -18,7 +18,10 @@ folder (holding the old key), cache and package root, updated by
      revoking the release key: not applied; then the list is held back:
      both are errors in d1's report
 
-Usage: python3 scripts/key_handover_check.py [--bin-dir target/release] [--out results/<file>.json]
+With --oci the repository is a registry namespace (registry:2 in docker)
+and the key list its tag `edgeslot-index:keys`; the same steps.
+
+Usage: python3 scripts/key_handover_check.py [--oci] [--bin-dir target/release] [--out results/<file>.json]
 """
 import argparse
 import functools
@@ -30,6 +33,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.request
+
+from delta_measure import registry
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -53,6 +59,7 @@ def key_id(pub):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin-dir", default=os.path.join(ROOT, "target", "release"))
+    ap.add_argument("--oci", action="store_true")
     ap.add_argument("--out")
     a = ap.parse_args()
     run(["cargo", "build", "-q", "--release", "-p", "edgeslotd", "-p", "edgeslot-tool",
@@ -60,13 +67,33 @@ def main():
     es, tool = (os.path.join(a.bin_dir, b) for b in ("edgeslotd", "edgeslot"))
     w = tempfile.mkdtemp(prefix="es-keys-")
     checks, notes = {}, []
+    cid = srv = None
     try:
         old, new = os.path.join(w, "release"), os.path.join(w, "release-2027")
         run([es, "keygen", old])
         run([es, "keygen", new, "--comment", "release 2027"])
         old_id, new_id = key_id(old + ".pub"), key_id(new + ".pub")
-        repo = os.path.join(w, "repo")
-        os.makedirs(repo)
+        if a.oci:
+            cid, port = registry("REGISTRY_STORAGE_DELETE_ENABLED=true")
+            repo = url = f"oci+http://127.0.0.1:{port}/edge"
+        else:
+            repo = os.path.join(w, "repo")
+            os.makedirs(repo)
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=repo))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            url = f"http://127.0.0.1:{srv.server_address[1]}/"
+
+        def drop_list():
+            """Takes the key list out of the repository."""
+            if not a.oci:
+                for f in ("keys", "keys.sig"):
+                    os.remove(os.path.join(repo, f))
+                return
+            at = f"http://127.0.0.1:{port}/v2/edge/edgeslot-index/manifests/"
+            get = urllib.request.Request(at + "keys", headers={"Accept": "application/vnd.oci.image.manifest.v1+json"})
+            with urllib.request.urlopen(get, timeout=10) as r:
+                digest = r.headers["Docker-Content-Digest"]
+            urllib.request.urlopen(urllib.request.Request(at + digest, method="DELETE"), timeout=10).close()
 
         def pkg(version, *keys):
             src = os.path.join(w, f"src-{version}")
@@ -86,9 +113,6 @@ def main():
             run([tool, "repo", "add", repo, out] + signs)
             return out
 
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=repo))
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        url = f"http://127.0.0.1:{srv.server_address[1]}/"
         reports = os.path.join(w, "reports")
         devs = {}
         for d in ("d1", "d2", "d3"):
@@ -142,9 +166,7 @@ def main():
         run([es, "keygen", repo_key])
         os.remove(os.path.join(devs["d1"], "release.pub"))
         shutil.copy(repo_key + ".pub", os.path.join(devs["d1"], "repo.pub"))
-        good = {f: open(os.path.join(repo, f)).read() for f in ("keys", "keys.sig")}
-        for f in good:
-            os.remove(os.path.join(repo, f))
+        drop_list()
         for _ in range(3):  # a serial above the one applied
             run([tool, "repo", "keys", repo, "--add-key", repo_key + ".pub", "--sign", repo_key + ".key"])
         run([tool, "repo", "keys", repo, "--revoke-key", new + ".pub", "--sign", repo_key + ".key"])
@@ -155,14 +177,17 @@ def main():
             return new_id in trusted and running == "1.2.0" and any(what in e for e in errors)
 
         checks["4_another_trusted_key_cannot_revoke_the_release_key"] = told("related")
-        for f in good:
-            os.remove(os.path.join(repo, f))
+        drop_list()
         checks["4_a_list_held_back_is_reported"] = told("no key list any more")
-        srv.shutdown()
     finally:
+        if srv:
+            srv.shutdown()
+        if cid:
+            subprocess.run(["docker", "rm", "-f", cid], capture_output=True)  # the container started above
         shutil.rmtree(w, ignore_errors=True)  # our own mkdtemp folder
     res = {"step": "key-handover",
-           "machine": "x86_64 container, real binaries, one HTTP repository; board: not measured",
+           "machine": "x86_64 container, real binaries, "
+                      + ("a registry:2 namespace" if a.oci else "one HTTP repository") + "; board: not measured",
            "devices": 3, "checks": checks, "passed": all(checks.values()), "agent_messages": notes}
     text = json.dumps(res, indent=2, ensure_ascii=False)
     print(text)
