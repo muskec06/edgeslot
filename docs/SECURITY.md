@@ -81,7 +81,9 @@ index on every round.
 2. `edgeslot repo keys <repo> --add-key release-2027.pub --sign old.key
    --sign release-2027.key`; publish packages and the index with both
    keys (`--sign` twice). Each agent writes the new key into its trust
-   folder; its report lists both key ids (`trusted_keys`).
+   folder; its report and its fleet heartbeat list both key ids
+   (`trusted_keys`; the fleet panel counts devices per key, and
+   `GET /api/v1/devices?lacks=<key id>` names those without one).
 3. When every report lists the new key: `edgeslot repo keys <repo>
    --revoke-key old.pub --sign old.key --sign release-2027.key`. Keep
    signing the key list with both keys, so a device that was offline in
@@ -94,7 +96,10 @@ index on every round.
 
 A list older than one an agent applied is refused (`serial`); a list that
 would leave no trusted key is refused whole; a list signed only by a
-revoked key is refused. `scripts/key_handover_check.py` runs the whole
+revoked key is refused; so is one that revokes a trusted key without the
+signature of that key, of one that introduced it or of one it introduced.
+Each refusal, and a list that disappears, is an error in the device's
+report and heartbeat. `scripts/key_handover_check.py` runs the whole
 handover with the real binaries and three devices (one away for step 2);
 `bash scripts/check.sh` runs it.
 

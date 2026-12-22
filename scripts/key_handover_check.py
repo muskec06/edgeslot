@@ -14,6 +14,9 @@ folder (holding the old key), cache and package root, updated by
      the new key and run 1.2.0
   3. revocation: a package signed by the old key only does not install on
      any device, even with the old .pub copied back into the trust folder
+  4. a second key trusted by d1 (a package repository's own) signs a list
+     revoking the release key: not applied; then the list is held back:
+     both are errors in d1's report
 
 Usage: python3 scripts/key_handover_check.py [--bin-dir target/release] [--out results/<file>.json]
 """
@@ -134,11 +137,32 @@ def main():
             p = run([es, "install", bad, "--root", os.path.join(w, d, "slots"), "--trust", t], ok=False)
             refused[d] = p.returncode != 0 and "trusted" in p.stderr
         checks["3_old_key_package_refused_everywhere"] = all(refused.values())
+
+        repo_key = os.path.join(w, "repo-key")
+        run([es, "keygen", repo_key])
+        os.remove(os.path.join(devs["d1"], "release.pub"))
+        shutil.copy(repo_key + ".pub", os.path.join(devs["d1"], "repo.pub"))
+        good = {f: open(os.path.join(repo, f)).read() for f in ("keys", "keys.sig")}
+        for f in good:
+            os.remove(os.path.join(repo, f))
+        for _ in range(3):  # a serial above the one applied
+            run([tool, "repo", "keys", repo, "--add-key", repo_key + ".pub", "--sign", repo_key + ".key"])
+        run([tool, "repo", "keys", repo, "--revoke-key", new + ".pub", "--sign", repo_key + ".key"])
+
+        def told(what):
+            _, trusted, running, _ = agent("d1")
+            errors = json.load(open(os.path.join(reports, "d1.json")))["errors"]
+            return new_id in trusted and running == "1.2.0" and any(what in e for e in errors)
+
+        checks["4_another_trusted_key_cannot_revoke_the_release_key"] = told("related")
+        for f in good:
+            os.remove(os.path.join(repo, f))
+        checks["4_a_list_held_back_is_reported"] = told("no key list any more")
         srv.shutdown()
     finally:
         shutil.rmtree(w, ignore_errors=True)  # our own mkdtemp folder
     res = {"step": "faz-36/02-imza-anahtari-devri",
-           "machine": "x86_64 container, real binaries, one HTTP repository; board: ölçülmedi",
+           "machine": "x86_64 container, real binaries, one HTTP repository; board: not measured",
            "devices": 3, "checks": checks, "passed": all(checks.values()), "agent_messages": notes}
     text = json.dumps(res, indent=2, ensure_ascii=False)
     print(text)

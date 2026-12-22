@@ -459,21 +459,21 @@ pub fn verify(sums: &str, signature: Option<&str>, trust: &Trust) -> Result<Stri
 }
 
 /// Verifies a repository key list's signature (`keys.sig`) against `trust`;
-/// returns the key ids of every trusted key that signed it.
-pub fn verify_keys(text: &str, signature: &str, trust: &Trust) -> Result<Vec<String>, String> {
+/// returns every trusted key that signed it.
+pub fn verify_keys(text: &str, signature: &str, trust: &Trust) -> Result<Vec<PublicKey>, String> {
     let Trust::Keys(keys) = trust else {
         return Err("a key list needs trusted keys".into());
     };
     let lines = check_lines_in(&message_in(KEYS_DOMAIN, text), signature)?;
-    let ids: Vec<String> = lines
+    let by: Vec<PublicKey> = lines
         .iter()
         .filter(|l| l.valid && keys.contains(&l.key))
-        .map(|l| key_id(&l.key))
+        .map(|l| l.key)
         .collect();
-    if ids.is_empty() {
+    if by.is_empty() {
         return Err("key list signature is not valid for any trusted key".into());
     }
-    Ok(ids)
+    Ok(by)
 }
 
 /// Verifies a repository index signature (`index.sig`) against `trust`;

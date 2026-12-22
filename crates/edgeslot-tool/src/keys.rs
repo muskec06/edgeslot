@@ -18,6 +18,13 @@
 //! from a later list, not from a `.pub` file someone copies back. A change
 //! that would leave no trusted key is refused whole.
 //!
+//! Trusting a key does not let its holder take away the others: a trusted
+//! key is revoked only by a list signed by that key itself, by one that
+//! introduced it, or by one it introduced (the trust folder's `introduced`
+//! file records which key vouched for which). So a package repository's own
+//! key cannot revoke the release key, while a handover works from both
+//! ends.
+//!
 //! Handing a release key over: (1) a list that trusts the new key, signed
 //! by the old one (and the new); packages and indexes signed by both; (2)
 //! once every device reported the new key, a list that revokes the old key,
@@ -35,6 +42,9 @@ use crate::fetch::{write_atomic, Source};
 pub const KEYS: &str = "keys";
 pub const KEYS_SIG: &str = "keys.sig";
 const HEADER: &str = "edgeslot-keys 1";
+/// Trust folder file: which trusted key's list brought which key
+/// (`<new key hex> <signer hex>` a line).
+pub const INTRODUCED: &str = "introduced";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeyList {
@@ -189,25 +199,31 @@ fn read(src: &Source) -> Result<Option<(String, String)>, String> {
 /// `trust_dir`; returns what changed (empty: nothing). The serial last
 /// applied is kept in `<cache>/repos/<id>/keys-serial`.
 pub fn refresh(src: &Source, trust_dir: &Path, cache: &Path) -> Result<Vec<String>, String> {
-    let Some((text, sig)) = read(src)? else {
-        return Ok(Vec::new());
-    };
-    let trust = Trust::from_dir(trust_dir)?;
-    sign::verify_keys(&text, &sig, &trust)?;
-    let list = KeyList::parse(&text)?;
     let state = cache.join("repos").join(src.id());
     let serial_file = state.join("keys-serial");
     let seen: u64 = fs::read_to_string(&serial_file)
         .ok()
         .and_then(|s| s.trim().parse().ok())
         .unwrap_or(0);
+    let Some((text, sig)) = read(src)? else {
+        // Withholding the list would hide a revocation.
+        return match seen {
+            0 => Ok(Vec::new()),
+            n => Err(format!(
+                "the repository has no key list any more (serial {n} applied before)"
+            )),
+        };
+    };
+    let trust = Trust::from_dir(trust_dir)?;
+    let by = sign::verify_keys(&text, &sig, &trust)?;
+    let list = KeyList::parse(&text)?;
     if list.serial < seen {
         return Err(format!(
             "key list serial {} is older than {seen} applied before (replayed or stale mirror)",
             list.serial
         ));
     }
-    let changed = apply(&list, trust_dir)?;
+    let changed = apply(&list, &by, trust_dir)?;
     if list.serial > seen {
         fs::create_dir_all(&state).map_err(|e| format!("{}: {e}", state.display()))?;
         write_atomic(&serial_file, format!("{}\n", list.serial).as_bytes())?;
@@ -227,8 +243,23 @@ fn pub_files(dir: &Path) -> Result<Vec<(std::path::PathBuf, PublicKey)>, String>
     Ok(v)
 }
 
-/// Applies a verified key list to a trust folder (idempotent).
-pub fn apply(list: &KeyList, dir: &Path) -> Result<Vec<String>, String> {
+/// The (key, signer that introduced it) pairs of a trust folder.
+fn introduced_in(dir: &Path) -> Result<Vec<(PublicKey, PublicKey)>, String> {
+    let p = dir.join(INTRODUCED);
+    read_opt(&p)?
+        .unwrap_or_default()
+        .lines()
+        .map(|l| {
+            l.split_once(' ')
+                .and_then(|(k, s)| Some((sign::public_from_hex(k)?, sign::public_from_hex(s)?)))
+                .ok_or(format!("{}: bad line {l:?}", p.display()))
+        })
+        .collect()
+}
+
+/// Applies a key list signed by the trusted keys `by` to a trust folder
+/// (idempotent).
+pub fn apply(list: &KeyList, by: &[PublicKey], dir: &Path) -> Result<Vec<String>, String> {
     let mut revoked = sign::revoked_in(dir)?;
     let files = pub_files(dir)?;
     let mut changed = Vec::new();
@@ -244,6 +275,19 @@ pub fn apply(list: &KeyList, dir: &Path) -> Result<Vec<String>, String> {
         .filter(|(k, _)| !files.iter().any(|(_, f)| f == k))
         .filter(|(k, _)| !revoked.contains(k) && !new_revoked.contains(&k))
         .collect();
+    // Who may take a trusted key away: itself, or a direct relative.
+    let mut introduced = introduced_in(dir)?;
+    for k in &new_revoked {
+        let may = |s: &PublicKey| {
+            s == *k || introduced.contains(&(**k, *s)) || introduced.contains(&(*s, **k))
+        };
+        if files.iter().any(|(_, f)| f == *k) && !by.iter().any(may) {
+            return Err(format!(
+                "the key list revokes {}, but neither that key nor one related to it signed: not applied",
+                sign::key_id(k)
+            ));
+        }
+    }
     // What would be trusted afterwards: never nothing.
     let left = files
         .iter()
@@ -253,6 +297,21 @@ pub fn apply(list: &KeyList, dir: &Path) -> Result<Vec<String>, String> {
         .count();
     if left == 0 {
         return Err("the key list would leave no trusted key: not applied".into());
+    }
+    if !new_trusted.is_empty() {
+        for (k, _) in &new_trusted {
+            for s in by {
+                if !introduced.contains(&(*k, *s)) {
+                    introduced.push((*k, *s));
+                }
+            }
+        }
+        let text: String = introduced
+            .iter()
+            .map(|(k, s)| format!("{} {}\n", sign::public_hex(k), sign::public_hex(s)))
+            .collect();
+        // On disk before the keys: without it they could not be revoked.
+        write_atomic(&dir.join(INTRODUCED), text.as_bytes())?;
     }
     for (k, c) in new_trusted {
         let id = sign::key_id(k);
@@ -319,7 +378,7 @@ mod tests {
             trust: vec![],
             revoke: vec![(a, String::new())],
         };
-        assert!(apply(&only, &d).is_err());
+        assert!(apply(&only, &[a], &d).is_err());
         assert!(d.join("release.pub").exists() && !d.join(sign::REVOKED_FILE).exists());
         // Trust b and revoke a in one list: done, and again: no change.
         let l = KeyList {
@@ -327,8 +386,8 @@ mod tests {
             trust: vec![(b, "new".into())],
             revoke: vec![(a, String::new())],
         };
-        assert_eq!(apply(&l, &d).unwrap().len(), 2);
-        assert!(apply(&l, &d).unwrap().is_empty());
+        assert_eq!(apply(&l, &[a], &d).unwrap().len(), 2);
+        assert!(apply(&l, &[b], &d).unwrap().is_empty());
         assert!(!d.join("release.pub").exists());
         assert!(matches!(Trust::from_dir(&d).unwrap(), Trust::Keys(k) if k == vec![b]));
         // A list trusting a revoked key again changes nothing.
@@ -337,8 +396,47 @@ mod tests {
             trust: vec![(a, String::new()), (b, String::new())],
             revoke: vec![],
         };
-        assert!(apply(&back, &d).unwrap().is_empty());
+        assert!(apply(&back, &[b], &d).unwrap().is_empty());
         assert!(matches!(Trust::from_dir(&d).unwrap(), Trust::Keys(k) if k == vec![b]));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_a_key_or_its_relatives_revoke_it() {
+        let d = std::env::temp_dir().join(format!("es-keys-rel-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let [release, repo, next] = [1, 2, 3].map(|n| Signer::from_seed([n; 32]).public());
+        fs::write(
+            d.join("release.pub"),
+            sign::public_file_text(&release, "release"),
+        )
+        .unwrap();
+        fs::write(d.join("repo.pub"), sign::public_file_text(&repo, "repo")).unwrap();
+        let list = |trust: &[PublicKey], revoke: &[PublicKey]| KeyList {
+            serial: 1,
+            trust: trust.iter().map(|k| (*k, String::new())).collect(),
+            revoke: revoke.iter().map(|k| (*k, String::new())).collect(),
+        };
+        let trusted = || match Trust::from_dir(&d).unwrap() {
+            Trust::Keys(k) => k.len(),
+            Trust::AllowUnsigned => 0,
+        };
+        // Two keys installed by hand: neither takes the other away.
+        let e = apply(&list(&[repo], &[release]), &[repo], &d).unwrap_err();
+        assert!(e.contains("related"), "{e}");
+        assert!(apply(&list(&[release], &[repo]), &[release], &d).is_err());
+        assert_eq!(trusted(), 2);
+        // The release key hands over: its successor may retire it alone.
+        apply(&list(&[next], &[]), &[release], &d).unwrap();
+        assert!(apply(&list(&[repo], &[next]), &[repo], &d).is_err());
+        assert_eq!(trusted(), 3);
+        apply(&list(&[next], &[release]), &[next], &d).unwrap();
+        assert_eq!(trusted(), 2);
+        // A key not trusted here may be listed as revoked by any signer:
+        // a cumulative list names keys this device never had.
+        let other = Signer::from_seed([4; 32]).public();
+        assert_eq!(apply(&list(&[], &[other]), &[repo], &d).unwrap().len(), 1);
         let _ = fs::remove_dir_all(&d);
     }
 }

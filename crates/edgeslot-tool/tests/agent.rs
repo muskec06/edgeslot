@@ -54,6 +54,7 @@ fn device(d: &Path, trust: &Path, id: &str, channel: &str, report: &str) -> Agen
         want: vec!["meter".into()],
         report_to: Some(report.into()),
         pins: Default::default(),
+        key_error: None,
     }
 }
 
@@ -217,10 +218,7 @@ fn promotion_is_refused_when_a_version_keeps_restarting() {
 
 /// What the agent's loop does each round: the key list, then the index.
 fn keyed_round(a: &mut Agent, trust: &Path) -> edgeslot_tool::agent::Round {
-    let changed = edgeslot_tool::keys::refresh(&a.source, trust, &a.cache).unwrap();
-    if !changed.is_empty() {
-        a.trust = Trust::from_dir(trust).unwrap();
-    }
+    a.refresh_keys(trust);
     a.round()
 }
 
@@ -363,8 +361,27 @@ fn a_release_key_is_handed_over_to_three_devices_and_the_old_one_revoked() {
     for f in ["keys", "keys.sig"] {
         fs::copy(first.join(f), repo_dir.join(f)).unwrap();
     }
-    let (a, t) = &devs[0];
-    let e = keys::refresh(&a.source, t, &a.cache).unwrap_err();
-    assert!(e.contains("older"), "{e}");
+    let (a, t) = &mut devs[0];
+    let told = |a: &mut Agent, what: &str| {
+        let round = keyed_round(a, t);
+        let e = round.errors.join("; ");
+        assert!(e.contains(what), "{e}");
+        assert!(round.report["errors"][0].as_str().unwrap().contains(what));
+        let beat = a.heartbeat_body(30);
+        assert!(beat["key_error"].as_str().unwrap().contains(what), "{beat}");
+        assert_eq!(
+            beat["trusted_keys"],
+            serde_json::json!([sign::key_id(&new_pk)])
+        );
+    };
+    told(a, "older");
+    // A list held back is told too: it might hide a revocation.
+    fs::remove_file(repo_dir.join("keys")).unwrap();
+    told(a, "no key list any more");
+    for f in ["keys", "keys.sig"] {
+        fs::copy(evil.join(format!("{f}.good")), repo_dir.join(f)).unwrap();
+    }
+    assert!(keyed_round(a, t).errors.is_empty());
+    assert!(a.heartbeat_body(30)["key_error"].is_null());
     let _ = fs::remove_dir_all(&d);
 }

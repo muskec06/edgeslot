@@ -40,6 +40,9 @@ pub struct Agent {
     /// Versions pinned by the fleet server (name → version): installed
     /// even when older than the running one.
     pub pins: BTreeMap<String, String>,
+    /// Why the repository's key list was not applied in the last round
+    /// ([`Agent::refresh_keys`]).
+    pub key_error: Option<String>,
 }
 
 /// What one round did.
@@ -105,6 +108,9 @@ impl Agent {
     /// read the index, install what is newer, report.
     pub fn round(&self) -> Round {
         let mut r = Round::default();
+        if let Some(e) = &self.key_error {
+            r.errors.push(format!("keys: {e}"));
+        }
         if let Err(e) = fs::create_dir_all(&self.cache) {
             r.errors.push(format!("{}: {e}", self.cache.display()));
         }
@@ -264,6 +270,29 @@ impl Agent {
         })
     }
 
+    /// Applies the repository's key list to the trust folder and takes the
+    /// keys trusted from there on; returns what changed. An error stays in
+    /// `key_error` for the report and the heartbeat until a later list goes
+    /// through.
+    pub fn refresh_keys(&mut self, trust_dir: &Path) -> Vec<String> {
+        let r = crate::keys::refresh(&self.source, trust_dir, &self.cache).and_then(|changed| {
+            if !changed.is_empty() {
+                self.trust = Trust::from_dir(trust_dir)?;
+            }
+            Ok(changed)
+        });
+        match r {
+            Ok(changed) => {
+                self.key_error = None;
+                changed
+            }
+            Err(e) => {
+                self.key_error = Some(e);
+                Vec::new()
+            }
+        }
+    }
+
     /// Ids of the keys this agent trusts now.
     pub fn trusted_keys(&self) -> Vec<String> {
         match &self.trust {
@@ -333,6 +362,8 @@ impl Agent {
             "plugins": plugins,
             "failed": failed,
             "configs": crate::fleet::config_states(&self.cache),
+            "trusted_keys": self.trusted_keys(),
+            "key_error": self.key_error,
         })
     }
 

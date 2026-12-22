@@ -30,7 +30,9 @@ board yet (see README, Measurements).
 - Release key handover: packages, indexes and key lists signed by several
   keys (`--sign` more than once); the repository's key list (`edgeslot repo
   keys`) adds and revokes keys on every device through the agent; a revoked
-  key (`revoked` in the trust folder) is never trusted again.
+  key (`revoked` in the trust folder) is never trusted again. Only the key
+  itself or one related to it by a handover can revoke a trusted key.
+  Trusted keys and key list errors are in the agent's report and heartbeat.
 - `install.sh`: one command per device (systemd, OpenRC, busybox); it is
   in the release folder next to the files it installs.
 

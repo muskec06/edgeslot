@@ -453,6 +453,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 want: o.want.clone(),
                 report_to: o.report.clone(),
                 pins: Default::default(),
+                key_error: None,
             };
             let mut a = a;
             if let Some(k) = &o.server_key {
@@ -543,19 +544,13 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
                 // The repository's key list first: a new release key is
                 // trusted before packages signed by it arrive (faz-36/02).
-                match edgeslot_tool::keys::refresh(&a.source, &o.trust, &a.cache) {
-                    Ok(changed) if !changed.is_empty() => {
-                        for m in &changed {
-                            eprintln!("agent: {m}");
-                        }
-                        match Trust::from_dir(&o.trust) {
-                            Ok(t) => a.trust = t,
-                            Err(e) => eprintln!("agent: trust: {e}"),
-                        }
-                    }
-                    Ok(_) => {}
-                    Err(e) => eprintln!("agent: keys: {e}"),
+                // An error is one of the round's.
+                let before = a.key_error.clone();
+                let changed = a.refresh_keys(&o.trust);
+                for m in &changed {
+                    eprintln!("agent: {m}");
                 }
+                let keys_news = !changed.is_empty() || a.key_error != before;
                 let r = a.round();
                 for (n, v) in &r.installed {
                     eprintln!("agent: installed {n} {v}");
@@ -595,9 +590,10 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
                 // Until the next round, wait at the fleet server: it answers
                 // early when an operator asks for something (faz-22/01).
-                // Something was installed: report it now, not a whole
+                // Something was installed, or the trusted keys (or an error
+                // with them) changed: report it now, not a whole
                 // interval later (the panel acts on what is installed).
-                let mut woken = !r.installed.is_empty() && fleet.is_some();
+                let mut woken = (!r.installed.is_empty() || keys_news) && fleet.is_some();
                 if let (Some(f), false) = (fleet.as_ref(), woken) {
                     loop {
                         let left = next.saturating_duration_since(std::time::Instant::now());

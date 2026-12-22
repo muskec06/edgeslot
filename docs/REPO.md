@@ -285,8 +285,14 @@ round, checks it against the keys it trusts now, refuses one older than it
 applied (`<cache>/repos/<id>/keys-serial`), writes new keys into its
 `--trust` folder as `<key id>.pub`, lists revoked keys in the folder's
 `revoked` file and removes their `.pub` files; a list that would leave no
-trusted key is not applied. Its report carries `trusted_keys` (key ids). A
-repository without `keys` changes nothing; registries (`oci://`) carry no
+trusted key is not applied. A trusted key is revoked only by a list that
+the key itself signed, or one that introduced it by such a list, or one it
+introduced (the trust folder's `introduced` file): another trusted key,
+say a package repository's own, cannot take the release key away. The
+report and the fleet heartbeat carry `trusted_keys` (key ids); a list that
+was refused, or is gone after one was applied, is an error of the round
+and of the report (`key_error` in the heartbeat). A repository that never
+had `keys` changes nothing; registries (`oci://`) carry no
 list yet. `--sign` may be given several times to `repo add` and `repo
 promote` too: the index then carries one signature line per key. The
 handover steps are in docs/SECURITY.md ("Release keys").

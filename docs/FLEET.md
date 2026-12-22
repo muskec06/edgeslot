@@ -124,6 +124,9 @@ edgeslot agent --repo https://repo.example/edgeslot --fleet https://fleet.exampl
 - When the server cannot be reached the agent keeps the last desired
   state (`fleet-desired.json` in the cache) and goes on updating from the
   repository; a revoked device gets 403 and changes nothing.
+- The heartbeat body carries `trusted_keys` (ids of the release keys the
+  device trusts) and `key_error` (why the repository's key list was not
+  applied, or null; docs/REPO.md "Key list").
 - The heartbeat body adds `mem_total_kb`, `channel`, `failed` (versions
   rolled back here) and per plugin `rss_kb` and `update` (the slot's last
   update event) to the fields above. The runtime version is the
