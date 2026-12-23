@@ -291,21 +291,33 @@ pub fn keygen(base: &Path, comment: &str) -> Result<(PathBuf, PathBuf), String> 
     let kp = KeyPair::from_seed(Seed::new(seed));
     let key = base.with_extension("key");
     let public = base.with_extension("pub");
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&key)
-        .map_err(|e| format!("{}: {e}", key.display()))?;
-    f.write_all(format!("{SECRET_TAG} {}\n", hex(&seed)).as_bytes())
-        .and_then(|()| f.sync_all())
-        .map_err(|e| e.to_string())?;
+    if fs::symlink_metadata(&key).is_ok() {
+        return Err(format!("{}: File exists", key.display()));
+    }
     let comment = comment.replace('\n', " ");
-    fs::write(
-        &public,
-        format!("{PUBLIC_TAG} {} {comment}\n", hex(&kp.pk[..])),
-    )
-    .map_err(|e| format!("{}: {e}", public.display()))?;
+    // Whole or not at all, the key last: a half key left by a power cut
+    // would be refused on every later start and never replaced.
+    for (path, mode, text) in [
+        (
+            &public,
+            0o666, // less the umask, as any new file
+            format!("{PUBLIC_TAG} {} {comment}\n", hex(&kp.pk[..])),
+        ),
+        (&key, 0o600, format!("{SECRET_TAG} {}\n", hex(&seed))),
+    ] {
+        let mut tmp = path.clone().into_os_string();
+        tmp.push(".tmp");
+        let _ = fs::remove_file(&tmp);
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&tmp)
+            .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()))
+            .and_then(|()| fs::rename(&tmp, path))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    crate::install::sync_dir(key.parent().unwrap_or(Path::new("")))?;
     Ok((key, public))
 }
 
@@ -512,6 +524,17 @@ mod tests {
             0o600
         );
         assert!(keygen(&d.join("dev"), "again").is_err(), "overwrote a key");
+        // What a power cut left of an earlier try is no obstacle.
+        fs::write(d.join("cut.key.tmp"), "edgeslot-sec").unwrap();
+        let (cut, _) = keygen(&d.join("cut"), "").unwrap();
+        assert!(Signer::load(&cut).is_ok());
+        assert_eq!(
+            fs::metadata(&cut).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        fs::remove_file(&cut).unwrap();
+        fs::remove_file(d.join("cut.pub")).unwrap();
+        assert!(!d.join("cut.key.tmp").exists() && !d.join("cut.pub.tmp").exists());
         let s = Signer::load(&key).unwrap();
         assert_eq!(load_public(&public).unwrap(), s.public());
         let sums = "abc  slot.toml\n";

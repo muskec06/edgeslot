@@ -542,6 +542,7 @@ pub fn pack(
         .sync_all()
         .map_err(|e| e.to_string())?;
     fs::rename(&tmp, out).map_err(|e| e.to_string())?;
+    crate::install::sync_dir(out.parent().unwrap_or(Path::new("")))?;
     Ok(Package {
         manifest: m,
         manifest_text: text,

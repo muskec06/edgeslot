@@ -25,7 +25,8 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
         .open(&tmp)
         .and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all()))
         .and_then(|()| fs::rename(&tmp, path));
-    r.map_err(|e| format!("{}: {e}", path.display()))
+    r.map_err(|e| format!("{}: {e}", path.display()))?;
+    edgeslotd::install::sync_dir(path.parent().unwrap_or(Path::new("")))
 }
 
 /// A sink that refuses more than `max` bytes.
@@ -87,7 +88,8 @@ fn write_config(slot: &Path, file: &str, content: &[u8]) -> std::io::Result<()> 
     f.sync_all()?;
     drop(f);
     let _ = ids(&tmp);
-    fs::rename(&tmp, dir.join(file))
+    fs::rename(&tmp, dir.join(file))?;
+    edgeslotd::install::sync_dir(&dir).map_err(std::io::Error::other)
 }
 
 /// O_NOFOLLOW (the same value on every Linux architecture we build for,

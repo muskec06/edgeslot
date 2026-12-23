@@ -159,12 +159,14 @@ pub fn read_index(src: &Source, trust: &Trust, cache: Option<&Path>) -> Result<I
     Ok(idx)
 }
 
+/// Replaces a file whole; on return it survives a power cut, name and all.
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
     let r = fs::File::create(&tmp)
         .and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all()))
         .and_then(|()| fs::rename(&tmp, path));
-    r.map_err(|e| format!("{}: {e}", path.display()))
+    r.map_err(|e| format!("{}: {e}", path.display()))?;
+    edgeslotd::install::sync_dir(path.parent().unwrap_or(Path::new("")))
 }
 
 pub fn file_sha(path: &Path) -> io::Result<(String, u64)> {

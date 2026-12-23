@@ -57,7 +57,14 @@ fn err(p: &Path, e: impl std::fmt::Display) -> String {
     format!("{}: {e}", p.display())
 }
 
-fn sync_dir(dir: &Path) -> Result<(), String> {
+/// fsyncs a folder: a file made, renamed or removed in it stays so after a
+/// power cut (fsyncing the file alone does not promise its name).
+pub fn sync_dir(dir: &Path) -> Result<(), String> {
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
     File::open(dir)
         .and_then(|f| f.sync_all())
         .map_err(|e| err(dir, e))
