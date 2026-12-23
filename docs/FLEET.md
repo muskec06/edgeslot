@@ -60,6 +60,14 @@ its fingerprint against a second source.
   (401 `clock`), a bad signature or nonce (401 `signature`), an unknown
   device (404 `unknown_device`: enroll again) and a nonce that device used
   in the last 600 s (409 `replay`).
+- The 401 `clock` answer carries the server's time for a board whose clock
+  is wrong (no battery clock, no NTP): `X-Edgeslot-Time` and
+  `X-Edgeslot-Time-Signature` (hex), an Ed25519 signature by the server key
+  over `edgeslot fleet time v1\n` followed by `<device>\n<nonce>\n<time>`,
+  the nonce being the refused request's. The agent checks it with the
+  server key it keeps and sends its requests with that time from then on;
+  it does not set the system clock. Over https the clock must still be
+  right enough for the certificate to be valid.
 - A revoked device gets 403 and stays listed.
 - Devices only make outgoing requests (pull): they work behind NAT and
   firewalls and need no open port.

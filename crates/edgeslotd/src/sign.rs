@@ -31,6 +31,7 @@ pub const DEFAULT_TRUST_DIR: &str = "/etc/edgeslot/trusted";
 const DOMAIN: &[u8] = b"edgeslot .slot v1\n";
 const INDEX_DOMAIN: &[u8] = b"edgeslot index v1\n";
 const REQUEST_DOMAIN: &[u8] = b"edgeslot fleet request v1\n";
+const TIME_DOMAIN: &[u8] = b"edgeslot fleet time v1\n";
 const CONFIG_DOMAIN: &[u8] = b"edgeslot fleet config v1\n";
 const EVENTS_DOMAIN: &[u8] = b"edgeslot fleet events v1\n";
 const KEYS_DOMAIN: &[u8] = b"edgeslot keys v1\n";
@@ -94,6 +95,31 @@ pub fn verify_request(
     };
     let text = request_text(method, path, time, nonce, body);
     pk.verify(message_in(REQUEST_DOMAIN, &text), &sig).is_ok()
+}
+
+/// What a fleet server signs when it refuses a request for its time: the
+/// device's id, the nonce of that request (so an old answer proves
+/// nothing) and the server's Unix time, one per line.
+pub fn time_text(device: &str, nonce: &str, time: u64) -> String {
+    format!("{device}\n{nonce}\n{time}")
+}
+
+/// Checks a server's time ([`time_text`]) by its public key (hex).
+pub fn verify_time(
+    public_hex: &str,
+    signature_hex: &str,
+    device: &str,
+    nonce: &str,
+    time: u64,
+) -> bool {
+    let (Some(pk), Some(sig)) = (unhex(public_hex), unhex(signature_hex)) else {
+        return false;
+    };
+    let (Ok(pk), Ok(sig)) = (PublicKey::from_slice(&pk), Signature::from_slice(&sig)) else {
+        return false;
+    };
+    let text = time_text(device, nonce, time);
+    pk.verify(message_in(TIME_DOMAIN, &text), &sig).is_ok()
 }
 
 /// What a fleet server signs for one configuration file it sends a
@@ -244,6 +270,12 @@ impl Signer {
     ) -> String {
         let text = request_text(method, path, time, nonce, body);
         hex(&self.kp.sk.sign(message_in(REQUEST_DOMAIN, &text), None)[..])
+    }
+
+    /// The signature (hex) of the server's time ([`time_text`]).
+    pub fn sign_time(&self, device: &str, nonce: &str, time: u64) -> String {
+        let text = time_text(device, nonce, time);
+        hex(&self.kp.sk.sign(message_in(TIME_DOMAIN, &text), None)[..])
     }
 
     /// The signature (hex) of one configuration file ([`config_text`]).
@@ -643,6 +675,30 @@ mod tests {
         assert!(verify(text, Some(&isig), &trust).is_err());
         assert!(verify_index(text, &isig, &Trust::AllowUnsigned).is_err());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_servers_time_is_signed_for_one_device_and_request() {
+        let d = std::env::temp_dir().join(format!("es-sign-time-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let s = Signer::load(&keygen(&d.join("server"), "").unwrap().0).unwrap();
+        let other = Signer::load(&keygen(&d.join("other"), "").unwrap().0).unwrap();
+        let pk = s.public_hex();
+        let sig = s.sign_time("d1", "nonce-1", 100);
+        assert!(verify_time(&pk, &sig, "d1", "nonce-1", 100));
+        assert!(!verify_time(&pk, &sig, "d2", "nonce-1", 100));
+        assert!(!verify_time(&pk, &sig, "d1", "nonce-2", 100));
+        assert!(!verify_time(&pk, &sig, "d1", "nonce-1", 101));
+        assert!(!verify_time(
+            &other.public_hex(),
+            &sig,
+            "d1",
+            "nonce-1",
+            100
+        ));
+        assert!(!verify_time(&pk, "", "d1", "nonce-1", 100));
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The agent works with a wrong system clock (a board without a battery
+  clock or NTP): it takes the fleet server's signed time for its requests.
+
 ## 0.1.0 — 2026-12-23
 
 The first release. Everything below was tested on x86_64 and i686 and in

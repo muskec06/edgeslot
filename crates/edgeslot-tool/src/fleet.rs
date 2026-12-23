@@ -621,6 +621,9 @@ pub struct Fleet {
     enroll_token: Option<String>,
     name: String,
     pub id: Option<String>,
+    /// The server's time and when it was learned, once this device's clock
+    /// was found wrong: a board without a battery clock and without NTP.
+    clock: std::sync::Mutex<Option<(u64, std::time::Instant)>>,
 }
 
 fn unix() -> u64 {
@@ -674,31 +677,96 @@ impl Fleet {
             enroll_token,
             name: name.to_string(),
             id,
+            clock: Default::default(),
         })
     }
 
+    /// The time to put on a request: the system's, or the server's once it
+    /// refused the system's. The system clock itself is left alone.
+    fn time(&self) -> u64 {
+        match *self.clock.lock().unwrap_or_else(|p| p.into_inner()) {
+            Some((t, at)) => t + at.elapsed().as_secs(),
+            None => unix(),
+        }
+    }
+
+    /// A signed request the server refuses for its time (401 `clock`) is
+    /// sent once more with the server's: its answer names it, signed for
+    /// this device and this request by the key pinned at enrollment.
     fn post(&self, path: &str, body: &[u8], signed: bool) -> Result<(u16, Value), String> {
         let url = self.base.join(path.trim_start_matches('/'))?;
-        let mut h = vec![("Content-Type".to_string(), "application/json".to_string())];
-        if let (true, Some(id)) = (signed, &self.id) {
-            let t = unix();
-            // The server signs over the path it sees: the base URL's path
-            // (a reverse proxy prefix) is part of it.
+        let mut again = signed;
+        loop {
+            let mut h = vec![("Content-Type".to_string(), "application/json".to_string())];
             let nonce = nonce();
-            let sig = self.key.sign_request("POST", &url.path, t, &nonce, body);
-            h.push(("X-Edgeslot-Device".into(), id.clone()));
-            h.push(("X-Edgeslot-Time".into(), t.to_string()));
-            h.push(("X-Edgeslot-Nonce".into(), nonce));
-            h.push(("X-Edgeslot-Signature".into(), sig));
+            if let (true, Some(id)) = (signed, &self.id) {
+                let t = self.time();
+                // The server signs over the path it sees: the base URL's path
+                // (a reverse proxy prefix) is part of it.
+                let sig = self.key.sign_request("POST", &url.path, t, &nonce, body);
+                h.push(("X-Edgeslot-Device".into(), id.clone()));
+                h.push(("X-Edgeslot-Time".into(), t.to_string()));
+                h.push(("X-Edgeslot-Nonce".into(), nonce.clone()));
+                h.push(("X-Edgeslot-Signature".into(), sig));
+            }
+            let mut out = Capped {
+                buf: Vec::new(),
+                max: MAX_ANSWER,
+            };
+            let reply = http::request("POST", &url, &h, Some(body), &mut out)
+                .map_err(|e| format!("{}: {e}", url.to_url_string()))?;
+            if reply.status == 401 && again {
+                again = false;
+                if self.learn_time(&reply, &nonce) {
+                    continue;
+                }
+            }
+            let v = serde_json::from_slice(&out.buf).unwrap_or(Value::Null);
+            return Ok((reply.status, v));
         }
-        let mut out = Capped {
-            buf: Vec::new(),
-            max: MAX_ANSWER,
+    }
+
+    /// The heartbeat with its previews' times (file times, so this device's
+    /// clock) moved to the server's when that is known to differ.
+    fn in_server_time(&self, body: &Value) -> Value {
+        let mut body = body.clone();
+        let (mine, theirs) = (unix(), self.time());
+        if mine != theirs {
+            for p in body["preview"].as_object_mut().into_iter().flatten() {
+                if let Some(t) = p.1["time"].as_u64() {
+                    p.1["time"] = json!((theirs + t).saturating_sub(mine).min(theirs));
+                }
+            }
+        }
+        body
+    }
+
+    /// Takes the server's time from a refusal, if its signature holds.
+    fn learn_time(&self, reply: &http::Reply, nonce: &str) -> bool {
+        let (Some(id), Some(t), Some(sig)) = (
+            &self.id,
+            reply
+                .header("x-edgeslot-time")
+                .and_then(|t| t.parse::<u64>().ok()),
+            reply.header("x-edgeslot-time-signature"),
+        ) else {
+            return false;
         };
-        let reply = http::request("POST", &url, &h, Some(body), &mut out)
-            .map_err(|e| format!("{}: {e}", url.to_url_string()))?;
-        let v = serde_json::from_slice(&out.buf).unwrap_or(Value::Null);
-        Ok((reply.status, v))
+        let known = trusted_server_key(&self.cache, None)
+            .is_some_and(|k| sign::verify_time(&k, sig, id, nonce, t));
+        if !known {
+            eprintln!("agent: fleet: the server's time is not signed by its known key: not used");
+            return false;
+        }
+        let mine = unix();
+        eprintln!(
+            "agent: fleet: this device's clock is {} s {} the server's: requests carry the server's time",
+            mine.abs_diff(t),
+            if mine < t { "behind" } else { "ahead of" },
+        );
+        *self.clock.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some((t, std::time::Instant::now()));
+        true
     }
 
     /// Carries out the remote actions (once each: results are kept in the
@@ -832,7 +900,7 @@ impl Fleet {
                 self.enroll(&arch, &version)?;
             }
             let id = self.id.clone().unwrap_or_default();
-            let text = body.to_string();
+            let text = self.in_server_time(body).to_string();
             let path = format!("api/v1/devices/{id}/heartbeat");
             // Only 2xx bodies come back (http::request): a 404 here is
             // the server not knowing this device (docs/FLEET.md).
@@ -1004,6 +1072,86 @@ mod tests {
 
     /// Random answers from a hostile server: no panic, nothing written
     /// outside the slots and the cache, no action but the known one.
+    /// A server that refuses the first request of each round for its time,
+    /// naming `ahead` seconds more than ours, signed by `signer`. Answers
+    /// the times and the preview times it saw.
+    fn clock_server(signer: Signer, ahead: u64, requests: usize) -> (String, SeenTimes) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let t = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for _ in 0..requests {
+                let (s, _) = l.accept().unwrap();
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                let (mut time, mut nonce, mut len) = (0u64, String::new(), 0usize);
+                loop {
+                    let mut line = String::new();
+                    r.read_line(&mut line).unwrap();
+                    let Some((k, v)) = line.trim().split_once(": ") else {
+                        if line.trim().is_empty() {
+                            break;
+                        }
+                        continue;
+                    };
+                    match k.to_ascii_lowercase().as_str() {
+                        "x-edgeslot-time" => time = v.parse().unwrap(),
+                        "x-edgeslot-nonce" => nonce = v.to_string(),
+                        "content-length" => len = v.parse().unwrap(),
+                        _ => {}
+                    }
+                }
+                let mut body = vec![0; len];
+                r.read_exact(&mut body).unwrap();
+                let v: Value = serde_json::from_slice(&body).unwrap();
+                seen.push((time, v["preview"]["m"]["time"].as_u64().unwrap_or(0)));
+                let now = unix() + ahead;
+                let answer = if time.abs_diff(now) > 300 {
+                    let sig = signer.sign_time("d1", &nonce, now);
+                    format!("HTTP/1.1 401 x\r\nX-Edgeslot-Time: {now}\r\nX-Edgeslot-Time-Signature: {sig}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                } else {
+                    "HTTP/1.1 200 x\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_string()
+                };
+                (&s).write_all(answer.as_bytes()).unwrap();
+            }
+            seen
+        });
+        (url, t)
+    }
+
+    type SeenTimes = std::thread::JoinHandle<Vec<(u64, u64)>>;
+
+    #[test]
+    fn a_wrong_clock_takes_the_servers_signed_time() {
+        const AHEAD: u64 = 1_000_000_000; // the board woke in the past
+        let d = dir("clock");
+        let key = |n: &str| Signer::load(&sign::keygen(&d.0.join(n), "").unwrap().0).unwrap();
+        let server = key("server");
+        pin_server_key(&d.0, &server.public_hex()).unwrap();
+        fs::write(d.0.join(ID_FILE), "d1\n").unwrap();
+        let open = |url: &str| Fleet::new(url, &d.0.join("device.key"), &d.0, None, "x").unwrap();
+        let written = unix() - 5;
+        let body = json!({"preview": {"m": {"values": {"v": 1}, "time": written}}});
+
+        let (url, seen) = clock_server(server, AHEAD, 3);
+        let mut f = open(&url);
+        assert_eq!(f.heartbeat(&body).1, None, "refused, then sent again");
+        assert_eq!(f.heartbeat(&body).1, None, "at once with the right time");
+        let seen = seen.join().unwrap();
+        assert!(
+            seen[0].0 < seen[1].0 && seen[1].0.abs_diff(seen[2].0) < 30,
+            "{seen:?}"
+        );
+        assert!(seen[2].1.abs_diff(written + AHEAD) <= 2, "{seen:?}");
+
+        // Another key's time is not believed: one refusal, no second try.
+        let (url, seen) = clock_server(key("other"), AHEAD, 1);
+        let mut f = open(&url);
+        assert!(f.heartbeat(&body).1.unwrap().contains("401"));
+        assert_eq!(seen.join().unwrap().len(), 1);
+        assert!(f.clock.lock().unwrap().is_none());
+    }
+
     #[test]
     fn hostile_answers_do_no_harm() {
         let d = dir("fuzz");
