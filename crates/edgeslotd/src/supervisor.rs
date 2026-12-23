@@ -992,7 +992,7 @@ impl Supervisor {
                 s.restarts,
                 opt(last_exit),
                 opt(pid.and_then(rss_kb).map(|k| k.to_string())),
-                opt(up.map(|u| (unix - u).to_string())),
+                opt(up.map(|u| unix.saturating_sub(u).to_string())), // a clock set back
             );
             if crate::install::write_run(slot_dir, &text).is_ok() {
                 s.run_written = Some((key, now));
