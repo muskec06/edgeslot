@@ -157,11 +157,8 @@ no further option, the rest need a port, config or data path given
 
 ## Install
 
-**No release is published yet, so the address below answers 404 until the
-first one.** Until then build a release folder with your own key
-([Releases](#releases)) and pass it to `install.sh --from`.
-
-On a fresh Debian or Raspberry Pi OS machine, from a published release
+On a fresh Debian or Raspberry Pi OS machine, from the
+[0.1.0 release](https://github.com/muskec06/edgeslot/releases/tag/v0.1.0)
 (the installer and the release key come from the same folder; compare the
 key's fingerprint with the one in the release notes):
 
