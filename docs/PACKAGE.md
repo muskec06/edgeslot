@@ -106,6 +106,19 @@ install never got its `current` link is emptied. Only the versions
 still there only moves the links; the same version with other content is
 refused. A folder without the marker is never touched.
 
+An update that would leave less than 1 MB of free space is not made
+(`not enough space: ...`): it must not fill the disk under the running
+plugins either. The agent checks before the download and tries again each
+round; such a version does not count as failed.
+
+What a full disk does: running plugins go on; output that cannot be
+written to `plugin.log` is dropped, and a line in the log says how much
+once there is space. A plugin whose files are in place also starts. One
+that needs space to start (a new configuration copied to its work folder,
+say) is in `backoff` with the detail `the disk is full` and is tried
+again every 5 seconds, without counting as a crash or, on probation, as a
+reason to roll back.
+
 `run` reads the manifest of `current` with the link resolved, so a running
 plugin's files never change under it. Once a second it checks the links:
 when `current` names another version, only that plugin is stopped and

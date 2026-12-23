@@ -127,6 +127,8 @@ edgeslot agent --repo https://repo.example/edgeslot --fleet https://fleet.exampl
 - The heartbeat body carries `trusted_keys` (ids of the release keys the
   device trusts) and `key_error` (why the repository's key list was not
   applied, or null; docs/REPO.md "Key list").
+- The heartbeat body adds `disk_free_kb` and `disk_total_kb`: the disk
+  the slots are on, or null.
 - The heartbeat body adds `mem_total_kb`, `channel`, `failed` (versions
   rolled back here) and per plugin `rss_kb` and `update` (the slot's last
   update event) to the fields above. The runtime version is the

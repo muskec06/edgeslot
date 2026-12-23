@@ -57,6 +57,40 @@ fn err(p: &Path, e: impl std::fmt::Display) -> String {
     format!("{}: {e}", p.display())
 }
 
+/// Space an install leaves to the plugins that are running.
+pub const RESERVE: u64 = 1 << 20;
+
+/// (free, total) bytes of the file system `path` is on; free is what a
+/// program without privileges may use. None when it does not say.
+pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
+    let s = rustix::fs::statvfs(path).ok()?;
+    (s.f_blocks > 0).then(|| (s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize))
+}
+
+/// Refuses to write `need` bytes in folder `dir` when that would leave less
+/// than [`RESERVE`]: an update that does not fit must not fill the disk
+/// under the plugins either.
+pub fn check_space(dir: &Path, need: u64) -> Result<(), String> {
+    match disk_space(dir) {
+        Some((free, _)) if free < need.saturating_add(RESERVE) => Err(format!(
+            "{}: not enough space: {} KB needed, {} KB free",
+            dir.display(),
+            (need + RESERVE) / 1024,
+            free / 1024
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Whether an error text says the disk (or a quota) is full: a state that
+/// passes, unlike a broken package or configuration. Text, because most
+/// errors here are strings; `(os error N)` is part of every OS error's.
+pub fn no_space(e: &str) -> bool {
+    ["(os error 28)", "(os error 122)", "not enough space"]
+        .iter()
+        .any(|m| e.contains(m))
+}
+
 /// fsyncs a folder: a file made, renamed or removed in it stays so after a
 /// power cut (fsyncing the file alone does not promise its name).
 pub fn sync_dir(dir: &Path) -> Result<(), String> {
@@ -162,6 +196,19 @@ pub fn install(pkg: &Path, root: &Path, trust: &Trust) -> Result<Installed, Stri
     } else {
         let tmp = dir.join(format!("{TMP_PREFIX}{version}-{}", std::process::id()));
         let res = (|| {
+            // At least every member of this machine's architecture and the
+            // shared ones; counting all of them would refuse too much.
+            let need = p
+                .members
+                .iter()
+                .filter(|(n, _)| {
+                    n.strip_prefix("bin/").map_or(true, |r| {
+                        r.starts_with(&format!("{}/", package::native_arch()))
+                    })
+                })
+                .map(|(_, size)| size)
+                .sum();
+            check_space(&dir, need)?;
             let (q, a, _) = package::extract(pkg, &tmp, None, trust)?;
             if q.sums != p.sums {
                 return Err("package changed during install".to_string());
@@ -349,4 +396,24 @@ pub fn write_status(
         .map_err(|e| err(&tmp, e))?;
     fs::rename(&tmp, slot.join(STATUS_FILE)).map_err(|e| err(&tmp, e))?;
     sync_dir(slot)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_disk_is_told_from_other_errors() {
+        let dir = std::env::temp_dir();
+        let (free, total) = disk_space(&dir).unwrap();
+        assert!(free <= total && total > 0);
+        assert!(check_space(&dir, 0).is_ok() || free < RESERVE);
+        let e = check_space(&dir, u64::MAX / 2).unwrap_err();
+        assert!(no_space(&e), "{e}");
+        let os = std::io::Error::from_raw_os_error;
+        assert!(no_space(&os(28).to_string()));
+        assert!(no_space(&format!("x: {}", rustix::io::Errno::NOSPC)));
+        assert!(!no_space(&os(2).to_string()));
+        assert!(disk_space(Path::new("/nowhere/at/all")).is_none());
+    }
 }

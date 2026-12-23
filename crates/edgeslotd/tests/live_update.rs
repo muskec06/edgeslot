@@ -226,6 +226,42 @@ fn a_new_config_stamp_restarts_the_plugin_with_the_new_files() {
     let _ = fs::remove_dir_all(&d);
 }
 
+/// A restart asked for while a new version is on probation is not its crash.
+#[test]
+fn a_config_change_during_probation_keeps_the_new_version() {
+    let d = tmp("config-trial");
+    let root = d.join("slots");
+    let open = Trust::AllowUnsigned;
+    install::install(&package(&d, "meter", "1.0", ""), &root, &open).unwrap();
+    let log = d.join("daemon.log");
+    let mut daemon = Command::new(EDGESLOTD)
+        .arg("run")
+        .arg(&root)
+        .arg("--state-dir")
+        .arg(d.join("state"))
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    wait_for(&mut daemon, "meter", "1.0");
+    let health = "[health]\nstable_seconds = 2\n";
+    install::install(&package(&d, "meter", "2.0", health), &root, &open).unwrap();
+    let first = wait_for(&mut daemon, "meter", "2.0");
+    fs::write(root.join("meter").join("config.stamp"), "c1 meter.toml 1\n").unwrap();
+    let text = || fs::read_to_string(&log).unwrap();
+    let end = Instant::now() + Duration::from_secs(15);
+    while !text().contains("2.0 healthy, kept") {
+        assert!(!text().contains("rolled back"), "{}", text());
+        assert!(Instant::now() < end, "{}", text());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(text().contains("meter: configuration changed, restarted"));
+    assert_ne!(wait_for(&mut daemon, "meter", "2.0"), first);
+    let _ = daemon.kill();
+    let _ = daemon.wait();
+    let _ = fs::remove_dir_all(&d);
+}
+
 /// A configuration rolled back: a plugin that gave up after
 /// crashing on its configuration starts again when the stamp changes.
 #[test]

@@ -25,6 +25,9 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
         .open(&tmp)
         .and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all()))
         .and_then(|()| fs::rename(&tmp, path));
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
     r.map_err(|e| format!("{}: {e}", path.display()))?;
     edgeslotd::install::sync_dir(path.parent().unwrap_or(Path::new("")))
 }
@@ -569,7 +572,9 @@ pub fn apply_configs(cache: &Path, root: &Path, want: &Desired) -> Vec<String> {
                 ));
             }
             Err(e) => {
-                set("failed", e.to_string());
+                // A full disk passes: tried again each round.
+                let full = edgeslotd::install::no_space(&e.to_string());
+                set(if full { "waiting" } else { "failed" }, e.to_string());
                 out.push(format!("config {}/{}: {e}", c.plugin, c.file));
             }
         }
@@ -585,6 +590,15 @@ pub fn apply_configs(cache: &Path, root: &Path, want: &Desired) -> Vec<String> {
             &root.join(plugin).join(CONFIG_STAMP),
             lines.concat().as_bytes(),
         ) {
+            // Without the stamp the plugin is not restarted with the new
+            // files: not applied yet, so it is all done again next round.
+            for (_, v) in states
+                .iter_mut()
+                .filter(|(_, v)| v["plugin"] == plugin.as_str() && v["state"] == "applied")
+            {
+                v["state"] = json!("waiting");
+                v["error"] = json!(e);
+            }
             out.push(e);
         }
     }
@@ -718,7 +732,9 @@ impl Fleet {
         }
         let keep = done.len().saturating_sub(50);
         done.drain(..keep);
-        let _ = fs::write(&file, serde_json::to_vec(&done).unwrap_or_default());
+        if let Err(e) = write_atomic(&file, &serde_json::to_vec(&done).unwrap_or_default()) {
+            out.push(e);
+        }
         let body = json!({ "results": results }).to_string();
         match self.post(
             &format!("api/v1/devices/{id}/actions/result"),

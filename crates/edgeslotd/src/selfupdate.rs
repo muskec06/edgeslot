@@ -59,6 +59,9 @@ pub struct Runtime {
     trial_until: Option<Instant>,
     /// A version that was refused; not tried again until `current` changes.
     refused: Option<String>,
+    /// When a version refused only because its trial could not be written
+    /// down (a full disk) is tried again.
+    retry_at: Option<Instant>,
     /// Since this start, when the trial needs [`Runtime::healthy`]: (deadline, seen).
     ok: Option<(Instant, bool)>,
 }
@@ -110,6 +113,7 @@ impl Runtime {
             running: running.clone(),
             trial_until: None,
             refused: None,
+            retry_at: None,
             ok: None,
         };
         let Some(v) = running else {
@@ -154,8 +158,13 @@ impl Runtime {
         let (name, label) = (&self.name, &self.label);
         log.push(format!("{label} {v}: {why}; rolling back to {prev}"));
         let _ = fs::remove_file(self.slot.join(TRIAL));
-        let res = install::rollback(&self.slot, prev)
-            .and_then(|()| install::write_status(&self.slot, "rolled_back", v, prev, why));
+        let res = install::rollback(&self.slot, prev);
+        if res.is_ok() {
+            // The way back counts, not the note about it (a full disk).
+            if let Err(e) = install::write_status(&self.slot, "rolled_back", v, prev, why) {
+                log.push(format!("{label} rollback not recorded: {e}"));
+            }
+        }
         match res {
             Ok(()) => {
                 self.running = Some(prev.to_string());
@@ -220,6 +229,10 @@ impl Runtime {
         let Some(cur) = read_link(&self.slot, CURRENT) else {
             return Action::Continue;
         };
+        if self.retry_at.is_some_and(|t| now >= t) {
+            self.retry_at = None;
+            self.refused = None;
+        }
         if Some(&cur) == self.running.as_ref() || Some(&cur) == self.refused.as_ref() {
             return Action::Continue;
         }
@@ -236,6 +249,7 @@ impl Runtime {
                 }
                 Err(e) => {
                     log.push(format!("{} {cur}: not applied: {e}", self.label));
+                    self.retry_at = install::no_space(&e).then(|| now + Duration::from_secs(30));
                     self.refused = Some(cur);
                     Action::Continue
                 }

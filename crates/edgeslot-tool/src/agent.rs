@@ -344,6 +344,12 @@ impl Agent {
             })
             .collect();
         let (total, avail) = crate::fleet::memory();
+        // The disk the slots are on (none installed yet: the agent's cache).
+        let disk = self
+            .roots
+            .iter()
+            .chain([&self.cache])
+            .find_map(|p| install::disk_space(p));
         let failed: Vec<Value> = self
             .load_skip()
             .iter()
@@ -358,6 +364,8 @@ impl Agent {
             "uptime": crate::fleet::uptime(),
             "mem_kb": total.saturating_sub(avail),
             "mem_total_kb": total,
+            "disk_free_kb": disk.map(|d| d.0 / 1024),
+            "disk_total_kb": disk.map(|d| d.1 / 1024),
             "channel": self.channel,
             "plugins": plugins,
             "failed": failed,

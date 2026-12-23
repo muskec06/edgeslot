@@ -165,6 +165,9 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     let r = fs::File::create(&tmp)
         .and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all()))
         .and_then(|()| fs::rename(&tmp, path));
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
     r.map_err(|e| format!("{}: {e}", path.display()))?;
     edgeslotd::install::sync_dir(path.parent().unwrap_or(Path::new("")))
 }
@@ -238,10 +241,16 @@ fn fetch_via(
     let ok = |p: &Path| file_sha(p).is_ok_and(|(h, n)| h == e.sha256 && n == e.size);
     let part = cache.join(format!("{}.part", e.sha256));
     if !ok(&done) && !ok(&part) {
+        let have = fs::metadata(&part).map_or(0, |m| m.len());
+        edgeslotd::install::check_space(cache, e.size.saturating_sub(have))?;
         match (dir, rm.as_mut()) {
             (Some(d), _) => {
                 let from = d.join(&e.path);
-                fs::copy(&from, &part).map_err(|err| format!("{}: {err}", from.display()))?;
+                if let Err(err) = fs::copy(&from, &part) {
+                    // Half a copy is of no use and may hold the last space.
+                    let _ = fs::remove_file(&part);
+                    return Err(format!("{}: {err}", from.display()));
+                }
                 res.transferred = e.size;
             }
             (None, Some(rm)) => {

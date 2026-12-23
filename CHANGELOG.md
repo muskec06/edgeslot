@@ -15,6 +15,7 @@ board yet (see README, Measurements).
   descriptors; the plugin never sees `/dev`. Namespaces, seccomp, cgroup v2
   limits, an AppArmor profile where available.
 - Zero-copy publish/subscribe between plugins over memfd rings.
+- A full disk stops no running plugin and rolls back no good version.
 - Signed `.slot` packages with crash-safe install, health checks,
   automatic rollback and runtime self-update; start order, readiness and
   plugin dependencies.

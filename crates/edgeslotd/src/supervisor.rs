@@ -171,6 +171,11 @@ struct Slot {
     subid: Option<u32>,
     /// User and group the plugin runs as, when not the runtime's own.
     ids: Option<(u32, u32)>,
+    /// It could not be started because the disk is full: tried again every
+    /// [`FULL_RETRY`] and not held against the plugin.
+    disk_full: bool,
+    /// `[init]` ended well, but the disk was too full to record it.
+    init_unrecorded: bool,
     /// Since when it waits for its `after`.
     waiting_since: Option<Instant>,
     /// The installed slot's configuration stamp when it was last started:
@@ -180,6 +185,9 @@ struct Slot {
     /// a new one restarts the plugin, whatever its state.
     restart_stamp: Option<Vec<u8>>,
 }
+
+/// How soon a start that failed on a full disk is tried again.
+const FULL_RETRY: Duration = Duration::from_secs(5);
 
 /// Name of the stamp the agent writes in a slot after changing its
 /// configuration files (edgeslot_tool::fleet::CONFIG_STAMP).
@@ -319,6 +327,9 @@ pub struct Supervisor {
     slots: Vec<Slot>,
     /// Installed manifests that could not be applied (reported once).
     rejected: Vec<PathBuf>,
+    /// New slots that did not start for want of disk space, and when they
+    /// are tried again.
+    later: Vec<(PathBuf, Instant)>,
 }
 
 impl Supervisor {
@@ -419,6 +430,7 @@ impl Supervisor {
             isolation,
             slots: Vec::new(),
             rejected: Vec::new(),
+            later: Vec::new(),
         };
         for loaded in plugins {
             let slot = sup.new_slot(loaded)?;
@@ -467,6 +479,8 @@ impl Supervisor {
             restarts_at_load: 0,
             run_written: None,
             initializing: false,
+            disk_full: false,
+            init_unrecorded: false,
             subid,
             ids,
             waiting_since: None,
@@ -528,6 +542,19 @@ impl Supervisor {
         Ok(())
     }
 
+    /// Stops and starts a plugin because it was asked for: the end of the old
+    /// process is no failure, and a version on probation starts it anew.
+    fn restart(&mut self, i: usize) {
+        self.stop(i);
+        let s = &mut self.slots[i];
+        s.failures = 0;
+        s.last_exit = None;
+        if let Some(t) = s.trial.as_mut() {
+            t.since = Instant::now();
+        }
+        self.start(i);
+    }
+
     /// Stops one plugin: SIGTERM to its group, SIGKILL after the grace
     /// period; leftovers are reaped by [`tick`](Self::tick).
     fn stop(&mut self, i: usize) {
@@ -577,9 +604,7 @@ impl Supervisor {
                 // waiting to be restarted or gave up after failures.
                 let asked = restart_stamp(&self.slots[i].loaded);
                 if asked.is_some() && asked != self.slots[i].restart_stamp {
-                    self.stop(i);
-                    self.slots[i].failures = 0;
-                    self.start(i);
+                    self.restart(i);
                     self.slots[i].restart_stamp = asked;
                     out.push(format!(
                         "{}: restart requested, restarted",
@@ -593,10 +618,7 @@ impl Supervisor {
                 let stamp = config_stamp(&self.slots[i].loaded);
                 let down = matches!(self.slots[i].state, State::Backoff | State::Failed(_));
                 if stamp != self.slots[i].config_stamp && (self.slots[i].pid.is_some() || down) {
-                    self.stop(i);
-                    let s = &mut self.slots[i];
-                    s.failures = 0;
-                    self.start(i);
+                    self.restart(i);
                     out.push(format!(
                         "{}: configuration changed, restarted",
                         self.slots[i].loaded.manifest.name
@@ -604,7 +626,8 @@ impl Supervisor {
                 }
                 continue;
             }
-            if self.rejected.contains(&file) {
+            self.later.retain(|(_, t)| Instant::now() < *t);
+            if self.rejected.contains(&file) || self.later.iter().any(|(f, _)| *f == file) {
                 continue;
             }
             // The plugin now running from this slot, if any.
@@ -650,7 +673,12 @@ impl Supervisor {
                         let keep = self.slots[i].loaded.clone();
                         out.push(back_to(&slot_dir, &keep, &file, "not_applied", &err));
                     }
-                    self.rejected.push(file);
+                    if running.is_none() && crate::install::no_space(&err) {
+                        // Its folders did not fit: tried again.
+                        self.later.push((file, Instant::now() + FULL_RETRY));
+                    } else {
+                        self.rejected.push(file);
+                    }
                 }
             }
         }
@@ -663,6 +691,13 @@ impl Supervisor {
     pub fn check_trials(&mut self) -> Vec<String> {
         let mut out = Vec::new();
         for i in 0..self.slots.len() {
+            if self.slots[i].disk_full {
+                // Not the version's fault: its probation waits for space.
+                if let Some(t) = self.slots[i].trial.as_mut() {
+                    t.since = Instant::now();
+                }
+                continue;
+            }
             let s = &self.slots[i];
             let Some(t) = &s.trial else { continue };
             let h = &s.loaded.manifest.health;
@@ -760,6 +795,9 @@ impl Supervisor {
 
     fn spawn(&mut self, i: usize) {
         let init_done = self.init_done_path(i);
+        if self.slots[i].init_unrecorded && !self.record_init(i, &init_done) {
+            return;
+        }
         let slot = &mut self.slots[i];
         slot.ready = Arc::default();
         slot.initializing = slot.loaded.manifest.init.is_some() && !init_done.exists();
@@ -774,6 +812,7 @@ impl Supervisor {
         match spawn_plugin(&env, slot, slot.initializing) {
             Ok(pid) => {
                 slot.pid = Some(pid);
+                slot.disk_full = false;
                 slot.started = Instant::now();
                 slot.oom_before = limits::oom_kills(&slot.prepared);
                 slot.state = State::Running {
@@ -782,9 +821,22 @@ impl Supervisor {
             }
             Err(e) => {
                 slot.pid = None;
-                slot.state = State::Failed(format!("cannot start: {e}"));
+                not_started(slot, "cannot start", &e);
             }
         }
+    }
+
+    /// Marks the plugin initialised; false (and tried again when the disk
+    /// is full) when that could not be written.
+    fn record_init(&mut self, i: usize, done: &Path) -> bool {
+        let r = fs::write(done, b"");
+        let slot = &mut self.slots[i];
+        slot.init_unrecorded = r.is_err();
+        if let Err(e) = r {
+            not_started(slot, &format!("cannot record init: {}", done.display()), &e);
+            return false;
+        }
+        true
     }
 
     fn init_done_path(&self, i: usize) -> PathBuf {
@@ -841,7 +893,9 @@ impl Supervisor {
             let slot = &mut self.slots[i];
             if slot.state == State::Backoff && slot.restart_at.is_some_and(|t| now >= t) {
                 slot.restart_at = None;
-                slot.restarts += 1;
+                if !slot.disk_full {
+                    slot.restarts += 1;
+                }
                 self.spawn(i);
             }
         }
@@ -858,12 +912,9 @@ impl Supervisor {
         if std::mem::take(&mut slot.initializing) && !exit.is_failure() {
             // Initialised: record it, then start the plugin itself.
             let done = self.init_done_path(i);
-            if let Err(e) = fs::write(&done, b"") {
-                self.slots[i].state =
-                    State::Failed(format!("cannot record init: {}: {e}", done.display()));
-                return;
+            if self.record_init(i, &done) {
+                self.spawn(i);
             }
-            self.spawn(i);
             return;
         }
         if !exit.is_failure() {
@@ -918,6 +969,7 @@ impl Supervisor {
             }
             let (state, detail) = match &s.state {
                 State::Running { .. } => ("running", String::new()),
+                State::Backoff if s.disk_full => ("backoff", "the disk is full".into()),
                 State::Backoff => ("backoff", String::new()),
                 State::Done => ("done", String::new()),
                 State::Failed(why) => ("failed", why.clone()),
@@ -1162,6 +1214,27 @@ struct SpawnEnv<'a> {
 
 /// Starts the plugin, or with `init` its `[init]` command (same sandbox,
 /// user, env and work folder).
+/// A plugin that did not start: a full disk passes, so it is tried again;
+/// anything else needs someone.
+fn not_started(slot: &mut Slot, what: &str, e: &io::Error) {
+    let why = format!("{what}: {e}");
+    if !crate::install::no_space(&why) {
+        slot.disk_full = false;
+        slot.state = State::Failed(why);
+        return;
+    }
+    if !slot.disk_full {
+        eprintln!(
+            "edgeslotd: {}: {why}; tried again every {} s",
+            slot.loaded.manifest.name,
+            FULL_RETRY.as_secs()
+        );
+    }
+    slot.disk_full = true;
+    slot.state = State::Backoff;
+    slot.restart_at = Some(Instant::now() + FULL_RETRY);
+}
+
 fn spawn_plugin(env: &SpawnEnv<'_>, slot: &Slot, init: bool) -> io::Result<Pid> {
     let (cfg, bus) = (env.cfg, env.bus);
     let m = &slot.loaded.manifest;
@@ -1775,7 +1848,7 @@ fn write_work_file(
     let fd = openat(
         dir,
         name,
-        OFlags::WRONLY | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
         Mode::from_raw_mode(0o644),
     )
     .map_err(|e| io::Error::other(format!("{}: {e}", name.to_string_lossy())))?;
@@ -1785,11 +1858,22 @@ fn write_work_file(
             name.to_string_lossy()
         )));
     }
-    rustix::fs::ftruncate(&fd, 0)?;
     if let Some((uid, gid)) = owner {
         fchown(&fd, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid)))?;
     }
-    io::Write::write_all(&mut fs::File::from(fd), data)
+    // The same content stays as it is: a full disk is no reason not to start.
+    let mut f = fs::File::from(fd);
+    let mut have = Vec::new();
+    io::Read::read_to_end(
+        &mut io::Read::take(&mut f, data.len() as u64 + 1),
+        &mut have,
+    )?;
+    if have == data {
+        return Ok(());
+    }
+    io::Seek::rewind(&mut f)?;
+    f.set_len(0)?;
+    io::Write::write_all(&mut f, data)
 }
 
 /// Creates the manifest's `work_dirs` under `work`, owned by the plugin's
@@ -1879,6 +1963,11 @@ fn link_slot(work: &Path, slot_dir: &Path) -> io::Result<()> {
     use rustix::fs::{openat, symlinkat, unlinkat, AtFlags, Mode, OFlags};
     let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY;
     let w = openat(rustix::fs::CWD, work, flags, Mode::empty())?;
+    if rustix::fs::readlinkat(&w, SLOT_LINK, Vec::new())
+        .is_ok_and(|t| t.as_bytes() == std::os::unix::ffi::OsStrExt::as_bytes(slot_dir.as_os_str()))
+    {
+        return Ok(());
+    }
     match unlinkat(&w, SLOT_LINK, AtFlags::empty()) {
         Ok(()) | Err(rustix::io::Errno::NOENT) => {}
         Err(e) => {
