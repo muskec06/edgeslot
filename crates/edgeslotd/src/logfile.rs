@@ -3,27 +3,46 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// How long a log that could not be opened is left before the next try.
+const REOPEN: Duration = Duration::from_secs(10);
 
 pub struct RotatingLog {
     path: PathBuf,
     max_bytes: u64,
     file: File,
     written: u64,
+    /// The disk took no log file then; what comes goes nowhere.
+    lost: Option<Instant>,
 }
 
 impl RotatingLog {
     pub fn open(path: &Path, max_bytes: u64) -> io::Result<Self> {
-        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        // A plugin runs without its log rather than not at all when the disk
+        // takes no new file (read-only after an error, out of inodes).
+        let (file, lost) = match OpenOptions::new().create(true).append(true).open(path) {
+            Ok(f) => (f, None),
+            Err(e) if matches!(e.raw_os_error(), Some(28 | 30 | 122)) => {
+                let null = OpenOptions::new().append(true).open("/dev/null")?;
+                (null, Some(Instant::now()))
+            }
+            Err(e) => return Err(e),
+        };
         let written = file.metadata()?.len();
         Ok(Self {
             path: path.to_path_buf(),
             max_bytes: max_bytes.max(1),
             file,
             written,
+            lost,
         })
     }
 
     pub fn write_all(&mut self, mut buf: &[u8]) -> io::Result<()> {
+        if self.lost.is_some_and(|t| t.elapsed() >= REOPEN) {
+            *self = Self::open(&self.path, self.max_bytes)?;
+        }
         while !buf.is_empty() {
             if self.written >= self.max_bytes {
                 self.rotate()?;
@@ -105,6 +124,28 @@ mod tests {
         log.pump(&b"0123456789abcdefghijXYZ"[..]);
         assert_eq!(fs::read(&p).unwrap(), b"XYZ");
         assert_eq!(fs::read(dir.join("plugin.log.1")).unwrap(), b"abcdefghij");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_log_the_disk_refused_is_opened_again() {
+        let dir = std::env::temp_dir().join(format!("edgeslot-log-lost-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("plugin.log");
+        // As `open` leaves it on a read-only disk.
+        let mut log = RotatingLog {
+            path: p.clone(),
+            max_bytes: 100,
+            file: OpenOptions::new().append(true).open("/dev/null").unwrap(),
+            written: 0,
+            lost: Some(Instant::now()),
+        };
+        log.write_all(b"one\n").unwrap();
+        assert!(!p.exists());
+        log.lost = Instant::now().checked_sub(REOPEN);
+        log.write_all(b"two\n").unwrap();
+        assert_eq!(fs::read(&p).unwrap(), b"two\n");
         fs::remove_dir_all(&dir).unwrap();
     }
 

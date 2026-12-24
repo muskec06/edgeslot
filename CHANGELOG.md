@@ -4,6 +4,10 @@
 
 - The agent works with a wrong system clock (a board without a battery
   clock or NTP): it takes the fleet server's signed time for its requests.
+- A disk that went read-only after an error, or has no inodes left, is
+  treated like a full one: plugins start all the same (without their log),
+  no version is given up for it, the agent keeps reporting and says so in
+  the heartbeat (`disk_read_only`, `disk_files_free`).
 
 ## 0.1.0 — 2026-12-23
 

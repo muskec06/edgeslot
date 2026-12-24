@@ -572,8 +572,8 @@ pub fn apply_configs(cache: &Path, root: &Path, want: &Desired) -> Vec<String> {
                 ));
             }
             Err(e) => {
-                // A full disk passes: tried again each round.
-                let full = edgeslotd::install::no_space(&e.to_string());
+                // A full or read-only disk passes: tried again each round.
+                let full = edgeslotd::install::disk_error(&e.to_string(), &slot);
                 set(if full { "waiting" } else { "failed" }, e.to_string());
                 out.push(format!("config {}/{}: {e}", c.plugin, c.file));
             }

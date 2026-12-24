@@ -249,7 +249,8 @@ impl Runtime {
                 }
                 Err(e) => {
                     log.push(format!("{} {cur}: not applied: {e}", self.label));
-                    self.retry_at = install::no_space(&e).then(|| now + Duration::from_secs(30));
+                    self.retry_at =
+                        install::disk_error(&e, &self.slot).then(|| now + Duration::from_secs(30));
                     self.refused = Some(cur);
                     Action::Continue
                 }

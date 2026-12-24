@@ -171,7 +171,7 @@ struct Slot {
     subid: Option<u32>,
     /// User and group the plugin runs as, when not the runtime's own.
     ids: Option<(u32, u32)>,
-    /// It could not be started because the disk is full: tried again every
+    /// It could not be started because of the disk (full, read-only): tried again every
     /// [`FULL_RETRY`] and not held against the plugin.
     disk_full: bool,
     /// `[init]` ended well, but the disk was too full to record it.
@@ -673,7 +673,7 @@ impl Supervisor {
                         let keep = self.slots[i].loaded.clone();
                         out.push(back_to(&slot_dir, &keep, &file, "not_applied", &err));
                     }
-                    if running.is_none() && crate::install::no_space(&err) {
+                    if running.is_none() && crate::install::disk_error(&err, &slot_dir) {
                         // Its folders did not fit: tried again.
                         self.later.push((file, Instant::now() + FULL_RETRY));
                     } else {
@@ -969,7 +969,9 @@ impl Supervisor {
             }
             let (state, detail) = match &s.state {
                 State::Running { .. } => ("running", String::new()),
-                State::Backoff if s.disk_full => ("backoff", "the disk is full".into()),
+                State::Backoff if s.disk_full => {
+                    ("backoff", "the disk is full or read-only".into())
+                }
                 State::Backoff => ("backoff", String::new()),
                 State::Done => ("done", String::new()),
                 State::Failed(why) => ("failed", why.clone()),
@@ -1218,7 +1220,7 @@ struct SpawnEnv<'a> {
 /// anything else needs someone.
 fn not_started(slot: &mut Slot, what: &str, e: &io::Error) {
     let why = format!("{what}: {e}");
-    if !crate::install::no_space(&why) {
+    if !crate::install::disk_error(&why, slot.loaded.dir()) {
         slot.disk_full = false;
         slot.state = State::Failed(why);
         return;

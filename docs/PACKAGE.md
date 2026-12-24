@@ -115,9 +115,10 @@ What a full disk does: running plugins go on; output that cannot be
 written to `plugin.log` is dropped, and a line in the log says how much
 once there is space. A plugin whose files are in place also starts. One
 that needs space to start (a new configuration copied to its work folder,
-say) is in `backoff` with the detail `the disk is full` and is tried
+say) is in `backoff` with the detail `the disk is full or read-only` and is tried
 again every 5 seconds, without counting as a crash or, on probation, as a
-reason to roll back.
+reason to roll back. A disk without free inodes, or read-only after an
+error, is treated the same; a plugin that starts then runs without its log.
 
 `run` reads the manifest of `current` with the link resolved, so a running
 plugin's files never change under it. Once a second it checks the links:

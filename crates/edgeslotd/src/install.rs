@@ -59,6 +59,8 @@ fn err(p: &Path, e: impl std::fmt::Display) -> String {
 
 /// Space an install leaves to the plugins that are running.
 pub const RESERVE: u64 = 1 << 20;
+/// New files an install leaves room for, as far as it can tell.
+pub const RESERVE_FILES: u64 = 32;
 
 /// (free, total) bytes of the file system `path` is on; free is what a
 /// program without privileges may use. None when it does not say.
@@ -67,16 +69,82 @@ pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
     (s.f_blocks > 0).then(|| (s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize))
 }
 
+/// What else a file system says about itself: a disk with free bytes takes
+/// no new file once its inodes are used up, and none at all when read-only.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DiskState {
+    pub free: u64,
+    pub total: u64,
+    /// Inodes; 0 of 0 when the file system has no fixed number (btrfs).
+    pub files_free: u64,
+    pub files_total: u64,
+    pub read_only: bool,
+}
+
+pub fn disk_state(path: &Path) -> Option<DiskState> {
+    let s = rustix::fs::statvfs(path).ok()?;
+    let ro = s.f_flag.contains(rustix::fs::StatVfsMountFlags::RDONLY) || emergency_read_only(path);
+    (s.f_blocks > 0).then_some(DiskState {
+        free: s.f_bavail * s.f_frsize,
+        total: s.f_blocks * s.f_frsize,
+        files_free: s.f_favail,
+        files_total: s.f_files,
+        read_only: ro,
+    })
+}
+
+/// ext4 on newer kernels stops writing after an error without the
+/// read-only flag `statvfs` shows; only the mount's options name it.
+fn emergency_read_only(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(m), Ok(mounts)) = (
+        fs::metadata(path),
+        fs::read_to_string("/proc/self/mountinfo"),
+    ) else {
+        return false;
+    };
+    let dev = m.dev();
+    let dev = format!("{}:{}", rustix::fs::major(dev), rustix::fs::minor(dev));
+    mountinfo_emergency(&mounts, &dev)
+}
+
+/// `<id> <parent> <major:minor> <root> <point> <options> ... - <type>
+/// <source> <options of the file system>`
+fn mountinfo_emergency(mounts: &str, dev: &str) -> bool {
+    mounts.lines().any(|l| {
+        l.split(' ').nth(2) == Some(dev)
+            && l.rsplit_once(" - ")
+                .and_then(|(_, fs)| fs.split(' ').nth(2))
+                .is_some_and(|o| o.split(',').any(|x| x == "emergency_ro"))
+    })
+}
+
+/// Whether an error is the disk's and not the package's: it is full, or
+/// `dir`'s file system went read-only. Tried again later. A read-only error
+/// from a writable disk is something else (a plugin's own mounts).
+pub fn disk_error(e: &str, dir: &Path) -> bool {
+    no_space(e) || (e.contains("(os error 30)") && disk_state(dir).is_some_and(|d| d.read_only))
+}
+
 /// Refuses to write `need` bytes in folder `dir` when that would leave less
 /// than [`RESERVE`]: an update that does not fit must not fill the disk
 /// under the plugins either.
 pub fn check_space(dir: &Path, need: u64) -> Result<(), String> {
-    match disk_space(dir) {
-        Some((free, _)) if free < need.saturating_add(RESERVE) => Err(format!(
+    match disk_state(dir) {
+        Some(d) if d.read_only => Err(format!(
+            "{}: the disk is read-only (os error 30)",
+            dir.display()
+        )),
+        Some(d) if d.free < need.saturating_add(RESERVE) => Err(format!(
             "{}: not enough space: {} KB needed, {} KB free",
             dir.display(),
             (need + RESERVE) / 1024,
-            free / 1024
+            d.free / 1024
+        )),
+        Some(d) if d.files_total > 0 && d.files_free < RESERVE_FILES => Err(format!(
+            "{}: not enough space: {} free inodes",
+            dir.display(),
+            d.files_free
         )),
         _ => Ok(()),
     }
@@ -415,5 +483,12 @@ mod tests {
         assert!(no_space(&format!("x: {}", rustix::io::Errno::NOSPC)));
         assert!(!no_space(&os(2).to_string()));
         assert!(disk_space(Path::new("/nowhere/at/all")).is_none());
+        assert!(!disk_error(&os(30).to_string(), &dir), "the disk is fine");
+        assert!(disk_error(&os(28).to_string(), &dir));
+        // A file system that is read-only by its options alone.
+        let mounts = "28 1 254:0 / / rw - ext4 /dev/vda rw\n\
+            56 28 7:0 / /data rw,relatime - ext4 /dev/loop0 rw,errors=remount-ro,emergency_ro\n";
+        assert!(mountinfo_emergency(mounts, "7:0"));
+        assert!(!mountinfo_emergency(mounts, "254:0") && !mountinfo_emergency(mounts, "7:1"));
     }
 }

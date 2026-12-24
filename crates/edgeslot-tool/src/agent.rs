@@ -349,7 +349,7 @@ impl Agent {
             .roots
             .iter()
             .chain([&self.cache])
-            .find_map(|p| install::disk_space(p));
+            .find_map(|p| install::disk_state(p));
         let failed: Vec<Value> = self
             .load_skip()
             .iter()
@@ -364,8 +364,12 @@ impl Agent {
             "uptime": crate::fleet::uptime(),
             "mem_kb": total.saturating_sub(avail),
             "mem_total_kb": total,
-            "disk_free_kb": disk.map(|d| d.0 / 1024),
-            "disk_total_kb": disk.map(|d| d.1 / 1024),
+            "disk_free_kb": disk.map(|d| d.free / 1024),
+            "disk_total_kb": disk.map(|d| d.total / 1024),
+            // Null when the file system has no fixed number of them.
+            "disk_files_free": disk.filter(|d| d.files_total > 0).map(|d| d.files_free),
+            "disk_files_total": disk.filter(|d| d.files_total > 0).map(|d| d.files_total),
+            "disk_read_only": disk.is_some_and(|d| d.read_only),
             "channel": self.channel,
             "plugins": plugins,
             "failed": failed,

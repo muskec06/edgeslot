@@ -136,7 +136,9 @@ edgeslot agent --repo https://repo.example/edgeslot --fleet https://fleet.exampl
   device trusts) and `key_error` (why the repository's key list was not
   applied, or null; docs/REPO.md "Key list").
 - The heartbeat body adds `disk_free_kb` and `disk_total_kb`: the disk
-  the slots are on, or null.
+  the slots are on, or null; and `disk_files_free` and `disk_files_total`
+  (inodes, null when the file system has no fixed number of them) and
+  `disk_read_only` (true also when ext4 stopped writing after an error).
 - The heartbeat body adds `mem_total_kb`, `channel`, `failed` (versions
   rolled back here) and per plugin `rss_kb` and `update` (the slot's last
   update event) to the fields above. The runtime version is the

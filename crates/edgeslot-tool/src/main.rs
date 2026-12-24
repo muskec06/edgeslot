@@ -428,14 +428,22 @@ fn run(args: &[String]) -> Result<(), String> {
             // slots at the same time. A record lock: no child has it.
             std::fs::create_dir_all(&o.cache).map_err(|e| format!("{}: {e}", o.cache.display()))?;
             let lock_path = o.cache.join("agent.lock");
-            let _lock = edgeslotd::lockfile::try_lock(&lock_path)
-                .map_err(|e| format!("{}: {e}", lock_path.display()))?
-                .ok_or_else(|| {
-                    format!(
+            let _lock = match edgeslotd::lockfile::try_lock(&lock_path) {
+                Ok(Some(l)) => Some(l),
+                Ok(None) => {
+                    return Err(format!(
                         "another agent is running with this cache ({}); stop it first",
                         lock_path.display()
-                    )
-                })?;
+                    ))
+                }
+                // Read-only after an error: nothing can be installed, but
+                // the fleet server must hear of it.
+                Err(e) if edgeslotd::install::disk_error(&e.to_string(), &o.cache) => {
+                    eprintln!("edgeslot: {}: {e}; going on without", lock_path.display());
+                    None
+                }
+                Err(e) => return Err(format!("{}: {e}", lock_path.display())),
+            };
             let mut roots = vec![o.root.clone()];
             roots.extend(o.runtime_root.clone());
             let device = o.device.clone().unwrap_or_else(|| {
