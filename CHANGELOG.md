@@ -8,6 +8,9 @@
   treated like a full one: plugins start all the same (without their log),
   no version is given up for it, the agent keeps reporting and says so in
   the heartbeat (`disk_read_only`, `disk_files_free`).
+- An agent that cannot reach its server or repository says each error once
+  and then once an hour, and says when it works again (before: about 9000
+  lines a day in the journal with a round every 30 s).
 
 ## 0.1.0 — 2026-12-23
 

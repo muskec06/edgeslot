@@ -514,6 +514,13 @@ fn run(args: &[String]) -> Result<(), String> {
             // Test hook: this agent version never counts as having reached
             // its server (a new version that cannot talk to it).
             let broken = std::env::var("EDGESLOT_TEST_BROKEN_AGENT").ok();
+            // One said line an error and hour, not one a round.
+            let mut quiet = edgeslot_tool::quiet::Quiet::default();
+            let mut say = |source: &'static str, errors: &[String]| {
+                for m in quiet.round(source, errors, std::time::Instant::now()) {
+                    eprintln!("agent: {m}");
+                }
+            };
             loop {
                 let started = std::time::Instant::now();
                 let mut logs = Vec::new();
@@ -526,8 +533,10 @@ fn run(args: &[String]) -> Result<(), String> {
                         body["preview"] = preview.into();
                     }
                     let (want, err) = f.heartbeat(&body);
+                    let failed: Vec<String> = err.iter().map(|e| format!("fleet: {e}")).collect();
+                    say("fleet", &failed);
                     match err {
-                        Some(e) => eprintln!("agent: fleet: {e}"),
+                        Some(_) => {}
                         None => {
                             if let Some(rt) = me.as_mut() {
                                 if rt.running() != broken.as_deref() {
@@ -563,9 +572,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 for (n, v) in &r.installed {
                     eprintln!("agent: installed {n} {v}");
                 }
-                for e in &r.errors {
-                    eprintln!("agent: {e}");
-                }
+                say("repository", &r.errors);
                 if let Some(rt) = me.as_mut() {
                     let mut log = Vec::new();
                     let action = rt.poll(&mut log);
@@ -585,9 +592,13 @@ fn run(args: &[String]) -> Result<(), String> {
                 // Someone is watching a plugin's log: send what is new
                 // every couple of seconds until the next round.
                 if let Some(f) = fleet.as_ref() {
-                    if let Err(e) = f.follow_logs(logs, &o.state_dir, next) {
-                        eprintln!("agent: fleet logs: {e}");
-                    }
+                    let sent = f.follow_logs(logs, &o.state_dir, next);
+                    let failed: Vec<String> = sent
+                        .err()
+                        .iter()
+                        .map(|e| format!("fleet logs: {e}"))
+                        .collect();
+                    say("fleet logs", &failed);
                 }
                 if o.once {
                     return if r.errors.is_empty() {
@@ -608,17 +619,22 @@ fn run(args: &[String]) -> Result<(), String> {
                         if left < std::time::Duration::from_secs(1) {
                             break;
                         }
-                        match f.wait(left.as_secs().min(WAIT_SECS)) {
+                        let r = f.wait(left.as_secs().min(WAIT_SECS));
+                        let failed: Vec<String> = r
+                            .as_ref()
+                            .err()
+                            .iter()
+                            .map(|e| format!("fleet wait: {e}"))
+                            .collect();
+                        say("fleet wait", &failed);
+                        match r {
                             Ok(Some(true)) => {
                                 woken = true;
                                 break;
                             }
                             Ok(Some(false)) => {}
                             Ok(None) => break,
-                            Err(e) => {
-                                eprintln!("agent: fleet wait: {e}");
-                                break;
-                            }
+                            Err(_) => break,
                         }
                     }
                 }

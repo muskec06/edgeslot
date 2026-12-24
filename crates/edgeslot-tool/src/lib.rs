@@ -15,6 +15,7 @@ pub mod import;
 pub mod index;
 pub mod keys;
 pub mod oci;
+pub mod quiet;
 pub mod repo;
 pub mod trial;
 pub mod yaml;
