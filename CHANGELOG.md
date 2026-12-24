@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.1.1 — not released yet
+
+Corrections to 0.1.0; the package format, the plugin protocol and the
+fleet protocol are the same. A device goes from 0.1.0 to this version with
+`install.sh` run again or with its update agent. Tested as 0.1.0 was: x86
+and emulated ARM, not on a real board yet.
+
 - The agent works with a wrong system clock (a board without a battery
   clock or NTP): it takes the fleet server's signed time for its requests.
 - A disk that went read-only after an error, or has no inodes left, is
